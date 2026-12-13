@@ -402,6 +402,11 @@ impl BacklogModules {
         let _ = self.0.set((jobs, events));
     }
 
+    /// Modules with a job queue; empty before every module started.
+    pub(crate) fn job_modules(&self) -> Option<&[&'static str]> {
+        self.0.get().map(|(jobs, _)| jobs.as_slice())
+    }
+
     fn get(&self) -> Result<&ModuleLists, Error> {
         self.0.get().ok_or_else(|| Error::internal("the backlog is read before modules started"))
     }

@@ -25,6 +25,9 @@ use crate::delivery::Fanout;
 use crate::scope::Owners;
 use crate::service::{EndpointChanges, NewEndpoint};
 
+// Xét lại endpoint đã đổi / lần gửi mở lại bằng tay trước khi gửi.
+mod rechecked;
+
 /// Bộ xác thực giả: quyền hiện tại của từng người (đổi được giữa chừng) và credential đã thu hồi.
 #[derive(Default)]
 struct Directory {
@@ -32,6 +35,8 @@ struct Directory {
     revoked: Mutex<HashSet<Uuid>>,
     /// Người mà tra cứu lỗi (giả database trục trặc).
     failing: Mutex<HashSet<Uuid>>,
+    /// Số lần tra chủ (`principal_of`).
+    lookups: std::sync::atomic::AtomicUsize,
 }
 
 impl Directory {
@@ -51,6 +56,7 @@ impl Authenticator for Directory {
         _: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<Principal>, Error> {
+        self.lookups.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if self.failing.lock().unwrap().contains(&user_id) {
             return Err(Error::internal("the directory is down"));
         }
@@ -118,9 +124,12 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
     ])
     .unwrap();
     let authenticator: Arc<dyn Authenticator> = directory.clone();
+    let owners = Arc::new(Owners::new(Some(authenticator), permissions, &catalog));
+    setup.sender.owners = owners.clone();
     setup.fanout = Fanout {
-        owners: Owners::new(Some(authenticator), permissions, &catalog),
+        owners,
         outbox: Outbox::standalone("webhooks", crate::events::all()),
+        keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
     };
     (setup, tree, directory)
 }
@@ -234,7 +243,8 @@ async fn nhanh_khac_khong_thay_endpoint_va_lan_gui() {
 
         // Lần gửi (thân là event của nhánh): chỉ của endpoint trong phạm vi.
         let all = async |who: &Principal| {
-            let found = service.all_deliveries(&setup.tenant, who, None, None, &page).await;
+            let found =
+                service.all_deliveries(&setup.tenant, who, &Default::default(), &page).await;
             found.unwrap().data.len()
         };
         assert_eq!(all(&south).await, 0);

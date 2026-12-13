@@ -47,7 +47,7 @@
     },
     {
       "default": null,
-      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store.",
+      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store; setting both is a startup error.",
       "name": "AUTOXIDE_AUDIT_ANCHOR_DIR",
       "old_names": [],
       "required": false,
@@ -83,7 +83,7 @@
     },
     {
       "default": "30",
-      "description": "With AUTOXIDE_AUTH_ANTISPAM: how many times one network (an IPv4 /24 or IPv6 /64 block) may send each public account form per hour (0 to 10000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Raise it when many people sign up from one office network at once.",
+      "description": "How many times one network (an IPv4 /24 or IPv6 /64 block) may send each public account form per hour, with or without AUTOXIDE_AUTH_ANTISPAM (0 to 10000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Raise it when many people sign up from one office network at once.",
       "name": "AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR",
       "old_names": [],
       "required": false,
@@ -91,8 +91,8 @@
       "tier": "advanced"
     },
     {
-      "default": "0",
-      "description": "With AUTOXIDE_AUTH_ANTISPAM: how many times one email may be sent in each public account form (creating an account, asking for a password reset or a sign-in link) per hour (0 to 1000; `0`: no limit, the default). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Anyone can send someone else's email, so a limit here also lets strangers keep that person from getting a reset or sign-in mail; the mails themselves already go out at most once per account every few minutes.",
+      "default": "10",
+      "description": "How many times one email may be sent in each public account form (creating an account, asking for a password reset or a sign-in link) per hour, with or without AUTOXIDE_AUTH_ANTISPAM (0 to 1000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. Anyone can send someone else's email, so a lower limit lets strangers keep that person from getting a reset or sign-in mail for longer; the mails themselves go out at most once per account per minute.",
       "name": "AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR",
       "old_names": [],
       "required": false,
@@ -361,6 +361,15 @@
       "tier": "stable"
     },
     {
+      "default": "7",
+      "description": "Days after which an account created with `POST /api/v1/auth/registrations` is deleted when its email was never confirmed and nobody ever signed in to it (1 to 365; `0`: keep such accounts). The address can then be registered again.",
+      "name": "AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "false",
       "description": "Also copy the stored files (uploads) into each scheduled backup (`true` or `false`). Off by default: the backup goes to that same storage, so copying the files there doubles the space without protecting them — copy the bucket or directory somewhere else instead.",
       "name": "AUTOXIDE_BACKUP_INCLUDE_FILES",
@@ -596,7 +605,7 @@
     },
     {
       "default": null,
-      "description": "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are quarantined. Unset: files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
+      "description": "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are quarantined. Unset, and no enabled module provides a scanner (`autoxide_files::api::Scanner`): files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Do not set it when a module provides a scanner. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
       "name": "AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS",
       "old_names": [],
       "required": false,
@@ -802,6 +811,15 @@
       "tier": "advanced"
     },
     {
+      "default": "true",
+      "description": "Also serve HTTP/2 without TLS (h2c) on the API port, next to HTTP/1.1 (`true` or `false`). Set `false` to serve HTTP/1.1 only when a reverse proxy in front of Autoxide talks HTTP/1.1 to it (the usual case: nginx, most load balancers): a client that opens an HTTP/2 connection is then refused, and the server keeps no HTTP/2 state per connection. WebSocket over HTTP/1.1 works either way.",
+      "name": "AUTOXIDE_HTTP_HTTP2",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "4096",
       "description": "Most connections the API port keeps open at once, WebSockets included. At the limit the server stops accepting until one closes: new connections wait in the operating system's queue instead of being refused, so a flood of idle connections cannot use up the process's file descriptors. Keep it below the open file limit (`ulimit -n`) with room for database connections and files; the server warns at startup when it is not. It also caps the write commands with an `Idempotency-Key` running at once (they keep running after the client disconnects): over it a command answers 503 `request_not_started` and can be sent again with the same key. `0`: no limit (a reverse proxy in front limits connections per client better; this is the last line).",
       "name": "AUTOXIDE_HTTP_MAX_CONNECTIONS",
@@ -812,7 +830,7 @@
     },
     {
       "default": "false",
-      "description": "Serve Prometheus metrics at `/metrics` (`true` or `false`). The endpoint has no authentication: set AUTOXIDE_HTTP_METRICS_ADDRESS to serve it on its own port that only your metrics collector reaches, or keep the API port off the internet.",
+      "description": "Serve Prometheus metrics at `/metrics` (`true` or `false`). The endpoint has no authentication, so it is served only on its own port: `true` requires AUTOXIDE_HTTP_METRICS_ADDRESS (`serve` and `doctor` refuse the configuration otherwise). To send metrics without this endpoint, use OTEL_EXPORTER_OTLP_ENDPOINT with AUTOXIDE_OTEL_METRICS=true.",
       "name": "AUTOXIDE_HTTP_METRICS",
       "old_names": [],
       "required": false,
@@ -821,7 +839,7 @@
     },
     {
       "default": null,
-      "description": "With AUTOXIDE_HTTP_METRICS=true: address and port of a second listener that serves only `/metrics`, which then leaves the API port. Publish this port only to your metrics collector (for example `0.0.0.0:9090` inside Docker or Kubernetes, without publishing it to the internet). When unset, `/metrics` is served on AUTOXIDE_HTTP_ADDRESS.",
+      "description": "Address and port of the listener that serves only `/metrics`; required with AUTOXIDE_HTTP_METRICS=true, which never serves it on AUTOXIDE_HTTP_ADDRESS. Must use another port than the API. Publish this port only to your metrics collector (for example `0.0.0.0:9090` inside Docker or Kubernetes, without publishing it to the internet).",
       "name": "AUTOXIDE_HTTP_METRICS_ADDRESS",
       "old_names": [],
       "required": false,
@@ -1043,6 +1061,24 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "300",
+      "description": "Account mails one tenant may send per hour, 0 to 1000000 (`0`: no limit per hour); their own budget, apart from AUTOXIDE_MAIL_TENANT_PER_HOUR. More wait in the queue.",
+      "name": "AUTOXIDE_MAIL_ACCOUNT_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Account mails (email verification, password reset, sign-in link) one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). They use this budget instead of AUTOXIDE_MAIL_TENANT_PER_MINUTE, so a burst of other mail does not hold them back past the expiry of their link; more wait in the queue.",
+      "name": "AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "false",
@@ -1513,6 +1549,15 @@
       "tier": "advanced"
     },
     {
+      "default": "7",
+      "description": "How many days the body of a webhook delivery (the event payload, which may hold personal data) and the start of the receiver's answer are kept once the delivery no longer needs them, 1 to 30: after it succeeded, failed for good or was skipped while its endpoint was turned off. The delivery itself (status, HTTP status, times) is kept 30 days. A delivery whose body was removed can no longer be sent again, and skipped deliveries can be replayed only within this many days.",
+      "name": "AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "10",
       "description": "How long to wait for a webhook receiver to answer, in seconds (1 to 60). A slower answer counts as a failure and is retried.",
       "name": "AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS",
@@ -1594,6 +1639,15 @@
       "tier": "stable"
     },
     {
+      "default": null,
+      "description": "Extra HTTP headers sent with every export to the collector, such as an API key for a hosted backend: `name=value` pairs separated by commas (`api-key=abc,tenant=prod`); a value may use `%XX` escapes. Standard OpenTelemetry variable.",
+      "name": "OTEL_EXPORTER_OTLP_HEADERS",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
       "default": "60000",
       "description": "With AUTOXIDE_OTEL_METRICS=true: milliseconds between two metric exports.",
       "name": "OTEL_METRIC_EXPORT_INTERVAL",
@@ -1610,6 +1664,24 @@
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": "parentbased_always_on",
+      "description": "Which traces are recorded: `always_on`, `always_off`, `traceidratio` (a fraction, see OTEL_TRACES_SAMPLER_ARG), or the same behind `parentbased_` (follow the caller's decision when there is one; `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`). Standard OpenTelemetry variable. Only with OTEL_EXPORTER_OTLP_ENDPOINT.",
+      "name": "OTEL_TRACES_SAMPLER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "With a `traceidratio` sampler: the fraction of traces recorded, from 0 to 1 (`0.1` records one in ten). Default 1. Standard OpenTelemetry variable.",
+      "name": "OTEL_TRACES_SAMPLER_ARG",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     }
   ]
 }

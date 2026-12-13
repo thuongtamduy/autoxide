@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -230,9 +231,9 @@ pub(crate) struct WorkCounts {
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorkQuery {
     /// The organization unit chosen; omitted: the whole tenant.
-    org_id: Option<Uuid>,
+    pub(crate) org_id: Option<Uuid>,
     /// At most this many items, 1 to 200. Defaults to 50.
-    limit: Option<u16>,
+    pub(crate) limit: Option<u16>,
 }
 
 #[derive(Clone)]
@@ -246,7 +247,8 @@ pub(crate) struct WorkState {
 }
 
 /// Counters already computed per (tenant, caller, node), with the time of computation.
-type CountCache = HashMap<(Uuid, Uuid, Uuid), (Instant, WorkCounts)>;
+/// Key: tenant, node (`Uuid::nil()` for the root) and the fingerprint of the caller's access.
+type CountCache = HashMap<(Uuid, Uuid, [u8; 32]), (Instant, WorkCounts)>;
 
 impl WorkState {
     pub(crate) fn new(
@@ -292,6 +294,13 @@ impl WorkState {
     ) -> Result<WorkView, Error> {
         let org_id = query.org_id;
         let limit = query.limit.unwrap_or(50);
+        if !(1..=200).contains(&limit) {
+            return Err(Error::validation(vec![crate::error::FieldError::new(
+                "limit",
+                "invalid",
+                "must be between 1 and 200",
+            )]));
+        }
         let target = target_of(tenant, org_id);
         let sources = self.allowed(tenant, principal, target).await?;
         let answers =
@@ -356,10 +365,14 @@ impl WorkState {
         principal: &Principal,
         org_id: Option<Uuid>,
     ) -> Result<WorkCounts, Error> {
-        let key = (tenant.id().as_uuid(), principal.user_id(), org_id.unwrap_or(Uuid::nil()));
-        {
+        // Nguồn nào được đếm và đếm tới đâu tuỳ toàn bộ quyền của người gọi (grant theo nút, rào API key, grant
+        // OAuth của agent, chia sẻ…), không chỉ tuỳ người: khoá theo dấu vân tay của ảnh chụp quyền, để hai credential
+        // của cùng một người (phiên đăng nhập và API key / agent MCP thiếu quyền) không dùng chung số đếm.
+        let key = access_fingerprint(principal)
+            .map(|access| (tenant.id().as_uuid(), org_id.unwrap_or(Uuid::nil()), access));
+        if let Some(key) = &key {
             let cache = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((at, counts)) = cache.get(&key)
+            if let Some((at, counts)) = cache.get(key)
                 && at.elapsed() < COUNT_CACHE
             {
                 return Ok(counts.clone());
@@ -392,7 +405,9 @@ impl WorkState {
         let result = WorkCounts { counts, incomplete };
         // Kết quả thiếu nguồn (nguồn chậm hay lỗi) không giữ lại: lần hỏi sau thử lại ngay, thay vì
         // hiện số trống suốt `COUNT_CACHE`.
-        if result.incomplete.is_empty() {
+        if let Some(key) = key
+            && result.incomplete.is_empty()
+        {
             let mut cache = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
             // Bộ nhớ không phình mãi: dọn mục đã hết hạn khi thêm mục mới.
             cache.retain(|_, (at, _)| at.elapsed() < COUNT_CACHE);
@@ -400,6 +415,13 @@ impl WorkState {
         }
         Ok(result)
     }
+}
+
+/// SHA-256 of the caller's [`PrincipalSnapshot`](crate::access::PrincipalSnapshot): equal only for callers with the
+/// same access. `None` (not cached) if it cannot be serialized.
+fn access_fingerprint(principal: &Principal) -> Option<[u8; 32]> {
+    let snapshot = serde_json::to_vec(&principal.snapshot()).ok()?;
+    Some(Sha256::digest(&snapshot).into())
 }
 
 fn target_of(tenant: &TenantContext, org_id: Option<Uuid>) -> OrgTarget {
@@ -439,14 +461,6 @@ async fn list_work(
     language: Language,
     Query(query): Query<WorkQuery>,
 ) -> Result<Data<WorkView>, Error> {
-    let limit = query.limit.unwrap_or(50);
-    if !(1..=200).contains(&limit) {
-        return Err(Error::validation(vec![crate::error::FieldError::new(
-            "limit",
-            "invalid",
-            "must be between 1 and 200",
-        )]));
-    }
     Ok(Data { data: state.items(&tenant, &principal, &query, language).await? })
 }
 
@@ -473,6 +487,61 @@ async fn count_work(
     Query(query): Query<WorkQuery>,
 ) -> Result<Data<WorkCounts>, Error> {
     Ok(Data { data: state.counts(&tenant, &principal, query.org_id).await? })
+}
+
+/// Where the caller works, for the MCP tools (the query parameters of `GET /kernel/work`).
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkInput {
+    /// The organization unit chosen; omitted: the whole tenant.
+    #[serde(default)]
+    org_id: Option<Uuid>,
+    /// At most this many items, 1 to 200. Defaults to 50.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 200)]
+    limit: Option<u16>,
+}
+
+/// Which unit, for `kernel.count_work`.
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WorkCountInput {
+    /// The organization unit chosen; omitted: the whole tenant.
+    #[serde(default)]
+    org_id: Option<Uuid>,
+}
+
+/// The MCP tools `kernel.list_work` and `kernel.count_work`: they call exactly the functions REST calls, and share its
+/// count cache. Titles are in the language of the MCP request's `Accept-Language`, as in REST.
+pub(crate) fn tools(state: WorkState) -> Vec<crate::mcp::Tool> {
+    let (items, counts) = (state.clone(), state);
+    vec![
+        crate::mcp::Tool::new(
+            "list_work",
+            "List the work waiting for you (comments to approve, new submissions, reviews…) from the sources you \
+             have permission for at `org_id`, most urgent first, each with the screen and record where it is done. \
+             Sources that failed are named in `incomplete`.",
+            move |tenant: TenantContext, principal: Principal, input: WorkInput| {
+                let items = items.clone();
+                async move {
+                    let query = WorkQuery { org_id: input.org_id, limit: input.limit };
+                    items.items(&tenant, &principal, &query, crate::mcp::language()).await
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        crate::mcp::Tool::new(
+            "count_work",
+            "Count the work waiting for you at `org_id`, by source; `work` is the total.",
+            move |tenant: TenantContext, principal: Principal, input: WorkCountInput| {
+                let counts = counts.clone();
+                async move { counts.counts(&tenant, &principal, input.org_id).await }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+    ]
 }
 
 #[cfg(test)]

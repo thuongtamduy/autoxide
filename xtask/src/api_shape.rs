@@ -7,8 +7,9 @@
 //!   `invalid_body` thay vì bị lặng lẽ bỏ qua.
 //! - `api-problem`: mọi response 4xx / 5xx là `application/problem+json` với schema `Problem`
 //!   (RFC 9457).
-//! - `api-unpaged-list`: `GET` trả mảng phải là `Page<T>` (`data` + `pagination`, lấy bằng
-//!   `Find::page`); `Data<Vec<T>>` chỉ cho tập nhỏ có giới hạn, ghi trong [`ALLOW_FILE`].
+//! - `api-unpaged-list`: endpoint (`GET`, và cả `POST` / `PUT` / `PATCH` / `DELETE`) trả mảng phải là `Page<T>` (`data` +
+//!   `pagination`, lấy bằng `Find::page`); `Data<Vec<T>>` chỉ cho tập nhỏ có giới hạn (kết quả của một lệnh, không phải
+//!   danh sách lớn dần), ghi trong [`ALLOW_FILE`].
 //! - `api-page-params`: endpoint trả `Page<T>` nhận `limit` và `cursor`.
 //! - `mcp-page-count`: tool MCP nhận `cursor` (tool danh sách) cũng nhận `count`, như tham số `count` của REST;
 //!   kiểm trên `docs/mcp-tools.json`, dòng cho phép ghi `mcp-page-count TOOL <tên>`.
@@ -217,7 +218,7 @@ fn find(document: &Value) -> Vec<(Key, String)> {
                         ));
                     }
                 }
-                Some(ListShape::Unpaged) if *method == "get" => found.push((
+                Some(ListShape::Unpaged) => found.push((
                     key("api-unpaged-list"),
                     "returns a bare list (`Data<Vec<T>>` or an array) instead of `Page<T>`; \
                      list with `Find::page`, or add the endpoint to xtask/api-shape-allow.txt with \
@@ -368,7 +369,10 @@ enum ListShape {
 
 /// Hình dạng của response 200 JSON khi nó là một danh sách.
 fn list_shape(operation: &Value, schemas: &Map<String, Value>) -> Option<ListShape> {
-    let content = operation.pointer("/responses/200/content")?.as_object()?;
+    // 200 (đọc, hay lệnh trả kết quả) và 201 (tạo mới): lệnh ghi trả mảng trần cũng là danh sách không phân trang.
+    let content = ["200", "201"].iter().find_map(|status| {
+        operation.pointer(&format!("/responses/{status}/content"))?.as_object()
+    })?;
     for (media_type, body) in content {
         if !media_type.contains("json") {
             continue;
@@ -504,8 +508,9 @@ mod tests {
         let unpaged = document(json!({
             "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DataVec"}}}}}
         }));
-        // Chỉ GET mới là danh sách; POST trả mảng (vd kết quả hàng loạt) thì không.
-        assert_eq!(rules(&unpaged), vec![("api-unpaged-list", "GET".to_owned())]);
+        let mut methods: Vec<_> = rules(&unpaged).into_iter().map(|(_, method)| method).collect();
+        methods.sort();
+        assert_eq!(methods, ["GET", "POST"]);
         let page = document(json!({
             "parameters": [{"name": "limit", "description": "Page size."}],
             "responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/PageX"}}}}}

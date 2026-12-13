@@ -340,14 +340,14 @@ pub(crate) struct FindQuery {
     /// `is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,
     /// `field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a
     /// phrase to search it as written.
-    q: Option<String>,
+    pub(crate) q: Option<String>,
     /// The organization unit chosen; omitted: the whole tenant.
-    org_id: Option<Uuid>,
+    pub(crate) org_id: Option<Uuid>,
     /// `accessible` (the default: every unit you may see), `node` (only records of `org_id`) or
     /// `subtree` (records of `org_id` and the units below it); the last two need `org_id`.
-    scope: Option<String>,
+    pub(crate) scope: Option<String>,
     /// At most this many records per type, 1 to 20. Defaults to 5.
-    limit: Option<u16>,
+    pub(crate) limit: Option<u16>,
 }
 
 #[derive(Clone)]
@@ -359,7 +359,58 @@ pub(crate) struct FindState {
 }
 
 impl FindState {
-    pub(crate) async fn find(
+    /// Checks `query` (every problem reported once), then finds. REST and MCP call this.
+    pub(crate) async fn search(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        query: &FindQuery,
+    ) -> Result<FindView, Error> {
+        let text = query.q.as_deref().map(str::trim).unwrap_or_default();
+        let mut parsed = SearchQuery::parse(text);
+        let limit = query.limit.unwrap_or(5);
+        let mut problems = Vec::new();
+        // Chỉ có toán tử (vd `is:entry status:draft`) cũng được; chỉ từ khoá thì cần đủ dài.
+        if parsed.text.chars().count() < MIN_QUERY && parsed.filters.is_empty() {
+            problems.push(
+                FieldError::new("q", "too_short", "must be at least {min} characters")
+                    .with_param("min", MIN_QUERY),
+            );
+        }
+        if text.chars().count() > MAX_QUERY {
+            problems.push(
+                FieldError::new("q", "length", "must be at most {max} characters")
+                    .with_param("max", MAX_QUERY),
+            );
+        }
+        if !(1..=20).contains(&limit) {
+            problems.push(FieldError::new("limit", "invalid", "must be between 1 and 20"));
+        }
+        let unit = query.org_id.map(OrgId::from_uuid);
+        parsed.scope = match (query.scope.as_deref(), unit) {
+            (None | Some("accessible"), _) => SearchScope::Accessible,
+            (Some("node"), Some(org)) => SearchScope::Node(org),
+            (Some("subtree"), Some(org)) => SearchScope::Subtree(org),
+            (Some("node" | "subtree"), None) => {
+                problems.push(FieldError::new("org_id", "required", "is required"));
+                SearchScope::Accessible
+            }
+            _ => {
+                problems.push(FieldError::new(
+                    "scope",
+                    "invalid",
+                    "must be `accessible`, `node` or `subtree`",
+                ));
+                SearchScope::Accessible
+            }
+        };
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
+        self.find_parsed(tenant, principal, query.org_id, &parsed, limit).await
+    }
+
+    async fn find_parsed(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -500,48 +551,56 @@ async fn find(
     principal: Principal,
     Query(query): Query<FindQuery>,
 ) -> Result<Data<FindView>, Error> {
-    let text = query.q.as_deref().map(str::trim).unwrap_or_default();
-    let mut parsed = SearchQuery::parse(text);
-    let limit = query.limit.unwrap_or(5);
-    let mut problems = Vec::new();
-    // Chỉ có toán tử (vd `is:entry status:draft`) cũng được; chỉ từ khoá thì cần đủ dài.
-    if parsed.text.chars().count() < MIN_QUERY && parsed.filters.is_empty() {
-        problems.push(
-            FieldError::new("q", "too_short", "must be at least {min} characters")
-                .with_param("min", MIN_QUERY),
-        );
-    }
-    if text.chars().count() > MAX_QUERY {
-        problems.push(
-            FieldError::new("q", "length", "must be at most {max} characters")
-                .with_param("max", MAX_QUERY),
-        );
-    }
-    if !(1..=20).contains(&limit) {
-        problems.push(FieldError::new("limit", "invalid", "must be between 1 and 20"));
-    }
-    let unit = query.org_id.map(OrgId::from_uuid);
-    parsed.scope = match (query.scope.as_deref(), unit) {
-        (None | Some("accessible"), _) => SearchScope::Accessible,
-        (Some("node"), Some(org)) => SearchScope::Node(org),
-        (Some("subtree"), Some(org)) => SearchScope::Subtree(org),
-        (Some("node" | "subtree"), None) => {
-            problems.push(FieldError::new("org_id", "required", "is required"));
-            SearchScope::Accessible
-        }
-        _ => {
-            problems.push(FieldError::new(
-                "scope",
-                "invalid",
-                "must be `accessible`, `node` or `subtree`",
-            ));
-            SearchScope::Accessible
-        }
-    };
-    if !problems.is_empty() {
-        return Err(Error::validation(problems));
-    }
-    Ok(Data { data: state.find(&tenant, &principal, query.org_id, &parsed, limit).await? })
+    Ok(Data { data: state.search(&tenant, &principal, &query).await? })
+}
+
+/// What to find, for the MCP tool `kernel.find_records` (the query parameters of `GET /kernel/find`).
+#[derive(Debug, Default, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FindInput {
+    /// Words (at least 2 characters; any case, with or without accents) and operators:
+    /// `is:<type>` / `-is:<type>` (e.g. `is:entry`), `field:value`, `field>value`, `field<value`,
+    /// `field>=value`, `field<=value`, `field:from..to`, and `-` before a filter to exclude. Quote a
+    /// phrase to search it as written.
+    q: String,
+    /// The organization unit chosen; omitted: the whole tenant.
+    #[serde(default)]
+    org_id: Option<Uuid>,
+    /// `accessible` (the default: every unit you may see), `node` (only records of `org_id`) or
+    /// `subtree` (records of `org_id` and the units below it); the last two need `org_id`.
+    #[serde(default)]
+    scope: Option<String>,
+    /// At most this many records per type, 1 to 20. Defaults to 5.
+    #[serde(default)]
+    #[schema(minimum = 1, maximum = 20)]
+    limit: Option<u16>,
+}
+
+/// The MCP tool `kernel.find_records`: calls exactly the function `GET /kernel/find` calls.
+pub(crate) fn tools(state: FindState) -> Vec<crate::mcp::Tool> {
+    vec![
+        crate::mcp::Tool::new(
+            "find_records",
+            "Find records across modules whose title (or name, email…) contains `q`, among the types you may \
+             read at `org_id`; grouped by type, each with the screen that opens it. Operators: `is:<type>`, \
+             `field:value`, `field>value`, `field:from..to`, `-` to exclude. Sources that failed are named in \
+             `incomplete`.",
+            move |tenant: TenantContext, principal: Principal, input: FindInput| {
+                let state = state.clone();
+                async move {
+                    let query = FindQuery {
+                        q: Some(input.q),
+                        org_id: input.org_id,
+                        scope: input.scope,
+                        limit: input.limit,
+                    };
+                    state.search(&tenant, &principal, &query).await
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+    ]
 }
 
 #[cfg(test)]

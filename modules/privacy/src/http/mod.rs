@@ -26,7 +26,7 @@ pub(crate) use controller::{ControllerRequest, ControllerResponse};
 pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
-pub(crate) use requests::SubmitRequest;
+pub(crate) use requests::{SubjectDataResponse, SubmitRequest};
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
     routes![
@@ -52,6 +52,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         requests::update_privacy_request,
         requests::extend_privacy_request,
         requests::close_privacy_request,
+        requests::lift_privacy_request,
         requests::export_privacy_request_data,
         breaches::record_breach,
         breaches::list_breaches,
@@ -165,7 +166,9 @@ pub(crate) struct ConsentStateResponse {
     pub reconsent_required: bool,
     /// The notice version of the latest answer.
     pub notice_version: i32,
-    /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+    /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+    /// `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+    /// given it.
     pub channel: String,
     pub updated_at: Timestamp,
 }
@@ -195,6 +198,7 @@ pub(crate) struct ConsentRecordResponse {
     /// `true`: consent given; `false`: refused or withdrawn.
     pub granted: bool,
     pub notice_version: i32,
+    /// Same values as the current consent's `channel`.
     pub channel: String,
     /// Who recorded it: the person, or a staff member on their behalf.
     pub recorded_by: Option<Uuid>,
@@ -228,7 +232,8 @@ pub(crate) struct RequestResponse {
     /// `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
     #[schema(example = "delete")]
     pub kind: String,
-    /// `received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+    /// completed `restrict` / `object` request was lifted later).
     pub status: String,
     pub details: String,
     pub purpose_id: Option<Uuid>,
@@ -248,9 +253,23 @@ pub(crate) struct RequestResponse {
     pub assignee_id: Option<Uuid>,
     pub resolution: Option<String>,
     pub closed_at: Option<Timestamp>,
+    /// Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+    /// account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+    /// `completed` by staff — who, when, and how many entries each module still held in the person's export then
+    /// (`privacy` itself excluded).
+    #[schema(value_type = Option<Object>)]
+    pub evidence: Option<serde_json::Value>,
     /// Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).
     pub rule_version: String,
     pub updated_at: Timestamp,
+    /// When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).
+    pub lifted_at: Option<Timestamp>,
+    /// Who lifted it.
+    pub lifted_by: Option<Uuid>,
+    /// Why it was lifted.
+    pub lift_reason: Option<String>,
+    /// When the subject's account was deleted; such a request can no longer be lifted.
+    pub subject_deleted_at: Option<Timestamp>,
 }
 
 impl From<Request> for RequestResponse {
@@ -273,8 +292,14 @@ impl From<Request> for RequestResponse {
             assignee_id: request.assignee_id,
             resolution: request.resolution,
             closed_at: request.closed_at,
+            // Chuỗi JSON do module tự ghi; hỏng (không xảy ra) thì coi như không có.
+            evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             rule_version: request.rule_version,
             updated_at: request.updated_at,
+            lifted_at: request.lifted_at,
+            lifted_by: request.lifted_by,
+            lift_reason: request.lift_reason,
+            subject_deleted_at: request.subject_deleted_at,
         }
     }
 }

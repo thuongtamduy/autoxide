@@ -3,15 +3,16 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::http::{AUDIT_READ, AUDIT_VERIFY, AuditEntryResponse, respond};
+use crate::http::{AUDIT_READ, AUDIT_VERIFY, ActivityResponse, AuditEntryResponse, respond};
 use crate::service::{AuditService, Filter};
 
 /// Which entries to list; every filter is optional. Paging as for every list.
@@ -46,6 +47,24 @@ pub(crate) struct ListEntriesInput {
     order: Option<String>,
 }
 
+/// Which page of recent activity, and in which language.
+#[derive(Debug, Default, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListActivityInput {
+    /// Language of the sentences: `en` (the default) or `vi`.
+    #[schema(example = "en")]
+    language: Option<String>,
+    /// Maximum number of lines to return, 1 to 200. Defaults to 50.
+    #[schema(minimum = 1, maximum = 200)]
+    limit: Option<u32>,
+    /// Where to continue: the `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+    /// `desc` (newest first, the default) or `asc` (oldest first).
+    order: Option<String>,
+}
+
 /// Nothing to give.
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -61,7 +80,37 @@ pub(crate) struct EntryId {
 
 pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
     let (list, get, verify) = (service.clone(), service.clone(), service.clone());
+    let activity = service.clone();
     vec![
+        Tool::new(
+            "list_activity",
+            "List recent activity as readable sentences (\"Ada published …\"), newest first — only the events whose \
+             module lets you see them; no before / after values. Needs no `audit.read`: any signed-in user. Same \
+             answer as `GET /api/v1/audit/activity`. Follow `pagination.next_cursor` for more.",
+            move |tenant: TenantContext, principal: Principal, input: ListActivityInput| {
+                let service = activity.clone();
+                async move {
+                    let language = match input.language.as_deref() {
+                        None => Language::En,
+                        Some(tag) => Language::from_tag(tag).ok_or_else(|| {
+                            Error::validation(vec![FieldError::new(
+                                "language",
+                                "one_of",
+                                "must be one of: {allowed}",
+                            )
+                            .with_param("allowed", "en, vi")])
+                        })?,
+                    };
+                    let page = PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false));
+                    let lines =
+                        service.recent_activity(&tenant, &principal, &page.page()?, language).await?;
+                    Ok::<_, Error>(lines.map(ActivityResponse::from))
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
         Tool::new(
             "list_entries",
             "List audit log entries — who changed what, when, before and after — newest first; \
@@ -149,7 +198,13 @@ mod tests {
             let tools = all(&Arc::new(AuditService::new(Default::default())));
             let auditor = Principal::new(Uuid::now_v7(), ["audit.read".to_owned()]);
             let nobody = Principal::new(Uuid::now_v7(), []);
-            assert!(tools.iter().all(|tool| !tool.allows(&nobody)));
+            // "Hoạt động gần đây" mở cho mọi người đăng nhập (lọc theo quyền đọc của từng event), như REST.
+            assert!(
+                tools
+                    .iter()
+                    .filter(|tool| tool.name() != "list_activity")
+                    .all(|tool| !tool.allows(&nobody))
+            );
 
             let list = tools.iter().find(|tool| tool.name() == "list_entries").unwrap();
             let page = list

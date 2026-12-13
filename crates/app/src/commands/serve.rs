@@ -145,6 +145,7 @@ struct Listeners {
 /// Khởi động mọi thứ và mở port, nhưng chưa nhận request. Tách riêng để test biết
 /// port thật (khi cấu hình port `0`, hệ điều hành chọn một port trống).
 async fn prepare(settings: Settings) -> Result<(Runtime, Listeners), String> {
+    runtime::check_metrics_address(&settings.config)?;
     let startup = settings.startup.clone();
     let prepared = startup::before_start(&settings).await?;
     let runtime = match runtime::start(settings, Migrations::RequireApplied).await {
@@ -378,14 +379,8 @@ where
         }
         let _ = closing_tx.send(tokio::time::Instant::now());
     };
-    let outcome = autoxide_host::http::serve_with_limit(
-        listener,
-        router,
-        shutdown,
-        config.http.shutdown_grace,
-        config.http.max_connections,
-    )
-    .await;
+    let outcome =
+        autoxide_host::http::serve_with_config(listener, router, shutdown, &config.http).await;
     match outcome {
         Ok(Shutdown::Graceful) => tracing::info!("stopped"),
         Ok(Shutdown::TimedOut) => tracing::warn!(

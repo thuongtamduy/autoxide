@@ -249,6 +249,21 @@ async fn loc_nhat_ky_theo_nhom_ma_trang_thai() {
             .unwrap();
         assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(wrong.json()["errors"][0]["field"], "status_class");
+        // Mọi lỗi của bộ lọc và tham số trang báo một lần.
+        let all = app
+            .get("/api/v1/kernel/devtools/requests?actor_kind=robot&status_class=6xx&limit=0")
+            .token("admin")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(all.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        let fields: Vec<String> = all.json()["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|error| error["field"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(fields, ["actor_kind", "status_class", "limit"], "{}", all.json());
     })
     .await
     .unwrap();

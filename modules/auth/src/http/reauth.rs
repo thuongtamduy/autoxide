@@ -44,6 +44,7 @@ pub(crate) struct ReauthRequest {
     method: ReauthMethod,
     /// With `password`.
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     password: Option<String>,
     /// With `totp`.
     #[schema(example = "123456")]

@@ -82,7 +82,8 @@ async fn email_fixture(test: &TestDatabase) -> Email {
     let app = TestApp::builder(test)
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
-        .user("sender", 3, &["notifications.send"])
+        .user("sender", 3, &["notifications.send", "notifications.send_external"])
+        .user("insider", 4, &["notifications.send"])
         .principal("robot", robot)
         .provide::<dyn Users>(users)
         .provide::<dyn Mailer>(mailer)
@@ -161,14 +162,12 @@ async fn email_co_ban_sao_va_dinh_kem_bcc_khong_lo() {
         )
         .await
         .unwrap();
-        for text in [
-            list.to_string(),
-            one.to_string(),
-            serde_json::to_string(&listed.structured_content).unwrap(),
-            exported.to_string(),
-        ] {
+        let listed = serde_json::to_value(&listed.structured_content).unwrap();
+        for value in [&list, &one, &listed, &exported] {
+            let text = value.to_string();
             assert!(!text.contains("secret@example.com"), "bcc lộ: {text}");
-            assert!(!text.contains("bcc"), "bcc lộ: {text}");
+            // Theo KHOÁ JSON, không theo chuỗi con: ID ngẫu nhiên (hex của UUID) có thể chứa "bcc".
+            assert!(!has_key(value, "bcc"), "bcc lộ: {text}");
         }
         // Event của module (bảng event của `notifications`) không mang bcc.
         let events = fx
@@ -231,6 +230,140 @@ async fn dinh_kem_khong_xem_duoc_va_loi_dau_vao_bao_mot_lan() {
         assert!(fx.mails.sent().is_empty());
         let (_, list) = call(&fx.app, "GET", "/messages", "admin", None).await;
         assert!(list["data"].as_array().unwrap().is_empty(), "{list}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gửi tay tới địa chỉ thô (email, số điện thoại người nhận, cc, bcc) cần thêm `notifications.send_external`, qua
+/// REST và MCP như nhau; chỉ có `notifications.send` thì chỉ gửi được tới người dùng của khách (theo id). Bị từ chối
+/// thì không ghi tin nào.
+#[tokio::test]
+async fn gui_toi_dia_chi_tho_can_permission_rieng() {
+    TestDatabase::run(async |test| {
+        let fx = email_fixture(test).await;
+        let shipped = |recipient: Value, key: &str| {
+            json!({"kind": SHIPPED.key(), "recipient": recipient, "params": {"code": "A"}, "dedupe_key": key})
+        };
+        for recipient in [json!({"email": "client@example.com"}), json!({"phone": "+84912345678"})] {
+            let body = shipped(recipient, "raw");
+            let (status, problem) = call(&fx.app, "POST", "/messages", "insider", Some(body)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+            assert_eq!(problem["code"], "permission_denied", "{problem}");
+        }
+        let mut copies = request("copies");
+        copies["attachments"] = json!([]);
+        let mut raw_to = request("raw-to");
+        raw_to["recipient"] = json!({"email": "client@example.com"});
+        raw_to["cc"] = json!([]);
+        raw_to["bcc"] = json!([]);
+        raw_to["attachments"] = json!([]);
+        for body in [copies, raw_to] {
+            let (status, problem) =
+                call(&fx.app, "POST", "/messages/email", "insider", Some(body)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        }
+        let client = fx.app.mcp("insider").await.unwrap();
+        for (tool, input) in [
+            ("notifications.send_notification", json!({"kind": SHIPPED.key(), "email": "client@example.com", "dedupe_key": "mcp-raw"})),
+            ("notifications.send_notification_email", json!({"kind": SHIPPED.key(), "user_id": Uuid::from_u128(2), "bcc": ["x@example.com"], "dedupe_key": "mcp-bcc"})),
+        ] {
+            let answer = client.call_tool(autoxide_testkit::tool(tool, input)).await;
+            assert!(
+                answer.as_ref().is_err() || answer.as_ref().unwrap().is_error == Some(true),
+                "{tool}: {answer:?}"
+            );
+        }
+        let (_, list) = call(&fx.app, "GET", "/messages", "admin", None).await;
+        assert!(list["data"].as_array().unwrap().is_empty(), "{list}");
+        // Tới người dùng của khách: chỉ cần `notifications.send`, REST và MCP.
+        let body = shipped(json!({"user_id": Uuid::from_u128(2)}), "user");
+        let (status, outcome) = call(&fx.app, "POST", "/messages", "insider", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+        let mut plain = request("plain");
+        for field in ["cc", "bcc", "attachments"] {
+            plain[field] = json!([]);
+        }
+        let (status, outcome) = call(&fx.app, "POST", "/messages/email", "insider", Some(plain)).await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+        let input = json!({"kind": SHIPPED.key(), "user_id": Uuid::from_u128(2), "dedupe_key": "mcp-user"});
+        let answer = client
+            .call_tool(autoxide_testkit::tool("notifications.send_notification_email", input))
+            .await
+            .unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        // Người có `notifications.send_external` gửi được tới địa chỉ thô.
+        let body = shipped(json!({"email": "client@example.com"}), "raw");
+        let (status, outcome) = call(&fx.app, "POST", "/messages", "sender", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gửi lại tin gửi tay tới địa chỉ thô (người nhận thô hay cc / bcc) cần `notifications.send_external` như lúc gửi:
+/// người chỉ có `notifications.send` bị từ chối qua REST và MCP, tin giữ nguyên `failed`; tin tới người dùng thì được.
+#[tokio::test]
+async fn gui_lai_toi_dia_chi_tho_can_permission_rieng() {
+    TestDatabase::run(async |test| {
+        let fx = email_fixture(test).await;
+        let id_of = |outcome: &Value| outcome["data"]["message_ids"][0].as_str().unwrap().to_owned();
+        let body = json!({"kind": SHIPPED.key(), "recipient": {"email": "client@example.com"}, "params": {"code": "A"}, "dedupe_key": "r-raw"});
+        let (status, raw) = call(&fx.app, "POST", "/messages", "sender", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{raw}");
+        let mut copies = request("r-copies");
+        copies["attachments"] = json!([]);
+        let (status, copies) = call(&fx.app, "POST", "/messages/email", "sender", Some(copies)).await;
+        assert_eq!(status, StatusCode::OK, "{copies}");
+        let mut plain = request("r-plain");
+        for field in ["cc", "bcc", "attachments"] {
+            plain[field] = json!([]);
+        }
+        let (status, plain) = call(&fx.app, "POST", "/messages/email", "insider", Some(plain)).await;
+        assert_eq!(status, StatusCode::OK, "{plain}");
+        // Lần gửi đầu chạy xong (job kết thúc) rồi mới đánh `failed`, như tin hỏng thật.
+        run_jobs(&fx.app).await;
+        let transaction = fx.app.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<crate::entity::Message>()
+            .set(crate::entity::Message::STATUS, "failed".to_owned())
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        let client = fx.app.mcp("insider").await.unwrap();
+        for id in [id_of(&raw), id_of(&copies)] {
+            let (status, problem) =
+                call(&fx.app, "POST", &format!("/messages/{id}/retry"), "insider", None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+            assert_eq!(problem["code"], "permission_denied", "{problem}");
+            let answer = client
+                .call_tool(autoxide_testkit::tool("notifications.retry_message", json!({"id": id})))
+                .await;
+            assert!(
+                answer.as_ref().is_err() || answer.as_ref().unwrap().is_error == Some(true),
+                "{answer:?}"
+            );
+        }
+        let rows = fx
+            .app
+            .default_tenant()
+            .db()
+            .read_latest()
+            .find::<crate::entity::Message>()
+            .all()
+            .await
+            .unwrap();
+        assert!(rows.iter().all(|row| row.status == "failed"), "{rows:?}");
+
+        // Tin tới người dùng của khách: chỉ cần `notifications.send`; người có quyền riêng gửi lại được tin thô.
+        let (status, retried) =
+            call(&fx.app, "POST", &format!("/messages/{}/retry", id_of(&plain)), "insider", None).await;
+        assert_eq!(status, StatusCode::OK, "{retried}");
+        let (status, retried) =
+            call(&fx.app, "POST", &format!("/messages/{}/retry", id_of(&raw)), "sender", None).await;
+        assert_eq!(status, StatusCode::OK, "{retried}");
     })
     .await
     .unwrap();
@@ -584,4 +717,54 @@ async fn xoa_tai_khoan_xoa_phan_them() {
     })
     .await
     .unwrap();
+}
+
+/// Bản xuất dữ liệu cá nhân đủ mọi dòng hộp thư và nhật ký gửi, kể cả khi nhiều hơn một lô (lô 3 dòng khi test):
+/// không thiếu, không trùng.
+#[tokio::test]
+async fn ban_xuat_du_moi_dong_qua_nhieu_lo() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        for index in 0..7 {
+            let notification = to_alice(&SHIPPED, &format!("order-{index}"));
+            fx.notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
+        }
+        run_jobs(&fx.app).await;
+        let export = crate::privacy::NotificationsPersonalData;
+        let tenant = fx.app.default_tenant();
+        let exported =
+            autoxide_kernel::privacy::PersonalData::export(&export, &tenant, Uuid::from_u128(2))
+                .await
+                .unwrap();
+        let read = tenant.db().read();
+        let alice = Uuid::from_u128(2);
+        let inbox =
+            read.find::<crate::entity::Inbox>().filter(crate::entity::Inbox::USER_ID.eq(alice));
+        let messages = read
+            .find::<crate::entity::Message>()
+            .filter(crate::entity::Message::USER_ID.eq(Some(alice)));
+        let (inbox, messages) = (inbox.all().await.unwrap(), messages.all().await.unwrap());
+        // Nhiều hơn một lô (3) ở cả hai phần.
+        assert!(inbox.len() > 3 && messages.len() > 3, "{} / {}", inbox.len(), messages.len());
+        for (part, expected) in [("inbox", inbox.len()), ("messages", messages.len())] {
+            let rows = exported[part].as_array().unwrap();
+            let mut ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+            ids.sort_unstable();
+            ids.dedup();
+            assert_eq!(ids.len(), expected, "{part}: {exported}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `value` (ở bất kỳ độ sâu nào) có khoá `key`.
+fn has_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::Object(fields) => {
+            fields.iter().any(|(name, inner)| name == key || has_key(inner, key))
+        }
+        Value::Array(items) => items.iter().any(|item| has_key(item, key)),
+        _ => false,
+    }
 }

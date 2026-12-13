@@ -10,8 +10,9 @@
 //!   lỗi liên tiếp thứ [`BACKOFF_AFTER`], endpoint chờ tới `retry_after` (5 giây, gấp đôi mỗi lần lỗi, tối đa 5 phút):
 //!   trong lúc đó các lần gửi khác tới nó hoãn tới lúc ấy thay vì chiếm worker chờ hết giờ. Các lần gửi chạy sau mốc
 //!   (tối đa giới hạn đồng thời) là lần dò: một lần thành công là endpoint thôi chờ.
-//! - Hoãn không kéo dài lần gửi mãi: sắp hoãn mà lần gửi đã quá [`window_over`] (cửa sổ của 13 lần thử, khoảng hai
-//!   giờ, cộng [`WINDOW_MARGIN`]) kể từ `retry_from` (tạo, gửi lại, mở lại) thì lần gửi thành `failed`, không gửi.
+//! - Hoãn không kéo dài lần gửi mãi: sắp hoãn mà lần gửi đã quá [`window_over`] (cửa sổ của
+//!   [`MAX_ATTEMPTS`](crate::delivery::MAX_ATTEMPTS) lần thử theo [`retry_window`], danh nghĩa khoảng 39 giờ, cộng
+//!   [`WINDOW_MARGIN`]) kể từ `retry_from` (tạo, gửi lại, mở lại) thì lần gửi thành `failed`, không gửi.
 //!
 //! Công bằng giữa các khách do job queue lo (worker chia chỗ trống đều cho các khách có job tới hạn); ở đây chỉ cần
 //! chặn một endpoint giữ chỗ lâu.
@@ -79,7 +80,7 @@ pub(crate) fn backoff(failures: i32) -> Option<Duration> {
 }
 
 /// Khoảng thời gian một lần gửi được thử trước khi thành `failed`: tổng các lần chờ của job queue giữa
-/// [`MAX_ATTEMPTS`](crate::delivery::MAX_ATTEMPTS) lần thử (2, 4, 8… giây, tối đa một giờ) — khoảng hai giờ.
+/// [`MAX_ATTEMPTS`](crate::delivery::MAX_ATTEMPTS) lần thử (2, 4, 8… giây, tối đa một giờ) — khoảng một ngày rưỡi.
 pub(crate) const fn retry_window() -> Duration {
     let mut seconds = 0i64;
     let mut attempt = 1;
@@ -278,9 +279,9 @@ mod tests {
     }
 
     #[test]
-    fn cua_so_thu_khoang_hai_gio() {
+    fn cua_so_thu_khoang_mot_ngay_ruoi() {
         let window = retry_window().as_secs();
-        assert!((7200..3 * 3600).contains(&window), "{window} seconds");
+        assert!((36 * 3600..48 * 3600).contains(&window), "{window} seconds");
         assert!(!window_over(retry_window()));
         assert!(window_over(retry_window() + WINDOW_MARGIN + Duration::from_secs(1)));
     }

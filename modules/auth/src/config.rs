@@ -86,8 +86,8 @@ pub(crate) const ANTISPAM: Setting = Setting::new(
 
 pub(crate) const ANTISPAM_PER_ADDRESS: Setting = Setting::new(
     "AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR",
-    "With AUTOXIDE_AUTH_ANTISPAM: how many times one network (an IPv4 /24 or IPv6 /64 block) may send \
-     each public account form per hour (0 to 10000; `0`: no limit). Beyond it the form answers 429 \
+    "How many times one network (an IPv4 /24 or IPv6 /64 block) may send each public account form \
+     per hour, with or without AUTOXIDE_AUTH_ANTISPAM (0 to 10000; `0`: no limit). Beyond it the form answers 429 \
      `auth.form_rate_limited` with `Retry-After`. Raise it when many people sign up from one office \
      network at once.",
 )
@@ -95,14 +95,22 @@ pub(crate) const ANTISPAM_PER_ADDRESS: Setting = Setting::new(
 
 pub(crate) const ANTISPAM_PER_EMAIL: Setting = Setting::new(
     "AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR",
-    "With AUTOXIDE_AUTH_ANTISPAM: how many times one email may be sent in each public account form \
-     (creating an account, asking for a password reset or a sign-in link) per hour (0 to 1000; `0`: \
-     no limit, the default). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. \
-     Anyone can send someone else's email, so a limit here also lets strangers keep that person from \
-     getting a reset or sign-in mail; the mails themselves already go out at most once per account \
-     every few minutes.",
+    "How many times one email may be sent in each public account form (creating an account, asking \
+     for a password reset or a sign-in link) per hour, with or without AUTOXIDE_AUTH_ANTISPAM (0 to \
+     1000; `0`: no limit). Beyond it the form answers 429 `auth.form_rate_limited` with `Retry-After`. \
+     Anyone can send someone else's email, so a lower limit lets strangers keep that person from \
+     getting a reset or sign-in mail for longer; the mails themselves go out at most once per account \
+     per minute.",
 )
-.with_default("0");
+.with_default("10");
+
+pub(crate) const UNVERIFIED_SIGNUP_DAYS: Setting = Setting::new(
+    "AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS",
+    "Days after which an account created with `POST /api/v1/auth/registrations` is deleted when its email \
+     was never confirmed and nobody ever signed in to it (1 to 365; `0`: keep such accounts). The \
+     address can then be registered again.",
+)
+.with_default("7");
 
 pub(crate) const LOGIN_LINK: Setting = Setting::new(
     "AUTOXIDE_AUTH_LOGIN_LINK",
@@ -331,6 +339,8 @@ pub(crate) struct AuthConfig {
     /// Số lần gửi mỗi form công khai mỗi giờ theo khối địa chỉ / theo email (0: không giới hạn).
     pub antispam_per_address: u32,
     pub antispam_per_email: u32,
+    /// Sau chừng này ngày, tài khoản tự đăng ký chưa xác minh, chưa từng đăng nhập bị xoá (`None`: giữ).
+    pub unverified_signup_days: Option<u64>,
     /// Đăng nhập bằng link qua email: bật không, trang của giao diện, hạn (phút).
     pub login_link: bool,
     pub login_link_url: Option<String>,
@@ -419,6 +429,8 @@ impl AuthConfig {
             reader.get_with(&ANTISPAM_PER_ADDRESS, |raw| parse_in_range(raw, 0u32, 10_000));
         let antispam_per_email =
             reader.get_with(&ANTISPAM_PER_EMAIL, |raw| parse_in_range(raw, 0u32, 1_000));
+        let unverified_signup_days =
+            reader.get_with(&UNVERIFIED_SIGNUP_DAYS, |raw| parse_in_range(raw, 0u64, 365));
         let login_link = reader.get_with(&LOGIN_LINK, parse_bool);
         let login_link_url = reader.optional_with(&LOGIN_LINK_URL, token_url);
         let oidc = reader.get_with(&OIDC, parse_bool);
@@ -515,6 +527,7 @@ impl AuthConfig {
             antispam: antispam?,
             antispam_per_address: antispam_per_address?,
             antispam_per_email: antispam_per_email?,
+            unverified_signup_days: Some(unverified_signup_days?).filter(|days| *days > 0),
             login_link: login_link?,
             login_link_url: login_link_url?,
             login_link_minutes: login_link_minutes?,

@@ -32,14 +32,15 @@ class Operations:
         code: str,
         *,
         country: str | None = None,
+        as_of: str | None = None,
     ) -> AdministrativeUnitDetail:
         """`GET /api/v1/address/units/{code}`: Get an administrative unit by code.
 
-        No sign-in needed.
+        No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).
         """
         return cast(
             'AdministrativeUnitDetail',
-            self._call('get', '/api/v1/address/units/{code}', path_params={'code': code}, query={'country': country}),
+            self._call('get', '/api/v1/address/units/{code}', path_params={'code': code}, query={'country': country, 'as_of': as_of}),
         )
 
     def address_list_communes(
@@ -90,6 +91,7 @@ class Operations:
         q: str | None = None,
         province: str | None = None,
         level: int | None = None,
+        as_of: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -97,26 +99,29 @@ class Operations:
     ) -> Page_AdministrativeUnit:
         """`GET /api/v1/address/units`: Search administrative units by name.
 
-        No sign-in needed. Units in force today, in code order.
+        No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
+        `order=desc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_AdministrativeUnit',
-            self._call('get', '/api/v1/address/units', query={'country': country, 'q': q, 'province': province, 'level': level, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/address/units', query={'country': country, 'q': q, 'province': province, 'level': level, 'as_of': as_of, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def address_validate_address(
         self,
         *,
         body: AddressInput,
+        as_of: str | None = None,
         idempotency_key: str | None = None,
     ) -> Address:
         """`POST /api/v1/address/validate`: Check an address and fill in the names.
 
-        No sign-in needed. The commune must be in force and belong to the province.
+        No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to
+        the province.
         """
         return cast(
             'Address',
-            self._call('post', '/api/v1/address/validate', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            self._call('post', '/api/v1/address/validate', query={'as_of': as_of}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def antispam_get_antispam_token(
@@ -168,7 +173,8 @@ class Operations:
         Requires `audit.read`; the same entries, filters and masking as `GET /api/v1/audit`, oldest
         first, as one file. At most 20000 entries and 32 MB of before / after / details: a larger
         result answers 422 `audit.export_too_large` — narrow it with `from` / `to`. Use it to hand a period of the log
-        to an auditor or keep it outside the system.
+        to an auditor or keep it outside the system. Each export is itself recorded (event `audit.log_exported`: who, the
+        filters, the format and the number of entries).
         """
         return cast(
             'str',
@@ -468,10 +474,17 @@ class Operations:
     ) -> UserResponse:
         """`POST /api/v1/auth/email-verification/confirm`: Confirm an email address with the token from a verification mail.
 
-        Needs no sign-in: the token proves the mail was received. When the token was sent
-        for a new address (`POST /api/v1/auth/me/email`), the account's email becomes that
-        address; sign in with it from now on. Every other verification token of the
-        account stops working. Needs no tenant header: the token names its tenant.
+        Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail
+        was received, the sign-in proves it reached the person who set up the account.
+
+        - A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
+          becomes that address (sign in with it from now on).
+        - The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
+          the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
+          linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
+          the address (in the language of `Accept-Language`).
+
+        Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
         """
         return cast(
             'UserResponse',
@@ -665,7 +678,7 @@ class Operations:
     ) -> CreatedScimTokenResponse:
         """`POST /api/v1/auth/scim/tokens`: Create a SCIM token for the tenant's identity provider.
 
-        Requires `auth.scim.manage`, the plan feature `auth.scim` and a signed-in session (not an API key). The identity provider (Entra ID,
+        Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
         Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
         and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
         new token, switching the provider to it, then revoking the old one; a tenant has at most 5.
@@ -864,7 +877,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}`: Delete a user account and everything it owns.
 
-        Requires `auth.users.manage`, and every permission the user has. Data kept by other
+        Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other
         modules is deleted shortly after. This cannot be undone; to only stop someone from
         signing in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.
 
@@ -1373,9 +1386,9 @@ class Operations:
     ) -> Page_ChildTenantResponse:
         """`GET /api/v1/auth/delegations/tenants`: List the tenants below this one, to choose where a delegation goes.
 
-        Requires `auth.delegations.manage`. Children first, then their children, each level sorted
-        by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
-        `cursor`. Only names and states — nothing of their data.
+        Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
+        children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
+        list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
         """
         return cast(
             'Page_ChildTenantResponse',
@@ -1447,7 +1460,7 @@ class Operations:
     ) -> Page_GuardrailResponse:
         """`GET /api/v1/auth/guardrails`: List the guardrails this tenant set for tenants below it.
 
-        Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
+        Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
         """
         return cast(
             'Page_GuardrailResponse',
@@ -1577,7 +1590,8 @@ class Operations:
     ) -> Page_OAuthGrant:
         """`GET /api/v1/auth/oauth-grants`: List every approval people gave to MCP / OAuth clients.
 
-        Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.
+        Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired
+        approvals.
         """
         return cast(
             'Page_OAuthGrant',
@@ -1704,7 +1718,7 @@ class Operations:
     ) -> Page_ScimGroupMappingResponse:
         """`GET /api/v1/auth/scim/group-mappings`: List the mapping rules from SCIM groups to roles.
 
-        Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
+        Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_ScimGroupMappingResponse',
@@ -1721,7 +1735,7 @@ class Operations:
     ) -> Page_ScimGroupSummaryResponse:
         """`GET /api/v1/auth/scim/groups`: List the groups the identity provider pushed.
 
-        Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
+        Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
         `order=desc`.
         """
         return cast(
@@ -1739,7 +1753,7 @@ class Operations:
     ) -> Page_ScimTokenResponse:
         """`GET /api/v1/auth/scim/tokens`: List the SCIM tokens of the tenant.
 
-        Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
+        Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
         secrets are never listed. `creator_status` tells whether a token's creator was disabled,
         deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
         refused.
@@ -1874,8 +1888,8 @@ class Operations:
     ) -> Page_PasskeyResponse:
         """`GET /api/v1/auth/users/{id}/passkeys`: List the passkeys of a user.
 
-        Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same
-        fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
+        Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you
+        lack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
         `order=asc`.
         """
         return cast(
@@ -1950,8 +1964,8 @@ class Operations:
     ) -> None:
         """`POST /api/v1/auth/logout`: Sign out: end the session of a refresh token.
 
-        Every refresh token of the session stops working; access tokens already issued
-        keep working until they expire. Safe to repeat. Needs no tenant header: the
+        Every refresh token of the session stops working, and so do the access tokens already
+        issued for it: the next request with one gets 401 `auth.session_ended`. Safe to repeat. Needs no tenant header: the
         refresh token names its tenant.
         """
         return cast(
@@ -2494,8 +2508,8 @@ class Operations:
     ) -> DelegationResponse:
         """`DELETE /api/v1/auth/delegations/{id}`: Revoke a delegation.
 
-        Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-        in lose access at their next request. Revoking again changes nothing.
+        Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+        it. The people it let in lose access at their next request. Revoking again changes nothing.
         """
         return cast(
             'DelegationResponse',
@@ -3059,7 +3073,8 @@ class Operations:
     ) -> EndUserResponse:
         """`PATCH /api/v1/auth/end-users/{id}`: Rename, disable or enable an end-user account.
 
-        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
+        Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a
+        recent sign-in (step-up).
         """
         return cast(
             'EndUserResponse',
@@ -3132,9 +3147,9 @@ class Operations:
     ) -> UserResponse:
         """`PATCH /api/v1/auth/users/{id}`: Rename, disable or enable a user account.
 
-        Requires `auth.users.manage`. Disabling signs the user out everywhere: their
+        Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their
         access tokens stop working at once. The last active user with the `admin` role
-        cannot be disabled.
+        cannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).
         """
         return cast(
             'UserResponse',
@@ -3609,7 +3624,7 @@ class Operations:
     ) -> Health:
         """`GET /health/ready`: Readiness probe: can the service handle requests?
 
-        Checks that the database answers. Stop sending traffic when this fails. While the process
+        Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process
         is shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still
         handled, so load balancers move traffic away before the server stops accepting connections.
         """
@@ -3834,7 +3849,9 @@ class Operations:
         """`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`: Create a download link for a data export.
 
         Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24
-        hours (to open in a browser); a new link replaces the previous one.
+        hours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is
+        active, so none is created for a suspended tenant, even for platform staff: download with
+        `GET /tenants/{id}/exports/{export_id}/content` instead.
         """
         return cast(
             'TenantExportLink',
@@ -4378,6 +4395,51 @@ class Operations:
         return cast(
             'Page_ConnectionWebhook',
             self._call('get', '/api/v1/kernel/connections/webhooks', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_dead_event_deliveries(
+        self,
+        *,
+        module: str | None = None,
+        subscriber: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_DeadDeliveryView:
+        """`GET /api/v1/kernel/dead-letter/events`: List the event deliveries that failed for good.
+
+        Requires `kernel.jobs.read`. Each item is one event of your tenant that one subscribing module
+        never got (its handler kept failing), with the error of the last attempt; the other
+        subscribers got it. Fix the cause, then queue it again with
+        `POST /kernel/dead-letter/events/{id}/retry`. Newest first unless `order=asc`; paged with
+        `limit` / `cursor`.
+        """
+        return cast(
+            'Page_DeadDeliveryView',
+            self._call('get', '/api/v1/kernel/dead-letter/events', query={'module': module, 'subscriber': subscriber, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_dead_jobs(
+        self,
+        *,
+        module: str | None = None,
+        kind: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_DeadJobView:
+        """`GET /api/v1/kernel/dead-letter/jobs`: List the jobs of a module that failed for good.
+
+        Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs
+        that ran out of attempts, with the error of their last run. Fix the cause, then queue them again
+        with `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged
+        with `limit` / `cursor`.
+        """
+        return cast(
+            'Page_DeadJobView',
+            self._call('get', '/api/v1/kernel/dead-letter/jobs', query={'module': module, 'kind': kind, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_feature_flags(
@@ -4986,6 +5048,41 @@ class Operations:
         return cast(
             'TenantExport',
             self._call('post', '/api/v1/kernel/tenants/{id}/exports', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def kernel_retry_dead_event_delivery(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> DeadDeliveryView:
+        """`POST /api/v1/kernel/dead-letter/events/{id}/retry`: Queue a failed event delivery again.
+
+        Requires `kernel.jobs.manage`. Delivers the event to that one subscribing module again, from
+        its first attempt; the other subscribers are not called. Fix what made it fail first. The
+        retry is recorded in the audit log (event `kernel.event_delivery_retried`).
+        """
+        return cast(
+            'DeadDeliveryView',
+            self._call('post', '/api/v1/kernel/dead-letter/events/{id}/retry', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def kernel_retry_dead_job(
+        self,
+        module: str,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> RequeuedJob:
+        """`POST /api/v1/kernel/dead-letter/jobs/{module}/{id}/retry`: Queue a failed job again.
+
+        Requires `kernel.jobs.manage`. Puts a job that failed for good back in its module's queue, as
+        new (attempts start again); a tracked job (`GET /kernel/jobs/{id}`) goes back to `queued`. Fix
+        what made it fail first. The retry is recorded in the audit log (event `kernel.job_retried`).
+        """
+        return cast(
+            'RequeuedJob',
+            self._call('post', '/api/v1/kernel/dead-letter/jobs/{module}/{id}/retry', path_params={'module': module, 'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_retry_job(
@@ -5836,7 +5933,8 @@ class Operations:
     ) -> Page_NotificationMessage:
         """`GET /api/v1/notifications/messages`: List the send log.
 
-        Requires `notifications.messages.read` (it shows addresses).
+        Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined
+        filters have no index of their own and read more rows.
         """
         return cast(
             'Page_NotificationMessage',
@@ -5970,7 +6068,8 @@ class Operations:
     ) -> NotificationMessage:
         """`POST /api/v1/notifications/messages/{id}/retry`: Send a failed message again.
 
-        Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes
+        Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
+        with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
         back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
         returned unchanged, so calling again is harmless.
         """
@@ -6005,7 +6104,8 @@ class Operations:
     ) -> NotificationOutcome:
         """`POST /api/v1/notifications/messages`: Send a notification.
 
-        Requires `notifications.send`. Channels without
+        Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
+        `user_id` or `tenant_admins` does not). Channels without
         preference, address or provider are skipped and listed in `skipped`. Delivery runs in
         the background; follow it with `GET /messages/{id}`.
         """
@@ -6022,7 +6122,8 @@ class Operations:
     ) -> NotificationOutcome | dict[str, Any]:
         """`POST /api/v1/notifications/messages/email`: Send a notification by email with copies and attachments.
 
-        Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+        Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`
+        (a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
         `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
         files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
         built from the template when the request is accepted: later template changes do not change this email,
@@ -6076,13 +6177,14 @@ class Operations:
         *,
         body: NotificationPreferencesRequest,
         idempotency_key: str | None = None,
-    ) -> list[NotificationKindPreference]:
+    ) -> NotificationPreferencesSaved:
         """`PUT /api/v1/notifications/me/preferences`: Choose which notifications you get.
 
-        Any signed-in user. Security notifications cannot be turned off.
+        Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one
+        transaction); read your choices after the change with `GET /me/preferences`.
         """
         return cast(
-            'list[NotificationKindPreference]',
+            'NotificationPreferencesSaved',
             self._call('put', '/api/v1/notifications/me/preferences', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -6724,7 +6826,8 @@ class Operations:
 
         The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
         Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-        An AI agent's call waits for a person's approval (202).
+        The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+        `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
         """
         return cast(
             'SubjectDataResponse | dict[str, Any]',
@@ -6840,6 +6943,25 @@ class Operations:
         return cast(
             'PurposeResponse',
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
+        )
+
+    def privacy_lift_privacy_request(
+        self,
+        id: str,
+        *,
+        body: LiftRequest,
+        idempotency_key: str | None = None,
+    ) -> RequestResponse | dict[str, Any]:
+        """`POST /api/v1/privacy/requests/{id}/lift`: Lift a completed restriction or objection.
+
+        For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+        The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+        again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+        waits for a person's approval (202).
+        """
+        return cast(
+            'RequestResponse | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/requests/{id}/lift', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_list_breaches(
@@ -7303,7 +7425,7 @@ class Operations:
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-        Other answers are retried with growing delays for about two hours. The response
+        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
         carries the signing secret, shown only once.
         """
         return cast(
@@ -7316,13 +7438,13 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """`DELETE /api/v1/webhooks/{id}`: Delete a webhook endpoint and its delivery history.
 
-        Requires `webhooks.manage`. Pending retries are dropped.
+        Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
         """
         return cast(
-            'None',
+            'dict[str, Any] | None',
             self._call('delete', '/api/v1/webhooks/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -7376,15 +7498,18 @@ class Operations:
         count: bool | None = None,
         status: str | None = None,
         endpoint_id: str | None = None,
+        event_name: str | None = None,
+        from_: str | None = None,
+        to: str | None = None,
     ) -> Page_DeliveryResponse:
         """`GET /api/v1/webhooks/deliveries`: List the deliveries of every endpoint, e.g. the failed ones.
 
-        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-        30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+        `status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
         """
         return cast(
             'Page_DeliveryResponse',
-            self._call('get', '/api/v1/webhooks/deliveries', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'endpoint_id': endpoint_id}),
+            self._call('get', '/api/v1/webhooks/deliveries', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'endpoint_id': endpoint_id, 'event_name': event_name, 'from': from_, 'to': to}),
         )
 
     def webhooks_list_webhook_deliveries(
@@ -7471,8 +7596,9 @@ class Operations:
         """`POST /api/v1/webhooks/{id}/recover`: Send the failed deliveries of an endpoint again, e.g. after it was down.
 
         Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
-        `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
-        Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
+        `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`;
+        deliveries whose body was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) stay as they are. Turn the endpoint on
+        first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
         for the endpoints sending to one address (`scheme://host:port`).
         """
         return cast(
@@ -7490,12 +7616,35 @@ class Operations:
 
         Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
         again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-        retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
-        address (`scheme://host:port`).
+        retrying as usual. Not for a `skipped` delivery (use `POST /api/v1/webhooks/{id}/replay-skipped`), nor once its body
+        was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`). Recorded in the audit log. At most 60 calls per minute for the
+        endpoints sending to one address (`scheme://host:port`).
         """
         return cast(
             'DeliveryResponse',
             self._call('post', '/api/v1/webhooks/deliveries/{id}/redeliver', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def webhooks_replay_skipped_webhook_deliveries(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """`POST /api/v1/webhooks/{id}/replay-skipped`: Send again the deliveries an endpoint skipped while it was turned off.
+
+        Requires `webhooks.manage` at the endpoint's unit and a recent sign-in (step-up); when an AI agent calls it, a
+        person must approve first. Events that happened while the endpoint was turned off (by a person or by the server)
+        are kept as `skipped` deliveries, not sent. Turn the endpoint on, then call this: it queues the skipped deliveries
+        whose body is still kept (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days, 7 by default), oldest first, at most 100 per
+        call (`more`: call again), with their original body and `webhook-id`. Each delivery is queued once: calling again,
+        even at the same time, never sends one twice. Recorded in the audit log (`webhooks.deliveries_recovered`,
+        `status: skipped`). Shares the limit of `recover`: at most 60 calls per hour for the endpoints sending to one address
+        (`scheme://host:port`).
+        """
+        return cast(
+            'dict[str, Any]',
+            self._call('post', '/api/v1/webhooks/{id}/replay-skipped', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def webhooks_rotate_webhook_secret(

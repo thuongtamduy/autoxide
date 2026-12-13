@@ -1,22 +1,27 @@
 //! Gửi event tới các endpoint.
 //!
-//! 1. [`Fanout`] nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó — endpoint của một nhánh
-//!    thì thêm điều kiện của `scope` (event trong nhánh, chủ còn quyền; không thì endpoint tạm dừng):
-//!    ghi một dòng `webhooks_delivery` và đưa một job vào hàng đợi, cùng transaction.
+//! 1. [`Fanout`](fanout::Fanout) nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó — endpoint của
+//!    một nhánh thì thêm điều kiện của `scope` (event trong nhánh, chủ còn quyền; không thì endpoint tạm dừng):
+//!    ghi một dòng `webhooks_delivery` và đưa một job vào hàng đợi, cùng transaction. Endpoint đang tắt (người tắt
+//!    hay máy chủ tạm dừng, chưa quá hạn giữ thân kể từ lúc tắt) mà lẽ ra nhận event: ghi lần gửi `skipped`, không
+//!    xếp job — bật lại rồi gửi lại được (`replay_skipped`) trong hạn giữ thân. Mỗi lần gửi ghi kèm nút của event và
+//!    phiên bản endpoint đã quyết định nó.
 //!    Event được giao lại thì index unique (endpoint, event) chặn bản trùng.
 //! 2. [`Sender`] chạy job: POST thân đã dựng tới endpoint, ký theo Standard Webhooks.
 //!    Bên nhận trả 2xx là xong; khác đi (hay quá giờ) thì job lỗi và job queue thử lại
 //!    với backoff, tối đa [`MAX_ATTEMPTS`] lần — rồi lần gửi thành `failed`. Trước khi gửi, lần gửi giữ một chỗ của
 //!    endpoint và xét endpoint có đang chờ sau chuỗi lỗi không (`load`): một endpoint chậm / hỏng không giữ hết worker.
+//!    Endpoint đã đổi từ lúc ghi lần gửi (người khác nhận làm chủ, đổi event, bật lại): xét lại với chủ và danh sách
+//!    event HIỆN TẠI trước khi gửi; không còn được nhận thì lần gửi thành `failed`, không gửi.
 //! 3. `Cleanup` (`cleanup`) chạy mỗi ngày, xoá lần gửi cũ hơn [`KEEP_DELIVERIES_DAYS`] ngày và lịch sử lần thử quá
 //!    hạn giữ.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Delivered, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 use autoxide_kernel::unstable::job::Deferred;
@@ -27,14 +32,15 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{AttemptRow, DeliveryRow, EndpointRow};
-use crate::scope::{self, Owners, Verdict};
+use crate::scope::{Owners, Verdict};
 use crate::service::{Endpoint, now};
 use crate::signature;
 
-/// Số lần thử gửi tối đa. Job queue chờ 2, 4, 8… giây trước lần thử kế (tối đa một giờ): 13 lần là chờ
-/// 2 + 4 + … + 2048 + 3600 giây, khoảng 2 giờ 8 phút — "khoảng hai giờ" như tài liệu API và mô hình mối đe doạ
-/// nói. 12 lần chỉ còn khoảng 68 phút.
-pub(crate) const MAX_ATTEMPTS: i32 = 13;
+/// Số lần thử gửi tối đa. Job queue chờ 2, 4, 8… giây (tối đa một giờ) trước lần thử kế, nhân hệ số ngẫu nhiên
+/// 0,5–1: 50 lần là 49 lần chờ — 11 lần luỹ thừa rồi 38 lần một giờ, tổng danh nghĩa khoảng 39 giờ, thực tế trung bình
+/// khoảng 29 giờ (từ 19 giờ rưỡi tới 39 giờ) — cỡ một ngày rưỡi như chuẩn ngành (Svix ~1,5 ngày, Stripe 3 ngày).
+/// Tài liệu API và mô hình mối đe doạ nói "khoảng một ngày rưỡi".
+pub(crate) const MAX_ATTEMPTS: i32 = 50;
 
 /// Lần gửi được giữ để xem lại trong ngần này ngày.
 pub(crate) const KEEP_DELIVERIES_DAYS: i64 = 30;
@@ -58,145 +64,11 @@ impl Job for Send {
     const KIND: &'static str = SEND_KIND;
 }
 
-/// Nhận mọi event, tạo lần gửi cho các endpoint muốn nó — **chỉ endpoint cùng khách với event**:
-/// event của khách này không bao giờ tới địa chỉ của khách khác.
-pub(crate) struct Fanout {
-    /// Kiểm lại chủ của endpoint nhánh.
-    pub owners: Owners,
-    /// Event `webhooks.endpoint_paused`.
-    pub outbox: Outbox,
-}
+mod fanout;
 
-#[autoxide_kernel::async_trait]
-impl EventHandler for Fanout {
-    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        // Một câu đọc mỗi event: bảng endpoint nhỏ. `read_latest`: thấy mọi commit (không qua bản sao đọc) để
-        // endpoint vừa tạo nhận ngay event kế tiếp, mà không lấy quyền ghi (SQLite: không giữ khoá ghi).
-        let tenant = &event.tenant;
-        let rows = tenant
-            .db()
-            .read_latest()
-            .find::<EndpointRow>()
-            .filter(EndpointRow::DISABLED_AT.is_null())
-            .all()
-            .await?;
-        let mut targets = Vec::new();
-        // Lỗi khi xét một endpoint (dòng hỏng, bộ xác thực / database lỗi tạm, endpoint vừa đổi lúc tạm dừng) không
-        // chặn các endpoint khác: tạo lần gửi cho các endpoint đã xét xong, rồi báo lỗi để kernel giao lại event cho
-        // bộ nhận này — lần sau xét lại endpoint lỗi; endpoint đã có lần gửi không bị tạo trùng (unique theo
-        // event + endpoint). Không bao giờ gửi khi chưa chắc.
-        let mut failed: Option<Error> = None;
-        for row in rows {
-            let id = row.id;
-            match self.decide(tenant, row, event).await {
-                Ok(Some(endpoint)) => targets.push(endpoint),
-                Ok(None) => {}
-                Err(error) => {
-                    tracing::warn!(endpoint = %id, error = %error, "checking a webhook endpoint failed; the event is delivered again");
-                    failed.get_or_insert(error);
-                }
-            }
-        }
-        if !targets.is_empty() {
-            let body = body(event)?;
-            for target in targets {
-                self.create(&target, event, &body).await?;
-            }
-        }
-        if let Some(error) = failed {
-            return Err(error);
-        }
-        Ok(())
-    }
-}
-
-impl Fanout {
-    /// Endpoint của dòng `row` có nhận `event` không (`Some`: gửi); tạm dừng endpoint khi người / credential đứng sau
-    /// nó không còn được.
-    async fn decide(
-        &self,
-        tenant: &TenantContext,
-        row: EndpointRow,
-        event: &Delivered,
-    ) -> Result<Option<Endpoint>, Error> {
-        let endpoint = Endpoint::from_row(row)?;
-        if !endpoint.wants(&event.name) {
-            return Ok(None);
-        }
-        let verdict = if scope::is_branch(tenant, endpoint.org_id) {
-            self.owners.verdict(tenant, &endpoint, event).await?
-        } else {
-            self.owners.tenant_verdict(tenant, &endpoint, event).await?
-        };
-        match verdict {
-            Verdict::Deliver => Ok(Some(endpoint)),
-            Verdict::Skip => Ok(None),
-            Verdict::Pause(reason) => {
-                self.pause(tenant, &endpoint, reason).await?;
-                Ok(None)
-            }
-        }
-    }
-
-    /// Máy chủ tắt endpoint vì người / credential đứng sau nó không còn được (`reason`). Người vừa sửa / bật lại
-    /// (thành chủ mới) thì báo lỗi để event được giao lại và xét lại với chủ mới.
-    async fn pause(
-        &self,
-        tenant: &TenantContext,
-        endpoint: &Endpoint,
-        reason: &'static str,
-    ) -> Result<(), Error> {
-        if crate::health::pause(&self.outbox, tenant, endpoint, reason).await? {
-            return Ok(());
-        }
-        Err(Error::internal(
-            "a webhook endpoint changed while it was being paused; the event is delivered again",
-        ))
-    }
-
-    async fn create(&self, target: &Endpoint, event: &Delivered, body: &str) -> Result<(), Error> {
-        let tenant = &event.tenant;
-        let transaction = tenant.db().begin_write().await?;
-        match queue(&transaction, tenant, target.id, event.id, &event.name, body).await {
-            Ok(_) => transaction.commit().await,
-            // Đã tạo ở lần giao trước của cùng event.
-            Err(error) if is_unique_violation(&error) => transaction.rollback().await,
-            Err(error) => Err(error),
-        }
-    }
-}
-
-/// Ghi một lần gửi `pending` của event `event_id` tới endpoint `endpoint_id` và xếp job gửi nó, trên transaction của
-/// người gọi. Lần gửi đã có (cùng endpoint, cùng event) thì lỗi unique (`is_unique_violation`).
-pub(crate) async fn queue(
-    transaction: &TenantTx,
-    tenant: &TenantContext,
-    endpoint_id: Uuid,
-    event_id: Uuid,
-    event_name: &str,
-    body: &str,
-) -> Result<DeliveryRow, Error> {
-    let row = DeliveryRow {
-        id: Uuid::now_v7(),
-        tenant_id: TenantKey::new(tenant.id()),
-        endpoint_id,
-        event_id,
-        event_name: event_name.to_owned(),
-        body: body.to_owned(),
-        status: STATUS_PENDING.to_owned(),
-        attempts: 0,
-        response_status: None,
-        last_error: None,
-        response_body: None,
-        created_at: now(),
-        last_attempt_at: None,
-        delivered_at: None,
-        retry_from: None,
-    };
-    transaction.insert(row.clone()).exec().await?;
-    enqueue(transaction, tenant, row.id).await?;
-    Ok(row)
-}
+#[cfg(test)]
+pub(crate) use fanout::Fanout;
+pub(crate) use fanout::{Decided, fanout, queue};
 
 /// Xếp job gửi lần gửi `delivery_id`, trên transaction của người gọi.
 pub(crate) async fn enqueue(
@@ -239,6 +111,8 @@ pub(crate) const SANDBOX_HEADER: &str = "Autoxide-Sandbox";
 
 /// Sandbox: URL không có trong `kernel.sandbox.webhook_urls` — giữ ở hộp thư giả, không gửi.
 pub(crate) const STATUS_SANDBOXED: &str = "sandboxed";
+/// Event xảy ra lúc endpoint đang tắt: không gửi, gửi lại được bằng `replay_skipped`.
+pub(crate) const STATUS_SKIPPED: &str = "skipped";
 
 /// Chạy job gửi (job theo khách: database và secret của khách mang job).
 pub(crate) struct Sender {
@@ -254,6 +128,8 @@ pub(crate) struct Sender {
     pub keep_answers: bool,
     /// Giới hạn đồng thời mỗi endpoint (`load`).
     pub limits: crate::load::Limits,
+    /// Xét lại chủ của endpoint đã đổi từ lúc ghi lần gửi (chung với `Fanout`).
+    pub owners: Arc<Owners>,
 }
 
 impl Sender {
@@ -337,6 +213,15 @@ impl JobHandler for Sender {
             return Ok(());
         }
 
+        // Endpoint đã đổi từ lúc lần gửi được quyết định (gửi lại, gửi lại cả loạt, lần thử sau một lần sửa): chủ và
+        // danh sách event HIỆN TẠI phải còn nhận event này — không thì người vừa nhận endpoint (địa chỉ của họ) không
+        // nhận được event mà chính họ không được thấy.
+        if !self.still_wanted(tenant, &row, &target).await? {
+            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(NOT_WANTED)).await?;
+            metrics::counter!("webhooks_not_wanted_total").increment(1);
+            return Ok(());
+        }
+
         // Địa chỉ là IP thì không qua bộ phân giải: kiểm ở đây (cấu hình có thể đã đổi từ
         // lúc tạo webhook). Không lành lại khi thử lại nên thôi luôn.
         let public =
@@ -397,6 +282,7 @@ impl JobHandler for Sender {
                 .set(DeliveryRow::STATUS, STATUS_FAILED.to_owned())
                 .set(DeliveryRow::LAST_ERROR, Some(GAVE_UP.to_owned()))
                 .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now()))
+                .set(DeliveryRow::BODY_KEPT_SINCE, Some(now()))
                 .filter(DeliveryRow::ID.eq(input.delivery_id))
                 .filter(DeliveryRow::STATUS.eq(STATUS_PENDING.to_owned()))
                 .exec()
@@ -421,12 +307,50 @@ impl JobHandler for Sender {
 /// Lý do ghi vào lịch sử gửi khi job bỏ cuộc vì lỗi nội bộ (chi tiết ở log của máy chủ).
 const GAVE_UP: &str = "the delivery stopped after an internal error; redeliver it";
 
+/// Lý do ghi khi endpoint đã đổi và chủ / danh sách event hiện tại không còn nhận event của lần gửi.
+pub(crate) const NOT_WANTED: &str = "not sent: the endpoint changed since this delivery was recorded, and its current events or owner no longer cover this event";
+
 /// Lý do ghi khi lần gửi hết cửa sổ thử trong lúc chờ endpoint (đang chờ sau chuỗi lỗi, hay hết chỗ gửi; `load`):
 /// không gửi lần này.
 const WINDOW_OVER: &str =
     "not sent: the retry window ended while the delivery waited for the endpoint; redeliver it";
 
 impl Sender {
+    /// Endpoint `target` còn nhận lần gửi `row` không. Lần gửi tự động (chưa ai gửi lại / mở lại: `retry_from` NULL)
+    /// mà endpoint không đổi từ lúc lần gửi được quyết định (cùng `updated_at`) thì quyết định lúc đó còn đúng —
+    /// không tra gì thêm (đường nóng). Còn lại — endpoint đã đổi, hay lần gửi được mở lại bằng tay (gửi lại, gửi lại
+    /// cả loạt, gửi lại lần bỏ qua, đưa job về từ dead-letter: chủ có thể đã mất quyền từ lúc ghi) — xét lại: event
+    /// phải còn trong danh sách của endpoint và chủ hiện tại phải được nhận nó (`Owners::decide`, đọc bản mới nhất).
+    /// Lần gửi thử (`webhooks.test`, không mang dữ liệu) luôn được.
+    ///
+    /// Giới hạn trong lúc nâng cấp dần (dòng ghi trước khi có cột `endpoint_version` / `event_org_id`, hay do máy chủ
+    /// bản cũ ghi): coi là không đổi khi endpoint không sửa sau `created_at` — đồng hồ hai máy chủ lệch nhau thì phép
+    /// so này có thể sai trong cỡ độ lệch đó; endpoint nhánh không biết nút của event thì không gửi (verdict `Skip`).
+    async fn still_wanted(
+        &self,
+        tenant: &TenantContext,
+        row: &DeliveryRow,
+        target: &EndpointRow,
+    ) -> Result<bool, Error> {
+        let unchanged = match row.endpoint_version {
+            Some(version) => version == target.updated_at,
+            None => target.updated_at <= row.created_at,
+        };
+        let by_hand = row.retry_from.is_some();
+        if (unchanged && !by_hand) || row.event_name == crate::service::TEST_EVENT {
+            return Ok(true);
+        }
+        let endpoint = Endpoint::from_row(target.clone())?;
+        if !endpoint.wants(&row.event_name) {
+            return Ok(false);
+        }
+        let org = row.event_org_id.map(autoxide_kernel::tenancy::OrgId::from_uuid);
+        let db = tenant.db();
+        let latest = db.read_latest();
+        let verdict = self.owners.decide(&latest, tenant, &endpoint, &row.event_name, org).await?;
+        Ok(verdict == Verdict::Deliver)
+    }
+
     /// Lần gửi `row` quá cửa sổ thử trong lúc chờ endpoint `target`: hỏng hẳn, không gửi.
     async fn window_over(
         &self,
@@ -552,8 +476,11 @@ impl Sender {
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
             .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.eq(row.id))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
+            // Thân đã bị xoá (quá hạn giữ): không còn gì để gửi.
+            .filter(DeliveryRow::BODY.ne(String::new()))
             .exec()
             .await?;
         transaction.commit().await?;
@@ -602,6 +529,10 @@ impl Sender {
             .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now));
         if status == STATUS_SUCCEEDED {
             update = update.set(DeliveryRow::DELIVERED_AT, Some(now));
+        }
+        if status != STATUS_PENDING {
+            // Lần gửi đã xong: thân chỉ còn giữ ít ngày (`cleanup`).
+            update = update.set(DeliveryRow::BODY_KEPT_SINCE, Some(now));
         }
         // `RETURNING`: số thứ tự của lần thử là `attempts` sau khi cộng, đúng cả khi hai job cùng chạy.
         let updated = update.filter(DeliveryRow::ID.eq(row.id)).returning().await?;
@@ -693,17 +624,14 @@ fn refused_private(error: &reqwest::Error) -> bool {
     false
 }
 
-/// Dùng trong `Arc<dyn …>`.
-pub(crate) fn fanout(owners: Owners, outbox: Outbox) -> Arc<Fanout> {
-    Arc::new(Fanout { owners, outbox })
-}
-
 #[cfg(test)]
 mod retry_window {
-    /// Cửa sổ thử lại theo luật chờ của job queue (2^n giây, tối đa một giờ) không ngắn hơn hai giờ mà tài liệu hứa.
+    /// Cửa sổ thử lại theo luật chờ của job queue (2^n giây, tối đa một giờ, nhân 0,5–1): trung bình cỡ một ngày,
+    /// ngay cả khi mọi hệ số ngẫu nhiên ở mức thấp nhất vẫn trên 18 giờ.
     #[test]
-    fn thu_lai_khoang_hai_gio() {
+    fn thu_lai_khoang_mot_ngay_ruoi() {
         let waits: i64 = (1..super::MAX_ATTEMPTS).map(|attempt| (1i64 << attempt).min(3600)).sum();
-        assert!((7200..3 * 3600).contains(&waits), "{waits} seconds");
+        assert!((36 * 3600..48 * 3600).contains(&waits), "{waits} seconds");
+        assert!(waits / 2 > 18 * 3600, "{waits} seconds");
     }
 }

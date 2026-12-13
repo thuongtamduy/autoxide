@@ -76,6 +76,7 @@ Show `detail` to the user (already in their language). A module code without a s
 
 | Status | `code` | What the app does |
 | --- | --- | --- |
+| 400 | `idempotency_key_required` | A signed-in `POST` needs `Idempotency-Key` (a new random UUID per new request, the same one on its retry): add the header |
 | 401 | `auth.token_expired` | Refresh once, resend (the SDK's `refresh` option does it) |
 | 401 | `auth.missing_token`, `auth.invalid_token`, `auth.session_ended` | Forget the tokens, show sign-in |
 | 401 | `auth.invalid_refresh_token`, `auth.refresh_token_reused`, `auth.session_expired` | Sign in again; never refresh twice at once |

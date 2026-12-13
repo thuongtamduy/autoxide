@@ -53,6 +53,8 @@ mod invitation;
 mod links;
 #[cfg(test)]
 mod list_pages_tests;
+#[cfg(test)]
+mod list_plan_tests;
 mod login_link;
 #[cfg(test)]
 mod login_policy_tests;
@@ -72,6 +74,9 @@ mod password;
 mod password_change_tests;
 #[cfg(test)]
 mod password_race_tests;
+#[cfg(test)]
+mod pending_paths_tests;
+mod pending_registration;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
@@ -416,6 +421,9 @@ impl Module for AuthModule {
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
         // Tên hiển thị của người dùng cho module khác (vd tên người làm trong audit log).
         context.resource_type(resource::USER, Arc::new(resource::UserResolver))?;
+        // Tên tài khoản và role cạnh id trong yêu cầu chờ duyệt, cho người được xem chúng.
+        context.record_labels(user::labels::USER_FIELDS, Arc::new(user::labels::UserLabels))?;
+        context.record_labels(role::labels::ROLE_FIELDS, Arc::new(role::labels::RoleLabels))?;
         context.provide::<dyn api::Accounts>(users.clone())?;
         context.provide::<dyn api::AccountRecovery>(Arc::new(recovery::OperatorRecovery {
             users: users.clone(),
@@ -561,6 +569,11 @@ impl AuthModule {
         context.routes(http::endpoints((*state).clone()))?;
         let cleanup = cleanup::Cleanup {
             spam: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>().ok(),
+            signups: config.unverified_signup_days.map(|days| cleanup::Signups {
+                users: state.users.clone(),
+                tenants: administrator.tenants.clone(),
+                days,
+            }),
         };
         context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup)))?;
         // Nâng quyền đúng lúc: ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
@@ -699,6 +712,7 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
         autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
+        autoxide_kernel::db::RecordInfo::of::<pending_registration::PendingRegistrationRow>(),
         autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
         autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
         autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),

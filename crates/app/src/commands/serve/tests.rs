@@ -178,12 +178,24 @@ async fn get(address: std::net::SocketAddr, path: &str) -> String {
 #[tokio::test]
 async fn con_migration_chua_ap_dung_thi_tu_choi_chay() {
     TestDatabase::run(async |database| {
+        // Danh sách bước chưa chạy lấy từ chính migrator (gồm bước nâng cấp bảng phụ `h…` của kernel), để thêm
+        // migration sau này không phải sửa con số trong test.
+        let pending = {
+            let settings = settings(database);
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            let pending = settings.modules.migrator().unwrap().pending(&db).await.unwrap();
+            db.close().await.unwrap();
+            pending
+        };
         let error = serve(settings(database), std::future::ready(())).await.unwrap_err();
 
-        assert!(error.contains("migration(s) have not been applied"), "{error}");
+        assert!(
+            error.contains(&format!("{} migration(s) have not been applied", pending.len())),
+            "{error}"
+        );
         assert!(error.contains("first: kernel/m0001_create_kernel"), "{error}");
         // Chỉ ba tên đầu được liệt kê; phần còn lại (gồm `notes/m0001_create_note`) nằm trong "and N more".
-        assert!(error.contains("and 1 more"), "{error}");
+        assert!(error.contains(&format!("and {} more", pending.len() - 3)), "{error}");
         assert!(error.contains("`autoxide migrate up`"), "{error}");
         assert!(error.len() < 400, "thông báo phải ngắn: {} byte", error.len());
     })
@@ -303,6 +315,32 @@ async fn so_do_o_port_rieng_khong_o_port_api() {
         assert!(scraped.contains("text/plain"), "{scraped}");
         assert!(other.starts_with("HTTP/1.1 404"), "{other}");
         assert_eq!(server.await.unwrap(), Ok(()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Bật `/metrics` mà không có port riêng: từ chối khởi động (không có xác thực thì không được ở port công khai), lỗi
+/// nói cách sửa.
+#[tokio::test]
+async fn so_do_khong_co_port_rieng_thi_tu_choi_khoi_dong() {
+    TestDatabase::run(async |database| {
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", database.url()),
+            ("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"),
+            ("AUTOXIDE_HTTP_METRICS", "true"),
+        ]);
+        let settings = settings::read_with(&source, vec![Box::new(Notes)]).unwrap();
+        autoxide_testkit::prepare_from_template(
+            &settings.config.database,
+            &settings.modules.migrator().unwrap(),
+        )
+        .await;
+        let Err(message) = prepare(settings).await else {
+            panic!("phải từ chối khởi động")
+        };
+        assert!(message.contains("AUTOXIDE_HTTP_METRICS_ADDRESS"), "{message}");
+        assert!(message.contains("no authentication"), "{message}");
     })
     .await
     .unwrap();

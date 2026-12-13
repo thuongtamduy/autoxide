@@ -10,8 +10,10 @@ mod bounces;
 mod client_config;
 mod config;
 mod doctor;
+mod erasure;
 mod messages;
 mod migration;
+mod personal;
 mod processors;
 mod rate;
 mod service;
@@ -24,9 +26,13 @@ mod bounce_tests;
 #[cfg(test)]
 mod copies_tests;
 #[cfg(test)]
+mod erasure_tests;
+#[cfg(test)]
 mod feature_tests;
 #[cfg(test)]
 mod messages_tests;
+#[cfg(test)]
+mod personal_tests;
 #[cfg(test)]
 mod rate_tests;
 #[cfg(test)]
@@ -181,6 +187,20 @@ impl Module for MailModule {
             Arc::new(messages::Cleanup(config.message_retention_days)),
         ))?;
         context.routes(messages::http::routes(messages.clone()))?;
+        // Phần của mail trong bản xuất dữ liệu cá nhân: địa chỉ của người dùng hỏi module tài khoản (đăng ký SAU `mail`,
+        // nên lấy bằng `later`).
+        let users = context.later::<dyn autoxide_auth::api::Users>();
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
+            personal::MailPersonalData {
+                users: personal::UsersSource::Later(users),
+                messages: messages.clone(),
+            },
+        ))?;
+        // Tài khoản bị xoá: xoá thư và dòng sổ dội gắn với nó (`erasure.rs`).
+        context.subscribe(autoxide_kernel::event::Subscription::new(
+            autoxide_kernel::privacy::USER_DELETED,
+            Arc::new(erasure::ForgetUser),
+        ))?;
         let bounces = Arc::new(bounces::Bounces {
             hard_limit: config.hard_bounce_limit,
             retention_days: config.bounce_retention_days,
@@ -195,6 +215,7 @@ impl Module for MailModule {
         let rate = rate::SendRate::new(
             config.tenant_per_minute,
             config.tenant_per_hour,
+            (config.account_per_minute, config.account_per_hour),
             context.kernel()?,
             settings.clone(),
         );
@@ -245,6 +266,8 @@ impl Module for MailModule {
     ) -> Result<(), Error> {
         // Sổ thư bị dội (địa chỉ email của người nhận) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
         // `mail.bounces_cleanup` (và nhật ký thư, `mail.messages_cleanup`), chỉ ở database có bảng của `mail`. Hàng đợi gửi thư không chạy.
+        // Tài khoản bị xoá khi module tắt: vẫn xoá dữ liệu mail của nó (như lúc bật; chỉ cần database, không cần cấu hình).
+        context.on_user_deleted(Arc::new(erasure::ForgetUser))?;
         let Some(config) = &self.config else {
             tracing::warn!(
                 "turned-off module `mail` has no readable configuration: its bounce clean-up does not run"
@@ -259,6 +282,16 @@ impl Module for MailModule {
         context.retention_job(JobRegistration::new(
             messages::CLEANUP,
             Arc::new(messages::Cleanup(config.message_retention_days)),
-        ))
+        ))?;
+        // Bản xuất dữ liệu cá nhân vẫn có phần của mail khi module tắt (như lúc bật).
+        let Some(secrets) = context.api::<autoxide_kernel::secret::SecretKey>() else {
+            return Err(Error::internal(
+                "turned-off module `mail`: the server secret key is not published",
+            ));
+        };
+        context.personal_data(Arc::new(personal::MailPersonalData {
+            users: personal::UsersSource::Fixed(context.api::<dyn autoxide_auth::api::Users>()),
+            messages: Arc::new(messages::MessageLog::new(secrets)),
+        }))
     }
 }

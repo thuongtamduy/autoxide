@@ -100,7 +100,7 @@ impl RecipientRequest {
 #[schema(as = NotificationRequest)]
 pub(crate) struct SendRequest {
     /// Key of a declared kind (`GET /kinds`).
-    #[schema(example = "notifications.platform_notice")]
+    #[schema(example = "orders.order_shipped")]
     kind: String,
     recipient: RecipientRequest,
     /// Values for the `{name}` places of the text (display text only).
@@ -119,7 +119,8 @@ pub(crate) struct SendRequest {
 
 /// Send a notification.
 ///
-/// Requires `notifications.send`. Channels without
+/// Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
+/// `user_id` or `tenant_admins` does not). Channels without
 /// preference, address or provider are skipped and listed in `skipped`. Delivery runs in
 /// the background; follow it with `GET /messages/{id}`.
 #[endpoint(
@@ -131,7 +132,7 @@ pub(crate) struct SendRequest {
     responses(
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a raw `email` or `phone` recipient; code `permission_denied`.", body = Problem),
         (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`).", body = Problem),
     )
 )]
@@ -190,7 +191,8 @@ pub(crate) struct SendEmailRequest {
 
 /// Send a notification by email with copies and attachments.
 ///
-/// Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+/// Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`
+/// (a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
 /// `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
 /// files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
 /// built from the template when the request is accepted: later template changes do not change this email,
@@ -210,7 +212,7 @@ pub(crate) struct SendEmailRequest {
     responses(
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`; code `permission_denied`.", body = Problem),
         (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
         (status = 503, description = "Attachments given but the `files` module is not running; code `notifications.attachments_unavailable`.", body = Problem),
     )
@@ -314,7 +316,8 @@ pub(crate) struct MessageQuery {
 
 /// List the send log.
 ///
-/// Requires `notifications.messages.read` (it shows addresses).
+/// Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined
+/// filters have no index of their own and read more rows.
 #[endpoint(
     get,
     path = "/messages",
@@ -374,7 +377,8 @@ async fn get_message(
 
 /// Send a failed message again.
 ///
-/// Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes
+/// Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
+/// with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
 /// back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
 /// returned unchanged, so calling again is harmless.
 #[endpoint(
@@ -386,9 +390,10 @@ async fn get_message(
     responses(
         (status = 200, description = "The message, queued again.", body = Data<MessageResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.send`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such message; code `notifications.message_not_found`.", body = Problem),
         (status = 409, description = "The message was sent, skipped or canceled (`notifications.message_not_retryable`), or its last attempt is still finishing (`notifications.message_busy`, try again).", body = Problem),
+        (status = 422, description = "A message sent by hand of a kind only the server sends (`automatic` on `kind`).", body = Problem),
     )
 )]
 async fn retry_message(
@@ -410,17 +415,31 @@ pub(crate) struct PlatformNoticeRequest {
     /// `transactional` (admins may turn it off) or `security` (always delivered).
     #[schema(example = "transactional")]
     category: String,
+    /// Title of the notice (inbox title, email subject).
     #[schema(example = "Scheduled maintenance on Sunday")]
     title: String,
+    /// Text of the notice.
     body: String,
+    /// Page opened from the notice: an http(s) URL or a path.
     link: Option<String>,
+}
+
+impl PlatformNoticeRequest {
+    pub(crate) fn into_notice(self) -> NewPlatformNotice {
+        NewPlatformNotice {
+            category: self.category,
+            title: self.title,
+            body: self.body,
+            link: self.link,
+        }
+    }
 }
 
 /// A queued platform notice.
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = PlatformNotice)]
 pub(crate) struct PlatformNoticeResponse {
-    notice_id: Uuid,
+    pub(crate) notice_id: Uuid,
 }
 
 /// Send a notice to the admins of every tenant.
@@ -446,12 +465,6 @@ async fn send_platform_notice(
     principal: Principal,
     ValidJson(input): ValidJson<PlatformNoticeRequest>,
 ) -> Result<Accepted<PlatformNoticeResponse>, Error> {
-    let notice = NewPlatformNotice {
-        category: input.category,
-        title: input.title,
-        body: input.body,
-        link: input.link,
-    };
-    let notice_id = service.queue_platform_notice(&principal, notice).await?;
+    let notice_id = service.queue_platform_notice(&principal, input.into_notice()).await?;
     Ok(Accepted(PlatformNoticeResponse { notice_id }))
 }

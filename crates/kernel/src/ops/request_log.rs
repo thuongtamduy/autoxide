@@ -491,29 +491,51 @@ pub(crate) struct RequestFilter {
     pub to: Option<Timestamp>,
 }
 
-/// List by filter, newest first (or by `order`).
+/// The calls of `tenant` by filter, newest first (or by `order`); needs `kernel.devtools.read`. `page` is the paging
+/// request as the caller sent it: its problems and those of the filters are reported together, once. REST and the MCP
+/// tool share it.
 pub(crate) async fn list(
     tenant: &TenantContext,
+    principal: &Principal,
     filter: &RequestFilter,
-    page: &PageRequest,
+    page: Result<PageRequest, Error>,
 ) -> Result<Page<LoggedRequest>, Error> {
+    principal.require(&DEVTOOLS_READ)?;
+    let mut problems = Vec::new();
+    let mut kinds = Vec::new();
+    if let Some(raw) = filter.actor_kind.as_deref().filter(|kinds| !kinds.is_empty()) {
+        match raw.split(',').map(|kind| ActorKind::parse(kind.trim())).collect::<Option<Vec<_>>>() {
+            Some(parsed) => kinds = parsed,
+            None => problems.push(FieldError::new(
+                "actor_kind",
+                "invalid",
+                "must be `user`, `agent`, `service`, `system`, `support`, `app` or `scim`, comma-separated",
+            )),
+        }
+    }
+    let class = filter.status_class.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let hundreds = match class {
+        None => None,
+        Some("2xx") => Some(200),
+        Some("3xx") => Some(300),
+        Some("4xx") => Some(400),
+        Some("5xx") => Some(500),
+        Some(_) => {
+            problems.push(FieldError::new(
+                "status_class",
+                "invalid",
+                "must be `2xx`, `3xx`, `4xx` or `5xx`",
+            ));
+            None
+        }
+    };
+    let page = crate::pagination::with_filter_problems(problems, page)?;
     let read = tenant.db().read();
     let mut select = read.find::<LogRow>();
-    if let Some(kinds) = filter.actor_kind.as_deref().filter(|kinds| !kinds.is_empty()) {
-        let mut parsed = Vec::new();
-        for raw in kinds.split(',') {
-            match ActorKind::parse(raw.trim()) {
-                Some(kind) => parsed.push(kind.as_str()),
-                None => {
-                    return Err(Error::validation(vec![FieldError::new(
-                        "actor_kind",
-                        "invalid",
-                        "must be `user`, `agent`, `service`, `system`, `support`, `app` or `scim`, comma-separated",
-                    )]));
-                }
-            }
-        }
-        select = select.filter(LogRow::ACTOR_KIND.is_in(parsed.into_iter().map(str::to_owned)));
+    if !kinds.is_empty() {
+        select = select.filter(
+            LogRow::ACTOR_KIND.is_in(kinds.into_iter().map(|kind| kind.as_str().to_owned())),
+        );
     }
     if let Some(key) = filter.api_key_id {
         select = select.filter(LogRow::API_KEY_ID.eq(Some(key)));
@@ -524,20 +546,7 @@ pub(crate) async fn list(
     if let Some(status) = filter.status {
         select = select.filter(LogRow::STATUS.eq(i32::from(status)));
     }
-    if let Some(class) = filter.status_class.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
-        let hundreds = match class {
-            "2xx" => 200,
-            "3xx" => 300,
-            "4xx" => 400,
-            "5xx" => 500,
-            _ => {
-                return Err(Error::validation(vec![FieldError::new(
-                    "status_class",
-                    "invalid",
-                    "must be `2xx`, `3xx`, `4xx` or `5xx`",
-                )]));
-            }
-        };
+    if let Some(hundreds) = hundreds {
         select =
             select.filter(LogRow::STATUS.gte(hundreds)).filter(LogRow::STATUS.lte(hundreds + 99));
     }
@@ -547,7 +556,7 @@ pub(crate) async fn list(
     if let Some(to) = filter.to {
         select = select.filter(LogRow::AT.lt(to));
     }
-    let rows = select.page(LogRow::ID, page).await?;
+    let rows = select.page(LogRow::ID, &page).await?;
     Ok(rows.map(LoggedRequest::from))
 }
 
@@ -571,6 +580,7 @@ pub(crate) async fn list(
         (status = 422, description = "A filter or the page parameters are invalid; see `errors`.", body = Problem),
     )
 )]
+// permission-first: trang chuyển nguyên dạng `Result` vào service; service kiểm quyền trước rồi mới đọc nó.
 async fn list_requests(
     State(_state): State<Arc<DevtoolsState>>,
     tenant: TenantContext,
@@ -578,8 +588,7 @@ async fn list_requests(
     Query(page): Query<PageQuery>,
     Query(filter): Query<RequestFilter>,
 ) -> Result<Page<LoggedRequest>, Error> {
-    principal.require(&DEVTOOLS_READ)?;
-    list(&tenant, &filter, &PageRequest::try_from(page)?).await
+    list(&tenant, &principal, &filter, PageRequest::try_from(page)).await
 }
 
 #[derive(Clone, Default)]
@@ -624,7 +633,7 @@ pub(crate) fn tools() -> Vec<Tool> {
              `api_key_id`, exact `path` (e.g. `mcp:notes.create_note`), `status` or \
              `status_class` (e.g. `5xx`).",
             |tenant: TenantContext, principal: Principal, input: RequestLogInput| async move {
-                principal.require(&DEVTOOLS_READ)?;
+                // Cùng hàm (kiểm quyền, kiểm bộ lọc, trang) với REST `GET /devtools/requests`.
                 let filter = RequestFilter {
                     actor_kind: input.actor_kind,
                     api_key_id: input.api_key_id,
@@ -637,8 +646,8 @@ pub(crate) fn tools() -> Vec<Tool> {
                 let page = PageRequest::try_from(
                     PageQuery::new(input.limit.map(|limit| limit.to_string()), input.cursor, None)
                         .with_count(input.count.unwrap_or(false)),
-                )?;
-                list(&tenant, &filter, &page).await
+                );
+                list(&tenant, &principal, &filter, page).await
             },
         )
         .requires(DEVTOOLS_READ)

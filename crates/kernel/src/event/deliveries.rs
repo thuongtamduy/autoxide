@@ -20,6 +20,30 @@ use crate::error::Error;
 /// The table name.
 pub(crate) const TABLE: &str = "kernel_event_deliveries";
 
+/// A row of [`TABLE`], for the dead-letter API (`GET /api/v1/kernel/dead-letter/events`): read and written through
+/// `tenant.db()`, so always within the caller's tenant. The dispatcher's own sweep (every tenant) keeps its
+/// hand-built statements below.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_event_deliveries", scope = tenant)]
+pub(crate) struct DeliveryRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: crate::db::TenantKey,
+    /// The emitting module (the event lives in `<module>_events`).
+    pub module: String,
+    pub event_id: Uuid,
+    /// The subscribing module that did not get the event.
+    pub subscriber: String,
+    pub attempts: i32,
+    pub next_attempt_at: Timestamp,
+    pub claimed_until: Option<Timestamp>,
+    pub delivered_at: Option<Timestamp>,
+    /// Set when the delivery to this subscriber failed for good (the dead-letter queue).
+    pub failed_at: Option<Timestamp>,
+    pub last_error: Option<String>,
+    pub created_at: Timestamp,
+}
+
 /// Why a subscriber still has to receive an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Missed {

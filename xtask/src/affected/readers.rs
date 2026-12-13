@@ -46,6 +46,8 @@ pub const READERS: &[Reader] = &[
     reads("crates/app/src/e2e/guides_endpoints.rs", &["docs/guides/", "docs/openapi.json"]),
     // Bản sinh từ code phải khớp bản đã commit.
     reads("crates/app/tests/integration/cli.rs", &[".env.example", "docs/openapi.json"]),
+    // Trường tên kiểu bí mật của thân request phải `writeOnly`; che theo schema thật của từng module.
+    reads("crates/kernel/src/ops/approvals/secret_fields.rs", &["docs/openapi.json"]),
     // Khuôn nhúng của `cargo autoxide new` khớp ví dụ module ngoài và module chính thức.
     reads("crates/cli/src/template.rs", &["examples/external-module/", "modules/"]),
     // Mọi luật của xtask có cách sửa.

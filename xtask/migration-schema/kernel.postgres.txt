@@ -507,6 +507,29 @@
     UNIQUE index (auto) (id)
     UNIQUE index (auto) (tenant_id, user_id, key)
 
+## h0001_jobs_dead_letter_idx
+~ table kernel_jobs
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column kind character varying(128) NOT NULL
+    column payload text NOT NULL
+    column run_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column max_attempts integer NOT NULL
+    column claimed_by character varying(64) NULL
+    column claimed_until timestamp with time zone NULL
+    column completed_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column unique_key character varying(200) NULL
+    column created_at timestamp with time zone NOT NULL
+    column traceparent character varying(64) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (tenant_id, unique_key)
+    index kernel_jobs_dead_letter_idx (tenant_id, id)
+    index kernel_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
+    index kernel_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
 ## m0002_tenant_lease
 ~ table kernel_tenants
     column id uuid NOT NULL
@@ -558,3 +581,23 @@
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_reference_idx (tenant_id, kind, reference, status)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)
+
+## m0004_dead_deliveries_page
+~ table kernel_event_deliveries
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column module character varying(64) NOT NULL
+    column event_id uuid NOT NULL
+    column subscriber character varying(64) NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp with time zone NOT NULL
+    column claimed_until timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_event_deliveries_subscriber_idx (tenant_id, module, event_id, subscriber)
+    index kernel_event_deliveries_dead_page_idx (tenant_id, id)
+    index kernel_event_deliveries_module_sweep_idx (module, delivered_at, event_id)
+    index kernel_event_deliveries_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)

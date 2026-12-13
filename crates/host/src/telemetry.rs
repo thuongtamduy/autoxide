@@ -19,18 +19,36 @@ use std::sync::OnceLock;
 use opentelemetry::metrics::{Meter, MeterProvider};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-use opentelemetry_otlp::{LogExporter, MetricExporter, SpanExporter, WithExportConfig};
+use opentelemetry_otlp::{
+    LogExporter, MetricExporter, SpanExporter, WithExportConfig, WithHttpConfig,
+};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
-use opentelemetry_sdk::trace::SdkTracerProvider;
+use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::filter_fn;
 
-use autoxide_kernel::host::config::TraceConfig;
+use autoxide_kernel::host::config::{TraceConfig, TraceSampler};
 
 use crate::logging::BoxedLayer;
+
+/// `OTEL_EXPORTER_OTLP_HEADERS` as the map the exporters take.
+fn header_map(config: &TraceConfig) -> std::collections::HashMap<String, String> {
+    config.headers.iter().cloned().collect()
+}
+
+fn sampler(choice: &TraceSampler) -> Sampler {
+    match choice {
+        TraceSampler::AlwaysOn => Sampler::AlwaysOn,
+        TraceSampler::AlwaysOff => Sampler::AlwaysOff,
+        TraceSampler::Ratio(ratio) => Sampler::TraceIdRatioBased(*ratio),
+        TraceSampler::ParentBased(inner) => Sampler::ParentBased(Box::new(sampler(inner))),
+        // `TraceSampler` là `non_exhaustive`: một kiểu lấy mẫu mới mà host chưa biết thì ghi hết, như mặc định.
+        _ => Sampler::ParentBased(Box::new(Sampler::AlwaysOn)),
+    }
+}
 
 /// Name of the instrumentation scope of everything Autoxide exports.
 const SCOPE: &str = "autoxide";
@@ -97,11 +115,13 @@ impl OtlpExport {
         let exporter = SpanExporter::builder()
             .with_http()
             .with_endpoint(format!("{endpoint}/v1/traces"))
+            .with_headers(header_map(config))
             .build()
             .map_err(|error| cannot_create("trace", &error))?;
         let traces = SdkTracerProvider::builder()
             // Gom span thành lô và gửi ở thread nền: request không phải chờ việc gửi.
             .with_batch_exporter(exporter)
+            .with_sampler(sampler(&config.sampler))
             .with_resource(resource.clone())
             .build();
         // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context; chỉ nhận làm cha span khi người vận hành tin
@@ -115,6 +135,7 @@ impl OtlpExport {
             let exporter = MetricExporter::builder()
                 .with_http()
                 .with_endpoint(format!("{endpoint}/v1/metrics"))
+                .with_headers(header_map(config))
                 .build()
                 .map_err(|error| cannot_create("metric", &error))?;
             // Thread nền đọc số đo theo chu kỳ rồi gửi một lô.
@@ -137,6 +158,7 @@ impl OtlpExport {
             let exporter = LogExporter::builder()
                 .with_http()
                 .with_endpoint(format!("{endpoint}/v1/logs"))
+                .with_headers(header_map(config))
                 .build()
                 .map_err(|error| cannot_create("log", &error))?;
             let provider = SdkLoggerProvider::builder()

@@ -126,6 +126,29 @@ impl Migration for ApprovalPendingUnique {
     }
 }
 
+/// The index of the dead-letter list of event deliveries (`GET /api/v1/kernel/dead-letter/events`): keyset by id
+/// within a tenant, over only the deliveries that failed for good.
+pub(crate) struct DeadDeliveriesPage;
+
+impl Migration for DeadDeliveriesPage {
+    fn name(&self) -> &'static str {
+        "m0004_dead_deliveries_page"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        // Chỉ mục từng phần (chạy trên cả hai database): chỉ dòng hỏng hẳn, nên nhỏ và không làm chậm việc ghi thường.
+        plan.create_index(
+            Index::new("kernel_event_deliveries_dead_page_idx")
+                .on("kernel_event_deliveries", ["tenant_id", "id"])
+                .filter("\"failed_at\" IS NOT NULL AND \"delivered_at\" IS NULL"),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_event_deliveries_dead_page_idx", "kernel_event_deliveries");
+    }
+}
+
 /// Before the unique index: marks `expired` the waiting commands that ran out of time, then, of the waiting copies of
 /// one command (same tenant, person, credential or both without one, hash), all but the newest (UUIDv7: the largest
 /// id).
@@ -258,8 +281,8 @@ mod tests {
             )])
             .unwrap();
             migrator.up(&database).await.unwrap();
-            // Lùi về trước m0003 (bỏ chỉ mục), dựng dữ liệu của bản cũ.
-            migrator.down(&database, "kernel", 1).await.unwrap();
+            // Lùi về trước m0003 (bỏ chỉ mục; lùi cả m0004 sau nó), dựng dữ liệu của bản cũ.
+            migrator.down(&database, "kernel", 2).await.unwrap();
             let write = database.write();
             let backend = write.get_database_backend();
             for statement in [

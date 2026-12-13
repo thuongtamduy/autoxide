@@ -551,6 +551,11 @@ One field of the command.
 """
 type ApprovalField {
 	"""
+	Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader
+	may see, read when shown (never stored). Absent when there are none.
+	"""
+	labels: JSON
+	"""
 	`@path`, a query parameter (`?force`), or a body field (`cc`).
 	"""
 	name: String
@@ -1516,6 +1521,9 @@ type ConnectionWebhookEdge {
 One entry of the consent history. Entries are never changed or removed.
 """
 type ConsentRecordResponse {
+	"""
+	Same values as the current consent's `channel`.
+	"""
 	channel: String
 	"""
 	Proof attached by staff (a document number, a call recording id).
@@ -1589,7 +1597,9 @@ A person's latest answer to a purpose, and whether it counts now.
 """
 type ConsentStateResponse {
 	"""
-	Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+	Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+	`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+	given it.
 	"""
 	channel: String
 	"""
@@ -2067,6 +2077,106 @@ type DatabaseBacklog {
 }
 
 """
+An event that one subscribing module never got.
+"""
+type DeadDeliveryView {
+	attempts: Int
+	created_at: String
+	event_id: ID
+	"""
+	`null` once queued again.
+	"""
+	failed_at: String
+	"""
+	Id of the delivery (to retry it).
+	"""
+	id: ID
+	"""
+	The error of the last attempt.
+	"""
+	last_error: String
+	"""
+	The module that emitted the event.
+	"""
+	module: String
+	"""
+	The module that did not get it.
+	"""
+	subscriber: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type DeadDeliveryViewConnection {
+	edges: [DeadDeliveryViewEdge!]!
+	nodes: [DeadDeliveryView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type DeadDeliveryViewEdge {
+	node: DeadDeliveryView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+A module job that failed for good.
+"""
+type DeadJobView {
+	"""
+	How many times it ran.
+	"""
+	attempts: Int
+	created_at: String
+	failed_at: String
+	id: ID
+	kind: String
+	"""
+	The error of its last run.
+	"""
+	last_error: String
+	max_attempts: Int
+	"""
+	The module whose queue holds the job.
+	"""
+	module: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type DeadJobViewConnection {
+	edges: [DeadJobViewEdge!]!
+	nodes: [DeadJobView]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type DeadJobViewEdge {
+	node: DeadJobView
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 A new delegation to a child tenant.
 """
 input DelegationRequestInput {
@@ -2192,9 +2302,10 @@ type DeliveryResponse {
 	"""
 	response_status: Int
 	"""
-	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
 	(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-	message box, not sent).
+	message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+	`POST /api/v1/webhooks/{id}/replay-skipped`).
 	"""
 	status: String
 }
@@ -3416,6 +3527,16 @@ type LastDelivery {
 }
 
 """
+Why a completed restriction or objection is lifted.
+"""
+input LiftRequestInput {
+	"""
+	Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+	"""
+	reason: String!
+}
+
+"""
 One limit of a tenant: its level and how much is used.
 """
 type LimitStatus {
@@ -4425,11 +4546,17 @@ type Mutation {
 	"""
 	Check an address and fill in the names.
 	
-	No sign-in needed. The commune must be in force and belong to the province.
+	No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to
+	the province.
 	
 	REST: `POST /api/v1/address/validate`.
 	"""
 	address_validate_address(
+		"""
+		Check the address against the units in force on this day (`YYYY-MM-DD`); defaults to today in
+		Vietnam.
+		"""
+		as_of: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -4634,10 +4761,17 @@ type Mutation {
 	"""
 	Confirm an email address with the token from a verification mail.
 	
-	Needs no sign-in: the token proves the mail was received. When the token was sent
-	for a new address (`POST /api/v1/auth/me/email`), the account's email becomes that
-	address; sign in with it from now on. Every other verification token of the
-	account stops working. Needs no tenant header: the token names its tenant.
+	Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail
+	was received, the sign-in proves it reached the person who set up the account.
+	
+	- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email
+	  becomes that address (sign in with it from now on).
+	- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then
+	  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and
+	  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to
+	  the address (in the language of `Accept-Language`).
+	
+	Every other verification token of the account stops working. Needs no tenant header: the token names its tenant.
 	
 	REST: `POST /api/v1/auth/email-verification/confirm`.
 	"""
@@ -4785,7 +4919,7 @@ type Mutation {
 	"""
 	Create a SCIM token for the tenant's identity provider.
 	
-	Requires `auth.scim.manage`, the plan feature `auth.scim` and a signed-in session (not an API key). The identity provider (Entra ID,
+	Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
 	Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
 	and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
 	new token, switching the provider to it, then revoking the old one; a tenant has at most 5.
@@ -5009,7 +5143,7 @@ type Mutation {
 	"""
 	Delete a user account and everything it owns.
 	
-	Requires `auth.users.manage`, and every permission the user has. Data kept by other
+	Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other
 	modules is deleted shortly after. This cannot be undone; to only stop someone from
 	signing in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.
 	
@@ -5309,8 +5443,8 @@ type Mutation {
 	"""
 	Sign out: end the session of a refresh token.
 	
-	Every refresh token of the session stops working; access tokens already issued
-	keep working until they expire. Safe to repeat. Needs no tenant header: the
+	Every refresh token of the session stops working, and so do the access tokens already
+	issued for it: the next request with one gets 401 `auth.session_ended`. Safe to repeat. Needs no tenant header: the
 	refresh token names its tenant.
 	
 	REST: `POST /api/v1/auth/logout`.
@@ -5828,8 +5962,8 @@ type Mutation {
 	"""
 	Revoke a delegation.
 	
-	Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-	in lose access at their next request. Revoking again changes nothing.
+	Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+	it. The people it let in lose access at their next request. Revoking again changes nothing.
 	
 	REST: `DELETE /api/v1/auth/delegations/{id}`. Permission: `auth.delegations.manage`.
 	"""
@@ -6221,7 +6355,8 @@ type Mutation {
 	"""
 	Rename, disable or enable an end-user account.
 	
-	Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
+	Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a
+	recent sign-in (step-up).
 	
 	REST: `PATCH /api/v1/auth/end-users/{id}`. Permission: `auth.end_users.manage`.
 	"""
@@ -6301,9 +6436,9 @@ type Mutation {
 	"""
 	Rename, disable or enable a user account.
 	
-	Requires `auth.users.manage`. Disabling signs the user out everywhere: their
+	Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their
 	access tokens stop working at once. The last active user with the `admin` role
-	cannot be disabled.
+	cannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).
 	
 	REST: `PATCH /api/v1/auth/users/{id}`. Permission: `auth.users.manage`.
 	"""
@@ -6669,7 +6804,9 @@ type Mutation {
 	Create a download link for a data export.
 	
 	Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24
-	hours (to open in a browser); a new link replaces the previous one.
+	hours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is
+	active, so none is created for a suspended tenant, even for platform staff: download with
+	`GET /tenants/{id}/exports/{export_id}/content` instead.
 	
 	REST: `POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`. Permission: `kernel.data.export` or `kernel.tenants.operate`.
 	"""
@@ -7053,6 +7190,48 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): TenantExport
+	"""
+	Queue a failed event delivery again.
+	
+	Requires `kernel.jobs.manage`. Delivers the event to that one subscribing module again, from
+	its first attempt; the other subscribers are not called. Fix what made it fail first. The
+	retry is recorded in the audit log (event `kernel.event_delivery_retried`).
+	
+	REST: `POST /api/v1/kernel/dead-letter/events/{id}/retry`. Permission: `kernel.jobs.manage`.
+	"""
+	kernel_retry_dead_event_delivery(
+		"""
+		Id of the failed delivery.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): DeadDeliveryView
+	"""
+	Queue a failed job again.
+	
+	Requires `kernel.jobs.manage`. Puts a job that failed for good back in its module's queue, as
+	new (attempts start again); a tracked job (`GET /kernel/jobs/{id}`) goes back to `queued`. Fix
+	what made it fail first. The retry is recorded in the audit log (event `kernel.job_retried`).
+	
+	REST: `POST /api/v1/kernel/dead-letter/jobs/{module}/{id}/retry`. Permission: `kernel.jobs.manage`.
+	"""
+	kernel_retry_dead_job(
+		"""
+		The module whose queue holds the job, e.g. `mail`.
+		"""
+		module: String!,
+		"""
+		Id of the job.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): RequeuedJob
 	"""
 	Run a failed background job again.
 	
@@ -7646,7 +7825,8 @@ type Mutation {
 	"""
 	Send a failed message again.
 	
-	Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes
+	Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
+	with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
 	back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
 	returned unchanged, so calling again is harmless.
 	
@@ -7690,7 +7870,8 @@ type Mutation {
 	"""
 	Send a notification.
 	
-	Requires `notifications.send`. Channels without
+	Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
+	`user_id` or `tenant_admins` does not). Channels without
 	preference, address or provider are skipped and listed in `skipped`. Delivery runs in
 	the background; follow it with `GET /messages/{id}`.
 	
@@ -7705,7 +7886,8 @@ type Mutation {
 	"""
 	Send a notification by email with copies and attachments.
 	
-	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+	Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`
+	(a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
 	`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
 	files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
 	built from the template when the request is accepted: later template changes do not change this email,
@@ -7760,7 +7942,8 @@ type Mutation {
 	"""
 	Choose which notifications you get.
 	
-	Any signed-in user. Security notifications cannot be turned off.
+	Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one
+	transaction); read your choices after the change with `GET /me/preferences`.
 	
 	REST: `PUT /api/v1/notifications/me/preferences`.
 	"""
@@ -7769,7 +7952,7 @@ type Mutation {
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: NotificationPreferencesRequestInput!
-	): [NotificationKindPreference]
+	): NotificationPreferencesSaved
 	"""
 	Change the branding of the tenant's HTML emails.
 	
@@ -8249,7 +8432,8 @@ type Mutation {
 	
 	The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
 	Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-	An AI agent's call waits for a person's approval (202).
+	The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+	`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
 	
 	REST: `POST /api/v1/privacy/requests/{id}/export`. Permission: `privacy.requests.export`.
 	"""
@@ -8307,6 +8491,30 @@ type Mutation {
 		"""
 		approval: ID
 	): DossierResponse
+	"""
+	Lift a completed restriction or objection.
+	
+	For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+	The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+	again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+	waits for a person's approval (202).
+	
+	REST: `POST /api/v1/privacy/requests/{id}/lift`. Permission: `privacy.requests.manage`.
+	"""
+	privacy_lift_privacy_request(
+		"""
+		Id of the request.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: LiftRequestInput!
+	): RequestResponse
 	"""
 	Publish a new version of the notice of a purpose.
 	
@@ -8571,7 +8779,7 @@ type Mutation {
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-	Other answers are retried with growing delays for about two hours. The response
+	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
 	carries the signing secret, shown only once.
 	
 	REST: `POST /api/v1/webhooks`. Permission: `webhooks.manage`.
@@ -8585,7 +8793,7 @@ type Mutation {
 	"""
 	Delete a webhook endpoint and its delivery history.
 	
-	Requires `webhooks.manage`. Pending retries are dropped.
+	Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.
 	
 	REST: `DELETE /api/v1/webhooks/{id}`. Permission: `webhooks.manage`.
 	"""
@@ -8597,14 +8805,19 @@ type Mutation {
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
-		idempotency_key: String
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
 	): Boolean
 	"""
 	Send the failed deliveries of an endpoint again, e.g. after it was down.
 	
 	Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
-	`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
-	Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
+	`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`;
+	deliveries whose body was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) stay as they are. Turn the endpoint on
+	first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
 	for the endpoints sending to one address (`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/{id}/recover`. Permission: `webhooks.manage`.
@@ -8624,8 +8837,9 @@ type Mutation {
 	
 	Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
 	again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-	retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
-	address (`scheme://host:port`).
+	retrying as usual. Not for a `skipped` delivery (use `POST /api/v1/webhooks/{id}/replay-skipped`), nor once its body
+	was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`). Recorded in the audit log. At most 60 calls per minute for the
+	endpoints sending to one address (`scheme://host:port`).
 	
 	REST: `POST /api/v1/webhooks/deliveries/{id}/redeliver`. Permission: `webhooks.manage`.
 	"""
@@ -8639,6 +8853,34 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): DeliveryResponse
+	"""
+	Send again the deliveries an endpoint skipped while it was turned off.
+	
+	Requires `webhooks.manage` at the endpoint's unit and a recent sign-in (step-up); when an AI agent calls it, a
+	person must approve first. Events that happened while the endpoint was turned off (by a person or by the server)
+	are kept as `skipped` deliveries, not sent. Turn the endpoint on, then call this: it queues the skipped deliveries
+	whose body is still kept (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days, 7 by default), oldest first, at most 100 per
+	call (`more`: call again), with their original body and `webhook-id`. Each delivery is queued once: calling again,
+	even at the same time, never sends one twice. Recorded in the audit log (`webhooks.deliveries_recovered`,
+	`status: skipped`). Shares the limit of `recover`: at most 60 calls per hour for the endpoints sending to one address
+	(`scheme://host:port`).
+	
+	REST: `POST /api/v1/webhooks/{id}/replay-skipped`. Permission: `webhooks.manage`.
+	"""
+	webhooks_replay_skipped_webhook_deliveries(
+		"""
+		Id of the endpoint.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): JSON
 	"""
 	Replace the signing secret of an endpoint.
 	
@@ -9074,7 +9316,13 @@ input NotificationBrandingRequestInput {
 	`#rrggbb`; default `#f4f5f7`.
 	"""
 	background_color: String
+	"""
+	Shown at the top of every email when there is no logo.
+	"""
 	brand_name: String
+	"""
+	Footer line of every email (e.g. the address of the business).
+	"""
 	footer_text: String
 	"""
 	An https URL.
@@ -9341,6 +9589,11 @@ type NotificationKindInfo {
 	`true` for security notifications: they cannot be turned off.
 	"""
 	locked: Boolean
+	"""
+	`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the
+	system): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).
+	"""
+	server_only: Boolean
 }
 
 """
@@ -9508,7 +9761,13 @@ type NotificationOutcome {
 One change of your choices.
 """
 input NotificationPreferenceChangeInput {
+	"""
+	`email`, `sms`, `web_push`, `in_app` or `mobile_push`.
+	"""
 	channel: String!
+	"""
+	`true`: you get it on this channel; `false`: you do not (not allowed for security notifications).
+	"""
 	enabled: Boolean!
 	"""
 	`kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it).
@@ -9521,6 +9780,16 @@ Changes of your choices.
 """
 input NotificationPreferencesRequestInput {
 	items: [NotificationPreferenceChangeInput]!
+}
+
+"""
+What was saved.
+"""
+type NotificationPreferencesSaved {
+	"""
+	Number of choices saved (one per item). Read the result with `GET /me/preferences`.
+	"""
+	saved: Int64
 }
 
 """
@@ -10412,12 +10681,21 @@ type PlatformNotice {
 A notice from the platform to the admins of every tenant.
 """
 input PlatformNoticeRequestInput {
+	"""
+	Text of the notice.
+	"""
 	body: String!
 	"""
 	`transactional` (admins may turn it off) or `security` (always delivered).
 	"""
 	category: String!
+	"""
+	Page opened from the notice: an http(s) URL or a path.
+	"""
 	link: String
+	"""
+	Title of the notice (inbox title, email subject).
+	"""
 	title: String!
 }
 
@@ -10737,7 +11015,7 @@ type Query {
 	"""
 	Get an administrative unit by code.
 	
-	No sign-in needed.
+	No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).
 	
 	REST: `GET /api/v1/address/units/{code}`.
 	"""
@@ -10749,7 +11027,11 @@ type Query {
 		"""
 		ISO country code; only `VN` for now. Defaults to `VN`.
 		"""
-		country: String
+		country: String,
+		"""
+		The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+		"""
+		as_of: String
 	): JSON
 	"""
 	List the communes, wards and special zones of a province.
@@ -10826,7 +11108,8 @@ type Query {
 	"""
 	Search administrative units by name.
 	
-	No sign-in needed. Units in force today, in code order.
+	No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
+	`order=desc`; paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/address/units`.
 	"""
@@ -10848,6 +11131,10 @@ type Query {
 		"""
 		level: Int,
 		"""
+		Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.
+		"""
+		as_of: String,
+		"""
 		How many items to return (the REST `limit`).
 		"""
 		first: Int,
@@ -10856,7 +11143,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
 		"""
 		order: String,
 		"""
@@ -11371,11 +11658,11 @@ type Query {
 	"""
 	List the tenants below this one, to choose where a delegation goes.
 	
-	Requires `auth.delegations.manage`. Children first, then their children, each level sorted
-	by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
-	`cursor`. Only names and states — nothing of their data.
+	Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
+	children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
+	list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
 	
-	REST: `GET /api/v1/auth/delegations/tenants`. Permission: `auth.delegations.manage`.
+	REST: `GET /api/v1/auth/delegations/tenants`. Permission: `auth.delegations.read` or `auth.delegations.manage`.
 	"""
 	auth_list_child_tenants(
 		"""
@@ -11487,9 +11774,9 @@ type Query {
 	"""
 	List the guardrails this tenant set for tenants below it.
 	
-	Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
+	Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
 	
-	REST: `GET /api/v1/auth/guardrails`. Permission: `auth.guardrails.manage`.
+	REST: `GET /api/v1/auth/guardrails`. Permission: `auth.guardrails.read` or `auth.guardrails.manage`.
 	"""
 	auth_list_guardrails(
 		"""
@@ -11689,9 +11976,10 @@ type Query {
 	"""
 	List every approval people gave to MCP / OAuth clients.
 	
-	Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.
+	Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired
+	approvals.
 	
-	REST: `GET /api/v1/auth/oauth-grants`. Permission: `auth.oauth_grants.manage`.
+	REST: `GET /api/v1/auth/oauth-grants`. Permission: `auth.oauth_grants.read` or `auth.oauth_grants.manage`.
 	"""
 	auth_list_oauth_grants(
 		"""
@@ -11875,9 +12163,9 @@ type Query {
 	"""
 	List the mapping rules from SCIM groups to roles.
 	
-	Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
+	Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.
 	
-	REST: `GET /api/v1/auth/scim/group-mappings`. Permission: `auth.scim.manage`.
+	REST: `GET /api/v1/auth/scim/group-mappings`. Permission: `auth.scim.read` or `auth.scim.manage`.
 	"""
 	auth_list_scim_group_mappings(
 		"""
@@ -11900,10 +12188,10 @@ type Query {
 	"""
 	List the groups the identity provider pushed.
 	
-	Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
+	Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless
 	`order=desc`.
 	
-	REST: `GET /api/v1/auth/scim/groups`. Permission: `auth.scim.manage`.
+	REST: `GET /api/v1/auth/scim/groups`. Permission: `auth.scim.read` or `auth.scim.manage`.
 	"""
 	auth_list_scim_groups(
 		"""
@@ -11926,12 +12214,12 @@ type Query {
 	"""
 	List the SCIM tokens of the tenant.
 	
-	Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
+	Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;
 	secrets are never listed. `creator_status` tells whether a token's creator was disabled,
 	deleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are
 	refused.
 	
-	REST: `GET /api/v1/auth/scim/tokens`. Permission: `auth.scim.manage`.
+	REST: `GET /api/v1/auth/scim/tokens`. Permission: `auth.scim.read` or `auth.scim.manage`.
 	"""
 	auth_list_scim_tokens(
 		"""
@@ -12128,11 +12416,11 @@ type Query {
 	"""
 	List the passkeys of a user.
 	
-	Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same
-	fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
+	Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you
+	lack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
 	`order=asc`.
 	
-	REST: `GET /api/v1/auth/users/{id}/passkeys`. Permission: `auth.passkeys.manage`.
+	REST: `GET /api/v1/auth/users/{id}/passkeys`. Permission: `auth.passkeys.read` or `auth.passkeys.manage`.
 	"""
 	auth_list_user_passkeys(
 		"""
@@ -12862,6 +13150,79 @@ type Query {
 		"""
 		count: Boolean
 	): ConnectionWebhookConnection
+	"""
+	List the event deliveries that failed for good.
+	
+	Requires `kernel.jobs.read`. Each item is one event of your tenant that one subscribing module
+	never got (its handler kept failing), with the error of the last attempt; the other
+	subscribers got it. Fix the cause, then queue it again with
+	`POST /kernel/dead-letter/events/{id}/retry`. Newest first unless `order=asc`; paged with
+	`limit` / `cursor`.
+	
+	REST: `GET /api/v1/kernel/dead-letter/events`. Permission: `kernel.jobs.read`.
+	"""
+	kernel_list_dead_event_deliveries(
+		"""
+		Only events emitted by this module, e.g. `notes`.
+		"""
+		module: String,
+		"""
+		Only deliveries to this subscribing module, e.g. `audit`.
+		"""
+		subscriber: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): DeadDeliveryViewConnection
+	"""
+	List the jobs of a module that failed for good.
+	
+	Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs
+	that ran out of attempts, with the error of their last run. Fix the cause, then queue them again
+	with `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged
+	with `limit` / `cursor`.
+	
+	REST: `GET /api/v1/kernel/dead-letter/jobs`. Permission: `kernel.jobs.read`.
+	"""
+	kernel_list_dead_jobs(
+		"""
+		The module whose job queue to read, e.g. `mail` (required).
+		"""
+		module: String,
+		"""
+		Only this kind of job, e.g. `mail.send`.
+		"""
+		kind: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): DeadJobViewConnection
 	"""
 	List the feature flags.
 	
@@ -13981,7 +14342,8 @@ type Query {
 	"""
 	List the send log.
 	
-	Requires `notifications.messages.read` (it shows addresses).
+	Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined
+	filters have no index of their own and read more rows.
 	
 	REST: `GET /api/v1/notifications/messages`. Permission: `notifications.messages.read`.
 	"""
@@ -14560,7 +14922,7 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		`received`, `in_progress`, `completed`, `rejected` or `cancelled`.
+		`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.
 		"""
 		status: String,
 		"""
@@ -14753,8 +15115,8 @@ type Query {
 	"""
 	List the deliveries of every endpoint, e.g. the failed ones.
 	
-	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
-	30 days.
+	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by
+	`status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.
 	
 	REST: `GET /api/v1/webhooks/deliveries`. Permission: `webhooks.manage`.
 	"""
@@ -14776,13 +15138,25 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		`pending`, `succeeded`, `failed` or `sandboxed`.
+		`pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
 		"""
 		status: String,
 		"""
 		Only deliveries to this endpoint.
 		"""
-		endpoint_id: ID
+		endpoint_id: ID,
+		"""
+		Only deliveries of this event kind, e.g. `auth.user_created` (exact name, up to 200 characters).
+		"""
+		event_name: String,
+		"""
+		Only deliveries created at or after this moment (UTC, RFC 3339).
+		"""
+		from: String,
+		"""
+		Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.
+		"""
+		to: String
 	): DeliveryResponseConnection
 	"""
 	List the deliveries of an endpoint, to see what was sent and what failed.
@@ -15046,16 +15420,16 @@ input RecoverRequestInput {
 }
 
 """
-What `recover` queued.
+What `recover` or `replay-skipped` queued.
 """
 type RecoverResponse {
 	"""
-	`true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-	`since`.
+	`true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+	`recover`).
 	"""
 	more: Boolean
 	"""
-	How many failed deliveries are `pending` again.
+	How many deliveries are `pending` again.
 	"""
 	queued: Int
 }
@@ -15379,6 +15753,13 @@ type RequestResponse {
 	"""
 	due_at: String
 	"""
+	Proof kept when a `delete` request closed; `null` otherwise. `{"account_deleted": {"event_id"}}`: closed by the
+	account deletion (the `auth.user_deleted` event). `{"confirmed": {"by", "checked_at", "remaining"}}`: closed as
+	`completed` by staff — who, when, and how many entries each module still held in the person's export then
+	(`privacy` itself excluded).
+	"""
+	evidence: JSON
+	"""
 	Days added by the one extension (0: none).
 	"""
 	extension_days: Int
@@ -15388,6 +15769,18 @@ type RequestResponse {
 	`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
 	"""
 	kind: String
+	"""
+	Why it was lifted.
+	"""
+	lift_reason: String
+	"""
+	When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).
+	"""
+	lifted_at: String
+	"""
+	Who lifted it.
+	"""
+	lifted_by: ID
 	purpose_id: ID
 	received_at: String
 	resolution: String
@@ -15401,9 +15794,14 @@ type RequestResponse {
 	"""
 	rule_version: String
 	"""
-	`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+	`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+	completed `restrict` / `object` request was lifted later).
 	"""
 	status: String
+	"""
+	When the subject's account was deleted; such a request can no longer be lifted.
+	"""
+	subject_deleted_at: String
 	"""
 	A processor or third party must act too (longer deadline).
 	"""
@@ -15437,6 +15835,15 @@ type RequestResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+A module job queued again.
+"""
+type RequeuedJob {
+	id: ID
+	kind: String
+	module: String
 }
 
 """

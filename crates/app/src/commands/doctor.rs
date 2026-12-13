@@ -141,6 +141,15 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     if let Some(finding) = probe_rate_limit_store(&config) {
         lines.push(line("rate_limit_store", Some(finding)));
     }
+    if let Err(message) = crate::runtime::check_metrics_address(&config) {
+        lines.push(line(
+            "metrics",
+            Some(
+                Finding::failed(message)
+                    .with_hint("`autoxide serve` refuses to start with this configuration."),
+            ),
+        ));
+    }
     let database = match Database::connect(&config.database).await {
         Ok(database) => database,
         Err(error) => {
@@ -158,6 +167,16 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     let database_ok = probe_database(&database).await;
     let usable = passes(&database_ok);
     lines.push(line("database", Some(database_ok)));
+    // Bản sao đọc không nằm trong `ping()` (hỏng thì server vẫn sẵn sàng): báo riêng, ở mức cảnh báo.
+    if usable && let Some(Err(error)) = database.ping_read_replica().await {
+        lines.push(line(
+            "read_replica",
+            Some(
+                Finding::warning(format!("the read replica does not answer: {error}"))
+                    .with_hint("Check DATABASE_READ_URL; reads fail until the replica is back."),
+            ),
+        ));
+    }
     // Bản database ngoài danh sách được hỗ trợ chỉ là cảnh báo (docs/COMPATIBILITY.md).
     if usable {
         lines.push(line("database_version", Some(database_version::probe(&database).await)));
@@ -233,14 +252,14 @@ fn skipped<const N: usize>(names: [&str; N]) -> Vec<Line> {
     names.iter().map(|name| line(name, None)).collect()
 }
 
-/// Hỏi cả kết nối ghi và kết nối đọc (hai pool, có thể hai máy chủ).
+/// Hỏi database chính (kết nối ghi và đọc bản mới nhất); bản sao đọc riêng, xem `read_replica`.
 async fn probe_database(database: &Database) -> Finding {
     match database.ping().await {
         Ok(()) => {
             Finding::ok(format!("Connected to {:?} for reading and writing.", database.backend()))
         }
         Err(error) => Finding::failed(format!("the database does not answer: {error}"))
-            .with_hint("Check DATABASE_URL (and DATABASE_READ_URL if set)."),
+            .with_hint("Check DATABASE_URL."),
     }
 }
 

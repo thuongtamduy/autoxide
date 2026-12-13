@@ -461,7 +461,7 @@ async fn tool_mcp_uy_quyen() {
         assert_eq!(out["data"][0]["id"], delegation.as_str(), "{out}");
         assert!(out["pagination"].is_object(), "{out}");
 
-        // Khách con thấy uỷ quyền nhận được, nhưng không thu hồi được (thiếu quyền quản lý của khách cha).
+        // Khách con thấy uỷ quyền nhận được và thu hồi được nó.
         let child_admin = person(&services, &chain.child, "boss@child.example").await;
         let write = chain.child.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &chain.child, child_admin).await.unwrap();
@@ -470,13 +470,227 @@ async fn tool_mcp_uy_quyen() {
         let kid = chain.app.mcp(&child_boss).await.unwrap();
         let incoming = ok(kid.call_tool(tool("auth.list_delegations", json!({"direction": "incoming"}))).await.unwrap());
         assert_eq!(incoming["data"][0]["id"], delegation.as_str(), "{incoming}");
-        let answer = kid.call_tool(tool("auth.revoke_delegation", json!({"id": delegation}))).await.unwrap();
-        assert_eq!(answer.is_error, Some(true), "{answer:?}");
-
-        let revoked = ok(boss.call_tool(tool("auth.revoke_delegation", json!({"id": delegation}))).await.unwrap());
+        let revoked = ok(kid.call_tool(tool("auth.revoke_delegation", json!({"id": delegation}))).await.unwrap());
         assert!(revoked["data"]["revoked_at"].is_string(), "{revoked}");
+        // Khách cha thu hồi lại: đã thu hồi, giữ nguyên.
+        let again = ok(boss.call_tool(tool("auth.revoke_delegation", json!({"id": delegation}))).await.unwrap());
+        assert_eq!(again["data"]["revoked_at"], revoked["data"]["revoked_at"], "{again}");
         let (status, _) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khach_nen_tang_khong_dung_duong_uy_quyen() {
+    use autoxide_kernel::db::TenantKey;
+    use autoxide_kernel::tenancy::root_of;
+    use autoxide_kernel::time::Timestamp;
+
+    TestDatabase::run(async |test| {
+        let (setup, services) = crate::support_tests::setup_in(test).await;
+        let platform = services.tenant.clone();
+        assert!(platform.is_platform());
+        // `shop` là con của khách nền tảng.
+        let control = autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .bind("parent", platform.id().as_uuid())
+            .bind("child", setup.shop.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        services
+            .roles
+            .set_user_roles(&platform, Actor::system(), setup.agent_id, vec![setup.role_id])
+            .await
+            .unwrap();
+        crate::support_tests::set_mode(&setup, "disabled").await;
+
+        let body = json!({"child_tenant_id": setup.shop.id().as_uuid(), "role_id": setup.role_id, "reason": "Help the shop"});
+        let (status, refused) =
+            crate::support_tests::call(&setup, "POST", "/delegations", &setup.platform_admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"][0]["code"], "auth.delegation_from_platform", "{refused}");
+
+        // Dòng uỷ quyền có sẵn từ trước (ghi thẳng): không mở gì.
+        let row = crate::delegation::DelegationRow {
+            tenant_id: TenantKey::new(platform.id()),
+            id: uuid::Uuid::now_v7(),
+            child_tenant_id: setup.shop.id().as_uuid(),
+            role_id: setup.role_id,
+            org_id: root_of(setup.shop.id()).as_uuid(),
+            reason: "old".to_owned(),
+            granted_by: None,
+            expires_at: None,
+            revoked_at: None,
+            revoked_by: None,
+            created_at: Timestamp::now(),
+        };
+        let write = platform.db().begin_write().await.unwrap();
+        write.insert(row).exec().await.unwrap();
+        write.commit().await.unwrap();
+        let (status, refused) =
+            crate::support_tests::call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        // Danh sách khách vào được cũng không nêu dòng đó.
+        let (status, tenants) =
+            crate::support_tests::call(&setup, "GET", "/me/tenants", &setup.agent, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{tenants}");
+        let access: Vec<&str> =
+            tenants["data"].as_array().unwrap().iter().map(|t| t["access"].as_str().unwrap()).collect();
+        assert_eq!(access, ["direct"], "{tenants}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khach_con_thu_hoi_uy_quyen_den() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let delegation = granted["data"]["id"].as_str().unwrap().to_owned();
+        let (status, listed) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+
+        let owner = person(&services, &chain.child, "owner@child.example").await;
+        let write = chain.child.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&write, &chain.child, owner).await.unwrap();
+        write.commit().await.unwrap();
+        let owner = sign_in(&chain.app, "child", "owner@child.example").await;
+        // Khách không nhận uỷ quyền này: như không có.
+        let stranger_id = person(&services, &chain.app.tenant("stranger").await.unwrap(), "x@stranger.example").await;
+        let stranger_tenant = chain.app.tenant("stranger").await.unwrap();
+        let write = stranger_tenant.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&write, &stranger_tenant, stranger_id).await.unwrap();
+        write.commit().await.unwrap();
+        let stranger = sign_in(&chain.app, "stranger", "x@stranger.example").await;
+        let path = format!("/delegations/{delegation}");
+        let (status, refused) = call(&chain, "DELETE", &path, &stranger, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+
+        let (status, revoked) = call(&chain, "DELETE", &path, &owner, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{revoked}");
+        assert!(revoked["data"]["revoked_at"].is_string(), "{revoked}");
+        let (status, refused) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        let (status, again) = call(&chain, "DELETE", &path, &owner, None, None).await;
+        assert_eq!(status, StatusCode::OK, "gọi lại an toàn: {again}");
+        // Audit hai phía: khách cha giữ dòng, khách con thu hồi; mỗi bên đúng một event.
+        for tenant in [&chain.parent, &chain.child] {
+            let rows: Vec<(uuid::Uuid,)> = tenant.db().read()
+                .sql("SELECT id FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.delegation_revoked'")
+                .all().await.unwrap();
+            assert_eq!(rows.len(), 1, "{}", tenant.slug());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách giữa chuỗi cha → con → cháu không thu hồi được uỷ quyền cha cấp thẳng cho cháu; cháu thì được.
+#[tokio::test]
+async fn khach_giua_khong_thu_hoi_uy_quyen_cap_cho_chau() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let grandchild = chain.app.tenant("stranger").await.unwrap();
+        let control = autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .bind("parent", chain.child.id().as_uuid())
+            .bind("child", grandchild.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let body = json!({"child_tenant_id": grandchild.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let path = format!("/delegations/{}", granted["data"]["id"].as_str().unwrap());
+
+        let mut tokens = Vec::new();
+        for (tenant, email) in [(&chain.child, "owner@child.example"), (&grandchild, "owner@stranger.example")] {
+            let owner = person(&services, tenant, email).await;
+            let write = tenant.db().begin_write().await.unwrap();
+            crate::role::grant_admin(&write, tenant, owner).await.unwrap();
+            write.commit().await.unwrap();
+            tokens.push(sign_in(&chain.app, tenant.slug(), email).await);
+        }
+        let (status, refused) = call(&chain, "DELETE", &path, &tokens[0], None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+        let (status, revoked) = call(&chain, "DELETE", &path, &tokens[1], None, None).await;
+        assert_eq!(status, StatusCode::OK, "{revoked}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Role vừa bật `requires_mfa` có hiệu lực ngay khi vào khách con, kể cả khi bản đọc còn trễ.
+#[tokio::test]
+async fn role_vua_doi_mfa_co_hieu_luc_ngay_khi_vao_khach_con() {
+    TestDatabase::run(async |test| {
+        let (chain, _) = chain(test).await;
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, _) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        test.freeze_reads(chain.app.database()).await.unwrap();
+        let write = chain.parent.db().begin_write().await.unwrap();
+        write
+            .sql("UPDATE auth_role SET requires_mfa = :yes WHERE tenant_id = :tenant AND id = :id")
+            .bind("yes", true)
+            .bind("id", uuid::Uuid::parse_str(&chain.role_id).unwrap())
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (status, refused) = call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Uỷ quyền còn hiệu lực cho các role người dùng giữ ở nút gốc (`DelegationService::usable`, chạy khi vào khách con
+/// và ở `GET /me/tenants`): đọc qua `auth_delegation_role_live_idx` (`m0006`), không quét bảng. Không có `LIMIT` (mọi
+/// uỷ quyền chưa thu hồi của vài role): sắp theo `id` trên tập nhỏ đó là chấp nhận được.
+#[tokio::test]
+async fn tra_uy_quyen_theo_role_di_theo_index() {
+    TestDatabase::run(async |test| {
+        use crate::list_plan_tests::{Values, plan, seed};
+        let (chain, _) = chain(test).await;
+        let role: uuid::Uuid = chain.role_id.parse().unwrap();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": role, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let database = autoxide_testkit::all_tenants(chain.app.database());
+        let values = Values { tenant: chain.parent.id().as_uuid(), role, orgs: Vec::new() };
+        if test.backend() == autoxide_kernel::config::DatabaseBackend::Postgres {
+            seed(&database, &values).await;
+        }
+        let request = chain.app.request(autoxide_testkit::http::Method::GET, "/api/v1/auth/me/tenants").token(&chain.agent);
+        let (response, statements) = chain.app.statements(request.send()).await;
+        let response = response.unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
+        assert_eq!(response.json()["data"].as_array().unwrap().len(), 2, "{}", response.json());
+        let lookup = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"auth_delegation\"") && sql.contains("\"role_id\" IN"))
+            .unwrap_or_else(|| panic!("{statements:#?}"));
+        let plan = plan(&database, test.backend(), &values, lookup).await;
+        let message = format!("{:?}: {lookup}\n{plan:#?}", test.backend());
+        assert!(
+            plan.iter().all(|line| !line.contains("Seq Scan") && line.trim() != "SCAN auth_delegation"),
+            "{message}"
+        );
+        assert!(plan.iter().any(|line| line.contains("auth_delegation_role_live_idx")), "{message}");
     })
     .await
     .unwrap();

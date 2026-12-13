@@ -71,10 +71,10 @@ async fn tim_khong_dau_ra_co_dau() {
         let (_, service) = app(test).await;
         import(&service, FIRST, "2025-07-01").await;
         let page = PageRequest::first(10, Order::Asc);
-        let found = service.search("VN", Some("ha noi"), None, None, &page).await.unwrap();
+        let found = service.search("VN", Some("ha noi"), None, None, None, &page).await.unwrap();
         assert_eq!(found.data.iter().map(|unit| unit.code.as_str()).collect::<Vec<_>>(), ["01"]);
         let found =
-            service.search("vn", Some("Đông Anh"), Some("01"), Some(2), &page).await.unwrap();
+            service.search("vn", Some("Đông Anh"), Some("01"), Some(2), None, &page).await.unwrap();
         assert_eq!(found.data[0].code, "00008");
         let provinces = service.provinces("VN", None, &all()).await.unwrap();
         assert_eq!(codes(&provinces), ["01", "79"]);
@@ -142,9 +142,9 @@ async fn validate_bao_xa_khong_thuoc_tinh() {
     TestDatabase::run(async |test| {
         let (app, service) = app(test).await;
         import(&service, FIRST, "2025-07-01").await;
-        let good = service.check(AddressInput::new("VN", "01", "00004", " 12 Trang Tien "), "address.").await.unwrap();
+        let good = service.check(AddressInput::new("VN", "01", "00004", " 12 Trang Tien "), "address.", None).await.unwrap();
         assert_eq!((good.province_name.as_str(), good.commune_name.as_str(), good.line.as_str()), ("Thành phố Hà Nội", "Phường Ba Đình", "12 Trang Tien"));
-        let wrong = service.check(AddressInput::new("VN", "01", "26734", "x"), "address.").await.unwrap_err();
+        let wrong = service.check(AddressInput::new("VN", "01", "26734", "x"), "address.", None).await.unwrap_err();
         assert_eq!((wrong[0].field.as_str(), wrong[0].code.as_str()), ("address.commune_code", "address.commune_not_in_province"));
         // Qua REST: 422 cùng lỗi.
         let body = serde_json::json!({"country": "VN", "province_code": "79", "commune_code": "00004", "line": "x"});
@@ -315,4 +315,209 @@ async fn tool_danh_sach_tra_dung_trang_nhu_rest() {
     })
     .await
     .unwrap();
+}
+
+/// Bộ đính chính cùng ngày hiệu lực với bộ trước: dòng cũ bắt đầu đúng ngày đó nên không đóng bằng chính
+/// ngày ấy (khoảng rỗng, trùng khoá `(country, code, valid_from)`) mà sửa tại chỗ; đơn vị bộ trước đóng nhầm
+/// thì mở lại.
+#[tokio::test]
+async fn bo_dinh_chinh_cung_ngay_sua_tai_cho() {
+    // Đính chính của FIRST: Đông Anh đổi tên, Sài Gòn bỏ, thêm Côn Đảo.
+    TestDatabase::run(async |test| {
+        let (_, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        let fixed = import(&service, SECOND, "2025-07-01").await;
+        assert!(fixed.changed);
+        let units = service.communes("VN", "01", Some("2025-07-01"), &all()).await.unwrap();
+        assert_eq!(codes(&units), ["00004", "00008"]);
+        assert!(units.data.iter().any(|unit| unit.name == "Xã Đông Anh Mới"));
+        let hcm = service.communes("VN", "79", Some("2025-07-01"), &all()).await.unwrap();
+        assert_eq!(codes(&hcm), ["26999"]);
+        // Không còn dòng nào đóng ngay ngày nó mở.
+        assert!(units.data.iter().all(|unit| unit.valid_to.is_none()));
+        // Rồi bộ sau vẫn đóng / mở bình thường.
+        let third = FIRST.replace("Xã Đông Anh", "Xã Đông Anh Ba");
+        import(&service, &third, "2026-01-01").await;
+        let after = service.communes("VN", "01", Some("2026-01-01"), &all()).await.unwrap();
+        assert!(after.data.iter().any(|unit| unit.name == "Xã Đông Anh Ba"));
+        let before = service.communes("VN", "01", Some("2025-12-31"), &all()).await.unwrap();
+        assert!(before.data.iter().any(|unit| unit.name == "Xã Đông Anh Mới"));
+    })
+    .await
+    .unwrap();
+    // Đính chính của bộ sau: bộ này đóng nhầm Đông Anh, bộ đính chính giữ nguyên nó.
+    TestDatabase::run(async |test| {
+        let (_, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        import(&service, SECOND, "2026-01-01").await;
+        let corrected = SECOND.replace("Đông Anh Mới", "Đông Anh");
+        import(&service, &corrected, "2026-01-01").await;
+        let communes = service.communes("VN", "01", Some("2026-02-01"), &all()).await.unwrap();
+        let east = communes.data.iter().find(|unit| unit.code == "00008").unwrap();
+        assert_eq!(
+            (east.name.as_str(), east.valid_from.as_str(), east.valid_to.as_deref()),
+            ("Xã Đông Anh", "2025-07-01", None)
+        );
+        assert_eq!(codes(&communes), ["00004", "00008"]);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn bo_cu_hon_bo_dang_dung_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (_, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        import(&service, SECOND, "2026-01-01").await;
+        let older = FIRST.replace("Ba Đình", "Ba Đình Cũ");
+        let rows = parse(&older).unwrap();
+        let error = service
+            .import(&manifest("2025-09-01"), &rows, &autoxide_kernel::secret::sha256(&older))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "address.import_older");
+        // Không đổi gì: Ba Đình vẫn một dòng, Đông Anh Mới vẫn mở.
+        let now = service.communes("VN", "01", Some("2026-02-01"), &all()).await.unwrap();
+        assert_eq!(now.data.len(), 2);
+        assert!(now.data.iter().all(|unit| unit.name != "Phường Ba Đình Cũ"));
+        assert_eq!(service.latest("VN").await.unwrap().unwrap().effective_from, "2026-01-01");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tim_kiem_theo_ma_hai_chieu_va_theo_ngay() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        // Bộ sau thêm mã nhỏ hơn (00001, id mới hơn): thứ tự theo mã không trùng thứ tự theo id.
+        let later = SECOND.replace("2,00004", "2,00001,Phường Mới,ward,01\n2,00004");
+        import(&service, &later, "2026-01-01").await;
+        let page = PageRequest::first(10, Order::Asc);
+        let found = service.search("VN", None, Some("01"), Some(2), None, &page).await.unwrap();
+        assert_eq!(codes(&found), ["00001", "00004", "00008"]);
+        let found = service.search("VN", None, None, None, None, &all()).await.unwrap();
+        let mut sorted = codes(&found).iter().map(ToString::to_string).collect::<Vec<_>>();
+        sorted.sort();
+        assert_eq!(codes(&found), sorted);
+        // Qua REST: trang 1, theo `next_cursor`, không trùng không sót; `order=desc` đảo lại.
+        let up = walk(&app, "/api/v1/address/units?limit=2").await;
+        assert_eq!(up, sorted);
+        let down = walk(&app, "/api/v1/address/units?limit=2&order=desc").await;
+        assert_eq!(down, sorted.iter().rev().cloned().collect::<Vec<_>>());
+        // `as_of`: trước bộ sau còn Sài Gòn, chưa có 00001.
+        let before = service
+            .search("VN", None, Some("79"), Some(2), Some("2025-12-31"), &all())
+            .await
+            .unwrap();
+        assert_eq!(codes(&before), ["26734"]);
+        let rest = app
+            .get("/api/v1/address/units?level=2&as_of=2025-12-31&limit=10")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(rest["data"].as_array().unwrap().len(), 3);
+        let wrong = app.get("/api/v1/address/units?as_of=hom-qua").send().await.unwrap();
+        assert_eq!(wrong.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(wrong.json()["errors"][0]["field"], "as_of");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn get_va_validate_theo_ngay() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        import(&service, SECOND, "2026-01-01").await;
+        let (old, parent) = service.get("VN", "26734", Some("2025-12-31")).await.unwrap();
+        assert_eq!((old.name.as_str(), parent.unwrap().code.as_str()), ("Phường Sài Gòn", "79"));
+        assert_eq!(
+            service.get("VN", "26734", None).await.unwrap_err().code(),
+            "address.unit_not_found"
+        );
+        let input = AddressInput::new("VN", "79", "26734", "x");
+        assert!(service.check(input.clone(), "", Some("2025-12-31")).await.is_ok());
+        let late = service.check(input.clone(), "", Some("2026-01-01")).await.unwrap_err();
+        assert_eq!(late[0].code, "address.unit_not_found");
+        let wrong = service.check(input.clone(), "", Some("abc")).await.unwrap_err();
+        assert_eq!(wrong[0].field, "as_of");
+        // Cùng hợp đồng cho module khác.
+        let units: &dyn crate::api::AdministrativeUnits = &*service;
+        assert!(units.validate(input, "address.", Some("2025-12-31")).await.is_ok());
+        // REST.
+        let one = app.get("/api/v1/address/units/26734?as_of=2025-12-31").send().await.unwrap();
+        assert_eq!(one.status_code(), StatusCode::OK);
+        assert_eq!(one.json()["data"]["parent"]["code"], "79");
+        let gone = app.get("/api/v1/address/units/26734").send().await.unwrap();
+        assert_eq!(gone.status_code(), StatusCode::NOT_FOUND);
+        let body = serde_json::json!({"country": "VN", "province_code": "79", "commune_code": "26734", "line": "x"});
+        let valid = app
+            .post("/api/v1/address/validate?as_of=2025-12-31")
+            .json(body.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(valid.status_code(), StatusCode::OK);
+        let expired = app.post("/api/v1/address/validate").json(body).send().await.unwrap();
+        assert_eq!(expired.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool `address.get_unit` / `search_units` / `validate_address` nhận `as_of` và trả cùng dữ liệu với REST.
+#[tokio::test]
+async fn tool_get_unit_va_as_of() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        import(&service, SECOND, "2026-01-01").await;
+        let client = app.mcp("ann").await.unwrap();
+        let call = async |name: &str, arguments: serde_json::Value| {
+            client.call_tool(autoxide_testkit::tool(name, arguments)).await
+        };
+        let rest = app.get("/api/v1/address/units/26734?as_of=2025-12-31").send().await.unwrap().json();
+        let tool = call("address.get_unit", serde_json::json!({"code": "26734", "as_of": "2025-12-31"}))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(tool["data"], rest["data"]);
+        let missing = call("address.get_unit", serde_json::json!({"code": "26734"})).await;
+        assert!(missing.is_err() || missing.is_ok_and(|result| result.is_error == Some(true)));
+        let found = call(
+            "address.search_units",
+            serde_json::json!({"province": "79", "level": 2, "as_of": "2025-12-31", "order": "desc"}),
+        )
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+        assert_eq!(found["data"][0]["code"], "26734");
+        let valid = call(
+            "address.validate_address",
+            serde_json::json!({"province_code": "79", "commune_code": "26734", "line": "x", "as_of": "2025-12-31"}),
+        )
+        .await
+        .unwrap();
+        assert_ne!(valid.is_error, Some(true));
+        client.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// "Hôm nay" theo giờ Việt Nam: 17:00 UTC ngày 30/6 đã là 00:00 ngày 01/7 ở Việt Nam, ngày hiệu lực của danh mục.
+#[test]
+fn hom_nay_theo_gio_viet_nam() {
+    use autoxide_kernel::time::Timestamp;
+    let at = |text: &str| crate::service::today_in_vietnam(Timestamp::parse_rfc3339(text).unwrap());
+    assert_eq!(at("2025-06-30T16:59:59Z"), "2025-06-30");
+    assert_eq!(at("2025-06-30T17:00:00Z"), "2025-07-01");
+    assert_eq!(at("2025-12-31T23:30:00Z"), "2026-01-01");
 }

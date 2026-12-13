@@ -1,0 +1,5 @@
+- `AUTOXIDE_HTTP_METRICS=true` without `AUTOXIDE_HTTP_METRICS_ADDRESS` now stops the server at start with an error: `/metrics` has no authentication and is no longer served on the public port.
+- `/health/ready` follows the main database only; a dead read replica no longer fails readiness (gauge `database_read_replica_up`).
+- Secret settings (`DATABASE_URL`, `AUTOXIDE_SECRET_KEY`, SMTP URL, `AWS_SECRET_ACCESS_KEY`, …) can be read from a file with `<NAME>_FILE`.
+- OpenTelemetry: `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` and `OTEL_EXPORTER_OTLP_HEADERS` are supported.
+- `compose.yml` loads the address reference data on start; the Kubernetes example creates the first administrator, loads the reference data and restricts who can reach the pods.

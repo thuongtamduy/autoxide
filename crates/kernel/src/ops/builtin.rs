@@ -112,6 +112,10 @@ pub(crate) struct KernelModule {
     shares: Option<crate::access::Shares>,
     /// Feature flags service; available after `start`.
     feature_flags: Option<Arc<crate::ops::flags::FlagService>>,
+    /// Work inbox and cross-module search, built once on first use after `start`: REST and MCP share one instance
+    /// (one cache of work counts).
+    // `OnceLock`: dựng một lần dù `routes` và `tools` đều hỏi; lần đầu chỉ xảy ra sau khi mọi module đã start.
+    work: std::sync::OnceLock<(crate::ops::work::WorkState, crate::ops::find::FindState)>,
 }
 
 impl KernelModule {
@@ -175,6 +179,7 @@ impl KernelModule {
             data_keys: None,
             shares: None,
             feature_flags: None,
+            work: std::sync::OnceLock::new(),
         }
     }
 
@@ -238,6 +243,8 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ImportRunRow>(),
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ChunkRow>(),
             crate::db::RecordInfo::of::<crate::ops::imports::rows::ErrorRow>(),
+            crate::db::RecordInfo::of::<crate::job::runs::JobRunRow>(),
+            crate::db::RecordInfo::of::<crate::event::deliveries::DeliveryRow>(),
         ])
         .control_plane_tables(
             // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
@@ -292,6 +299,7 @@ impl Module for KernelModule {
             crate::tenancy::settings::SETTING_CHANGED,
             crate::job::runs::JOB_RETRIED,
             crate::job::runs::JOB_FINISHED,
+            crate::job::dead_letter::DELIVERY_RETRIED,
             crate::ops::approvals::APPROVAL_DECIDED,
             crate::ops::shares::SHARE_GRANTED,
             crate::ops::shares::SHARE_REVOKED,
@@ -594,6 +602,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::CreateKernel),
         Box::new(schema::AddTenantLease),
         Box::new(schema::ApprovalPendingUnique),
+        Box::new(schema::DeadDeliveriesPage),
     ]
 }
 

@@ -79,6 +79,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -95,11 +96,13 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "description": "The token from the invitation mail.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -885,6 +888,20 @@
       "ApprovalField": {
         "description": "One field of the command.",
         "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "description": "Readable names of the record IDs in `value` (e.g. the unit behind `org_id`), by ID: only records the reader\nmay see, read when shown (never stored). Absent when there are none.",
+            "example": {
+              "0190a1b2-0000-7000-8000-000000000001": "Hanoi store"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "name": {
             "description": "`@path`, a query parameter (`?force`), or a body field (`cc`).",
             "example": "bcc",
@@ -1833,6 +1850,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "code": {
@@ -2003,6 +2021,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "new_email": {
@@ -2017,6 +2036,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -2031,11 +2051,13 @@
         "properties": {
           "current_password": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "new_password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "revoke_other_credentials": {
@@ -2393,6 +2415,7 @@
         "description": "One entry of the consent history. Entries are never changed or removed.",
         "properties": {
           "channel": {
+            "description": "Same values as the current consent's `channel`.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2488,7 +2511,7 @@
         "description": "A person's latest answer to a purpose, and whether it counts now.",
         "properties": {
           "channel": {
-            "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+            "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2667,6 +2690,7 @@
           "current_password": {
             "description": "Your current password: a stolen access token alone must not create a key that\noutlives it. Or confirm with `totp_code` or a passkey (`passkey_ceremony_id` and\n`passkey_credential`) or a `reauth_token` instead — exactly one of them.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -2732,6 +2756,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "records": {
@@ -2806,6 +2831,7 @@
           "headers": {
             "additionalProperties": {
               "type": "string",
+              "writeOnly": true,
               "x-autoxide-untrusted": true
             },
             "description": "Extra headers sent with each request, e.g. a token the receiver checks: at most 10, names as in HTTP (any\ncase, stored lowercase), values up to 1024 visible ASCII characters. Headers the server sets itself cannot be\ngiven (`webhook-*`, `content-type`, `user-agent`, `traceparent`, `autoxide-*`…). Values are stored encrypted\nand never shown again. Changing `url` to another host (or scheme, or port) without giving `headers` again\ndrops them, so a receiver's token never reaches another server.",
@@ -2813,7 +2839,8 @@
               "Authorization": "Bearer EXAMPLE-receiver-token"
             },
             "propertyNames": {
-              "type": "string"
+              "type": "string",
+              "writeOnly": true
             },
             "type": "object"
           },
@@ -2923,6 +2950,7 @@
           "current_password": {
             "description": "YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or\nconfirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`\ninstead — exactly one of them.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -2979,6 +3007,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -4564,7 +4593,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -4918,6 +4947,74 @@
         ],
         "type": "object"
       },
+      "Data_DeadDeliveryView": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "An event that one subscribing module never got.",
+            "properties": {
+              "attempts": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "event_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "failed_at": {
+                "description": "`null` once queued again.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Id of the delivery (to retry it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_error": {
+                "description": "The error of the last attempt.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "module": {
+                "description": "The module that emitted the event.",
+                "example": "notes",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "subscriber": {
+                "description": "The module that did not get it.",
+                "example": "audit",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "module",
+              "event_id",
+              "subscriber",
+              "attempts",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_DelegationResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -5001,11 +5098,14 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`).",
-                    "type": "object"
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
                   },
                   "response_body": {
-                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing or could not be reached.",
+                    "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
                     "example": "{\"error\":\"unknown customer\"}",
                     "type": [
                       "string",
@@ -5014,9 +5114,6 @@
                     "x-autoxide-untrusted": true
                   }
                 },
-                "required": [
-                  "payload"
-                ],
                 "type": "object"
               }
             ],
@@ -5089,7 +5186,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -7526,6 +7623,29 @@
         ],
         "type": "object"
       },
+      "Data_NotificationPreferencesSaved": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "What was saved.",
+            "properties": {
+              "saved": {
+                "description": "Number of choices saved (one per item). Read the result with `GET /me/preferences`.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "saved"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_NotificationPushSubscription": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -8576,14 +8696,14 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "What `recover` queued.",
+            "description": "What `recover` or `replay-skipped` queued.",
             "properties": {
               "more": {
-                "description": "`true` when more failed deliveries are left (at most 100 are queued per call): call again with the same\n`since`.",
+                "description": "`true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for\n`recover`).",
                 "type": "boolean"
               },
               "queued": {
-                "description": "How many failed deliveries are `pending` again.",
+                "description": "How many deliveries are `pending` again.",
                 "format": "int32",
                 "minimum": 0,
                 "type": "integer"
@@ -8788,6 +8908,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "evidence": {
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "extension_days": {
                 "description": "Days added by the one extension (0: none).",
                 "format": "int32",
@@ -8809,6 +8936,30 @@
                 "example": "delete",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "purpose_id": {
                 "format": "uuid",
@@ -8846,9 +8997,17 @@
                 "x-autoxide-untrusted": true
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -8878,6 +9037,40 @@
               "extension_days",
               "rule_version",
               "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_RequeuedJob": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A module job queued again.",
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "example": "mail.send",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "module": {
+                "example": "mail",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "module",
+              "id",
+              "kind"
             ],
             "type": "object"
           }
@@ -11219,42 +11412,6 @@
         ],
         "type": "object"
       },
-      "Data_Vec_NotificationKindPreference": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "items": {
-              "description": "Your choices for one kind (a kind setting wins over the category setting; no setting: on).",
-              "properties": {
-                "category": {
-                  "$ref": "#/components/schemas/NotificationCategory"
-                },
-                "channels": {
-                  "items": {
-                    "$ref": "#/components/schemas/NotificationChannelPreference"
-                  },
-                  "type": "array"
-                },
-                "kind": {
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                }
-              },
-              "required": [
-                "kind",
-                "category",
-                "channels"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
       "Data_Vec_RoleResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -11614,6 +11771,120 @@
         ],
         "type": "object"
       },
+      "DeadDeliveryView": {
+        "description": "An event that one subscribing module never got.",
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "failed_at": {
+            "description": "`null` once queued again.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the delivery (to retry it).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_error": {
+            "description": "The error of the last attempt.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "module": {
+            "description": "The module that emitted the event.",
+            "example": "notes",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subscriber": {
+            "description": "The module that did not get it.",
+            "example": "audit",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "module",
+          "event_id",
+          "subscriber",
+          "attempts",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "DeadJobView": {
+        "description": "A module job that failed for good.",
+        "properties": {
+          "attempts": {
+            "description": "How many times it ran.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "example": "mail.send",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "last_error": {
+            "description": "The error of its last run.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "max_attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "module": {
+            "description": "The module whose queue holds the job.",
+            "example": "mail",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "module",
+          "id",
+          "kind",
+          "attempts",
+          "max_attempts",
+          "failed_at",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "DelegationRequest": {
         "additionalProperties": false,
         "description": "A new delegation to a child tenant.",
@@ -11727,6 +11998,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -11735,6 +12007,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -11748,11 +12021,14 @@
           {
             "properties": {
               "payload": {
-                "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`).",
-                "type": "object"
+                "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,\n`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was\nskipped.",
+                "type": [
+                  "object",
+                  "null"
+                ]
               },
               "response_body": {
-                "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing or could not be reached.",
+                "description": "The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it\nanswered nothing, could not be reached, or once removed with `payload`.",
                 "example": "{\"error\":\"unknown customer\"}",
                 "type": [
                   "string",
@@ -11761,9 +12037,6 @@
                 "x-autoxide-untrusted": true
               }
             },
-            "required": [
-              "payload"
-            ],
             "type": "object"
           }
         ],
@@ -11827,7 +12100,7 @@
             ]
           },
           "status": {
-            "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+            "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
             "example": "succeeded",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -12229,6 +12502,7 @@
         "properties": {
           "token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -13843,6 +14117,21 @@
         ],
         "type": "object"
       },
+      "LiftRequest": {
+        "additionalProperties": false,
+        "description": "Why a completed restriction or objection is lifted.",
+        "properties": {
+          "reason": {
+            "description": "Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "LimitStatus": {
         "description": "One limit of a tenant: its level and how much is used.",
         "properties": {
@@ -13911,6 +14200,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -13919,6 +14209,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "redirect_uri": {
@@ -14047,10 +14338,12 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -14086,6 +14379,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -14125,6 +14419,7 @@
           "mfa_token": {
             "description": "The `mfa_token` returned by `POST /api/v1/auth/login`.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -14147,6 +14442,7 @@
           "password": {
             "example": "correct horse battery staple",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -15928,6 +16224,7 @@
             "x-autoxide-untrusted": true
           },
           "brand_name": {
+            "description": "Shown at the top of every email when there is no logo.",
             "type": [
               "string",
               "null"
@@ -15935,6 +16232,7 @@
             "x-autoxide-untrusted": true
           },
           "footer_text": {
+            "description": "Footer line of every email (e.g. the address of the business).",
             "type": [
               "string",
               "null"
@@ -16159,6 +16457,7 @@
           "token": {
             "description": "The push token from FCM or APNs.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -16384,13 +16683,18 @@
           "locked": {
             "description": "`true` for security notifications: they cannot be turned off.",
             "type": "boolean"
+          },
+          "server_only": {
+            "description": "`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the\nsystem): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).",
+            "type": "boolean"
           }
         },
         "required": [
           "key",
           "category",
           "channels",
-          "locked"
+          "locked",
+          "server_only"
         ],
         "type": "object"
       },
@@ -16603,11 +16907,13 @@
         "description": "One change of your choices.",
         "properties": {
           "channel": {
+            "description": "`email`, `sms`, `web_push`, `in_app` or `mobile_push`.",
             "example": "email",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "enabled": {
+            "description": "`true`: you get it on this channel; `false`: you do not (not allowed for security notifications).",
             "type": "boolean"
           },
           "target": {
@@ -16640,6 +16946,20 @@
         ],
         "type": "object"
       },
+      "NotificationPreferencesSaved": {
+        "description": "What was saved.",
+        "properties": {
+          "saved": {
+            "description": "Number of choices saved (one per item). Read the result with `GET /me/preferences`.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved"
+        ],
+        "type": "object"
+      },
       "NotificationPushKeys": {
         "additionalProperties": false,
         "description": "Keys of a browser push subscription.",
@@ -16647,6 +16967,7 @@
           "auth": {
             "description": "Authentication secret (base64url).",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "p256dh": {
@@ -16794,7 +17115,7 @@
           },
           "kind": {
             "description": "Key of a declared kind (`GET /kinds`).",
-            "example": "notifications.platform_notice",
+            "example": "orders.order_shipped",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -17295,6 +17616,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17574,6 +17896,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17596,6 +17919,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "audience": {
@@ -17620,6 +17944,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "code_verifier": {
@@ -17628,6 +17953,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "grant_type": {
@@ -17652,6 +17978,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "requested_token_type": {
@@ -17684,6 +18011,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "subject_token_type": {
@@ -18962,6 +19290,7 @@
               "description": "One entry of the consent history. Entries are never changed or removed.",
               "properties": {
                 "channel": {
+                  "description": "Same values as the current consent's `channel`.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -19038,7 +19367,7 @@
               "description": "A person's latest answer to a purpose, and whether it counts now.",
               "properties": {
                 "channel": {
-                  "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                  "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -19081,6 +19410,154 @@
                 "notice_version",
                 "channel",
                 "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_DeadDeliveryView": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "An event that one subscribing module never got.",
+              "properties": {
+                "attempts": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "event_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "failed_at": {
+                  "description": "`null` once queued again.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "Id of the delivery (to retry it).",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "last_error": {
+                  "description": "The error of the last attempt.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "module": {
+                  "description": "The module that emitted the event.",
+                  "example": "notes",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "subscriber": {
+                  "description": "The module that did not get it.",
+                  "example": "audit",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "module",
+                "event_id",
+                "subscriber",
+                "attempts",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_DeadJobView": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A module job that failed for good.",
+              "properties": {
+                "attempts": {
+                  "description": "How many times it ran.",
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "failed_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "example": "mail.send",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "last_error": {
+                  "description": "The error of its last run.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "max_attempts": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "module": {
+                  "description": "The module whose queue holds the job.",
+                  "example": "mail",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "module",
+                "id",
+                "kind",
+                "attempts",
+                "max_attempts",
+                "failed_at",
+                "created_at"
               ],
               "type": "object"
             },
@@ -19239,7 +19716,7 @@
                   ]
                 },
                 "status": {
-                  "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent).",
+                  "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                   "example": "succeeded",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -21651,13 +22128,18 @@
                 "locked": {
                   "description": "`true` for security notifications: they cannot be turned off.",
                   "type": "boolean"
+                },
+                "server_only": {
+                  "description": "`true` when only the server sends this kind (every security kind, and kinds whose text speaks for the\nsystem): `POST /messages`, `POST /messages/email` and the MCP send tools refuse it (422, `automatic`).",
+                  "type": "boolean"
                 }
               },
               "required": [
                 "key",
                 "category",
                 "channels",
-                "locked"
+                "locked",
+                "server_only"
               ],
               "type": "object"
             },
@@ -22678,6 +23160,13 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "evidence": {
+                  "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "extension_days": {
                   "description": "Days added by the one extension (0: none).",
                   "format": "int32",
@@ -22699,6 +23188,30 @@
                   "example": "delete",
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "lift_reason": {
+                  "description": "Why it was lifted.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "lifted_at": {
+                  "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lifted_by": {
+                  "description": "Who lifted it.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "purpose_id": {
                   "format": "uuid",
@@ -22736,9 +23249,17 @@
                   "x-autoxide-untrusted": true
                 },
                 "status": {
-                  "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                  "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "subject_deleted_at": {
+                  "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "third_parties": {
                   "description": "A processor or third party must act too (longer deadline).",
@@ -25441,6 +25962,7 @@
         "description": "A notice from the platform to the admins of every tenant.",
         "properties": {
           "body": {
+            "description": "Text of the notice.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -25451,6 +25973,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
+            "description": "Page opened from the notice: an http(s) URL or a path.",
             "type": [
               "string",
               "null"
@@ -25458,6 +25981,7 @@
             "x-autoxide-untrusted": true
           },
           "title": {
+            "description": "Title of the notice (inbox title, email subject).",
             "example": "Scheduled maintenance on Sunday",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -25626,6 +26150,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "default_org_id": {
@@ -25712,6 +26237,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "default_org_id": {
@@ -26089,6 +26615,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -26255,14 +26782,14 @@
         "type": "object"
       },
       "RecoverResponse": {
-        "description": "What `recover` queued.",
+        "description": "What `recover` or `replay-skipped` queued.",
         "properties": {
           "more": {
-            "description": "`true` when more failed deliveries are left (at most 100 are queued per call): call again with the same\n`since`.",
+            "description": "`true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for\n`recover`).",
             "type": "boolean"
           },
           "queued": {
-            "description": "How many failed deliveries are `pending` again.",
+            "description": "How many deliveries are `pending` again.",
             "format": "int32",
             "minimum": 0,
             "type": "integer"
@@ -26301,6 +26828,7 @@
         "properties": {
           "refresh_token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -26333,6 +26861,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -26850,6 +27379,13 @@
             "format": "date-time",
             "type": "string"
           },
+          "evidence": {
+            "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "extension_days": {
             "description": "Days added by the one extension (0: none).",
             "format": "int32",
@@ -26871,6 +27407,30 @@
             "example": "delete",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "lift_reason": {
+            "description": "Why it was lifted.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "lifted_at": {
+            "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lifted_by": {
+            "description": "Who lifted it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "purpose_id": {
             "format": "uuid",
@@ -26908,9 +27468,17 @@
             "x-autoxide-untrusted": true
           },
           "status": {
-            "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+            "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "subject_deleted_at": {
+            "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "third_parties": {
             "description": "A processor or third party must act too (longer deadline).",
@@ -26982,6 +27550,31 @@
         ],
         "type": "object"
       },
+      "RequeuedJob": {
+        "description": "A module job queued again.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "example": "mail.send",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "module": {
+            "example": "mail",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "module",
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
       "ResetConfirmation": {
         "additionalProperties": false,
         "description": "A new password, with the token from the reset mail.",
@@ -26989,11 +27582,13 @@
           "password": {
             "description": "15 to 128 characters, not a common or breached password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "description": "The token from the reset mail.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -27026,6 +27621,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "realm": {
@@ -27274,6 +27870,7 @@
           "current_password": {
             "description": "Your current password, as when creating a key. Or `totp_code`, a passkey\n(`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token` instead — exactly one.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -27315,6 +27912,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -28399,6 +28997,7 @@
           "current_password": {
             "description": "Your current password: a stolen access token alone must not add a passkey.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -28407,6 +29006,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -28469,6 +29069,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -28477,6 +29078,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -30019,6 +30621,7 @@
             "description": "1 to 4000 characters. Secret values are stored encrypted and never returned.",
             "example": "https://shop.example",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -30506,6 +31109,7 @@
           "headers": {
             "additionalProperties": {
               "type": "string",
+              "writeOnly": true,
               "x-autoxide-untrusted": true
             },
             "description": "Replaces every extra header (`{}` removes them all); same rules as when creating. Omitted while `url` moves\nto another host, scheme or port: the headers are dropped.",
@@ -30513,7 +31117,8 @@
               "Authorization": "Bearer EXAMPLE-receiver-token"
             },
             "propertyNames": {
-              "type": "string"
+              "type": "string",
+              "writeOnly": true
             },
             "type": [
               "object",
@@ -31184,6 +31789,7 @@
         "properties": {
           "token": {
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -32190,7 +32796,7 @@
     },
     "/api/v1/address/units": {
       "get": {
-        "description": "No sign-in needed. Units in force today, in code order.",
+        "description": "No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless\n`order=desc`; paged with `limit` / `cursor`.",
         "operationId": "address_search_administrative_units",
         "parameters": [
           {
@@ -32234,6 +32840,16 @@
             }
           },
           {
+            "description": "Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "example": 50,
             "in": "query",
@@ -32256,12 +32872,12 @@
             }
           },
           {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
-              "default": "desc",
+              "default": "asc",
               "enum": [
                 "asc",
                 "desc"
@@ -32301,7 +32917,7 @@
                 }
               }
             },
-            "description": "One page of units."
+            "description": "One page of units in force, in code order."
           },
           "422": {
             "content": {
@@ -32311,7 +32927,7 @@
                 }
               }
             },
-            "description": "A parameter is invalid; see `errors`."
+            "description": "A parameter is invalid (`as_of` is not a date, a paging parameter is invalid); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -32338,7 +32954,7 @@
     },
     "/api/v1/address/units/{code}": {
       "get": {
-        "description": "No sign-in needed.",
+        "description": "No sign-in needed. The unit in force on `as_of` (default: today in Vietnam).",
         "operationId": "address_get_administrative_unit",
         "parameters": [
           {
@@ -32355,6 +32971,16 @@
             "example": "VN",
             "in": "query",
             "name": "country",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
             "required": false,
             "schema": {
               "type": "string"
@@ -32397,6 +33023,16 @@
             },
             "description": "No unit in force with this code; code `address.unit_not_found`."
           },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`as_of` is not a date, or no list for this country; see `errors`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -32422,9 +33058,19 @@
     },
     "/api/v1/address/validate": {
       "post": {
-        "description": "No sign-in needed. The commune must be in force and belong to the province.",
+        "description": "No sign-in needed. The commune must be in force on `as_of` (default: today in Vietnam) and belong to\nthe province.",
         "operationId": "address_validate_address",
         "parameters": [
+          {
+            "description": "Check the address against the units in force on this day (`YYYY-MM-DD`); defaults to today in\nVietnam.",
+            "example": "2025-07-01",
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
@@ -32480,7 +33126,7 @@
                 }
               }
             },
-            "description": "The country is not supported, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`."
+            "description": "The country is not supported, `as_of` is not a date, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -32907,7 +33553,7 @@
     },
     "/api/v1/audit/export": {
       "get": {
-        "description": "Requires `audit.read`; the same entries, filters and masking as `GET /api/v1/audit`, oldest\nfirst, as one file. At most 20000 entries and 32 MB of before / after / details: a larger\nresult answers 422 `audit.export_too_large` — narrow it with `from` / `to`. Use it to hand a period of the log\nto an auditor or keep it outside the system.",
+        "description": "Requires `audit.read`; the same entries, filters and masking as `GET /api/v1/audit`, oldest\nfirst, as one file. At most 20000 entries and 32 MB of before / after / details: a larger\nresult answers 422 `audit.export_too_large` — narrow it with `from` / `to`. Use it to hand a period of the log\nto an auditor or keep it outside the system. Each export is itself recorded (event `audit.log_exported`: who, the\nfilters, the format and the number of entries).",
         "operationId": "audit_export_entries",
         "parameters": [
           {
@@ -33820,7 +34466,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.api_key_cannot_create_keys`."
+            "description": "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -34064,7 +34710,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.api_key_cannot_create_keys`."
+            "description": "The request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -34372,7 +35018,7 @@
                 }
               }
             },
-            "description": "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`."
+            "description": "The child is not below this tenant, the role or unit does not exist, the expiry is past, the reason is missing, or this is the platform tenant (code `auth.delegation_from_platform`; platform staff use support access); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -34411,7 +35057,7 @@
     },
     "/api/v1/auth/delegations/tenants": {
       "get": {
-        "description": "Requires `auth.delegations.manage`. Children first, then their children, each level sorted\nby slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /\n`cursor`. Only names and states — nothing of their data.",
+        "description": "Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their\nchildren, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole\nlist); paged with `limit` / `cursor`. Only names and states — nothing of their data.",
         "operationId": "auth_list_child_tenants",
         "parameters": [
           {
@@ -34502,7 +35148,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.delegations.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.delegations.read` or `auth.delegations.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -34534,13 +35180,14 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.delegations.read",
           "auth.delegations.manage"
         ]
       }
     },
     "/api/v1/auth/delegations/{id}": {
       "delete": {
-        "description": "Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let\nin lose access at their next request. Revoking again changes nothing.",
+        "description": "Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received\nit. The people it let in lose access at their next request. Revoking again changes nothing.",
         "operationId": "auth_revoke_delegation",
         "parameters": [
           {
@@ -34618,7 +35265,7 @@
                 }
               }
             },
-            "description": "This tenant granted no delegation with this id; code `auth.delegation_not_found`."
+            "description": "This tenant neither granted nor received a delegation with this id; code `auth.delegation_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -34712,7 +35359,7 @@
     },
     "/api/v1/auth/email-verification/confirm": {
       "post": {
-        "description": "Needs no sign-in: the token proves the mail was received. When the token was sent\nfor a new address (`POST /api/v1/auth/me/email`), the account's email becomes that\naddress; sign in with it from now on. Every other verification token of the\naccount stops working. Needs no tenant header: the token names its tenant.",
+        "description": "Send it signed in to the account (its access token in `Authorization`) when you can: the token proves the mail\nwas received, the sign-in proves it reached the person who set up the account.\n\n- A token sent for a new address (`POST /api/v1/auth/me/email`) needs that sign-in; then the account's email\n  becomes that address (sign in with it from now on).\n- The first confirmation of an account created with `POST /api/v1/auth/registrations` works without it, but then\n  the mailbox owner takes the account over: its password, sessions, two-step sign-in, passkeys, API keys and\n  linked providers are removed (`has_password` is `false` in the answer), and a mail to choose a password goes to\n  the address (in the language of `Accept-Language`).\n\nEvery other verification token of the account stops working. Needs no tenant header: the token names its tenant.",
         "operationId": "auth_confirm_email_verification",
         "parameters": [
           {
@@ -34758,6 +35405,26 @@
               }
             },
             "description": "The token is unknown, expired or used; code `auth.invalid_verification_token`, with `reason` (`expired`, `used` or `unknown`). Ask for a new mail with `POST /api/v1/auth/me/email/verification`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Authorization` header is present but invalid (see `GET /api/v1/auth/me` for the codes)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The token is for a new address of an account and the call is not signed in to that account; code `auth.verification_sign_in_required`. Sign in, then send the same token again: it still works."
           },
           "409": {
             "content": {
@@ -35175,7 +35842,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.",
+        "description": "Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a\nrecent sign-in (step-up).",
         "operationId": "auth_update_end_user",
         "parameters": [
           {
@@ -35251,7 +35918,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -35319,7 +35986,7 @@
     },
     "/api/v1/auth/guardrails": {
       "get": {
-        "description": "Requires `auth.guardrails.manage`. Newest first unless `order=asc`.",
+        "description": "Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.",
         "operationId": "auth_list_guardrails",
         "parameters": [
           {
@@ -35410,7 +36077,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.guardrails.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.guardrails.read` or `auth.guardrails.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -35442,6 +36109,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.guardrails.read",
           "auth.guardrails.manage"
         ]
       }
@@ -36186,7 +36854,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on and without signing in: too many requests from this network in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Without signing in: too many requests from this network in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -36508,7 +37176,7 @@
                 }
               }
             },
-            "description": "Wrong email or password; code `auth.invalid_credentials`."
+            "description": "Wrong email or password, or the account is disabled (the same answer, so it does not tell whether the password was right); code `auth.invalid_credentials`."
           },
           "403": {
             "content": {
@@ -36518,7 +37186,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), or it holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`)."
+            "description": "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`)."
           },
           "422": {
             "content": {
@@ -36639,7 +37307,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -37015,7 +37683,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "description": "Every refresh token of the session stops working; access tokens already issued\nkeep working until they expire. Safe to repeat. Needs no tenant header: the\nrefresh token names its tenant.",
+        "description": "Every refresh token of the session stops working, and so do the access tokens already\nissued for it: the next request with one gets 401 `auth.session_ended`. Safe to repeat. Needs no tenant header: the\nrefresh token names its tenant.",
         "operationId": "auth_logout",
         "parameters": [
           {
@@ -38053,7 +38721,7 @@
                 }
               }
             },
-            "description": "Called with an API key (code `auth.session_required`), or the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`)."
+            "description": "Called with an API key (code `auth.session_required`), the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`), the account is disabled (code `auth.user_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -38203,7 +38871,7 @@
                 }
               }
             },
-            "description": "Called with an API key (code `auth.session_required`), or the `reauth_token` is not valid (code `auth.reauth_token_invalid`)."
+            "description": "Called with an API key (code `auth.session_required`), the `reauth_token` is not valid (code `auth.reauth_token_invalid`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -38659,7 +39327,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -38760,7 +39428,7 @@
                 }
               }
             },
-            "description": "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -39368,7 +40036,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -39489,7 +40157,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -41196,7 +41864,7 @@
     },
     "/api/v1/auth/oauth-grants": {
       "get": {
-        "description": "Requires `auth.oauth_grants.manage`. Newest first, including revoked and expired approvals.",
+        "description": "Requires `auth.oauth_grants.read` or `auth.oauth_grants.manage`. Newest first, including revoked and expired\napprovals.",
         "operationId": "auth_list_oauth_grants",
         "parameters": [
           {
@@ -41287,7 +41955,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oauth_grants.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.oauth_grants.read` or `auth.oauth_grants.manage`; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -41329,6 +41997,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.oauth_grants.read",
           "auth.oauth_grants.manage"
         ]
       }
@@ -41847,7 +42516,7 @@
                 }
               }
             },
-            "description": "Not a password session (code `auth.session_required`) or not a staff account (code `auth.oauth_staff_only`)."
+            "description": "Not a password session (code `auth.session_required`), not a staff account (code `auth.oauth_staff_only`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -43120,7 +43789,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -43499,7 +44168,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on: too many requests from this network or for this email in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Too many requests from this network or for this email in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR, AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -44854,7 +45523,7 @@
     },
     "/api/v1/auth/scim/group-mappings": {
       "get": {
-        "description": "Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.",
+        "description": "Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`.",
         "operationId": "auth_list_scim_group_mappings",
         "parameters": [
           {
@@ -44945,7 +45614,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -44977,6 +45646,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.scim.read",
           "auth.scim.manage"
         ]
       },
@@ -45276,7 +45946,7 @@
     },
     "/api/v1/auth/scim/groups": {
       "get": {
-        "description": "Requires `auth.scim.manage`. With member and mapping-rule counts, oldest first unless\n`order=desc`.",
+        "description": "Requires `auth.scim.read` or `auth.scim.manage`. With member and mapping-rule counts, oldest first unless\n`order=desc`.",
         "operationId": "auth_list_scim_groups",
         "parameters": [
           {
@@ -45367,7 +46037,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -45399,6 +46069,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.scim.read",
           "auth.scim.manage"
         ]
       }
@@ -45572,7 +46243,7 @@
     },
     "/api/v1/auth/scim/tokens": {
       "get": {
-        "description": "Requires `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;\nsecrets are never listed. `creator_status` tells whether a token's creator was disabled,\ndeleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are\nrefused.",
+        "description": "Requires `auth.scim.read` or `auth.scim.manage`. Newest first unless `order=asc`; paged with `limit` / `cursor`;\nsecrets are never listed. `creator_status` tells whether a token's creator was disabled,\ndeleted or lost `auth.scim.manage`: such a token must be rotated, or the provider's changes are\nrefused.",
         "operationId": "auth_list_scim_tokens",
         "parameters": [
           {
@@ -45663,7 +46334,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage`; code `permission_denied`."
+            "description": "Missing permission `auth.scim.read` or `auth.scim.manage`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -45695,11 +46366,12 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.scim.read",
           "auth.scim.manage"
         ]
       },
       "post": {
-        "description": "Requires `auth.scim.manage`, the plan feature `auth.scim` and a signed-in session (not an API key). The identity provider (Entra ID,\nOkta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change\nand disable staff accounts and groups. The secret is in the response only. Rotate by creating a\nnew token, switching the provider to it, then revoking the old one; a tenant has at most 5.",
+        "description": "Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,\nOkta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change\nand disable staff accounts and groups. The secret is in the response only. Rotate by creating a\nnew token, switching the provider to it, then revoking the old one; a tenant has at most 5.",
         "operationId": "auth_create_scim_token",
         "parameters": [
           {
@@ -45765,7 +46437,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended (code `auth.session_ended`), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -45775,7 +46447,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or the request used an API key (code `auth.session_required`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -48445,7 +49117,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), or the plan does not include `auth.api_keys` (code `feature_not_enabled`)."
+            "description": "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), the plan does not include `auth.api_keys` (code `feature_not_enabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -50303,7 +50975,7 @@
     },
     "/api/v1/auth/users/{id}": {
       "delete": {
-        "description": "Requires `auth.users.manage`, and every permission the user has. Data kept by other\nmodules is deleted shortly after. This cannot be undone; to only stop someone from\nsigning in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage`, every permission the user has, and a recent sign-in (step-up). Data kept by other\nmodules is deleted shortly after. This cannot be undone; to only stop someone from\nsigning in, disable the account with `PATCH /api/v1/auth/users/{id}` instead.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_delete_user",
         "parameters": [
           {
@@ -50364,7 +51036,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -50540,7 +51212,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `auth.users.manage`. Disabling signs the user out everywhere: their\naccess tokens stop working at once. The last active user with the `admin` role\ncannot be disabled.",
+        "description": "Requires `auth.users.manage`, and every permission the user has. Disabling signs the user out everywhere: their\naccess tokens stop working at once. The last active user with the `admin` role\ncannot be disabled. Enabling a disabled account needs a recent sign-in (step-up).",
         "operationId": "auth_update_user",
         "parameters": [
           {
@@ -50628,7 +51300,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -51669,7 +52341,7 @@
         ]
       },
       "get": {
-        "description": "Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same\nfields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless\n`order=asc`.",
+        "description": "Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you\nlack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless\n`order=asc`.",
         "operationId": "auth_list_user_passkeys",
         "parameters": [
           {
@@ -51770,7 +52442,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
+            "description": "Missing permission `auth.passkeys.read` or `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`)."
           },
           "404": {
             "content": {
@@ -51812,6 +52484,7 @@
           "auth"
         ],
         "x-permissions": [
+          "auth.passkeys.read",
           "auth.passkeys.manage"
         ]
       }
@@ -56512,6 +57185,531 @@
         ],
         "x-permissions": [
           "kernel.settings.manage"
+        ]
+      }
+    },
+    "/api/v1/kernel/dead-letter/events": {
+      "get": {
+        "description": "Requires `kernel.jobs.read`. Each item is one event of your tenant that one subscribing module\nnever got (its handler kept failing), with the error of the last attempt; the other\nsubscribers got it. Fix the cause, then queue it again with\n`POST /kernel/dead-letter/events/{id}/retry`. Newest first unless `order=asc`; paged with\n`limit` / `cursor`.",
+        "operationId": "kernel_list_dead_event_deliveries",
+        "parameters": [
+          {
+            "description": "Only events emitted by this module, e.g. `notes`.",
+            "in": "query",
+            "name": "module",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only deliveries to this subscribing module, e.g. `audit`.",
+            "in": "query",
+            "name": "subscriber",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DeadDeliveryView"
+                }
+              }
+            },
+            "description": "One page of failed deliveries, newest first."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `kernel.jobs.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the event deliveries that failed for good.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": [
+          "kernel.jobs.read"
+        ]
+      }
+    },
+    "/api/v1/kernel/dead-letter/events/{id}/retry": {
+      "post": {
+        "description": "Requires `kernel.jobs.manage`. Delivers the event to that one subscribing module again, from\nits first attempt; the other subscribers are not called. Fix what made it fail first. The\nretry is recorded in the audit log (event `kernel.event_delivery_retried`).",
+        "operationId": "kernel_retry_dead_event_delivery",
+        "parameters": [
+          {
+            "description": "Id of the failed delivery.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_DeadDeliveryView"
+                }
+              }
+            },
+            "description": "The delivery, queued again."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `kernel.jobs.manage`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No failed delivery with this id; code `kernel.dead_delivery_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Queue a failed event delivery again.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": [
+          "kernel.jobs.manage"
+        ]
+      }
+    },
+    "/api/v1/kernel/dead-letter/jobs": {
+      "get": {
+        "description": "Requires `kernel.jobs.read`. The dead-letter queue of one module's job queue in your tenant: jobs\nthat ran out of attempts, with the error of their last run. Fix the cause, then queue them again\nwith `POST /kernel/dead-letter/jobs/{module}/{id}/retry`. Newest first unless `order=asc`; paged\nwith `limit` / `cursor`.",
+        "operationId": "kernel_list_dead_jobs",
+        "parameters": [
+          {
+            "description": "The module whose job queue to read, e.g. `mail` (required).",
+            "in": "query",
+            "name": "module",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this kind of job, e.g. `mail.send`.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DeadJobView"
+                }
+              }
+            },
+            "description": "One page of failed jobs, newest first."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `kernel.jobs.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`module` is missing or has no job queue, or a paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the jobs of a module that failed for good.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": [
+          "kernel.jobs.read"
+        ]
+      }
+    },
+    "/api/v1/kernel/dead-letter/jobs/{module}/{id}/retry": {
+      "post": {
+        "description": "Requires `kernel.jobs.manage`. Puts a job that failed for good back in its module's queue, as\nnew (attempts start again); a tracked job (`GET /kernel/jobs/{id}`) goes back to `queued`. Fix\nwhat made it fail first. The retry is recorded in the audit log (event `kernel.job_retried`).",
+        "operationId": "kernel_retry_dead_job",
+        "parameters": [
+          {
+            "description": "The module whose queue holds the job, e.g. `mail`.",
+            "in": "path",
+            "name": "module",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id of the job.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RequeuedJob"
+                }
+              }
+            },
+            "description": "The job, queued again."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `kernel.jobs.manage`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The module has no job with this id that failed for good; code `kernel.dead_job_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Someone queued the job again at the same moment; code `kernel.job_not_failed`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Queue a failed job again.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": [
+          "kernel.jobs.manage"
         ]
       }
     },
@@ -64483,7 +65681,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
           },
           "404": {
             "content": {
@@ -64507,6 +65705,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -64605,7 +65813,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
           },
           "404": {
             "content": {
@@ -64619,6 +65827,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -64708,7 +65926,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
           },
           "404": {
             "content": {
@@ -64722,6 +65940,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -64824,7 +66052,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`), or the tenant is suspended (`tenant_suspended`)."
           },
           "404": {
             "content": {
@@ -64848,6 +66076,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -64937,7 +66175,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
           },
           "404": {
             "content": {
@@ -64961,6 +66199,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -64986,7 +66234,7 @@
     },
     "/api/v1/kernel/tenants/{id}/exports/{export_id}/link": {
       "post": {
-        "description": "Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24\nhours (to open in a browser); a new link replaces the previous one.",
+        "description": "Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24\nhours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is\nactive, so none is created for a suspended tenant, even for platform staff: download with\n`GET /tenants/{id}/exports/{export_id}/content` instead.",
         "operationId": "kernel_create_tenant_export_link",
         "parameters": [
           {
@@ -65063,7 +66311,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
           },
           "404": {
             "content": {
@@ -65087,6 +66335,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -69977,7 +71235,7 @@
         "x-permissions": []
       },
       "put": {
-        "description": "Any signed-in user. Security notifications cannot be turned off.",
+        "description": "Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one\ntransaction); read your choices after the change with `GET /me/preferences`.",
         "operationId": "notifications_set_my_notification_preferences",
         "parameters": [
           {
@@ -70021,11 +71279,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_NotificationKindPreference"
+                  "$ref": "#/components/schemas/Data_NotificationPreferencesSaved"
                 }
               }
             },
-            "description": "Your choices after the change."
+            "description": "How many choices were saved."
           },
           "401": {
             "content": {
@@ -70260,7 +71518,7 @@
     },
     "/api/v1/notifications/messages": {
       "get": {
-        "description": "Requires `notifications.messages.read` (it shows addresses).",
+        "description": "Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined\nfilters have no index of their own and read more rows.",
         "operationId": "notifications_list_notification_messages",
         "parameters": [
           {
@@ -70424,7 +71682,7 @@
         ]
       },
       "post": {
-        "description": "Requires `notifications.send`. Channels without\npreference, address or provider are skipped and listed in `skipped`. Delivery runs in\nthe background; follow it with `GET /messages/{id}`.",
+        "description": "Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a\n`user_id` or `tenant_admins` does not). Channels without\npreference, address or provider are skipped and listed in `skipped`. Delivery runs in\nthe background; follow it with `GET /messages/{id}`.",
         "operationId": "notifications_send_notification",
         "parameters": [
           {
@@ -70492,7 +71750,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`; code `permission_denied`."
+            "description": "Missing `notifications.send`, or `notifications.send_external` for a raw `email` or `phone` recipient; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -70530,7 +71788,7 @@
     },
     "/api/v1/notifications/messages/email": {
       "post": {
-        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`\n(a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "notifications_send_notification_email",
         "parameters": [
           {
@@ -70608,7 +71866,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`; code `permission_denied`."
+            "description": "Missing `notifications.send`, or `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`; code `permission_denied`."
           },
           "409": {
             "content": {
@@ -70760,7 +72018,7 @@
     },
     "/api/v1/notifications/messages/{id}/retry": {
       "post": {
-        "description": "Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
+        "description": "Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or\nwith `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
         "operationId": "notifications_retry_notification_message",
         "parameters": [
           {
@@ -70828,7 +72086,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`; code `permission_denied`."
+            "description": "Missing `notifications.send`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -70849,6 +72107,16 @@
               }
             },
             "description": "The message was sent, skipped or canceled (`notifications.message_not_retryable`), or its last attempt is still finishing (`notifications.message_busy`, try again)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A message sent by hand of a kind only the server sends (`automatic` on `kind`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71414,7 +72682,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
+            "description": "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation, every `security` message and `notifications.platform_notice` (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71691,7 +72959,7 @@
                 }
               }
             },
-            "description": "Unknown kind, channel or language, or the draft no longer fits the variables of the kind."
+            "description": "Unknown kind, channel or language, a kind that always uses its default text (`notifications.template_locked`), or the draft no longer fits the variables of the kind."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -71991,7 +73259,7 @@
                 }
               }
             },
-            "description": "Unknown kind, channel or language."
+            "description": "Unknown kind, channel or language, or a kind that always uses its default text (`notifications.template_locked`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -79067,7 +80335,7 @@
             }
           },
           {
-            "description": "`received`, `in_progress`, `completed`, `rejected` or `cancelled`.",
+            "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.",
             "example": "received",
             "in": "query",
             "name": "status",
@@ -79672,7 +80940,7 @@
     },
     "/api/v1/privacy/requests/{id}/export": {
       "post": {
-        "description": "The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.\nRecorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.\nAn AI agent's call waits for a person's approval (202).",
+        "description": "The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.\nRecorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.\nThe answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets\n`409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_export_privacy_request_data",
         "parameters": [
           {
@@ -79948,6 +81216,163 @@
         "tags": [
           "privacy"
         ],
+        "x-permissions": [
+          "privacy.requests.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{id}/lift": {
+      "post": {
+        "description": "For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.\nThe status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it\nagain returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call\nwaits for a person's approval (202).",
+        "operationId": "privacy_lift_privacy_request",
+        "parameters": [
+          {
+            "description": "Id of the request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RequestResponse"
+                }
+              }
+            },
+            "description": "The lifted request."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No request with this id; code `privacy.request_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not a `restrict` or `object` request (`privacy.request_not_restricting`), or not `completed` (`privacy.request_not_completed`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`reason` is empty or too long; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Lift a completed restriction or objection.",
+        "tags": [
+          "privacy"
+        ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.requests.manage"
         ]
@@ -80647,7 +82072,7 @@
         ]
       },
       "post": {
-        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):\npast it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.\n\nRequires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -80761,7 +82186,7 @@
     },
     "/api/v1/webhooks/deliveries": {
       "get": {
-        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for\n30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Filter by\n`status`, `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive). Kept for 30 days.",
         "operationId": "webhooks_list_all_webhook_deliveries",
         "parameters": [
           {
@@ -80811,7 +82236,7 @@
             }
           },
           {
-            "description": "`pending`, `succeeded`, `failed` or `sandboxed`.",
+            "description": "`pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.",
             "example": "failed",
             "in": "query",
             "name": "status",
@@ -80827,6 +82252,36 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only deliveries of this event kind, e.g. `auth.user_created` (exact name, up to 200 characters).",
+            "example": "auth.user_created",
+            "in": "query",
+            "name": "event_name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only deliveries created at or after this moment (UTC, RFC 3339).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only deliveries created before this moment (UTC, RFC 3339); must be after `from`.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "format": "date-time",
               "type": "string"
             }
           },
@@ -80882,7 +82337,7 @@
                 }
               }
             },
-            "description": "`status` or a paging parameter is invalid; see `errors`."
+            "description": "A filter (`status`, `event_name`, `from` / `to`) or a paging parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -81152,7 +82607,7 @@
     },
     "/api/v1/webhooks/deliveries/{id}/redeliver": {
       "post": {
-        "description": "Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it\nagain with the same body and `webhook-id` (receivers can drop it if they already handled it),\nretrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one\naddress (`scheme://host:port`).",
+        "description": "Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it\nagain with the same body and `webhook-id` (receivers can drop it if they already handled it),\nretrying as usual. Not for a `skipped` delivery (use `POST /api/v1/webhooks/{id}/replay-skipped`), nor once its body\nwas removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`). Recorded in the audit log. At most 60 calls per minute for the\nendpoints sending to one address (`scheme://host:port`).",
         "operationId": "webhooks_redeliver_webhook",
         "parameters": [
           {
@@ -81240,7 +82695,7 @@
                 }
               }
             },
-            "description": "The delivery is still being sent or retried; code `webhooks.delivery_in_progress`."
+            "description": "The delivery is still being sent or retried, code `webhooks.delivery_in_progress`; or it was skipped, code `webhooks.delivery_skipped`; or its body was removed, code `webhooks.delivery_body_removed`."
           },
           "429": {
             "content": {
@@ -81507,7 +82962,7 @@
     },
     "/api/v1/webhooks/{id}": {
       "delete": {
-        "description": "Requires `webhooks.manage`. Pending retries are dropped.",
+        "description": "Requires `webhooks.manage`. Pending retries are dropped. When an AI agent calls it, a person must approve first.",
         "operationId": "webhooks_delete_webhook_endpoint",
         "parameters": [
           {
@@ -81547,6 +83002,16 @@
           }
         ],
         "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "204": {
             "description": "Deleted."
           },
@@ -81580,8 +83045,38 @@
             },
             "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -81599,6 +83094,7 @@
         "tags": [
           "webhooks"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "webhooks.manage"
         ]
@@ -82008,7 +83504,7 @@
     },
     "/api/v1/webhooks/{id}/recover": {
       "post": {
-        "description": "Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since\n`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.\nTurn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour\nfor the endpoints sending to one address (`scheme://host:port`).",
+        "description": "Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since\n`since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`;\ndeliveries whose body was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) stay as they are. Turn the endpoint on\nfirst. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour\nfor the endpoints sending to one address (`scheme://host:port`).",
         "operationId": "webhooks_recover_webhook_deliveries",
         "parameters": [
           {
@@ -82155,6 +83651,161 @@
         "tags": [
           "webhooks"
         ],
+        "x-permissions": [
+          "webhooks.manage"
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}/replay-skipped": {
+      "post": {
+        "description": "Requires `webhooks.manage` at the endpoint's unit and a recent sign-in (step-up); when an AI agent calls it, a\nperson must approve first. Events that happened while the endpoint was turned off (by a person or by the server)\nare kept as `skipped` deliveries, not sent. Turn the endpoint on, then call this: it queues the skipped deliveries\nwhose body is still kept (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days, 7 by default), oldest first, at most 100 per\ncall (`more`: call again), with their original body and `webhook-id`. Each delivery is queued once: calling again,\neven at the same time, never sends one twice. Recorded in the audit log (`webhooks.deliveries_recovered`,\n`status: skipped`). Shares the limit of `recover`: at most 60 calls per hour for the endpoints sending to one address\n(`scheme://host:port`).",
+        "operationId": "webhooks_replay_skipped_webhook_deliveries",
+        "parameters": [
+          {
+            "description": "Id of the endpoint.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `webhooks.manage` at the endpoint's unit, code `permission_denied`; or the unit is not active, code `org_frozen`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The endpoint is turned off; code `webhooks.endpoint_disabled`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "More than 60 calls (`recover` and `replay-skipped` together) in an hour for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Send again the deliveries an endpoint skipped while it was turned off.",
+        "tags": [
+          "webhooks"
+        ],
+        "x-approval": "agent",
         "x-permissions": [
           "webhooks.manage"
         ]
@@ -82469,7 +84120,7 @@
     },
     "/health/ready": {
       "get": {
-        "description": "Checks that the database answers. Stop sending traffic when this fails. While the process\nis shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still\nhandled, so load balancers move traffic away before the server stops accepting connections.",
+        "description": "Checks that the main database answers (a separate read replica is not part of it; see the metric `database_read_replica_up`). Stop sending traffic when this fails. While the process\nis shutting down (`AUTOXIDE_HTTP_DRAIN_SECONDS`), it fails even though requests are still\nhandled, so load balancers move traffic away before the server stops accepting connections.",
         "operationId": "health_ready",
         "parameters": [
           {
@@ -82613,7 +84264,7 @@
   "webhooks": {
     "event": {
       "post": {
-        "description": "Autoxide POSTs each event an endpoint subscribed to, signed as Standard Webhooks. Answer any 2xx within `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS` (10 by default) to acknowledge it; any other answer, or none, is retried with growing delays, 13 attempts over about two hours. The same event can arrive more than once: process `data.id` once. An endpoint where no delivery succeeds for 5 days (the tenant setting `webhooks.pause_after_days`) after one failed for good is turned off. A test sent by hand (`POST /api/v1/webhooks/{id}/test`) has `type` `webhooks.test`.",
+        "description": "Autoxide POSTs each event an endpoint subscribed to, signed as Standard Webhooks. Answer any 2xx within `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS` (10 by default) to acknowledge it; any other answer, or none, is retried with growing delays, 50 attempts over about a day and a half. The same event can arrive more than once: process `data.id` once. An endpoint where no delivery succeeds for 5 days (the tenant setting `webhooks.pause_after_days`) after one failed for good is turned off. A test sent by hand (`POST /api/v1/webhooks/{id}/test`) has `type` `webhooks.test`.",
         "operationId": "webhook_event",
         "parameters": [
           {

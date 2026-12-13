@@ -1,7 +1,8 @@
-//! Quét virus file tải lên bằng một máy quét cắm ngoài (ClamAV qua clamd, `clamd.rs`).
+//! Quét virus file tải lên bằng một máy quét cắm ngoài: máy quét do module khác công bố (`api::Scanner`, dùng nếu có
+//! — `Manifest::optional`), hay bộ nối clamd dựng sẵn (`clamd.rs`, `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS`); có cả hai là
+//! lỗi khởi động ([`choose_scanner`]).
 //!
-//! - Không cấu hình máy quét (`AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` trống): file mới mang `unscanned` và dùng được
-//!   ngay, như trước khi có tính năng này.
+//! - Không có máy quét: file mới mang `unscanned` và dùng được ngay, như trước khi có tính năng này.
 //! - Có máy quét: file mới mang `pending_scan`, và job [`SCAN_FILE`] được đẩy trong CÙNG transaction tạo dòng (có
 //!   dòng thì có job). Mọi file tạo ra đều qua đây: lúc hoàn tất một lượt tải lên (`uploads.rs`).
 //! - Job đọc nội dung từ nơi lưu và gửi cho máy quét — ngoài request, không giữ transaction nào. Có kết quả thì một
@@ -32,7 +33,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
-use autoxide_kernel::unstable::storage::{ByteStream, Storage as _};
+use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -51,32 +52,26 @@ pub(crate) const SCAN_FILE: &str = "files.scan_file";
 /// Độ dài tối đa của `scan_threat` (cột `VARCHAR(255)`), theo ký tự.
 const THREAT_MAX: usize = 255;
 
-/// Kết quả của một lần quét.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Verdict {
-    Clean,
-    /// Tên mẫu virus máy quét báo.
-    Infected(String),
-}
+// Máy quét là hợp đồng công khai (`api::Scanner`): module khác cắm vào; clamd dựng sẵn và máy quét giả của test cài
+// cùng trait đó. `Verdict` là tên ngắn dùng trong module.
+pub(crate) use crate::api::{ScanError, ScanVerdict as Verdict, Scanner};
 
-/// Quét không ra kết quả.
-#[derive(Debug)]
-pub(crate) enum ScanError {
-    /// Lỗi tạm (mạng, máy quét bận, nơi lưu): thử lại sau.
-    Retry(Error),
-    /// Máy quét từ chối hẳn file này (vượt cỡ nó nhận): thử lại cũng vậy.
-    Refused(String),
-}
-
-/// Máy quét virus. Trait để test cắm máy quét giả (sạch / nhiễm / lỗi / chậm) thay cho clamd.
-#[autoxide_kernel::async_trait]
-pub(crate) trait Scanner: Send + Sync {
-    /// Quét `content` (đọc hết luồng).
-    async fn scan(&self, content: ByteStream) -> Result<Verdict, ScanError>;
-    /// Máy quét có trả lời không (cho `autoxide doctor`).
-    async fn ping(&self) -> Result<(), Error>;
-    /// Máy quét là gì, ở đâu (cho thông báo).
-    fn describe(&self) -> String;
+/// Máy quét dùng: máy quét module khác cắm vào (`plugged`) nếu có, không thì clamd dựng sẵn nếu cấu hình, không thì
+/// `None` (không quét). Có cả hai là lỗi khởi động: không đoán người cài muốn cái nào.
+pub(crate) fn choose_scanner(
+    plugged: Option<Arc<dyn Scanner>>,
+    config: &crate::config::ScanConfig,
+) -> Result<Option<Arc<dyn Scanner>>, Error> {
+    match (plugged, &config.clamd) {
+        (Some(plugged), Some(_)) => Err(Error::internal(format!(
+            "a module provides a virus scanner ({}) and AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS is set too; \
+             unset AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS, or leave the scanner module out of AUTOXIDE_MODULES",
+            plugged.describe()
+        ))),
+        (Some(plugged), None) => Ok(Some(plugged)),
+        (None, Some(address)) => Ok(Some(Arc::new(Clamd { address: address.clone() }))),
+        (None, None) => Ok(None),
+    }
 }
 
 /// Máy quét đang dùng và thời gian tối đa của một lần quét.
@@ -138,7 +133,7 @@ impl FileService {
             // Máy chủ này không có máy quét (cấu hình lệch giữa các máy, hay vừa gỡ): trả lỗi để hàng đợi thử lại —
             // không "ăn" job để file kẹt `pending_scan`. Hết lượt thì `scan_failed`, quét lại được.
             return Err(Error::internal(
-                "this server has no virus scanner configured (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS)",
+                "this server has no virus scanner (no scanner module, AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS unset)",
             ));
         };
         // `read_latest()`: thấy lần quét lại / kết quả vừa commit. Kể cả file trong thùng rác: khôi phục thì cần kết quả.
@@ -273,7 +268,8 @@ impl FileService {
         if self.scanning.is_none() {
             return Err(Error::conflict(
                 "files.scan_unavailable",
-                "No virus scanner is configured (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned.",
+                "No virus scanner is configured (a scanner module, or AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files \
+                 cannot be scanned.",
             ));
         }
         let transaction = tenant.db().begin_write().await?;
@@ -515,6 +511,9 @@ impl JobHandler for ScanFile {
     }
 }
 
+/// Hạn chờ PING của bước kiểm.
+const PING_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Bước kiểm của `autoxide doctor`: máy quét trả lời PING.
 pub(crate) struct ScannerProbe {
     pub scanner: Arc<dyn Scanner>,
@@ -523,15 +522,19 @@ pub(crate) struct ScannerProbe {
 #[autoxide_kernel::async_trait]
 impl Probe for ScannerProbe {
     async fn probe(&self) -> Finding {
-        match self.scanner.ping().await {
+        // Hạn riêng cho PING: máy quét treo không được làm `autoxide doctor` treo theo.
+        let answer = tokio::time::timeout(PING_LIMIT, self.scanner.ping())
+            .await
+            .unwrap_or_else(|_| Err(Error::internal("no answer within 10 seconds")));
+        match answer {
             Ok(()) => Finding::ok(format!("The virus scanner ({}) answers.", self.scanner.describe())),
             Err(error) => Finding::failed(format!(
                 "the virus scanner ({}) does not answer: {error}",
                 self.scanner.describe()
             ))
             .with_hint(
-                "Start clamd with TCPSocket enabled, or fix AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS. Until it \
-                 answers, new files cannot be downloaded.",
+                "Start the scanner (clamd: TCPSocket enabled, AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS right; a scanner \
+                 module: its own settings). Until it answers, new files cannot be downloaded.",
             ),
         }
     }
@@ -542,3 +545,6 @@ mod tests;
 
 #[cfg(test)]
 mod http_tests;
+
+#[cfg(test)]
+mod plugged_tests;

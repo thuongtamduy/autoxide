@@ -15,7 +15,9 @@ use super::{
     Delivery, WebhookService, delivery_not_found, endpoint_disabled, endpoint_not_found, in_scope,
     now, origin, visible,
 };
-use crate::delivery::{STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SUCCEEDED};
+use crate::delivery::{
+    STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SKIPPED, STATUS_SUCCEEDED,
+};
 use crate::entity::{DeliveryRow, EndpointRow};
 use crate::events::{self, DeliverySnapshot, Recovery, TestDelivery};
 use crate::permissions::WEBHOOKS_MANAGE;
@@ -42,7 +44,7 @@ pub(crate) const RECOVERS_PER_HOUR: u32 = 60;
 
 /// Đếm một lời gọi `action` tới địa chỉ `url` (chỉ phần `scheme://host:port`; bảng `webhooks_throttle`, chung mọi máy
 /// chủ); quá `limit` lần trong `window` thì 429 kèm `Retry-After`. Gọi ngoài transaction ghi (bộ đếm tự ghi).
-async fn throttle(
+pub(super) async fn throttle(
     tenant: &TenantContext,
     action: &'static str,
     url: &str,
@@ -67,6 +69,67 @@ async fn throttle(
     Ok(())
 }
 
+/// Độ lệch tối đa chấp nhận giữa mốc thời gian trong `id` (UUIDv7, sinh ngay trước `created_at`, cùng đồng hồ) và
+/// `created_at` của một lần gửi. Rộng hơn nhiều so với thực tế (vài micro giây) — chỉ làm cận của index rộng thêm
+/// chừng ấy. Giả định: đồng hồ máy chủ không lùi quá ngần này giữa lúc sinh `id` và lúc ghi `created_at` (cùng một
+/// lần đọc đồng hồ, liền nhau). Đồng hồ lùi hơn một phút đúng giữa hai lần đọc đó (chỉnh giờ tay, NTP nhảy) thì lần
+/// gửi ấy có thể lọt khỏi kết quả lọc theo thời gian ở mép khoảng — không mất dữ liệu, chỉ không hiện trong lần lọc đó.
+pub(super) const ID_CLOCK_SLACK: autoxide_kernel::time::Duration =
+    autoxide_kernel::time::Duration::from_mins(1);
+
+/// UUIDv7 nhỏ nhất mang mốc `at` (mili giây; phần ngẫu nhiên toàn 0): mọi id sinh từ lúc `at` trở đi lớn hơn hay bằng
+/// nó, mọi id sinh trước đó nhỏ hơn. So sánh theo byte (Postgres) và theo chuỗi hex (SQLite) cho cùng thứ tự.
+pub(crate) fn first_id_at(at: Timestamp) -> Uuid {
+    // 48 bit mili giây (tới năm 10889); trước 1970 thì 0.
+    let millis = u64::try_from(at.as_unix_millis()).unwrap_or(0).min((1 << 48) - 1);
+    let mut bytes = [0u8; 16];
+    bytes[..6].copy_from_slice(&millis.to_be_bytes()[2..]);
+    // Phiên bản 7, biến thể RFC 9562: các bit cố định nhỏ nhất có thể.
+    bytes[6] = 0x70;
+    bytes[8] = 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+/// Bộ lọc danh sách lần gửi; mọi điều kiện đều tuỳ chọn và cộng lại (AND).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct DeliveryFilter {
+    /// `pending`, `succeeded`, `failed`, `sandboxed` hoặc `skipped`.
+    pub status: Option<String>,
+    pub endpoint_id: Option<Uuid>,
+    /// Tên event, khớp đúng.
+    pub event_name: Option<String>,
+    /// Tạo từ lúc này (gồm).
+    pub from: Option<Timestamp>,
+    /// Tạo trước lúc này (không gồm).
+    pub to: Option<Timestamp>,
+}
+
+impl DeliveryFilter {
+    /// Gom mọi lỗi báo một lần.
+    fn check(&self) -> Result<(), Error> {
+        let mut errors = Vec::new();
+        if let Some(status) = &self.status
+            && ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED, STATUS_SKIPPED]
+                .contains(&status.as_str())
+        {
+            errors.push(FieldError::new(
+                "status",
+                "invalid",
+                "must be `pending`, `succeeded`, `failed`, `sandboxed` or `skipped`",
+            ));
+        }
+        if self.event_name.as_ref().is_some_and(|name| name.is_empty() || name.len() > 200) {
+            errors.push(FieldError::new("event_name", "length", "must be 1 to 200 characters"));
+        }
+        if let (Some(from), Some(to)) = (self.from, self.to)
+            && from >= to
+        {
+            errors.push(FieldError::new("to", "range", "must be after `from`"));
+        }
+        if errors.is_empty() { Ok(()) } else { Err(Error::validation(errors)) }
+    }
+}
+
 /// Kết quả của `recover`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Recovered {
@@ -79,7 +142,7 @@ pub(crate) struct Recovered {
 impl WebhookService {
     /// Người gọi quản lý endpoint `id` (404 khi không); trả địa chỉ của endpoint (để đếm giới hạn). `read_latest`: dẫn
     /// tới một lần ghi, không đọc bản sao trễ — endpoint vừa tạo gửi thử được ngay.
-    async fn check_manages(
+    pub(super) async fn check_manages(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -119,17 +182,17 @@ impl WebhookService {
             .await
     }
 
-    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật), lọc theo trạng thái và
-    /// endpoint. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
+    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật), lọc theo trạng thái, endpoint, tên
+    /// event và khoảng thời gian tạo. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
     pub(crate) async fn all_deliveries(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        status: Option<&str>,
-        endpoint_id: Option<Uuid>,
+        filter: &DeliveryFilter,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
         principal.may_attempt(&WEBHOOKS_MANAGE)?;
+        filter.check()?;
         let read = tenant.db().read();
         // Bảng endpoint nhỏ: lấy ID trong phạm vi rồi lọc lần gửi theo đó (lần gửi không mang nút).
         let endpoints: Vec<(Uuid,)> = read
@@ -141,20 +204,26 @@ impl WebhookService {
         let endpoints = endpoints.into_iter().map(|(id,)| id);
         let mut select =
             read.find::<DeliveryRow>().filter(DeliveryRow::ENDPOINT_ID.is_in(endpoints));
-        if let Some(status) = status {
-            if ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED]
-                .contains(&status)
-            {
-                return Err(Error::validation(vec![FieldError::new(
-                    "status",
-                    "invalid",
-                    "must be `pending`, `succeeded`, `failed` or `sandboxed`",
-                )]));
-            }
-            select = select.filter(DeliveryRow::STATUS.eq(status.to_owned()));
+        if let Some(status) = &filter.status {
+            select = select.filter(DeliveryRow::STATUS.eq(status.clone()));
         }
-        if let Some(endpoint_id) = endpoint_id {
+        if let Some(endpoint_id) = filter.endpoint_id {
             select = select.filter(DeliveryRow::ENDPOINT_ID.eq(endpoint_id));
+        }
+        if let Some(event_name) = &filter.event_name {
+            select = select.filter(DeliveryRow::EVENT_NAME.eq(event_name.clone()));
+        }
+        // Trang sắp theo `id`: thêm cận của `id` suy từ thời điểm (UUIDv7 mang mốc mili giây lúc tạo) để index
+        // `(…, id)` chỉ đọc khoảng thời gian đó; điều kiện `created_at` vẫn giữ để kết quả đúng tới từng micro giây.
+        if let Some(from) = filter.from {
+            select = select
+                .filter(DeliveryRow::CREATED_AT.gte(from))
+                .filter(DeliveryRow::ID.gte(first_id_at(from - ID_CLOCK_SLACK)));
+        }
+        if let Some(to) = filter.to {
+            select = select
+                .filter(DeliveryRow::CREATED_AT.lt(to))
+                .filter(DeliveryRow::ID.lt(first_id_at(to + ID_CLOCK_SLACK)));
         }
         select.page(DeliveryRow::ID, page).await
     }
@@ -240,6 +309,10 @@ impl WebhookService {
             .ok_or_else(|| delivery_not_found(id))?;
         visible(&transaction, tenant, principal, endpoint.org_id, || delivery_not_found(id))
             .await?;
+        if let Some(refused) = not_resendable(&row) {
+            transaction.rollback().await?;
+            return Err(refused);
+        }
         // Gửi lại là một lần ghi ở nút của endpoint: nút bị đóng băng thì không.
         principal
             .require_write_at(
@@ -254,12 +327,27 @@ impl WebhookService {
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
             // Cửa sổ thử bắt đầu lại (`load`).
             .set(DeliveryRow::RETRY_FROM, Some(now()))
+            // Đang chờ gửi: thân cần tới khi xong.
+            .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.eq(id))
             .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+            .filter(DeliveryRow::STATUS.ne(STATUS_SKIPPED.to_owned()))
+            .filter(DeliveryRow::BODY.ne(String::new()))
             .exec()
             .await?;
         if reopened == 0 {
+            // Lịch dọn vừa xoá thân giữa câu đọc và câu ghi (Postgres: câu ghi thấy bản vừa commit): nói đúng lý do.
+            let body_gone = transaction
+                .find::<DeliveryRow>()
+                .filter(DeliveryRow::ID.eq(id))
+                .filter(DeliveryRow::BODY.eq(String::new()))
+                .select((DeliveryRow::ID,))
+                .all()
+                .await?;
             transaction.rollback().await?;
+            if !body_gone.is_empty() {
+                return Err(body_removed(id));
+            }
             return Err(Error::conflict(
                 "webhooks.delivery_in_progress",
                 "Delivery `{id}` is still being sent or retried; wait until it succeeds or fails.",
@@ -339,6 +427,9 @@ impl WebhookService {
             .filter(DeliveryRow::ENDPOINT_ID.eq(id))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
             .filter(DeliveryRow::CREATED_AT.gte(since))
+            .filter(DeliveryRow::ID.gte(first_id_at(since - ID_CLOCK_SLACK)))
+            // Thân đã bị xoá (quá `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`): không còn gì để gửi.
+            .filter(DeliveryRow::BODY.ne(String::new()))
             .order_asc(DeliveryRow::ID)
             .select((DeliveryRow::ID,))
             .limit(limit)
@@ -355,8 +446,10 @@ impl WebhookService {
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
             .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
+            .filter(DeliveryRow::BODY.ne(String::new()))
             .returning()
             .await?;
         for row in &reopened {
@@ -365,6 +458,7 @@ impl WebhookService {
         let queued = u32::try_from(reopened.len()).unwrap_or(u32::MAX);
         let event = events::DeliveriesRecovered(Change::created(Recovery {
             endpoint_id: id,
+            status: STATUS_FAILED.to_owned(),
             since,
             queued,
             org_id: endpoint.org_id,
@@ -424,8 +518,13 @@ impl WebhookService {
         let event = Delivered::new(tenant.clone(), "webhooks", TEST_EVENT, payload)
             .subject(events::endpoint_subject(id));
         let body = crate::delivery::body(&event)?;
+        let decided = crate::delivery::Decided {
+            event_org_id: None,
+            endpoint_version: Some(endpoint.updated_at),
+        };
         let row =
-            crate::delivery::queue(&transaction, tenant, id, event.id, TEST_EVENT, &body).await?;
+            crate::delivery::queue(&transaction, tenant, id, event.id, TEST_EVENT, &body, decided)
+                .await?;
         let sent = events::TestSent(Change::created(TestDelivery {
             endpoint_id: id,
             delivery_id: row.id,
@@ -444,4 +543,34 @@ impl WebhookService {
         tracing::info!(endpoint_id = %id, delivery_id = %row.id, "webhook test event queued");
         Ok(row)
     }
+}
+
+/// Lần gửi `row` không gửi lại từng cái được: bị bỏ qua (gửi lại cả loạt qua `replay_skipped`, đòi xác nhận lại), hay
+/// thân đã bị xoá.
+fn not_resendable(row: &DeliveryRow) -> Option<Error> {
+    // Thân đã xoá trước: lần gửi nào mất thân (kể cả bị bỏ qua) cũng không gửi lại được bằng đường nào.
+    if row.body.is_empty() {
+        return Some(body_removed(row.id));
+    }
+    if row.status == STATUS_SKIPPED {
+        return Some(
+            Error::conflict(
+                "webhooks.delivery_skipped",
+                "Delivery `{id}` was skipped while its endpoint was turned off; send the skipped deliveries again \
+                 with `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`.",
+            )
+            .with_param("id", row.id)
+            .with_param("endpoint_id", row.endpoint_id),
+        );
+    }
+    None
+}
+
+/// Thân lần gửi `id` đã bị xoá theo hạn giữ.
+fn body_removed(id: Uuid) -> Error {
+    Error::conflict(
+        "webhooks.delivery_body_removed",
+        "Delivery `{id}` can no longer be sent: its body was removed after `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days.",
+    )
+    .with_param("id", id)
 }

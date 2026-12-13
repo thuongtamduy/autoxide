@@ -262,10 +262,13 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
 - **Output**: `Data<T>`, `Created::new("/<name>/<id>", …)` (201 + `Location`), `Page<T>` for every list, or an
   `Error` (RFC 9457).
 - **Lists**: keyset pagination — `Find::page` + `PageQuery`, `Find::page_by` (other sort column, index on
-  `(column, id)`), `SortChoicePageQuery` for `sort`. No `OFFSET`. Search box: [below](#full-text-search).
+  `(column, id)`), `SortChoicePageQuery` for `sort` (`modules/notes/src/listing.rs`: sort choice + title search, each
+  sort with its index in `migration/m0002_…`). No `OFFSET`. Search box: [below](#full-text-search).
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
+  The tool of the same update takes `version` (`IfMatch::from_value`), and the response carries it
+  (`modules/notes`: `NoteResponse::version`, `update_note`).
 - **Files**: `Storage::get_range` for byte ranges; `Storage::keys_with_prefix("<name>/")` (`modules/files`).
 - **Breaking change**: a new endpoint, the old one in `Manifest::deprecations`. `cargo xtask api-diff` reports
   breaks (refuses them from `1.x`).
@@ -328,6 +331,15 @@ Publish a trait in `src/api.rs`, `context.provide::<dyn Trait>(…)` in `start`;
 (`mail`), `dyn Storage` (`files`). A module ships fakes for tests in `api::testing` behind a `testing` feature
 ([tests](#tests)).
 
+**Used if present.** A trait the user runs without: the user declares `Manifest::optional::<dyn Trait>()` and reads
+`context.optional::<dyn Trait>()?` (`Option`) in `start`; the provider declares `Manifest::provides::<dyn Trait>()`
+and starts before the user whatever the registration order (a module from another repository plugs in this way).
+Neither names the other in `depends_on`. Example: a virus scanner for `files` (`autoxide_files::api::Scanner`).
+A module that declares `provides` must publish the trait in every `start` (not depending on its configuration):
+leave the module out with `AUTOXIDE_MODULES` instead. Do not write `context.require::<…>().ok()` for a trait you can
+do without: if a module publishes it after you asked and found nothing, the start fails. `context.later::<dyn
+Trait>()` is only for a handle read while serving, between two modules that need each other.
+
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
@@ -340,7 +352,8 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
-  `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it). Check each period against the law.
+  `Keep::Days(n)` / `UntilDeleted` / `Forever`, the setting that sets it; example: `modules/notes/src/lib.rs`). Check
+  each period against the law.
 - `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data` and
   `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), and delete what you keep outside the tenant's database

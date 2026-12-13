@@ -141,6 +141,9 @@ async fn endpoint_kem_lan_gui_moi_nhat_va_loc_trang_thai() {
                 last_attempt_at: Some(now),
                 delivered_at: None,
                 retry_from: None,
+                body_kept_since: None,
+                event_org_id: None,
+                endpoint_version: None,
             };
             let transaction = app.default_tenant().db().begin_write().await.unwrap();
             transaction.insert(row).exec().await.unwrap();
@@ -207,8 +210,9 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
             &EventCatalog::default(),
         );
         let fanout = Fanout {
-                owners,
+            owners: Arc::new(owners),
             outbox: Outbox::standalone("webhooks", crate::events::all()),
+            keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
         };
         fanout.handle(&event).await.unwrap();
         let in_a = deliveries(a.database()).await;
@@ -257,14 +261,14 @@ async fn gui_lai_lan_giao_da_hong() {
         .unwrap();
         let failed = setup
             .service
-            .all_deliveries(&setup.tenant, &admin(), Some("failed"), None, &page)
+            .all_deliveries(&setup.tenant, &admin(), &status("failed"), &page)
             .await
             .unwrap();
         assert_eq!(failed.data.len(), 1);
         assert!(
             setup
                 .service
-                .all_deliveries(&setup.tenant, &admin(), Some("succeeded"), None, &page)
+                .all_deliveries(&setup.tenant, &admin(), &status("succeeded"), &page)
                 .await
                 .unwrap()
                 .data
@@ -273,7 +277,7 @@ async fn gui_lai_lan_giao_da_hong() {
         assert!(
             setup
                 .service
-                .all_deliveries(&setup.tenant, &admin(), Some("lost"), None, &page)
+                .all_deliveries(&setup.tenant, &admin(), &status("lost"), &page)
                 .await
                 .is_err()
         );
@@ -454,4 +458,9 @@ async fn dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender() {
     })
     .await
     .unwrap();
+}
+
+/// Bộ lọc danh sách lần gửi chỉ theo `status`.
+fn status(status: &str) -> crate::service::DeliveryFilter {
+    crate::service::DeliveryFilter { status: Some(status.to_owned()), ..Default::default() }
 }

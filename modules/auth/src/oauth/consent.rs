@@ -134,6 +134,7 @@ pub(crate) struct Decision {
     pub days: Option<i64>,
     /// A token from `POST /api/v1/auth/me/reauth`: required when a chosen permission is `destructive`,
     /// `sensitive_data` or `money`.
+    #[schema(write_only)]
     pub reauth_token: Option<String>,
 }
 
@@ -398,6 +399,9 @@ impl OAuthService {
         // Duyệt một client là trao cho bên khác quyền bền làm thay mình (như duyệt API key): đòi lần xác thực gần đây
         // (đăng nhập hay `POST /api/v1/auth/me/reauth`), kể cả với client tự đăng ký (dynamic registration).
         principal.require_fresh_named(APPROVAL)?;
+        // Tài khoản tự đăng ký chưa xác minh email không trao quyền bền (grant có refresh token) cho client — như API
+        // key. Đọc sớm để không tiêu reauth token / yêu cầu duyệt vô ích; lần kiểm quyết định ở dưới khoá dòng.
+        crate::pending_registration::refuse_pending(tenant, principal.user_id()).await?;
         let (pending, _) = self.pending(token).await?;
         let offered = self.offered(principal, &pending);
         let mut problems = Vec::new();
@@ -469,6 +473,13 @@ impl OAuthService {
         {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
+        }
+        // Kiểm lại dưới khoá: lớp phòng thủ thêm. Trạng thái chờ chỉ đi một chiều (đánh dấu lúc tự đăng ký, sau đó chỉ
+        // gỡ), nên lần đọc sớm ở trên đã đủ chặn tài khoản đang chờ; chủ hộp thư nhận lại tài khoản xen giữa thì
+        // `lock_out_in` kết thúc mọi phiên dưới cùng khoá dòng, và `session_live_in` ở trên đã từ chối.
+        if crate::pending_registration::is_pending_in(&transaction, principal.user_id()).await? {
+            transaction.rollback().await?;
+            return Err(crate::pending_registration::verify_email_first());
         }
         let tenant_key = TenantKey::new(tenant.id());
         transaction

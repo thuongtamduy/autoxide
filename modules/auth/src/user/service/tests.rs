@@ -197,8 +197,9 @@ async fn tai_khoan_bi_khoa_khong_dang_nhap_duoc() {
         let error =
             users.check_credentials(&tenant, "ada@example.com", PASSWORD).await.unwrap_err();
 
-        assert_eq!(error.kind(), ErrorKind::Forbidden);
-        assert_eq!(error.code(), "auth.user_disabled");
+        // Như mật khẩu sai: không lộ mật khẩu đúng của tài khoản bị khoá.
+        assert_eq!(error.kind(), ErrorKind::Unauthenticated);
+        assert_eq!(error.code(), "auth.invalid_credentials");
     })
     .await
     .unwrap();

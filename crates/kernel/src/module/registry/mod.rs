@@ -1,8 +1,9 @@
 //! The module registry: takes the binary's module list, checks names, collects permissions, events,
-//! translations, configuration and migrations, then starts each module in registration order. The contract
+//! translations, configuration and migrations, then starts each module in start order (`order.rs`). The contract
 //! with modules (the `Module` trait, `StartContext`) is in `module.rs`.
 
 mod contributed;
+mod order;
 mod resource_events;
 mod sandbox;
 mod start;

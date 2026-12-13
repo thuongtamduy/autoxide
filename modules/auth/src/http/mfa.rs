@@ -77,9 +77,11 @@ pub(crate) struct StartTotpRequest {
     /// Your current password.
     #[serde(default)]
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 
@@ -133,7 +135,7 @@ async fn mfa_status(
         (status = 200, description = "Add this secret to the authenticator app, then confirm.", body = Data<TotpSetupResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token.", body = Problem),
+        (status = 403, description = "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "Two-step sign-in is already on; code `auth.mfa_already_enabled`.", body = Problem),
     )
 )]
@@ -171,7 +173,7 @@ async fn start_totp(
     responses(
         (status = 200, description = "Two-step sign-in is on; store the recovery codes now.", body = Data<RecoveryCodesResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token.", body = Problem),
+        (status = 403, description = "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "No setup was started (`auth.mfa_setup_not_started`; start one with `POST /api/v1/auth/me/mfa/totp`), or it is already on (`auth.mfa_already_enabled`).", body = Problem),
         (status = 422, description = "The code is wrong or expired; `errors` names the field `code`.", body = Problem),
     )

@@ -131,6 +131,9 @@ impl ApiKeyService {
             KeyOwner::Creator => user_id,
             KeyOwner::ServiceAccount(account) => account,
         };
+        // Đọc sớm "chưa xác minh email" trước bước xác nhận lại: không tiêu reauth token / nghi thức passkey cho một
+        // lần tạo chắc chắn bị từ chối. Lần kiểm quyết định vẫn ở dưới khoá dòng (sau `lock_grant`).
+        crate::pending_registration::refuse_pending(tenant, user_id).await?;
         let verified_hash = match &input.second_factor {
             None => {
                 let current = &input.current_password;
@@ -171,6 +174,15 @@ impl ApiKeyService {
         {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
+        }
+        // Tài khoản tự đăng ký chưa xác minh email: chưa tạo key — key là cửa vào bền, người đặt mật khẩu có thể không
+        // phải chủ hộp thư (như TOTP / passkey). Lần kiểm này là lớp phòng thủ thêm: trạng thái chờ chỉ đi một chiều
+        // (đánh dấu lúc tự đăng ký, sau đó chỉ gỡ), lần đọc sớm trước bước xác nhận lại đã chặn tài khoản đang chờ. Thứ
+        // chặn cuộc đua với chủ hộp thư nhận lại tài khoản là `lock_grant` (mật khẩu vừa kiểm còn là mật khẩu hiện tại)
+        // và `session_live_in` ở trên: `lock_out_in` gỡ mật khẩu và kết thúc mọi phiên dưới cùng khoá dòng.
+        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(crate::pending_registration::verify_email_first());
         }
         // Tài khoản dịch vụ: khoá dòng của nó (sau dòng người tạo — thứ tự khoá chung); bị khoá hay xoá chen giữa thì
         // không tạo key (khoá tài khoản thu hồi mọi key dưới cùng khoá dòng này, nên không có key nào lọt qua).

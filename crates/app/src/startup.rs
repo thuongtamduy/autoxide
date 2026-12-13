@@ -58,7 +58,9 @@ pub const BOOTSTRAP_ADMIN_PASSWORD: Setting = Setting::new(
      administrator exists; change it after the first sign-in.",
 )
 .stable()
-.secret();
+.secret()
+// Có biến `_FILE` riêng (đọc dòng đầu của file) ngay dưới đây, không dùng cái chung.
+.without_file();
 
 pub const BOOTSTRAP_ADMIN_PASSWORD_FILE: Setting = Setting::new(
     "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE",

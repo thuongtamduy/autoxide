@@ -176,3 +176,113 @@ async fn link_tai_cua_khach_tam_khoa_bi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Khách đang tạm khoá: quản trị của khách không xin xuất, không xem, không tải, không tạo link được (`tenant_suspended`);
+/// mở lại khách thì làm được như cũ.
+#[tokio::test]
+async fn khach_tam_khoa_khong_xuat_duoc_qua_rest() {
+    use autoxide_testkit::http::Method;
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Arc::new(MemoryStorage::new())).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let exports = app.api::<TenantExports>().unwrap();
+        let ready = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let calls = [
+            (Method::POST, base.clone()),
+            (Method::GET, base.clone()),
+            (Method::GET, format!("{base}/{}", ready.id)),
+            (Method::GET, format!("{base}/{}/content", ready.id)),
+            (Method::POST, format!("{base}/{}/link", ready.id)),
+        ];
+        let set_status = async |status: &str| {
+            let update = Query::update()
+                .table(Alias::new("kernel_tenants"))
+                .value(Alias::new("status"), status)
+                .and_where(Expr::col(Alias::new("id")).eq(acme.id().as_uuid()))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+            app.registry().invalidate(acme.id());
+        };
+        set_status("suspended").await;
+        for (method, uri) in &calls {
+            let answer = app.request(method.clone(), uri).token("owner").send().await.unwrap();
+            assert_eq!(answer.status_code(), 403, "{method} {uri}: {}", answer.text());
+            assert_eq!(answer.json()["code"], "tenant_suspended", "{method} {uri}");
+        }
+        set_status("active").await;
+        for (method, uri) in &calls {
+            let answer = app.request(method.clone(), uri).token("owner").send().await.unwrap();
+            assert!(answer.status_code().is_success(), "{method} {uri}: {}", answer.text());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách tạm khoá: nhân sự nền tảng đã vào khách vẫn xin xuất, xem và tải được (trả dữ liệu cho khách trước khi xoá);
+/// khách đang bảo trì thì không ai xuất được (`tenant_maintenance`).
+#[tokio::test]
+async fn nhan_su_da_vao_khach_xuat_duoc_khi_khach_tam_khoa() {
+    use autoxide_testkit::http::{Method, StatusCode};
+
+    use super::tenant_exports::call;
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Arc::new(MemoryStorage::new())).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let set_status = async |status: &str| {
+            let update = Query::update()
+                .table(Alias::new("kernel_tenants"))
+                .value(Alias::new("status"), status)
+                .and_where(Expr::col(Alias::new("id")).eq(acme.id().as_uuid()))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+            app.registry().invalidate(acme.id());
+        };
+
+        set_status("suspended").await;
+        let (status, export) = call(&app, Method::POST, &base, "ops", Some("acme")).await;
+        assert_eq!(status, StatusCode::CREATED, "{export}");
+        let id = export["data"]["id"].as_str().unwrap().to_owned();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let (status, shown) =
+            call(&app, Method::GET, &format!("{base}/{id}"), "ops", Some("acme")).await;
+        assert_eq!(status, StatusCode::OK, "{shown}");
+        let content = app
+            .request(Method::GET, &format!("{base}/{id}/content"))
+            .token("ops")
+            .header("autoxide-tenant", "acme")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(content.status_code(), StatusCode::OK, "{}", content.text());
+        // Link tải không dùng được khi khách tạm khoá, nên không tạo.
+        let (status, body) =
+            call(&app, Method::POST, &format!("{base}/{id}/link"), "ops", Some("acme")).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("tenant_suspended")),
+            "{body}"
+        );
+        // Quản trị của chính khách vẫn bị chặn.
+        let (status, body) = call(&app, Method::GET, &base, "owner", None).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("tenant_suspended"))
+        );
+
+        set_status("maintenance").await;
+        let (status, body) = call(&app, Method::POST, &base, "ops", Some("acme")).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some("tenant_maintenance")),
+            "{body}"
+        );
+    })
+    .await
+    .unwrap();
+}

@@ -28,6 +28,9 @@ pub struct Setting {
     /// The value is a secret: never printed in error messages or by the
     /// `autoxide config` command.
     pub secret: bool,
+    /// For a secret: also read from the file named by `<NAME>_FILE` (Docker / Kubernetes secrets). `true` by default;
+    /// [`Setting::without_file`] turns it off for a setting that declares its own `_FILE` variable.
+    pub file: bool,
     /// Illustrative value for `.env.example` when there is no default.
     pub example: Option<&'static str>,
     /// Names this variable had before it was renamed, newest first. Each is still read when the current name is
@@ -49,6 +52,7 @@ impl Setting {
             description,
             default: None,
             secret: false,
+            file: true,
             example: None,
             old_names: &[],
             stable: false,
@@ -62,6 +66,13 @@ impl Setting {
 
     pub const fn secret(mut self) -> Self {
         self.secret = true;
+        self
+    }
+
+    /// A secret that declares its own `<NAME>_FILE` setting: no generic `_FILE` variable for it (see
+    /// [`ConfigSource::file_for`](super::ConfigSource::file_for)).
+    pub const fn without_file(mut self) -> Self {
+        self.file = false;
         self
     }
 

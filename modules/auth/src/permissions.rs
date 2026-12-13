@@ -37,6 +37,12 @@ pub(crate) const SERVICE_ACCOUNTS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+pub(crate) const PASSKEYS_READ: Permission = Permission::new(
+    "auth.passkeys.read",
+    "See the passkeys of other users (name, when added and last used; never key material).",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) const PASSKEYS_MANAGE: Permission = Permission::new(
     "auth.passkeys.manage",
     "See and remove the passkeys of other users. Give it only to people who handle account \
@@ -58,6 +64,11 @@ pub(crate) const API_KEYS_APPROVE: Permission = Permission::new(
      approval.",
 )
 .with_risk(Risk::SensitiveData);
+
+pub(crate) const GUARDRAILS_READ: Permission = Permission::new(
+    "auth.guardrails.read",
+    "See the guardrails this tenant set for the tenants below it.",
+);
 
 pub(crate) const GUARDRAILS_MANAGE: Permission = Permission::new(
     "auth.guardrails.manage",
@@ -153,6 +164,12 @@ pub(crate) const OIDC_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+pub(crate) const SCIM_READ: Permission = Permission::new(
+    "auth.scim.read",
+    "See the SCIM tokens (never the token itself), the groups the identity provider pushed and the rules that map \
+     them to roles.",
+);
+
 pub(crate) const SCIM_MANAGE: Permission = Permission::new(
     "auth.scim.manage",
     "Create and revoke the SCIM tokens the company's identity provider (Entra ID, Okta, Google \
@@ -160,6 +177,12 @@ pub(crate) const SCIM_MANAGE: Permission = Permission::new(
      Whoever holds this lets an outside system manage who works here.",
 )
 .with_risk(Risk::Destructive);
+
+pub(crate) const OAUTH_GRANTS_READ: Permission = Permission::new(
+    "auth.oauth_grants.read",
+    "See every approval people gave to MCP / OAuth clients (Claude, ChatGPT, IDEs) to act for them.",
+)
+.with_risk(Risk::SensitiveData);
 
 pub(crate) const OAUTH_GRANTS_MANAGE: Permission = Permission::new(
     "auth.oauth_grants.manage",
@@ -185,9 +208,11 @@ pub(crate) fn all() -> Vec<Permission> {
         USERS_MANAGE,
         SERVICE_ACCOUNTS_READ,
         SERVICE_ACCOUNTS_MANAGE,
+        PASSKEYS_READ,
         PASSKEYS_MANAGE,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
+        GUARDRAILS_READ,
         GUARDRAILS_MANAGE,
         END_USERS_READ,
         END_USERS_MANAGE,
@@ -203,7 +228,9 @@ pub(crate) fn all() -> Vec<Permission> {
         VIEW_AS,
         OIDC_READ,
         OIDC_MANAGE,
+        SCIM_READ,
         SCIM_MANAGE,
+        OAUTH_GRANTS_READ,
         OAUTH_GRANTS_MANAGE,
     ]
 }

@@ -190,7 +190,7 @@ pub(crate) fn tools(moves: Arc<TenantMoves>) -> Vec<Tool> {
                     require_platform(&principal)?;
                     if input.dry_run {
                         let plan = start
-                            .plan(&input.tenant, &input.to, input.keep_source, Language::En)
+                            .plan(&input.tenant, &input.to, input.keep_source, crate::mcp::language())
                             .await?;
                         return Ok(MoveOutcome::Plan(plan));
                     }

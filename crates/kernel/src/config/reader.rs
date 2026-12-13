@@ -305,7 +305,31 @@ impl<'a> ConfigReader<'a> {
             (_, None) => None,
         };
         let configured = current.or(old.map(|(_, value)| value));
+        // Secret: `<NAME>_FILE` trỏ tới file chứa giá trị (secret của Docker / Kubernetes). Đặt cả hai là lỗi: không
+        // đoán cái nào đúng.
+        let from_file = match (self.source.file_for(setting), configured) {
+            (None, _) => None,
+            (Some(_), Some(_)) => {
+                // Tên lỗi là biến gốc: "`X` and `X_FILE` are both set: keep only one".
+                self.errors.push(ConfigError::new(
+                    setting.name,
+                    format!(
+                        "`{}` and `{}` are both set: keep only one",
+                        setting.name,
+                        ConfigSource::file_variable(setting).unwrap_or_default()
+                    ),
+                ));
+                None
+            }
+            (Some(Ok(content)), None) => Some(content),
+            (Some(Err(problem)), None) => {
+                let variable = ConfigSource::file_variable(setting).unwrap_or_default();
+                self.errors.push(ConfigError::new(variable, problem));
+                None
+            }
+        };
         let (raw, origin) = match (configured, setting.default) {
+            _ if from_file.is_some() => (from_file, Origin::Configured),
             (Some(configured), _) => (Some(configured.to_owned()), Origin::Configured),
             (None, Some(default)) => (Some(default.to_owned()), Origin::Default),
             (None, None) => (None, Origin::Unset),
@@ -424,6 +448,42 @@ mod tests {
 
     fn source(pairs: &[(&str, &str)]) -> ConfigSource {
         ConfigSource::from_pairs(pairs.iter().copied())
+    }
+
+    #[test]
+    fn secret_doc_tu_file_khi_dat_ten_file() {
+        let directory =
+            std::env::temp_dir().join(format!("autoxide-reader-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("token");
+        std::fs::write(&file, "from-file\n").unwrap();
+        let path = file.display().to_string();
+
+        let from_file = source(&[("TOKEN_FILE", path.as_str())]);
+        let mut reader = ConfigReader::new(&from_file);
+        assert_eq!(reader.get::<String>(&TOKEN), Ok("from-file".to_owned()));
+        assert_eq!(reader.values()[0].origin, Origin::Configured);
+
+        // Đặt cả tên lẫn `_FILE`: lỗi, không đoán.
+        let both = source(&[("TOKEN", "direct"), ("TOKEN_FILE", path.as_str())]);
+        let mut reader = ConfigReader::new(&both);
+        let _ = reader.get::<String>(&TOKEN);
+        let errors = reader.finish::<()>(Ok(())).unwrap_err();
+        assert_eq!(errors.errors()[0].subject, "TOKEN");
+        assert!(errors.errors()[0].problem.contains("both set"), "{errors}");
+
+        // File không đọc được: lỗi nêu tên biến, không nêu nội dung.
+        let missing = source(&[("TOKEN_FILE", "/nonexistent/token")]);
+        let mut reader = ConfigReader::new(&missing);
+        let _ = reader.get::<String>(&TOKEN);
+        let errors = reader.finish::<()>(Ok(())).unwrap_err();
+        assert!(errors.errors()[0].problem.contains("cannot read"), "{errors}");
+
+        // Biến không phải secret không có `_FILE`.
+        let plain = source(&[("PORT_FILE", path.as_str())]);
+        let mut reader = ConfigReader::new(&plain);
+        assert_eq!(reader.get::<u16>(&PORT), Ok(8080));
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

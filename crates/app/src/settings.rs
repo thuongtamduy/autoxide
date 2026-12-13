@@ -165,7 +165,14 @@ fn unknown_in_settings(
     source: &ConfigSource,
     settings: &[Setting],
 ) -> Vec<(String, Option<String>)> {
-    let current: Vec<&'static str> = settings.iter().map(|setting| setting.name).collect();
+    // `<TÊN>_FILE` của secret (`ConfigSource::file_variable`) là biến đọc được, không phải gõ sai.
+    let file_variables: Vec<String> =
+        settings.iter().filter_map(ConfigSource::file_variable).collect();
+    let current: Vec<&str> = settings
+        .iter()
+        .map(|setting| setting.name)
+        .chain(file_variables.iter().map(String::as_str))
+        .collect();
     let old: Vec<&'static str> =
         settings.iter().flat_map(|setting| setting.old_names.iter().copied()).collect();
     unknown_in(source, &current)

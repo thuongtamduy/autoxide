@@ -49,6 +49,28 @@ curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $AUTOXIDE_AGENT_KEY"
 - Plain `curl` (JSON-RPC): send `Accept: application/json, text/event-stream`, or the answer is `406 not_acceptable`.
 - `/mcp/<module>` (e.g. `/mcp/organizations`) serves one module's tools, resources and prompts only, with the same authentication: fewer tool descriptions for the model.
 
+## Calling MCP with curl
+
+The same calls any client makes, against `autoxide demo` (`$API` is e.g. `http://127.0.0.1:8080`; `$TOKEN` from the sign-in above, or an agent key). JSON-RPC over HTTP POST; `Accept` must list both types.
+
+```sh
+# 1. initialize: protocol version, capabilities, instructions
+curl -sS "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application/json, text/event-stream" \
+  --json '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl","version":"0"}}}'
+
+# 2. tools/list: only the tools this credential may call
+curl -sS "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application/json, text/event-stream" \
+  --json '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+
+# 3. tools/call: a write with an Idempotency-Key; sending it again answers the same result with `idempotent-replayed: true`
+KEY=$(uuidgen)
+curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application/json, text/event-stream" \
+  -H "Idempotency-Key: $KEY" \
+  --json '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"organizations.create_unit_type","arguments":{"code":"branch","name":"Branch"}}}'
+```
+
+The result is `{"result":{"content":[{"type":"text","text":"{\"data\":…}"}],…}}`; a failed call has `"isError":true` and the REST `code` in the text. Resend step 3 with the identical body (same `id`) and key to retry safely.
+
 ## With OAuth sign-in
 
 On when both are set: `AUTOXIDE_HTTP_PUBLIC_URL` (the issuer, e.g. `https://api.example.com`, **no path** — with a path OAuth stays off and the log says why) and `AUTOXIDE_AUTH_OAUTH_CONSENT_URL` (your interface's consent page, with `{token}`, e.g. `https://app.example.com/connect?request={token}`). Other settings: `AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION`, `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS` (longest approval, 1–365), `AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS` (**tests only**: lets anyone make the server fetch internal addresses). `autoxide doctor` (check `auth.mcp_oauth`) says whether it is on: `ok` either way, with the issuer when on, and a hint naming the two settings when off.
@@ -82,7 +104,7 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 ### Revoking
 
-- The person: `GET` / `DELETE /api/v1/auth/me/oauth-grants[/{id}]`. Administrators (`auth.oauth_grants.manage`): `/api/v1/auth/oauth-grants`. Both need a signed-in session in the person's own tenant. The client: `POST /api/v1/auth/oauth/revoke`.
+- The person: `GET` / `DELETE /api/v1/auth/me/oauth-grants[/{id}]`. Administrators: `GET /api/v1/auth/oauth-grants` with `auth.oauth_grants.read` or `auth.oauth_grants.manage`, `DELETE /api/v1/auth/oauth-grants/{id}` with `auth.oauth_grants.manage` (MCP: `auth.list_oauth_grants`, `auth.revoke_oauth_grant`). Both need a signed-in session in the person's own tenant. The client: `POST /api/v1/auth/oauth/revoke`.
 - Automatic: locking, disabling or deleting the account, account recovery, a password change that ends other sessions, "sign out everywhere". Automation rules created through a client pause.
 - Audit events `auth.oauth_granted`, `auth.oauth_revoked`; every change through a client records which client acted for whom.
 
@@ -98,9 +120,9 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 ## What the agent can do
 
-- Tools: [`docs/mcp-tools.json`](../mcp-tools.json) (input schemas, permission, kind) or `/llms-full.txt` on the server. `tools/list` shows only what the credential allows; a hidden tool answers `Unknown tool`, like one that does not exist. `auth.create_api_key` and `auth.rotate_api_key` need a password session and are hidden from API keys.
+- Tools: [`docs/mcp-tools.json`](../mcp-tools.json) (input schemas, permission, kind) or `/llms-full.txt` on the server. `tools/list` shows only what the credential allows; a hidden tool answers `Unknown tool`, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: `auth.create_api_key`, `auth.rotate_api_key`, `auth.activate_role`, `auth.end_my_role_activation`, `auth.mark_emergency_account`, `auth.unmark_emergency_account`, `auth.revoke_oauth_grant`, `auth.resend_email_verification`. Tools that send mail (`auth.create_invitation`, `auth.resend_invitation`, `auth.resend_user_email_verification`, `auth.resend_email_verification`) take `language` (`en`, `vi` or an `Accept-Language` value); without it the mail uses the caller's account language, else English. REST reads `Accept-Language` instead and, without it, sends English.
 - Results have the REST shape (`{"data": …}` or a page with `pagination`); errors carry the REST `code`. Deprecated tools say so in their description and in `_meta.autoxide/deprecation`.
-- A record with `version`: send it as returned (quoted or not); a stale one answers `precondition_failed`.
+- A record with `version`: send it as returned (quoted or not); a stale one answers `precondition_failed` with `current` (the record as it is now, as in the REST `412`) and its `version`: merge your change and retry with that `version`.
 - An unknown filter value (e.g. `audit.list_entries` `module`) is an error listing accepted values, not an empty list.
 - Every write is audited with `actor_api_key_id`; API-key calls share the key's rate limit.
 - Retrying a write: a tool with a `reference` input writes once per reference (same content → first result, different → `reference_reused`; use a business id, not a random one). Any other write: HTTP header `Idempotency-Key` on `tools/call`, resending the identical body **including the JSON-RPC `id`**; a different call with the same key → tool error `idempotency_key_reused`.
@@ -108,9 +130,9 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 ### Commands that wait for a person
 
-When an agent (API key of kind `agent`, or an OAuth client) calls a command marked `x-approval: "agent"` in OpenAPI (deletes, money, irreversible: any `DELETE`, replacing a role, moving or erasing a tenant), REST answers `202` with an approval request and the tool answers `approval_required`. A person holding one of the command's permissions (for a permission-free command: the agent's owner), in their own session, calls `POST /api/v1/kernel/approvals/{id}/approve` or `/reject`. Sending the identical command again while it waits answers `202` with the same request (never a second one). After approval the agent resends the identical request with the same `Idempotency-Key` and `Autoxide-Approval: <id>`. An agent never approves its own requests.
+Approval is declared per endpoint, not by HTTP method: a command waits when its OpenAPI operation carries `x-approval: "agent"` (and its tool has `requires_approval_for_agent` in `annotations`). Most deletes, money movements and irreversible or privilege-granting commands carry it (replacing a role, moving or erasing a tenant); a few `DELETE`s do not — revoking a credential or session, or removing the caller's own small data — so check the operation, not the verb. When an agent (API key of kind `agent`, or an OAuth client) calls such a command, REST answers `202` with an approval request and the tool answers the error `approval_required` (it creates no request: call the REST endpoint to ask). A person holding one of the command's permissions (for a permission-free command: the agent's owner), in their own session, calls `POST /api/v1/kernel/approvals/{id}/approve` or `/reject`. Sending the identical command again while it waits answers `202` with the same request (never a second one). After approval the agent resends the identical request with the same `Idempotency-Key` and `Autoxide-Approval: <id>`. An agent never approves its own requests.
 
-The request carries `details`: `@path` when the summary had to cut a long path, every query parameter (`?name`), then every top-level field of the body, read from exactly the bytes the agent must send again, so the person sees the whole command that will run. Each value is JSON (texts in quotes), with invisible and direction-changing characters written as `\uXXXX`. A secret reads `"•••"` at any depth: a field the request schema marks `writeOnly` or `format: password`, or a field the schema declares under a name like a password, token, API key, credential or card. Keys inside a free-form object (one the schema does not list, such as message parameters) are never masked by name: what goes out stays visible. A masked value is the part the person cannot check. Nothing is cut: a command with more than 50 fields, or details over 32 KiB, is refused (`422`, `body` `too_large`); split it. `details` appears only when reading one request (`GET /api/v1/kernel/approvals/{id}`, MCP `get_approval`, the `202`, the answer to a decision), and only for the credential that asked (or its owner in a session) and people who may decide it, reaching at least as far as the agent; lists and other viewers get `null`. It is cleared 30 days after the request expired, and when the account of the person who asked is deleted (their waiting commands then expire); it is part of that person's data export (`approval_requests`). The command's hash is keyed with the server key, so a database copy does not let anyone guess a body (a password) offline.
+The request carries `details`: `@path` when the summary had to cut a long path, every query parameter (`?name`), then every top-level field of the body, read from exactly the bytes the agent must send again, so the person sees the whole command that will run. Each value is JSON (texts in quotes), with invisible and direction-changing characters written as `\uXXXX`. A secret reads `"•••"` at any depth: a field the request schema marks `writeOnly` or `format: password`, or a field the schema declares under a name like a password, token, API key, credential or card; a secret map (a webhook's extra headers) keeps its keys and masks every value. Keys inside a free-form object (one the schema does not list, such as message parameters) are never masked by name: what goes out stays visible. A masked value is the part the person cannot check. Nothing is cut: a command with more than 50 fields, or details over 32 KiB, is refused (`422`, `body` `too_large`); split it. A field holding record IDs may carry `labels`, their readable names by ID (the unit behind `org_id` / `org_ids`), only for records the reader may see, read when shown and never stored. `details` appears only when reading one request (`GET /api/v1/kernel/approvals/{id}`, MCP `get_approval`, the `202`, the answer to a decision), and only for the credential that asked (or its owner in a session) and people who may decide it, reaching at least as far as the agent; lists and other viewers get `null`. It is cleared 30 days after the request expired, and when the account of the person who asked is deleted (their waiting commands then expire); it is part of that person's data export (`approval_requests`). The command's hash is keyed with the server key, so a database copy does not let anyone guess a body (a password) offline.
 
 Revoking a credential and editing the caller's own small data do not wait.
 

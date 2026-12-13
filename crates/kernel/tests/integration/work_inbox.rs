@@ -147,3 +147,130 @@ async fn hop_viec_gom_sap_va_bo_nguon_cham() {
     .await
     .unwrap();
 }
+
+/// Nguồn đếm số lần được hỏi: lần đếm thứ n trả n.
+struct Counted(Arc<std::sync::atomic::AtomicU64>);
+
+#[async_trait::async_trait]
+impl WorkSource for Counted {
+    fn id(&self) -> &'static str {
+        "demo.counted"
+    }
+
+    fn permission(&self) -> Permission {
+        DEMO_REVIEW
+    }
+
+    async fn count(&self, _: &TenantContext, _: &Principal, _: OrgTarget) -> Result<u64, Error> {
+        Ok(self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
+    }
+
+    async fn items(
+        &self,
+        _: &TenantContext,
+        _: &Principal,
+        _: OrgTarget,
+        _: u16,
+    ) -> Result<Vec<WorkItem>, Error> {
+        Ok(vec![
+            WorkItem::new("one", Severity::Info, "Check {name}", "demo.list").param("name", "A"),
+        ])
+    }
+}
+
+struct Translated(Arc<std::sync::atomic::AtomicU64>);
+
+impl Module for Translated {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "")
+            .permissions([DEMO_REVIEW])
+            .translation("vi", r#"{"text:Check {name}": "Kiểm tra {name}"}"#)
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(Counted(
+            self.0.clone(),
+        )))
+    }
+}
+
+// REST và MCP dùng chung một bộ nhớ đếm (10 giây): đếm qua REST rồi qua MCP chỉ hỏi nguồn một lần. Tool MCP trả câu
+// theo `Accept-Language` của request MCP như REST.
+#[tokio::test]
+async fn rest_va_mcp_chung_bo_dem_va_cung_ngon_ngu() {
+    TestDatabase::run(async |test| {
+        let asked = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let app = TestApp::builder(test)
+            .user("reviewer", 1, &["demo.review"])
+            .module(Translated(asked.clone()))
+            .build()
+            .await
+            .unwrap();
+        let rest =
+            app.get("/api/v1/kernel/work/counts").token("reviewer").send().await.unwrap().json();
+        assert_eq!(rest["data"]["counts"]["demo.counted"], 1, "{rest}");
+        let mcp = app.mcp("reviewer").await.unwrap();
+        let call = async |client: &autoxide_testkit::mcp::McpClient, name: &str| {
+            client
+                .call_tool(autoxide_testkit::tool(name, serde_json::json!({})))
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap()
+        };
+        let counted = call(&mcp, "kernel.count_work").await;
+        assert_eq!(counted["data"]["counts"]["demo.counted"], 1, "{counted}");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "nguồn chỉ bị hỏi một lần");
+
+        let english = call(&mcp, "kernel.list_work").await;
+        assert_eq!(english["data"]["items"][0]["title"], "Check A", "{english}");
+        let vietnamese = app.mcp("reviewer").await.unwrap().with_header("accept-language", "vi");
+        let translated = call(&vietnamese, "kernel.list_work").await;
+        assert_eq!(translated["data"]["items"][0]["title"], "Kiểm tra A", "{translated}");
+        let rest = app
+            .get("/api/v1/kernel/work")
+            .token("reviewer")
+            .header("accept-language", "vi")
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(rest["data"]["items"][0]["title"], "Kiểm tra A", "{rest}");
+    })
+    .await
+    .unwrap();
+}
+
+// Bộ nhớ đếm khoá theo quyền của credential, không chỉ theo người: API key thiếu quyền của cùng một người, hỏi ngay sau
+// phiên đăng nhập đủ quyền, không nhận số đếm của nguồn nó không được xem.
+#[tokio::test]
+async fn hai_credential_khac_quyen_khong_chung_so_dem() {
+    TestDatabase::run(async |test| {
+        let asked = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let app = TestApp::builder(test)
+            .user("session", 1, &["demo.review"])
+            .principal(
+                "key",
+                Principal::new(uuid::Uuid::from_u128(1), Vec::<String>::new())
+                    .via_api_key(uuid::Uuid::from_u128(77)),
+            )
+            .module(Translated(asked.clone()))
+            .build()
+            .await
+            .unwrap();
+        let full =
+            app.get("/api/v1/kernel/work/counts").token("session").send().await.unwrap().json();
+        assert_eq!(full["data"]["counts"]["demo.counted"], 1, "{full}");
+        let narrow =
+            app.get("/api/v1/kernel/work/counts").token("key").send().await.unwrap().json();
+        assert!(narrow["data"]["counts"].get("demo.counted").is_none(), "{narrow}");
+        assert_eq!(narrow["data"]["counts"]["work"], 0, "{narrow}");
+        // Cùng credential hỏi lại: vẫn dùng bộ nhớ (nguồn chỉ bị hỏi một lần).
+        let again =
+            app.get("/api/v1/kernel/work/counts").token("session").send().await.unwrap().json();
+        assert_eq!(again["data"]["counts"]["demo.counted"], 1, "{again}");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}

@@ -73,6 +73,9 @@ pub struct Database {
     // (`DATABASE_READ_URL`, có thể trễ): pool riêng trỏ vào database chính, mọi transaction mặc định chỉ đọc như pool
     // đọc — mỗi câu một lượt khứ hồi, không phải bọc `BEGIN` / `SET TRANSACTION READ ONLY` / `COMMIT` trên pool ghi.
     latest: DatabaseConnection,
+    // Có bản sao đọc riêng (`DATABASE_READ_URL`): `read` trỏ vào máy khác với `write`. Health check hỏi bản sao riêng,
+    // không gộp vào `ping`: bản sao hỏng không làm cả đàn instance ngừng nhận request.
+    replica: bool,
     backend: DatabaseBackend,
     // Số riêng của lần mở này trong tiến trình (mọi bản `clone` giữ cùng số): bộ nhớ trong tiến trình theo database
     // (trạng thái kết nối đối tác vừa ghi) phân biệt hai database có cùng mã khách — test mở nhiều database, mỗi cái
@@ -96,17 +99,7 @@ impl Database {
     pub async fn connect(config: &DatabaseConfig) -> Result<Self, DatabaseError> {
         let backend = config.url.backend();
 
-        if let Some(directory) = config.url.sqlite_path().as_deref().and_then(|path| path.parent())
-        {
-            // Gọi hệ thống file kiểu đồng bộ trong hàm async: chấp nhận được vì chỉ
-            // chạy một lần lúc khởi động, trước khi phục vụ request nào.
-            std::fs::create_dir_all(directory).map_err(|error| {
-                DatabaseError(format!(
-                    "cannot create directory `{}` for the SQLite file: {error}",
-                    directory.display()
-                ))
-            })?;
-        }
+        connect::create_sqlite_directory(&config.url)?;
 
         // Mở phía ghi TRƯỚC: trên SQLite chính nó tạo file và chuyển file sang WAL;
         // phía đọc (read-only) không làm được hai việc đó.
@@ -128,6 +121,7 @@ impl Database {
             read,
             write,
             latest,
+            replica: config.read_url.is_some(),
             backend,
             instance: next_instance(),
             observer: None,
@@ -144,6 +138,7 @@ impl Database {
             read: DatabaseConnection::default(),
             write: DatabaseConnection::default(),
             latest: DatabaseConnection::default(),
+            replica: false,
             backend: DatabaseBackend::Sqlite,
             instance: next_instance(),
             observer: None,
@@ -348,11 +343,49 @@ impl Database {
         self.backend
     }
 
-    /// Checks that both sides still answer. Used for health checks.
+    /// Checks that the main database still answers (its write pool and its read-only pool). Used for the readiness
+    /// check. A separate read replica is NOT part of it: see [`ping_read_replica`](Self::ping_read_replica).
     pub async fn ping(&self) -> Result<(), Error> {
         self.write.ping().await?;
-        self.latest.ping().await?;
-        Ok(self.read.ping().await?)
+        Ok(self.latest.ping().await?)
+    }
+
+    /// Whether there is a read replica (`DATABASE_READ_URL`) to ask with [`ping_read_replica`](Self::ping_read_replica).
+    pub fn has_read_replica(&self) -> bool {
+        #[cfg(feature = "testing")]
+        {
+            self.replica || self.frozen.get().is_some()
+        }
+        #[cfg(not(feature = "testing"))]
+        {
+            self.replica
+        }
+    }
+
+    /// Checks the read replica (`DATABASE_READ_URL`): `None` when there is none, else whether it answers. Kept out of
+    /// [`ping`](Self::ping) so a dead replica does not take every instance out of rotation; reported as the metric
+    /// `database_read_replica_up` instead.
+    pub async fn ping_read_replica(&self) -> Option<Result<(), Error>> {
+        if !self.has_read_replica() {
+            return None;
+        }
+        Some(self.read().ping().await.map_err(Error::from))
+    }
+
+    // Chỉ cho test: từ giờ bản sao đọc là một pool đã đóng (mọi câu đọc trên `read()` lỗi), như bản sao thật ngừng
+    // trả lời; ghi, `read_latest()` và `ping()` vẫn ở database chính. Chỉ đặt được một lần (chung chỗ với `frozen`).
+    #[cfg(feature = "testing")]
+    pub(crate) async fn break_read_replica(&self) -> Result<(), DatabaseError> {
+        let dead = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .map_err(|error| DatabaseError(format!("dead read replica: {error}")))?;
+        dead.clone()
+            .close()
+            .await
+            .map_err(|error| DatabaseError(format!("dead read replica: {error}")))?;
+        self.frozen.set(dead).map_err(|_| {
+            DatabaseError("the reads of this database are already replaced".to_owned())
+        })
     }
 
     /// The version of the database server, as the database reports it: PostgreSQL's `server_version_num`

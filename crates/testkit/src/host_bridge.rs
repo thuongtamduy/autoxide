@@ -16,6 +16,6 @@ pub(crate) use autoxide_kernel::host::testing::{all_tenants, control_plane};
 #[cfg(feature = "unstable")]
 pub(crate) use autoxide_kernel::host::testing::tenant_directory;
 // Đóng băng bản đọc của một `Database` (mô phỏng bản sao đọc trễ, `TestDatabase::freeze_reads`).
-pub(crate) use autoxide_kernel::host::testing::serve_reads_from;
+pub(crate) use autoxide_kernel::host::testing::{break_read_replica, serve_reads_from};
 #[cfg(feature = "unstable")]
 pub(crate) use autoxide_kernel::host::testing::{register_control_plane, register_tenant_tables};

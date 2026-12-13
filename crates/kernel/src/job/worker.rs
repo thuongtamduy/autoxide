@@ -12,7 +12,7 @@ use crate::time::Timestamp;
 use futures_util::FutureExt as _;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Query};
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -558,17 +558,48 @@ impl Worker {
         Ok(all)
     }
 
-    /// Puts the permanently failed job `id` of module `module` back into the queue.
+    /// Puts the permanently failed job `id` of module `module` back into the queue, wherever it is. Same path as
+    /// the REST / MCP retry: the job's tracking row goes back to `queued` and event `kernel.job_retried` is
+    /// recorded (actor: the system), in the job's own tenant.
     pub async fn retry(&self, module: &str, id: Uuid) -> Result<(), Error> {
         self.known(module)?;
         for (placement, _, database) in self.databases.databases().await? {
             if !self.has_table(placement, &database, module).await? {
                 continue;
             }
-            if queue::retry(database.write(), module, id).await? {
-                tracing::info!(module, job_id = %id, "failed job queued again");
-                return Ok(());
+            // tenant-scope: lệnh vận hành `autoxide jobs retry` tìm job theo id trên mọi khách của mọi database, rồi
+            // chạy lại trong đúng khách của job (lệnh ghi bên dưới lọc theo khách đó).
+            let select = Query::select()
+                .columns([Alias::new("tenant_id"), Alias::new("kind")])
+                .from(Alias::new(super::table_name(module)))
+                .and_where(Expr::col(Alias::new("id")).eq(id))
+                .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
+                .to_owned();
+            let Some(row) = database.write().query_one(&select).await? else {
+                continue;
+            };
+            let tenant_id = TenantId::from_uuid(row.try_get("", "tenant_id")?);
+            let kind: String = row.try_get("", "kind")?;
+            let tenant = self.databases.tenant(tenant_id).await?;
+            let transaction = tenant.db().begin_write().await?;
+            if !super::runs::requeue(&transaction, &tenant, module, id).await? {
+                // Có người chạy lại cùng lúc: job không còn hỏng.
+                transaction.rollback().await?;
+                continue;
             }
+            super::runs::JobRuns::new(crate::event::Outbox::of_kernel())
+                .record_retried(
+                    &transaction,
+                    &tenant,
+                    crate::event::Actor::system(),
+                    id,
+                    module.to_owned(),
+                    kind,
+                )
+                .await?;
+            transaction.commit().await?;
+            tracing::info!(module, job_id = %id, "failed job queued again");
+            return Ok(());
         }
         Err(Error::not_found(
             "job_not_found",

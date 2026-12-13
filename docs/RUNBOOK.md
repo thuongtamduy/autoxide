@@ -27,6 +27,7 @@ annotation. Thresholds are starting points: tune them after a few weeks.
 | `AutoxideSlowP95` | p95 of a route slow for 10 min | [Slow requests and database connections](#slow-requests-and-database-connections) |
 | `AutoxideDbPoolExhausted` | a pool 90% in use | [Slow requests and database connections](#slow-requests-and-database-connections) |
 | `AutoxideJobsStuck`, `AutoxideEventsBacklog` | a job waiting over 10 min, events not delivered for 5 min | [Stuck queue and dead-letter queue](#stuck-queue-and-dead-letter-queue) |
+| `AutoxideReadReplicaDown` | `database_read_replica_up` is 0 for 5 min | [Read replica down](#read-replica-down) |
 | `AutoxideDeadLetterGrowing` | `jobs_dead` / `events_dead` rising | [Stuck queue and dead-letter queue](#stuck-queue-and-dead-letter-queue) |
 | `AutoxideBackupTooOld`, `AutoxideBackupFailed`, `AutoxideBackupLeftOutTables` | no recent good backup, a failed run, tables left out | [Backups](#backups) |
 | `AutoxideRateLimitedClients` | rate-limited requests above 1/s for 15 min | [Mass revocation](#mass-revocation-of-api-keys-and-sessions) |
@@ -82,18 +83,31 @@ Errors of the control (`main`) database are not counted here; they stop the work
 - **Fix:** free or add disk first. Finished jobs and delivered events are removed after 7 days by themselves; on
   PostgreSQL `VACUUM` a table after deleting much from it.
 
+## Read replica down
+
+`AutoxideReadReplicaDown`: the instance asks its read replica (`DATABASE_READ_URL`) every few seconds and it does not
+answer. `/health/ready` still follows the main database only, so the instance keeps receiving traffic; requests that read
+from the replica fail until it is back. Check the replica server and that `DATABASE_READ_URL` is right; to run without
+it, unset `DATABASE_READ_URL` and restart (reads then use the main database). `autoxide doctor` reports the same as
+`read_replica`.
+
 ## Stuck queue and dead-letter queue
 
 1. **A worker runs?** At least one process with `AUTOXIDE_PROCESS_ROLE` `all` or `worker`: its `/health/ready` and logs.
 2. **Which module?** `jobs_pending`, `jobs_oldest_pending_seconds` by `module` and `database`, or
    `curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"` (`kernel.ops.read`).
 3. **Multi-tenant:** a database being migrated (`503 tenant_maintenance`) waits for `autoxide migrate up --all`.
-4. **Jobs that gave up:** `autoxide jobs failed [--module <module>] [--limit <n>]` shows the last error. Fix the cause
-   (SMTP password, partner down) **before** `autoxide jobs retry <module> <id>`.
-5. **Events that gave up:** logs say `event delivery failed`. Each `kernel_event_deliveries` row with `failed_at` is one
-   subscriber module that never got one event (`last_error`). After fixing,
-   `UPDATE kernel_event_deliveries SET failed_at = NULL, attempts = 0 WHERE id = '<id>';` retries that module only. A
-   `<module>_events` row with `failed_at` could not be read at all (damaged payload, tenant gone).
+4. **Jobs that gave up:** `GET /api/v1/kernel/dead-letter/jobs?module=<module>` (`kernel.jobs.read`; MCP
+   `kernel.list_dead_jobs`) lists a tenant's failed jobs with the last error. Fix the cause (SMTP password, partner
+   down) **before** `POST /api/v1/kernel/dead-letter/jobs/<module>/<id>/retry` (`kernel.jobs.manage`; MCP
+   `kernel.retry_dead_job`). Platform staff reach another tenant with the `Autoxide-Tenant` header. Jobs of a whole
+   database (no tenant), or every tenant at once: `autoxide jobs failed [--module <module>] [--limit <n>]` and
+   `autoxide jobs retry <module> <id>`.
+5. **Events that gave up:** logs say `event delivery failed`. `GET /api/v1/kernel/dead-letter/events`
+   (`kernel.jobs.read`; MCP `kernel.list_dead_event_deliveries`) lists each event one subscriber module never got,
+   with `last_error`. After fixing, `POST /api/v1/kernel/dead-letter/events/<id>/retry` (`kernel.jobs.manage`; MCP
+   `kernel.retry_dead_event_delivery`) delivers it to that module only, from its first attempt. A `<module>_events` row
+   with `failed_at` could not be read at all (damaged payload, tenant gone).
 6. **Still behind with a healthy worker:** raise `AUTOXIDE_JOBS_CONCURRENCY` or add workers.
 
 ## Backups

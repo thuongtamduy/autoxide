@@ -1,9 +1,11 @@
 //! Migrations of module `files`: `m0001_create_files` creates the tables; `m0002_tenant_list_index` adds the index of
-//! the tenant-wide file list; `m0003_file_rename_and_filters` adds renaming and the filters of the file list.
+//! the tenant-wide file list; `m0003_file_rename_and_filters` adds renaming and the filters of the file list;
+//! `m0004_tenant_trash_index` adds the index of the tenant-wide trash list.
 
 mod m0001_create_files;
 mod m0002_tenant_list_index;
 mod m0003_file_rename_and_filters;
+mod m0004_tenant_trash_index;
 
 use autoxide_kernel::migration::Migration;
 
@@ -12,5 +14,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0001_create_files::Migration),
         Box::new(m0002_tenant_list_index::Migration),
         Box::new(m0003_file_rename_and_filters::Migration),
+        Box::new(m0004_tenant_trash_index::Migration),
     ]
 }

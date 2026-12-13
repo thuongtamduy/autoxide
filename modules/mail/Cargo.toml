@@ -12,6 +12,8 @@ categories.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Chỉ `autoxide_auth::api::Users`: địa chỉ hiện tại của người dùng cho bản xuất dữ liệu cá nhân (`src/personal.rs`).
+autoxide-auth.workspace = true
 autoxide-files.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 futures-util.workspace = true

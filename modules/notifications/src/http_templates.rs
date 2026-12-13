@@ -223,7 +223,7 @@ async fn get_draft(
         (status = 200, description = "The saved draft.", body = Data<DraftResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
+        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation, every `security` message and `notifications.platform_notice` (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
     )
 )]
 async fn put_draft(
@@ -364,7 +364,7 @@ async fn list_versions(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No draft; code `notifications.template_draft_not_found`.", body = Problem),
-        (status = 422, description = "Unknown kind, channel or language, or the draft no longer fits the variables of the kind.", body = Problem),
+        (status = 422, description = "Unknown kind, channel or language, a kind that always uses its default text (`notifications.template_locked`), or the draft no longer fits the variables of the kind.", body = Problem),
     )
 )]
 async fn publish(
@@ -407,7 +407,7 @@ pub(crate) struct RollbackRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such version; code `notifications.template_version_not_found`.", body = Problem),
-        (status = 422, description = "Unknown kind, channel or language.", body = Problem),
+        (status = 422, description = "Unknown kind, channel or language, or a kind that always uses its default text (`notifications.template_locked`).", body = Problem),
     )
 )]
 async fn rollback(
@@ -567,7 +567,7 @@ pub(crate) struct TestSendRequest {
 #[schema(as = NotificationTemplateTestResult)]
 pub(crate) struct TestSendResponse {
     /// `email` (your verified email) or `in_app` (your inbox).
-    channel: Channel,
+    pub(crate) channel: Channel,
 }
 
 /// Send a template to yourself as a test.
@@ -644,6 +644,7 @@ impl From<Branding> for BrandingResponse {
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationBrandingRequest)]
 pub(crate) struct BrandingRequest {
+    /// Shown at the top of every email when there is no logo.
     brand_name: Option<String>,
     /// An https URL.
     logo_url: Option<String>,
@@ -652,7 +653,20 @@ pub(crate) struct BrandingRequest {
     primary_color: Option<String>,
     /// `#rrggbb`; default `#f4f5f7`.
     background_color: Option<String>,
+    /// Footer line of every email (e.g. the address of the business).
     footer_text: Option<String>,
+}
+
+impl BrandingRequest {
+    pub(crate) fn into_input(self) -> BrandingInput {
+        BrandingInput {
+            brand_name: self.brand_name,
+            logo_url: self.logo_url,
+            primary_color: self.primary_color,
+            background_color: self.background_color,
+            footer_text: self.footer_text,
+        }
+    }
 }
 
 /// Show the branding of the tenant's HTML emails.
@@ -700,12 +714,5 @@ async fn put_branding(
     principal: Principal,
     ValidJson(input): ValidJson<BrandingRequest>,
 ) -> Result<Data<BrandingResponse>, Error> {
-    let input = BrandingInput {
-        brand_name: input.brand_name,
-        logo_url: input.logo_url,
-        primary_color: input.primary_color,
-        background_color: input.background_color,
-        footer_text: input.footer_text,
-    };
-    Ok(Data { data: service.put_branding(&tenant, &principal, input).await?.into() })
+    Ok(Data { data: service.put_branding(&tenant, &principal, input.into_input()).await?.into() })
 }

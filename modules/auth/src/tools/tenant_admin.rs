@@ -18,14 +18,19 @@ use uuid::Uuid;
 use super::IdInput;
 use crate::http::HttpState;
 use crate::http::api_keys::{ApiKeyResponse, ManagedApiKeyResponse};
+use crate::http::delegations::ChildTenantResponse;
 use crate::http::delegations::{DelegationResponse, Direction};
 use crate::http::guardrails::GuardrailResponse;
 use crate::http::invitations::InvitationResponse;
 use crate::http::oidc::ProviderResponse;
-use crate::http::scim_admin::{ApprovedScimMemberResponse, CreatedScimGroupMappingResponse};
+use crate::http::scim_admin::{
+    ApprovedScimMemberResponse, CreatedScimGroupMappingResponse, ScimGroupMappingResponse,
+    ScimGroupSummaryResponse, ScimTokenResponse,
+};
 use crate::permissions::{
-    API_KEYS_MANAGE, DELEGATIONS_MANAGE, DELEGATIONS_READ, GUARDRAILS_MANAGE, INVITATIONS_MANAGE,
-    OIDC_READ, SCIM_MANAGE, SERVICE_ACCOUNTS_MANAGE, SERVICE_ACCOUNTS_READ,
+    API_KEYS_MANAGE, DELEGATIONS_MANAGE, DELEGATIONS_READ, GUARDRAILS_MANAGE, GUARDRAILS_READ,
+    INVITATIONS_MANAGE, OIDC_READ, SCIM_MANAGE, SCIM_READ, SERVICE_ACCOUNTS_MANAGE,
+    SERVICE_ACCOUNTS_READ,
 };
 
 /// Which API keys to list, across all users; paging as for every list.
@@ -107,7 +112,9 @@ pub(crate) struct ListDelegationsInput {
 pub(crate) struct ResendInvitationInput {
     /// Id of the invitation.
     id: Uuid,
-    /// Language of the mail, `en` or `vi`; defaults to English.
+    /// Language of the mail, `en` or `vi` (an `Accept-Language` value works too); omit for your account's language,
+    /// else English.
+    #[validate(length(max = 200))]
     language: Option<String>,
 }
 
@@ -115,7 +122,7 @@ pub(crate) struct ResendInvitationInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateScimMappingInput {
-    /// A SCIM group of the tenant.
+    /// A SCIM group of the tenant (`list_scim_groups`).
     group_id: Uuid,
     /// The unit where members get the role; the tenant's id for the root unit.
     org_id: Uuid,
@@ -224,10 +231,10 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
 
 /// Cấu hình đăng nhập và phân quyền của tenant: OIDC, guardrail, delegation, lời mời.
 fn config(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (oidc, applied, set_rail, remove_rail) =
+    let (oidc, list_rails, applied, set_rail, remove_rail) =
+        (state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
+    let (list_delegations, children, revoke_delegation, resend) =
         (state.clone(), state.clone(), state.clone(), state.clone());
-    let (list_delegations, revoke_delegation, resend) =
-        (state.clone(), state.clone(), state.clone());
     vec![
         Tool::new(
             "get_oidc_provider",
@@ -242,6 +249,22 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .requires(OIDC_READ)
+        .read_only(),
+        Tool::new(
+            "list_guardrails",
+            "List the guardrails this tenant set for tenants below it (the most permissions each may use), newest \
+             first; follow `pagination.next_cursor` for more.",
+            move |_tenant: TenantContext, principal: Principal, input: PageInput| {
+                let state = list_rails.clone();
+                async move {
+                    // Service kiểm permission trước tham số trang (đọc hay quản lý đều đủ), như REST.
+                    let page = state.guardrails.list_set(&principal, &input.page()?).await?;
+                    Ok::<Page<GuardrailResponse>, Error>(page.map(GuardrailResponse::from))
+                }
+            },
+        )
+        .requires(GUARDRAILS_READ)
+        .or_requires(GUARDRAILS_MANAGE)
         .read_only(),
         Tool::new(
             "applied_guardrails",
@@ -309,8 +332,27 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
         .requires(DELEGATIONS_READ)
         .read_only(),
         Tool::new(
+            "list_child_tenants",
+            "List the tenants below this one (where a delegation can go): children first, then their children, each \
+             level by slug. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
+            move |tenant: TenantContext, principal: Principal, input: super::NaturalPageInput| {
+                let state = children.clone();
+                async move {
+                    // Cùng kiểu tham số trang (`NaturalOrderPageQuery`) và cùng hàm với REST.
+                    let page = super::natural_page(input.limit, input.cursor, input.order, input.count);
+                    let page =
+                        crate::http::delegations::child_tenants(&state, &tenant, &principal, page).await?;
+                    Ok::<Page<ChildTenantResponse>, Error>(page)
+                }
+            },
+        )
+        .requires(DELEGATIONS_READ)
+        .or_requires(DELEGATIONS_MANAGE)
+        .read_only(),
+        Tool::new(
             "revoke_delegation",
-            "Revoke a delegation this tenant gave: its holders lose the access in the child tenant at once.",
+            "Revoke a delegation this tenant gave, or one it received from a parent tenant: its holders lose the access \
+             in the child tenant at once.",
             move |tenant: TenantContext, principal: Principal, input: IdInput| {
                 let state = revoke_delegation.clone();
                 async move {
@@ -330,7 +372,9 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = resend.clone();
                 async move {
                     principal.may_attempt(&INVITATIONS_MANAGE)?;
-                    let language = autoxide_kernel::i18n::Language::negotiate(input.language.as_deref());
+                    let language =
+                        super::email::mail_language(&state, &tenant, &principal, input.language.as_deref())
+                            .await?;
                     let row =
                         state.invitations.resend(&tenant, &principal, input.id, language).await?;
                     Ok::<InvitationResponse, Error>(row.into())
@@ -344,9 +388,61 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
 
 /// SCIM: nhóm do nhà cung cấp danh tính đẩy sang, luật gán role theo nhóm, token.
 fn scim(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (create, delete) = (state.clone(), state.clone());
-    let (approve, revoke) = (state.clone(), state.clone());
+    let (groups, mappings, create, delete) =
+        (state.clone(), state.clone(), state.clone(), state.clone());
+    let (approve, tokens, revoke) = (state.clone(), state.clone(), state.clone());
     vec![
+        Tool::new(
+            "list_scim_groups",
+            "List the groups the identity provider pushed over SCIM, with member and mapping counts; follow \
+             `pagination.next_cursor` for more.",
+            move |tenant: TenantContext, principal: Principal, input: PageInput| {
+                let state = groups.clone();
+                async move {
+                    let page =
+                        crate::http::scim_admin::list_groups(&state, &tenant, &principal, input.page())
+                            .await?;
+                    Ok::<Page<ScimGroupSummaryResponse>, Error>(page)
+                }
+            },
+        )
+        .requires(SCIM_READ)
+        .or_requires(SCIM_MANAGE)
+        .read_only(),
+        Tool::new(
+            "list_scim_group_mappings",
+            "List the rules that give the members of a SCIM group a role at a unit, newest first; follow \
+             `pagination.next_cursor` for more.",
+            move |tenant: TenantContext, principal: Principal, input: PageInput| {
+                let state = mappings.clone();
+                async move {
+                    let page =
+                        crate::http::scim_admin::list_mappings(&state, &tenant, &principal, input.page())
+                            .await?;
+                    Ok::<Page<ScimGroupMappingResponse>, Error>(page)
+                }
+            },
+        )
+        .requires(SCIM_READ)
+        .or_requires(SCIM_MANAGE)
+        .read_only(),
+        Tool::new(
+            "list_scim_tokens",
+            "List the SCIM tokens (never the token itself) with the state of their creator, newest first; follow \
+             `pagination.next_cursor` for more. A person creates tokens over REST.",
+            move |tenant: TenantContext, principal: Principal, input: PageInput| {
+                let state = tokens.clone();
+                async move {
+                    let page =
+                        crate::http::scim_admin::list_tokens(&state, &tenant, &principal, input.page())
+                            .await?;
+                    Ok::<Page<ScimTokenResponse>, Error>(page)
+                }
+            },
+        )
+        .requires(SCIM_READ)
+        .or_requires(SCIM_MANAGE)
+        .read_only(),
         Tool::new(
             "create_scim_group_mapping",
             "Give every member of a SCIM group a role at a unit, now and as members come and go. Members whose \

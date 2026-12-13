@@ -15,7 +15,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::api::Consents;
 use crate::entity::{Consent, ConsentState, Notice, Purpose};
 use crate::events::{self, ConsentSnapshot, PurposeSnapshot};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, PURPOSES_MANAGE};
@@ -90,6 +89,12 @@ impl CurrentConsent {
         let effective = counts(purpose, &state);
         let reconsent_required = state.granted && purpose.active && !effective;
         CurrentConsent { state, effective, reconsent_required }
+    }
+
+    /// Người đó đang hạn chế / phản đối xử lý cho mục đích này: đồng ý không tính (không phải "xin lại").
+    fn restricted(mut self, restricted: bool) -> Self {
+        self.effective &= !restricted;
+        self
     }
 }
 
@@ -582,15 +587,22 @@ impl PrivacyService {
             .into_iter()
             .map(|state| (state.id, state))
             .collect();
+        // Hạn chế / phản đối của người đó, một câu cho cả trang: `effective` theo đúng quy tắc của `has_consent`.
+        let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
         let pagination = states.pagination;
         let mut data = Vec::with_capacity(states.data.len());
         for listed in states.data {
             let Some(state) = fresh.remove(&listed.id) else {
                 continue;
             };
+            let restricted = crate::restrictions::restricts(
+                &restrictions,
+                state.purpose_id,
+                Some(state.updated_at),
+            );
             // Mục đích đã chuyển sang khách khác (gộp khách) mà trạng thái còn ở lại: không tính, không hỏi lại được.
             data.push(match purposes.get(&state.purpose_id) {
-                Some(purpose) => CurrentConsent::of(state, purpose),
+                Some(purpose) => CurrentConsent::of(state, purpose).restricted(restricted),
                 None => CurrentConsent { state, effective: false, reconsent_required: false },
             });
         }
@@ -620,41 +632,6 @@ impl PrivacyService {
 /// Chính chủ, hoặc nhân sự có `privacy.consents.read` ở nút gốc.
 fn own_or(principal: &Principal, user_id: Uuid) -> Result<(), Error> {
     if principal.user_id() == user_id { Ok(()) } else { staff(principal, &CONSENTS_READ) }
-}
-
-#[autoxide_kernel::async_trait]
-impl Consents for PrivacyService {
-    async fn has_consent(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-        purpose: &str,
-    ) -> Result<bool, Error> {
-        // `read_latest()`: quyết định xử lý dữ liệu dựa vào đây; bản sao trễ có thể chưa thấy lần rút đồng ý vừa ghi.
-        let read = tenant.db().read_latest();
-        let found = read
-            .find::<Purpose>()
-            .filter(Purpose::KEY.eq(purpose.to_owned()))
-            .one()
-            .await?
-            .ok_or_else(|| {
-                Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
-                    .with_param("id", purpose)
-            })?;
-        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — đúng tại
-        // một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi sau
-        // đó đã qua `append_consent`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
-        // `consent_from_version` chỉ tăng — nên đúng lúc ghi, miễn khoá chưa đổi giữa chừng: đổi khoá buộc đăng bản
-        // mới trước khi nhận đồng ý, nên `counts` từ chối đồng ý theo bản mới hơn bản đã đọc. Đọc mục đích sau trạng
-        // thái thì sai: mục đích bật lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
-        let state = read
-            .find::<ConsentState>()
-            .filter(ConsentState::USER_ID.eq(user_id))
-            .filter(ConsentState::PURPOSE_ID.eq(found.id))
-            .one()
-            .await?;
-        Ok(state.is_some_and(|state| counts(&found, &state)))
-    }
 }
 
 /// Sổ đồng ý của người dùng, cho bản xuất dữ liệu cá nhân.
@@ -775,6 +752,11 @@ async fn current_notice(transaction: &TenantTx, purpose: &Purpose) -> Result<Not
         .one()
         .await?
         .ok_or_else(|| Error::internal("privacy: a purpose has no notice for its version"))
+}
+
+pub(crate) fn purpose_key_not_found(key: &str) -> Error {
+    Error::not_found("privacy.purpose_not_found", "There is no purpose `{id}`.")
+        .with_param("id", key)
 }
 
 pub(crate) fn purpose_not_found(id: Uuid) -> Error {

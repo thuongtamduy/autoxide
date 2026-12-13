@@ -13,9 +13,17 @@ use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::ExprTrait as _;
 
-/// Migration của bản "mới" trong bảng phiên bản giả: module `audit` (migration và upgrade dữ liệu ký đầu chuỗi). Lùi
-/// nó bỏ đầu chuỗi đã ký của khách mặc định: một dòng dữ liệu bị mất, nên lùi thật đòi `--accept-data-loss`.
-const NEWER: [&str; 2] = ["audit/m0001_create_audit", "audit/u0001_sign_chain_heads"];
+/// Module có mọi bước là của bản "mới" trong bảng phiên bản giả: `audit` (tạo bảng, upgrade dữ liệu ký đầu chuỗi và
+/// các bước sau). Lùi nó bỏ đầu chuỗi đã ký của khách mặc định: một dòng dữ liệu bị mất, nên lùi thật đòi
+/// `--accept-data-loss`.
+const NEWER_MODULE: &str = "audit";
+
+/// Mọi bước của `NEWER_MODULE` theo thứ tự chạy, lấy từ migrator (không viết cứng: thêm migration cho `audit` không
+/// làm hỏng test).
+fn newer_steps(names: &[String]) -> Vec<String> {
+    let prefix = format!("{NEWER_MODULE}/");
+    names.iter().filter(|name| name.starts_with(&prefix)).cloned().collect()
+}
 
 fn arguments(dry_run: bool, accept: bool, yes: bool) -> Arguments {
     Arguments {
@@ -89,8 +97,9 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let settings = crate::settings::read(&source).unwrap();
         let migrator = settings.modules.migrator().unwrap().keyed_on(&setup.database);
-        let newer: Vec<String> = NEWER.iter().map(|name| (*name).to_owned()).collect();
-        let releases = releases(migrator.names(), &NEWER);
+        let newer = newer_steps(&migrator.names());
+        let newer_refs: Vec<&str> = newer.iter().map(String::as_str).collect();
+        let releases = releases(migrator.names(), &newer_refs);
         let context = Context {
             releases: &releases,
             migrator: &migrator,
@@ -101,7 +110,7 @@ async fn lui_database_chinh_va_placement_ve_ban_truoc() {
 
         let dry = execute(&arguments(true, false, false), &context, &mut main_lock).await.unwrap();
         assert_eq!(
-            dry.output.matches(&format!("Revert {}\n", NEWER[0])).count(),
+            dry.output.matches(&format!("Revert {}\n", newer[0])).count(),
             2,
             "{}",
             dry.output

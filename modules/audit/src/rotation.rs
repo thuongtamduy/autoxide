@@ -70,7 +70,7 @@ impl TaskRun for RotateChainKeys {
         // Lượt dở cũng là thứ kẻ có khoá cũ bị lộ cộng quyền ghi database dựng được (cắt chuỗi về mốc nghỉ): chỉ checkpoint
         // ngoài database bắt được điều đó, nên không có nơi lưu checkpoint thì người chạy phải nói rõ.
         if resume
-            && self.probe.anchors.get()?.is_none()
+            && self.probe.anchors.get().is_none()
             && !args.flag("without_checkpoints", false)?
         {
             return Err(refused(

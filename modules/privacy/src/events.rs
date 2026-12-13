@@ -69,6 +69,15 @@ pub(crate) struct RequestSnapshot {
     pub assignee_id: Option<Uuid>,
     pub responded_at: Option<Timestamp>,
     pub closed_at: Option<Timestamp>,
+    /// Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the
+    /// account deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and
+    /// `remaining`: the modules whose part of the person's data export still held entries then, with their count).
+    #[schema(value_type = Option<Object>)]
+    pub evidence: Option<serde_json::Value>,
+    /// When a completed restriction or objection was lifted (status `lifted`).
+    pub lifted_at: Option<Timestamp>,
+    /// The staff member who lifted it.
+    pub lifted_by: Option<Uuid>,
 }
 
 impl From<&Request> for RequestSnapshot {
@@ -87,8 +96,26 @@ impl From<&Request> for RequestSnapshot {
             assignee_id: request.assignee_id,
             responded_at: request.responded_at,
             closed_at: request.closed_at,
+            evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
+            lifted_at: request.lifted_at,
+            lifted_by: request.lifted_by,
         }
     }
+}
+
+/// Processing for a purpose must pause: a person asked to restrict it or objected to it.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct RestrictionSnapshot {
+    /// The request (`GET /api/v1/privacy/requests/{id}`).
+    pub request_id: Uuid,
+    /// The data subject.
+    pub user_id: Uuid,
+    /// `restrict` or `object`.
+    pub kind: String,
+    /// The purpose concerned; `null`: every purpose.
+    pub purpose_id: Option<Uuid>,
+    /// Key of that purpose, as other modules ask `has_consent`; `null`: every purpose.
+    pub purpose_key: Option<String>,
 }
 
 /// What a breach record looked like (without its free text).
@@ -204,6 +231,8 @@ event!(RequestSubmitted, Change<RequestSnapshot>, "privacy.request_submitted");
 event!(RequestUpdated, Change<RequestSnapshot>, "privacy.request_updated");
 event!(RequestDataExported, Change<RequestSnapshot>, "privacy.request_data_exported");
 event!(RequestDeadline, Deadline, "privacy.request_deadline");
+event!(ProcessingRestricted, RestrictionSnapshot, "privacy.processing_restricted");
+event!(ProcessingResumed, RestrictionSnapshot, "privacy.processing_resumed");
 event!(BreachRecorded, Change<BreachSnapshot>, "privacy.breach_recorded");
 event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
 event!(BreachDeadline, Deadline, "privacy.breach_deadline");
@@ -233,6 +262,20 @@ pub(crate) fn all() -> Vec<EventInfo> {
         .about_tenant(),
         EventInfo::of::<RequestDataExported>(
             "The data of a request's subject was exported for them by a staff member.",
+        )
+        .about_tenant(),
+        EventInfo::of::<ProcessingRestricted>(
+            "A person asked to restrict, or objected to, the processing of their data for a purpose (`purpose_key`; \
+             `null`: every purpose). Pause that processing now: `Consents::has_consent` answers `false` and \
+             `Consents::is_restricted` `true` from now on, until the request is rejected or the person consents to \
+             the purpose again.",
+        )
+        .about_tenant(),
+        EventInfo::of::<ProcessingResumed>(
+            "A request to restrict, or objection to, the processing of a person's data was rejected, or cancelled \
+             because the account was deleted: that restriction no longer applies (`purpose_key`; `null`: every \
+             purpose). `Consents::has_consent` and `Consents::is_restricted` answer from the person's remaining \
+             requests and consents again.",
         )
         .about_tenant(),
         EventInfo::of::<RequestDeadline>(

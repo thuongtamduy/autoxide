@@ -13,6 +13,7 @@ pub mod api;
 mod chain;
 mod cross_tenant;
 mod entity;
+mod events;
 mod export;
 mod forgotten;
 #[cfg(test)]
@@ -21,6 +22,9 @@ mod http;
 #[cfg(test)]
 mod http_tests;
 mod migration;
+mod personal;
+#[cfg(test)]
+mod personal_tests;
 #[cfg(test)]
 mod query_tests;
 mod recorder;
@@ -73,6 +77,8 @@ impl Module for AuditModule {
         )
         // Module nền: không gói nào tắt được.
         .always_enabled()
+        // Nơi lưu checkpoint của module bộ nối, nếu có (`anchor.rs`).
+        .optional::<dyn autoxide_kernel::unstable::security::AuditAnchor>()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
         .records([
@@ -87,6 +93,8 @@ impl Module for AuditModule {
         // lưu mỗi ngày.
         .schedules([anchor::schedule(), retention::schedule()])
         .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY])
+        // Mỗi lần xuất audit log để lại dấu vết (`events.rs`).
+        .events(events::all())
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all())
         .translation("vi", include_str!("../locales/vi.json"))
@@ -122,16 +130,21 @@ impl Module for AuditModule {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         // Khoá chuỗi băm của mọi khách.
         let keys = (*context.require::<DataKeys>()?).clone();
-        // Nơi lưu checkpoint: của module bộ nối (đăng ký sau) nếu có, không thì thư mục đã cấu hình.
-        let anchors = anchor::Anchors {
-            connector: context.later::<dyn autoxide_kernel::unstable::security::AuditAnchor>(),
-            directory: self.anchor_dir.clone().map(|dir| Arc::new(anchor::DirectoryAnchor { dir })),
-        };
+        // Nơi lưu checkpoint: của module bộ nối nếu có (kernel cho nó start trước), hay thư mục đã cấu hình.
+        let anchors = anchor::Anchors::choose(
+            context.optional::<dyn autoxide_kernel::unstable::security::AuditAnchor>()?,
+            self.anchor_dir.clone(),
+        )?;
         let service = Arc::new(
             AuditService::new(context.kernel()?)
                 .with_events(context.events().clone(), context.translations().clone())
-                .with_chain(service::ChainAccess { keys: keys.clone(), anchors: anchors.clone() }),
+                .with_chain(service::ChainAccess { keys: keys.clone(), anchors: anchors.clone() })
+                .with_outbox(context.kernel()?),
         );
+        // Phần của audit trong bản xuất dữ liệu cá nhân (`personal.rs`).
+        context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
+            personal::AuditPersonalData,
+        ))?;
         // Lịch sử theo bản ghi cho dòng hoạt động của kernel.
         context.provide::<dyn RecordHistory>(service.clone())?;
         // Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
@@ -201,6 +214,14 @@ impl Module for AuditModule {
         context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder { keys })))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))
+    }
+
+    // Chế độ "nghỉ": audit tắt mà database còn bảng của nó thì bản xuất dữ liệu cá nhân vẫn có phần audit, như khi bật.
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        context.personal_data(Arc::new(personal::AuditPersonalData))
     }
 }
 

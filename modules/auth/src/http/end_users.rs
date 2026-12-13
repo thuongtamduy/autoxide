@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
     Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -136,7 +135,7 @@ async fn end_user(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result
         .get(tenant, id)
         .await?
         .filter(|user| user.realm == Realm::EndUser)
-        .ok_or_else(|| end_user_not_found(id))
+        .ok_or_else(|| crate::user::end_user_not_found(id))
 }
 
 /// Get an end-user account.
@@ -181,7 +180,8 @@ pub(crate) async fn get(
 
 /// Rename, disable or enable an end-user account.
 ///
-/// Requires `auth.end_users.manage`. Disabling signs the end user out everywhere.
+/// Requires `auth.end_users.manage`. Disabling signs the end user out everywhere. Enabling a disabled account needs a
+/// recent sign-in (step-up).
 #[endpoint(
     patch,
     path = "/end-users/{id}",
@@ -191,7 +191,7 @@ pub(crate) async fn get(
     request_body = UpdateEndUserRequest,
     responses(
         (status = 200, description = "The account after the change.", body = Data<EndUserResponse>, headers(("ETag" = String, description = "New version of the record."))),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.end_users.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it; code `precondition_failed`.", body = Problem),
@@ -223,20 +223,12 @@ pub(crate) async fn update(
     disabled: Option<bool>,
     expected: Option<Timestamp>,
 ) -> Result<(EndUserResponse, bool), Error> {
-    principal.require(&END_USERS_MANAGE)?;
-    end_user(state, tenant, id).await?;
     let changes = UserChanges { name, disabled, ..Default::default() };
-    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
-    super::users::masked_for(principal, id)?;
-    let user = state.users.update(tenant, Actor::from(principal), id, changes, expected).await?;
+    let admin = super::users::user_admin(state);
+    let user = admin.update_end_user(tenant, principal, id, changes, expected).await?;
     let masked = super::users::masked_for(principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
     Ok((EndUserResponse::shown(principal, personal, user), masked))
-}
-
-fn end_user_not_found(id: Uuid) -> Error {
-    Error::not_found("auth.end_user_not_found", "There is no end-user account `{id}`.")
-        .with_param("id", id)
 }
 
 #[cfg(test)]

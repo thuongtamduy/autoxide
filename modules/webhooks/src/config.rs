@@ -35,6 +35,19 @@ pub(crate) const KEEP_ATTEMPTS_DAYS: Setting = Setting::new(
 )
 .with_default("30");
 
+pub(crate) const KEEP_BODIES_DAYS: Setting = Setting::new(
+    "AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS",
+    "How many days the body of a webhook delivery (the event payload, which may hold personal data) and the start \
+     of the receiver's answer are kept once the delivery no longer needs them, 1 to 30: after it succeeded, failed \
+     for good or was skipped while its endpoint was turned off. The delivery itself (status, HTTP status, times) is \
+     kept 30 days. A delivery whose body was removed can no longer be sent again, and skipped deliveries can be \
+     replayed only within this many days.",
+)
+.with_default("7");
+
+/// Mặc định của [`KEEP_BODIES_DAYS`].
+pub(crate) const DEFAULT_KEEP_BODIES_DAYS: i64 = 7;
+
 pub(crate) const ENDPOINT_CONCURRENCY: Setting = Setting::new(
     "AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY",
     "How many deliveries to one webhook endpoint may be in flight at once, over all worker processes (1 to 64). \
@@ -50,6 +63,8 @@ pub(crate) struct WebhooksConfig {
     pub timeout: Duration,
     /// Số ngày giữ lịch sử từng lần thử.
     pub keep_attempts_days: i64,
+    /// Số ngày giữ thân lần gửi sau khi nó không còn cần (`cleanup`).
+    pub keep_bodies_days: i64,
     /// Số lần gửi tối đa cùng lúc tới một endpoint (`load`).
     pub endpoint_concurrency: i32,
 }
@@ -61,6 +76,7 @@ impl Default for WebhooksConfig {
             allow_private_networks: false,
             timeout: Duration::from_secs(10),
             keep_attempts_days: crate::delivery::KEEP_DELIVERIES_DAYS,
+            keep_bodies_days: DEFAULT_KEEP_BODIES_DAYS,
             endpoint_concurrency: 2,
         }
     }
@@ -74,6 +90,9 @@ impl WebhooksConfig {
         let keep = reader.get_with(&KEEP_ATTEMPTS_DAYS, |raw| {
             parse_in_range(raw, 1i64, crate::delivery::KEEP_DELIVERIES_DAYS)
         });
+        let keep_bodies = reader.get_with(&KEEP_BODIES_DAYS, |raw| {
+            parse_in_range(raw, 1i64, crate::delivery::KEEP_DELIVERIES_DAYS)
+        });
         let endpoint_concurrency =
             reader.get_with(&ENDPOINT_CONCURRENCY, |raw| parse_in_range(raw, 1i32, 64));
         Ok(WebhooksConfig {
@@ -82,6 +101,7 @@ impl WebhooksConfig {
             allow_private_networks: allow_private_networks?,
             timeout: Duration::from_secs(timeout?),
             keep_attempts_days: keep?,
+            keep_bodies_days: keep_bodies?,
         })
     }
 }
@@ -112,6 +132,11 @@ mod tests {
         );
         assert!(read(&[("AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS", "31")]).is_err());
         assert_eq!(config.endpoint_concurrency, 2);
+        assert_eq!(config.keep_bodies_days, 7);
+        let short = read(&[("AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS", "1")]).unwrap();
+        assert_eq!(short.keep_bodies_days, 1);
+        assert!(read(&[("AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS", "0")]).is_err());
+        assert!(read(&[("AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS", "31")]).is_err());
         let one = read(&[("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", "1")]).unwrap();
         assert_eq!(one.endpoint_concurrency, 1);
         assert!(read(&[("AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY", "0")]).is_err());

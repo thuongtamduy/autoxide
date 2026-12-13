@@ -111,6 +111,7 @@ pub(crate) struct CallbackRequest {
     state: String,
     /// The `browser_secret` from the start call (required unless it sent `bind_browser: false`).
     #[validate(length(max = 128))]
+    #[schema(write_only)]
     browser_secret: Option<String>,
 }
 
@@ -128,9 +129,11 @@ pub(crate) struct LinkStartRequest {
     bind_browser: bool,
     /// Your current password.
     #[serde(default)]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 
@@ -247,6 +250,7 @@ pub(crate) struct ProviderRequest {
     client_id: String,
     /// The client secret registered at the provider; write-only. Required except for `oidc`
     /// public clients.
+    #[schema(write_only)]
     client_secret: Option<String>,
     /// Space-separated scopes; default `openid email profile` (`read:user user:email` for GitHub).
     scopes: Option<String>,
@@ -296,6 +300,7 @@ pub(crate) struct ProviderPatch {
     issuer: Option<Option<String>>,
     client_id: Option<String>,
     /// A new client secret (write-only).
+    #[schema(write_only)]
     client_secret: Option<String>,
     scopes: Option<String>,
     redirect_uris: Option<Vec<String>>,
@@ -504,7 +509,7 @@ async fn list_my_identities(
         (status = 200, description = "Open `authorization_url` in the browser.", body = Data<StartResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Called with an API key (code `auth.session_required`), or the `reauth_token` is not valid (code `auth.reauth_token_invalid`).", body = Problem),
+        (status = 403, description = "Called with an API key (code `auth.session_required`), the `reauth_token` is not valid (code `auth.reauth_token_invalid`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "Outside sign-in is off (code `auth.oidc_disabled`), or no enabled provider has this slug (code `auth.oidc_provider_not_found`).", body = Problem),
         (status = 422, description = "`redirect_uri` is not in the provider's list (code `auth.oidc_redirect_not_allowed`), or the body is invalid.", body = Problem),
         (status = 429, description = "Too many wrong passwords; code `auth.login_throttled`.", body = Problem),
@@ -521,6 +526,8 @@ async fn start_identity_link(
     super::require_session(&principal)?;
     state.oidc.require_enabled()?;
     let confirm = super::confirm(&input.current_password, input.reauth_token.as_deref())?;
+    // Tài khoản chờ xác minh email: từ chối trước bước xác nhận lại (lần quyết định khi gắn liên kết, dưới khoá dòng).
+    crate::pending_registration::refuse_pending(&tenant, principal.user_id()).await?;
     confirm.check(&state.sessions, &tenant, principal.user_id()).await?;
     let user = Some(principal.user_id());
     let started =
@@ -542,7 +549,7 @@ async fn start_identity_link(
         (status = 201, description = "Linked; you can now sign in with this provider.", body = Data<IdentityResponse>),
         (status = 400, description = "The `state` is unknown, used, expired or not yours; code `auth.oidc_state_invalid`.", body = Problem),
         (status = 401, description = "Not signed in, or the provider's answer is not valid (code `auth.oidc_token_invalid`).", body = Problem),
-        (status = 403, description = "Called with an API key (code `auth.session_required`), or the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`).", body = Problem),
+        (status = 403, description = "Called with an API key (code `auth.session_required`), the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`), the account is disabled (code `auth.user_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "Outside sign-in is off (code `auth.oidc_disabled`), or no enabled provider has this slug (code `auth.oidc_provider_not_found`).", body = Problem),
         (status = 409, description = "This sign-in is linked to another account; code `auth.identity_taken`.", body = Problem),
         (status = 422, description = "The body is missing a field.", body = Problem),

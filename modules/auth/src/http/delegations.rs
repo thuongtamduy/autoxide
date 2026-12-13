@@ -146,19 +146,19 @@ pub(crate) struct ChildTenantResponse {
 
 /// List the tenants below this one, to choose where a delegation goes.
 ///
-/// Requires `auth.delegations.manage`. Children first, then their children, each level sorted
-/// by slug; at most 16 levels down (`order=desc` reverses the whole list); paged with `limit` /
-/// `cursor`. Only names and states — nothing of their data.
+/// Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
+/// children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
+/// list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
 #[endpoint(
     get,
     path = "/delegations/tenants",
-    permission = "auth.delegations.manage",
+    permission = ["auth.delegations.read", "auth.delegations.manage"],
     operation_id = "list_child_tenants",
     params(NaturalOrderPageQuery),
     responses(
         (status = 200, description = "One page of the tenants below this one, level by level.", body = Page<ChildTenantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.delegations.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.delegations.read` or `auth.delegations.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -168,8 +168,20 @@ async fn list_child_tenants(
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ChildTenantResponse>, Error> {
-    principal.require(&DELEGATIONS_MANAGE)?;
-    let page = PageRequest::try_from(page)?;
+    principal.require_any(&[&DELEGATIONS_READ, &DELEGATIONS_MANAGE])?;
+    child_tenants(&state, &tenant, &principal, PageRequest::try_from(page)).await
+}
+
+/// Thân của `list_child_tenants`; tool MCP cùng gọi hàm này.
+pub(crate) async fn child_tenants(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    page: Result<PageRequest, Error>,
+) -> Result<Page<ChildTenantResponse>, Error> {
+    // Quyền trước tham số trang: thiếu quyền là 403, không phải 422.
+    principal.require_any(&[&DELEGATIONS_READ, &DELEGATIONS_MANAGE])?;
+    let page = page?;
     // Cây khách đọc từng tầng (tối đa 16 tầng) trên sổ khách của mặt điều khiển; thứ tự (tầng, slug) chỉ biết
     // sau khi đi hết các tầng trên, nên phân trang trong bộ nhớ (như tổ tiên của
     // nút `organizations`). Khoá ổn định giữa hai request (cây đổi giữa chừng không làm trùng / sót các khách còn
@@ -215,7 +227,7 @@ async fn list_child_tenants(
         (status = 201, description = "The delegation is in force.", body = Data<DelegationResponse>, headers(("Location" = String, description = "Address of the new delegation."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
-        (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, or the reason is missing; see `errors`.", body = Problem),
+        (status = 422, description = "The child is not below this tenant, the role or unit does not exist, the expiry is past, the reason is missing, or this is the platform tenant (code `auth.delegation_from_platform`; platform staff use support access); see `errors`.", body = Problem),
     )
 )]
 async fn grant_delegation(
@@ -239,8 +251,8 @@ async fn grant_delegation(
 
 /// Revoke a delegation.
 ///
-/// Requires `auth.delegations.manage` in the parent tenant that granted it. The people it let
-/// in lose access at their next request. Revoking again changes nothing.
+/// Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
+/// it. The people it let in lose access at their next request. Revoking again changes nothing.
 #[endpoint(
     delete,
     path = "/delegations/{id}",
@@ -251,7 +263,7 @@ async fn grant_delegation(
         (status = 200, description = "The delegation, revoked.", body = Data<DelegationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.manage`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "This tenant granted no delegation with this id; code `auth.delegation_not_found`.", body = Problem),
+        (status = 404, description = "This tenant neither granted nor received a delegation with this id; code `auth.delegation_not_found`.", body = Problem),
     )
 )]
 async fn revoke_delegation(
@@ -376,7 +388,9 @@ async fn my_tenants(
     // Gộp từ nhiều nguồn và nhiều database (khách nhà, uỷ quyền ở database của khách nhà, lần cấp hỗ trợ ở
     // khách nền tảng; tên mỗi khách tra sổ khách): phân trang trong bộ nhớ (như
     // độ trễ `reporting`). Khoá giữ thứ tự: hạng đường vào (0 nhà, 1 uỷ quyền, 2 hỗ trợ) rồi id khách — mỗi
-    // khách chỉ một dòng.
+    // khách chỉ một dòng. Không có trần cứng; trần mềm là tập của MỘT người: 1 khách nhà + uỷ quyền còn hiệu lực cho
+    // các role người đó giữ ở nút gốc (đọc qua `auth_delegation_role_live_idx`) + lần cấp hỗ trợ còn hạn của người đó
+    // — vài chục dòng trong thực tế. Keyset trong database không làm được vì ba nguồn nằm ở database khác nhau.
     page_of(
         data,
         |tenant| {

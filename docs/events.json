@@ -85,6 +85,102 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Someone exported the audit log (`GET /api/v1/audit/export`): the filters, the file format and the number of entries; the actor is who exported it.",
+      "module": "audit",
+      "name": "audit.log_exported",
+      "payload": {
+        "$defs": {
+          "ExportFilter": {
+            "description": "The filters an export used; `null`: not filtered by it.",
+            "properties": {
+              "action": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "actor_kind": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "actor_user_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "from": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "module": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "subject": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "to": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `audit.log_exported`.",
+        "properties": {
+          "entries": {
+            "description": "Number of entries in the file.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "filter": {
+            "$ref": "#/$defs/ExportFilter",
+            "description": "The filters of the export."
+          },
+          "format": {
+            "description": "`ndjson` or `csv`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "filter",
+          "format",
+          "entries"
+        ],
+        "title": "LogExported",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "Every way into a user account was cut (locked out, recovered by email, all sessions revoked with a password change, disabled or deleted); `after.user_id` is its id, `after.reason` one of `locked_out`, `recovered`, `sessions_revoked`, `disabled`, `deleted`. Modules stop what the account set up to act on its behalf until a person checks it.",
       "module": "auth",
       "name": "auth.access_revoked",
@@ -7242,6 +7338,44 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A failed event delivery to one module was put back in the queue.",
+      "module": "kernel",
+      "name": "kernel.event_delivery_retried",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.event_delivery_retried`.",
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "module": {
+            "description": "The module that emitted the event.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subscriber": {
+            "description": "The module that will receive it again.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "module",
+          "event_id",
+          "subscriber"
+        ],
+        "title": "EventDeliveryRetried",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).",
       "module": "kernel",
       "name": "kernel.feature_flag_changed",
@@ -11621,6 +11755,126 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A person asked to restrict, or objected to, the processing of their data for a purpose (`purpose_key`; `null`: every purpose). Pause that processing now: `Consents::has_consent` answers `false` and `Consents::is_restricted` `true` from now on, until the request is rejected or the person consents to the purpose again.",
+      "module": "privacy",
+      "name": "privacy.processing_restricted",
+      "payload": {
+        "$defs": {
+          "RestrictionSnapshot": {
+            "description": "Processing for a purpose must pause: a person asked to restrict it or objected to it.",
+            "properties": {
+              "kind": {
+                "description": "`restrict` or `object`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "purpose_id": {
+                "description": "The purpose concerned; `null`: every purpose.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose_key": {
+                "description": "Key of that purpose, as other modules ask `has_consent`; `null`: every purpose.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "request_id": {
+                "description": "The request (`GET /api/v1/privacy/requests/{id}`).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "request_id",
+              "user_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/RestrictionSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ProcessingRestricted"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A request to restrict, or objection to, the processing of a person's data was rejected, or cancelled because the account was deleted: that restriction no longer applies (`purpose_key`; `null`: every purpose). `Consents::has_consent` and `Consents::is_restricted` answer from the person's remaining requests and consents again.",
+      "module": "privacy",
+      "name": "privacy.processing_resumed",
+      "payload": {
+        "$defs": {
+          "RestrictionSnapshot": {
+            "description": "Processing for a purpose must pause: a person asked to restrict it or objected to it.",
+            "properties": {
+              "kind": {
+                "description": "`restrict` or `object`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "purpose_id": {
+                "description": "The purpose concerned; `null`: every purpose.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose_key": {
+                "description": "Key of that purpose, as other modules ask `has_consent`; `null`: every purpose.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "request_id": {
+                "description": "The request (`GET /api/v1/privacy/requests/{id}`).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "request_id",
+              "user_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/RestrictionSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ProcessingResumed"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A processing purpose was declared.",
       "module": "privacy",
       "name": "privacy.purpose_created",
@@ -11854,6 +12108,13 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "evidence": {
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
@@ -11865,6 +12126,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -11935,6 +12212,13 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "evidence": {
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
@@ -11946,6 +12230,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12083,6 +12383,13 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "evidence": {
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
@@ -12094,6 +12401,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12164,6 +12487,13 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "evidence": {
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
@@ -12175,6 +12505,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12269,6 +12615,13 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "evidence": {
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
@@ -12280,6 +12633,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12350,6 +12719,13 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "evidence": {
+                    "description": "Proof that a request to delete was carried out, set when it closes: `account_deleted` (`event_id` of the\naccount deletion that closed it) or `confirmed` (`by` the staff member who closed it, `checked_at`, and\n`remaining`: the modules whose part of the person's data export still held entries then, with their count).",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
@@ -12361,6 +12737,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12426,7 +12818,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "Failed webhook deliveries of one endpoint were queued again by hand (after an outage).",
+      "description": "Failed webhook deliveries of one endpoint were queued again by hand (after an outage), or deliveries skipped while it was turned off were replayed (`after.status`).",
       "module": "webhooks",
       "name": "webhooks.deliveries_recovered",
       "payload": {
@@ -12435,7 +12827,7 @@
             "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
             "properties": {
               "after": {
-                "description": "Failed deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
+                "description": "Failed or skipped deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
                 "properties": {
                   "endpoint_id": {
                     "format": "uuid",
@@ -12459,17 +12851,23 @@
                     "description": "Deliveries created from this moment on were queued again (UTC).",
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "status": {
+                    "description": "Which deliveries were queued again: `failed` (`recover`) or `skipped` (`replay-skipped`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
                   }
                 },
                 "required": [
                   "endpoint_id",
+                  "status",
                   "since",
                   "queued"
                 ],
                 "type": "object"
               },
               "before": {
-                "description": "Failed deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
+                "description": "Failed or skipped deliveries of one endpoint queued again, as `webhooks.deliveries_recovered` tells it.",
                 "properties": {
                   "endpoint_id": {
                     "format": "uuid",
@@ -12493,10 +12891,16 @@
                     "description": "Deliveries created from this moment on were queued again (UTC).",
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "status": {
+                    "description": "Which deliveries were queued again: `failed` (`recover`) or `skipped` (`replay-skipped`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
                   }
                 },
                 "required": [
                   "endpoint_id",
+                  "status",
                   "since",
                   "queued"
                 ],

@@ -15,6 +15,9 @@ use super::*;
 ///   tenant without entering it gives 403 `kernel.export_needs_tenant_access`; there is no shortcut where
 ///   "`kernel.tenants.operate` exports every tenant" (a tenant's personal data leaves only with grounds and
 ///   leaves a trace).
+///
+/// The tenant must be serving (`tenant_suspended`, `tenant_maintenance` otherwise), except that platform staff who
+/// entered a suspended tenant can still export it, so its data can be handed back before deletion.
 async fn allowed(
     exports: &TenantExports,
     principal: &Principal,
@@ -29,10 +32,21 @@ async fn allowed(
         Ok(uuid) => exports.registry.tenant(TenantId::from_uuid(uuid)).await?,
         Err(_) => exports.registry.tenant_by_slug(id).await?,
     };
-    let tenant = tenant.id();
-    if principal.tenant_id() == tenant {
-        return Ok(tenant);
+    if principal.tenant_id() == tenant.id() {
+        // Route này nhận `Principal`, không nhận `TenantContext`, nên không qua lớp chặn khách tạm khoá / bảo trì của
+        // request: tự kiểm, sau khi biết người gọi được phép (không lộ trạng thái của khách khác). Ngoại lệ: nhân sự nền
+        // tảng đã vào khách (qua lần cấp quyền hỗ trợ) vẫn xuất được khách tạm khoá — khách tạm khoá chỉ chờ xoá, dữ
+        // liệu phải trả được cho khách trước đó; quản trị của chính khách vẫn bị chặn như mọi route. Bảo trì / đang dời
+        // thì không ai xuất (dữ liệu đang đổi chỗ).
+        let staff_on_suspended = entered_staff
+            && tenant.status() == super::super::TenantStatus::Suspended
+            && tenant.schema_ready();
+        if !staff_on_suspended {
+            super::super::ensure_serving(&tenant)?;
+        }
+        return Ok(tenant.id());
     }
+    let tenant = tenant.id();
     if platform_staff {
         return Err(export_needs_tenant_access(tenant));
     }
@@ -96,7 +110,8 @@ pub(crate) fn routes(exports: Arc<TenantExports>) -> OpenApiRouter {
     responses(
         (status = 201, description = "The export, `pending`; `Location` is its status.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant you may export; code `tenant_not_found`.", body = Problem),
     )
 )]
@@ -124,7 +139,8 @@ async fn request_export(
     responses(
         (status = 200, description = "One page of exports, newest first.", body = crate::pagination::Page<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant you may export; code `tenant_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -153,7 +169,8 @@ async fn list_exports(
     responses(
         (status = 200, description = "The export.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
     )
 )]
@@ -183,7 +200,8 @@ async fn get_export(
     responses(
         (status = 200, description = "The export, `cancelled`.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export already ended (`ready`, `failed`, `expired`); code `kernel.export_not_cancellable`.", body = Problem),
     )
@@ -212,7 +230,8 @@ async fn cancel_export(
     responses(
         (status = 200, description = "The file.", body = String, content_type = "application/x-ndjson"),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export is not `ready`; code `kernel.export_not_ready`.", body = Problem),
     )
@@ -229,7 +248,9 @@ async fn download_export(
 /// Create a download link for a data export.
 ///
 /// Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24
-/// hours (to open in a browser); a new link replaces the previous one.
+/// hours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is
+/// active, so none is created for a suspended tenant, even for platform staff: download with
+/// `GET /tenants/{id}/exports/{export_id}/content` instead.
 #[utoipa::path(
     post,
     path = "/tenants/{id}/exports/{export_id}/link",
@@ -240,7 +261,8 @@ async fn download_export(
     responses(
         (status = 200, description = "The link.", body = Data<TenantExportLink>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`).", body = Problem),
+        (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
+        (status = 503, description = "The tenant is under maintenance or being moved; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export is not `ready`; code `kernel.export_not_ready`.", body = Problem),
     )
@@ -311,6 +333,8 @@ pub(crate) struct ExportRef {
     export_id: Uuid,
 }
 
+/// Same permissions as the REST routes: `kernel.data.export`, or `kernel.tenants.operate` for platform staff;
+/// [`allowed`] then decides on the tenant, exactly as for REST.
 pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
     // Hạn lưu file tính từ lúc lượt xuất xong, nên task (tính từ lúc tạo) sống ít nhất chừng này.
@@ -335,6 +359,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
         .runs_in_background(
             crate::mcp::Background::new("get_tenant_export", "status", |export| {
                 Some(serde_json::json!({
@@ -363,6 +388,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
         .read_only(),
         Tool::new(
             "cancel_tenant_export",
@@ -380,6 +406,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
         .idempotent(),
     ]
 }

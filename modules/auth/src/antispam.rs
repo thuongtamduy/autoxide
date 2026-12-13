@@ -1,5 +1,6 @@
 //! Chống spam cho endpoint công khai của `auth` (đăng ký, quên mật khẩu, link đăng nhập, nhận lời mời), dùng
-//! `SpamGuard` của kernel. Bật bằng `AUTOXIDE_AUTH_ANTISPAM`; tắt (mặc định) thì mọi bước ở đây không làm gì.
+//! `SpamGuard` của kernel. Bật bằng `AUTOXIDE_AUTH_ANTISPAM`; tắt (mặc định) thì chỉ còn giới hạn theo mạng và theo email
+//! bên dưới (không token form, không đề).
 //!
 //! Hai pha như kernel quy định:
 //! 1. [`PublicForms::check`] TRƯỚC mọi việc nặng (hash mật khẩu, ghi): token form ký theo khách, đúng `scope`,
@@ -13,10 +14,12 @@
 //! giải đề không trả lời) vẫn cho qua và ghi log — chặn lặng lẽ thì người thật chờ mail không bao giờ tới.
 //!
 //! Giới hạn theo khối địa chỉ và theo email (mỗi form, mỗi giờ; `AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR`,
-//! `…_PER_EMAIL_PER_HOUR`, bảng `auth_throttle`) đi vào `SpamGuard`. Theo email mặc định tắt: ai cũng gửi được email của
-//! người khác, nên giới hạn đó cho người lạ khoá người thật khỏi mail đặt lại mật khẩu / link đăng nhập; mail thì đã có
-//! cooldown theo tài khoản (`COOLDOWN_SECONDS`). Giới hạn theo địa chỉ mới là cái chặn bot: không có chúng thì không bật ALTCHA, bot chỉ cần
-//! thêm một GET lấy token cho mỗi lần gửi. Vượt giới hạn trả 429 `auth.form_rate_limited` kèm `Retry-After` thay vì
+//! `…_PER_EMAIL_PER_HOUR`, bảng `auth_throttle`) LUÔN áp, kể cả khi tắt antispam: bật thì đi vào `SpamGuard`, tắt thì
+//! [`PublicForms::check`] tự đếm. Không có chúng thì một máy gửi form đăng ký / quên mật khẩu không giới hạn: mỗi lần một
+//! mail tới địa chỉ bên thứ ba, lấp hết hạn mức gửi thư của khách. Theo email có giá: ai cũng gửi được email của người
+//! khác, nên quá trần thì người thật phải chờ mail đặt lại mật khẩu / link đăng nhập tới hết giờ — trần mặc định đủ rộng
+//! cho người thật, và mail vẫn có cooldown theo tài khoản (`COOLDOWN_SECONDS`). Giới hạn theo địa chỉ mới là cái chặn
+//! bot: không có chúng thì không bật ALTCHA, bot chỉ cần thêm một GET lấy token cho mỗi lần gửi. Vượt giới hạn trả 429 `auth.form_rate_limited` kèm `Retry-After` thay vì
 //! "nhận rồi" như kernel làm với người lạ: người thật đợi mail đặt lại mật khẩu cần biết phải chờ, còn câu trả lời
 //! không lộ email có tài khoản hay không (đếm trước khi tra tài khoản, như nhau với mọi email).
 
@@ -43,6 +46,16 @@ pub(crate) enum Form {
 }
 
 impl Form {
+    /// Loại khoá đếm theo mạng của form khi antispam tắt.
+    const fn network_kind(self) -> &'static str {
+        match self {
+            Form::Registration => "form-net:auth:registration",
+            Form::PasswordReset => "form-net:auth:password-reset",
+            Form::LoginLink => "form-net:auth:login-link",
+            Form::Invitation => "form-net:auth:invitation",
+        }
+    }
+
     pub(crate) const fn scope(self) -> &'static str {
         match self {
             Form::Registration => "auth:registration",
@@ -64,13 +77,16 @@ pub(crate) struct FormProof<'a> {
     pub email: Option<&'a str>,
 }
 
-/// Bộ kiểm của các form công khai; `None` bên trong: tắt.
+/// Bộ kiểm của các form công khai; `guard` `None`: antispam tắt, chỉ còn giới hạn theo mạng và theo email.
 //
 // `Arc`: một `SpamGuard` dùng chung cho mọi service (clone chỉ tăng bộ đếm tham chiếu).
 #[derive(Clone, Default)]
 pub(crate) struct PublicForms {
     guard: Option<Arc<SpamGuard>>,
     limits: Limits,
+    /// Cùng hai giới hạn, đếm ở đây khi không có `guard`.
+    per_address: Option<Throttle>,
+    per_email: Option<Throttle>,
 }
 
 /// Cửa sổ của giới hạn theo địa chỉ và theo email.
@@ -85,8 +101,9 @@ impl PublicForms {
     ) -> Result<Self, Error> {
         let throttle =
             |limit: u32| (limit > 0).then(|| Throttle::new(MODULE, limit, WINDOW)).transpose();
-        let limits = Limits::default().ip(throttle(per_address)?).email(throttle(per_email)?);
-        Ok(PublicForms { guard, limits })
+        let (per_address, per_email) = (throttle(per_address)?, throttle(per_email)?);
+        let limits = Limits::default().ip(per_address.clone()).email(per_email.clone());
+        Ok(PublicForms { guard, limits, per_address, per_email })
     }
 
     /// Pha một, trước mọi việc nặng. `principal`: người gọi đã đăng nhập (nhận lời mời bằng tài khoản sẵn có) — kernel
@@ -98,7 +115,13 @@ impl PublicForms {
         proof: FormProof<'_>,
         principal: Option<&Principal>,
     ) -> Result<Pass, Error> {
-        let Some(guard) = &self.guard else { return Ok(Pass(None)) };
+        let Some(guard) = &self.guard else {
+            // Người đã đăng nhập (nhận lời mời bằng tài khoản sẵn có) không qua form công khai.
+            if principal.is_none() {
+                self.limit(tenant, form, proof).await?;
+            }
+            return Ok(Pass(None));
+        };
         let unknown = ClientInfo::default();
         let submission = Submission::new(form.scope(), proof.client.unwrap_or(&unknown))
             .principal(principal)
@@ -124,6 +147,52 @@ impl PublicForms {
             }
         }
         Ok(Pass(Some(checked)))
+    }
+}
+
+impl PublicForms {
+    /// Giới hạn theo mạng rồi theo email của `form` khi antispam tắt (cùng ý nghĩa với `Limits` của `SpamGuard`). Đếm
+    /// TRƯỚC khi tra tài khoản: như nhau với mọi email.
+    async fn limit(
+        &self,
+        tenant: &TenantContext,
+        form: Form,
+        proof: FormProof<'_>,
+    ) -> Result<(), Error> {
+        let ip = proof.client.and_then(|client| client.ip);
+        if let (Some(throttle), Some(ip)) = (&self.per_address, ip) {
+            // Cùng cách gom của `SpamGuard`: IPv4 theo /24, IPv6 theo /64 (`address_key`).
+            let ip = match ip {
+                std::net::IpAddr::V4(v4) => {
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::from(u32::from(v4) & 0xFFFF_FF00))
+                }
+                other => other,
+            };
+            let key = autoxide_kernel::unstable::throttle::address_key(form.network_kind(), ip);
+            refuse(form, throttle.hit(tenant, &key).await?)?;
+        }
+        let email = proof.email.map(autoxide_kernel::unstable::email::normalize);
+        if let (Some(throttle), Some(email)) =
+            (&self.per_email, email.filter(|email| !email.is_empty()))
+        {
+            let key = format!("form-email:{}:{email}", form.scope());
+            refuse(form, throttle.hit(tenant, &key).await?)?;
+        }
+        Ok(())
+    }
+}
+
+fn refuse(form: Form, outcome: autoxide_kernel::unstable::throttle::Outcome) -> Result<(), Error> {
+    match outcome {
+        autoxide_kernel::unstable::throttle::Outcome::Allowed => Ok(()),
+        autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } => {
+            tracing::info!(
+                form = form.scope(),
+                seconds = retry_after,
+                "public form over its rate limit"
+            );
+            Err(rate_limited(retry_after))
+        }
     }
 }
 

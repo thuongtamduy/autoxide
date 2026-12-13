@@ -508,3 +508,21 @@ async fn hai_job_anh_thu_nho_cung_luc() {
     .await
     .unwrap();
 }
+
+/// Bộ đếm dung lượng dẫn tới một lần ghi (số dùng của `plans`) nên đọc bản mới nhất: file tải lên sau khi bản sao đọc
+/// đã đóng băng vẫn được tính.
+#[tokio::test]
+async fn bo_dem_dung_luong_doc_ban_moi_nhat() {
+    use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        test.freeze_reads(&database).await.unwrap();
+        upload(&files, &tenant, &ada, "late.txt", "application/octet-stream", b"late").await;
+        assert_eq!(StorageCounter.count(&tenant).await.unwrap(), 4);
+    })
+    .await
+    .unwrap();
+}

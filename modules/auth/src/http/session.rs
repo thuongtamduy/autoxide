@@ -29,8 +29,10 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangePasswordRequest {
+    #[schema(write_only)]
     current_password: String,
     /// 15 to 128 characters, not a common or breached password.
+    #[schema(write_only)]
     new_password: String,
     /// `true`: also remove every API key, passkey and external sign-in link of the account, as a
     /// password recovery does - use it after a suspected compromise. Default `false`: they keep
@@ -48,7 +50,7 @@ pub(crate) struct LoginRequest {
     #[schema(example = "ada@example.com")]
     email: String,
     #[validate(length(min = 1, max = 1024))]
-    #[schema(example = "correct horse battery staple")]
+    #[schema(example = "correct horse battery staple", write_only)]
     password: String,
     /// `staff` (default) or `end_user`: an end-user account of this tenant is separate
     /// from a staff account with the same email.
@@ -83,6 +85,7 @@ impl MfaChallengeResponse {
 pub(crate) struct LoginMfaRequest {
     /// The `mfa_token` returned by `POST /api/v1/auth/login`.
     #[validate(length(min = 1, max = 256))]
+    #[schema(write_only)]
     mfa_token: String,
     /// The current 6-digit code from the authenticator app, or an unused recovery code.
     #[validate(length(min = 1, max = 64))]
@@ -95,6 +98,7 @@ pub(crate) struct LoginMfaRequest {
 #[serde(deny_unknown_fields)]
 pub(crate) struct RefreshRequest {
     #[validate(length(min = 1, max = 256))]
+    #[schema(write_only)]
     refresh_token: String,
 }
 
@@ -257,8 +261,8 @@ impl MeResponse {
     responses(
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
         (status = 202, description = "Password accepted; a code is needed. Continue with `POST /api/v1/auth/login/mfa`.", body = Data<MfaChallengeResponse>),
-        (status = 401, description = "Wrong email or password; code `auth.invalid_credentials`.", body = Problem),
-        (status = 403, description = "The account is disabled (code `auth.user_disabled`), or it holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`).", body = Problem),
+        (status = 401, description = "Wrong email or password, or the account is disabled (the same answer, so it does not tell whether the password was right); code `auth.invalid_credentials`.", body = Problem),
+        (status = 403, description = "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`).", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
         (status = 429, description = "Too many failed sign-ins for this email from this address, or for this email overall; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )
@@ -363,8 +367,8 @@ async fn refresh(
 
 /// Sign out: end the session of a refresh token.
 ///
-/// Every refresh token of the session stops working; access tokens already issued
-/// keep working until they expire. Safe to repeat. Needs no tenant header: the
+/// Every refresh token of the session stops working, and so do the access tokens already
+/// issued for it: the next request with one gets 401 `auth.session_ended`. Safe to repeat. Needs no tenant header: the
 /// refresh token names its tenant.
 #[endpoint(
     post,

@@ -189,7 +189,7 @@ async fn can_trait_cua_module_dang_ky_sau_thi_bao_ro_cach_sua() {
             "{error}"
         );
         assert!(
-            error.contains("The providing module must be registered before `notes`")
+            error.contains("Name the providing module in `Manifest::depends_on` of `notes`")
                 && error.contains("`Manifest::depends_on`")
                 && error.contains("AUTOXIDE_MODULES"),
             "{error}"
@@ -377,6 +377,10 @@ async fn module_nhan_database_va_khai_route() {
                     "/approvals/{id}/reject".to_owned(),
                     "/client-config".to_owned(),
                     "/connections/webhooks".to_owned(),
+                    "/dead-letter/events".to_owned(),
+                    "/dead-letter/events/{id}/retry".to_owned(),
+                    "/dead-letter/jobs".to_owned(),
+                    "/dead-letter/jobs/{module}/{id}/retry".to_owned(),
                     "/devtools/requests".to_owned(),
                     "/domains".to_owned(),
                     "/domains/allowed".to_owned(),

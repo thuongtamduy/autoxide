@@ -10,6 +10,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::NoStore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -93,11 +94,19 @@ pub(crate) struct CloseRequest {
     pub resolution: String,
 }
 
+/// Why a completed restriction or objection is lifted.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LiftRequest {
+    /// Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+    pub reason: String,
+}
+
 /// Which requests to list.
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RequestsFilter {
-    /// `received`, `in_progress`, `completed`, `rejected` or `cancelled`.
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.
     #[param(example = "received")]
     pub status: Option<String>,
     /// Only the requests of this data subject.
@@ -377,11 +386,45 @@ pub(super) async fn close_privacy_request(
     Ok(Data { data: request.into() })
 }
 
+/// Lift a completed restriction or objection.
+///
+/// For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+/// The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+/// again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+/// waits for a person's approval (202).
+#[endpoint(
+    post,
+    path = "/requests/{id}/lift",
+    permission = "privacy.requests.manage",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = LiftRequest,
+    responses(
+        (status = 200, description = "The lifted request.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "Not a `restrict` or `object` request (`privacy.request_not_restricting`), or not `completed` (`privacy.request_not_completed`).", body = Problem),
+        (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn lift_privacy_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<LiftRequest>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let request = service.lift_restriction(&tenant, &principal, id, input.reason).await?;
+    Ok(Data { data: request.into() })
+}
+
 /// Export the data of the subject of an `access` or `provide` request.
 ///
 /// The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
 /// Recorded in the audit log. Requires `privacy.requests.export` for the whole tenant; the request must be open.
-/// An AI agent's call waits for a person's approval (202).
+/// The answer is not kept for replay: repeating the call with the same `Idempotency-Key` gets
+/// `409 idempotency_result_not_kept`. An AI agent's call waits for a person's approval (202).
 #[endpoint(
     post,
     path = "/requests/{id}/export",
@@ -400,9 +443,9 @@ pub(super) async fn export_privacy_request_data(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<SubjectDataResponse>, Error> {
+) -> Result<NoStore<Data<SubjectDataResponse>>, Error> {
     principal.require(&REQUESTS_EXPORT)?;
     let data = service.export_request_data(&tenant, &principal, id).await?;
     let modules = data.into_iter().map(|(module, value)| (module.to_owned(), value)).collect();
-    Ok(Data { data: SubjectDataResponse { modules } })
+    Ok(NoStore(Data { data: SubjectDataResponse { modules } }))
 }

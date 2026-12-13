@@ -23,7 +23,7 @@ use uuid::Uuid;
 use super::session::TokenResponse;
 use super::{HttpState, require_session};
 use crate::passkey::{Ceremony, Passkey};
-use crate::permissions::PASSKEYS_MANAGE;
+use crate::permissions::{PASSKEYS_MANAGE, PASSKEYS_READ};
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
     routes![
@@ -103,9 +103,11 @@ pub(crate) struct StartPasskeyRegistrationRequest {
     /// Your current password: a stolen access token alone must not add a passkey.
     #[serde(default)]
     #[validate(length(max = 1024))]
+    #[schema(write_only)]
     current_password: String,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of `current_password`
     /// (accounts without a password use this). Exactly one of the two.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 
@@ -148,7 +150,7 @@ pub(crate) struct PasskeyLoginRequest {
         (status = 200, description = "Options for the browser, and the ceremony to finish with `POST /api/v1/auth/me/passkeys`.", body = Data<CeremonyResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`).", body = Problem),
+        (status = 403, description = "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "You already have the most passkeys allowed; code `auth.passkey_limit`.", body = Problem),
     )
 )]
@@ -184,7 +186,7 @@ async fn start_registration(
         (status = 201, description = "The passkey was added.", body = Data<PasskeyResponse>),
         (status = 400, description = "The ceremony is unknown, expired or used (`auth.invalid_passkey_ceremony`), or the credential was not accepted (`auth.passkey_rejected`; the message says why).", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`).", body = Problem),
+        (status = 403, description = "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "This passkey is already registered; code `auth.passkey_already_registered`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid; see `errors`.", body = Problem),
     )
@@ -275,25 +277,47 @@ pub(crate) async fn check_admin(
     id: Uuid,
 ) -> Result<(), Error> {
     principal.require(&PASSKEYS_MANAGE)?;
+    check_target(state, tenant, principal, id).await
+}
+
+/// Like [`check_admin`], for seeing a user's passkeys: `auth.passkeys.read` or `auth.passkeys.manage`.
+pub(crate) async fn check_reader(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<(), Error> {
+    principal.require_any(&[&PASSKEYS_READ, &PASSKEYS_MANAGE])?;
+    check_target(state, tenant, principal, id).await
+}
+
+// Người dùng có thật, và không có permission người gọi thiếu: cả xem lẫn gỡ đều giữ luật này (xem passkey của người
+// quyền cao hơn mình cũng là dò tài khoản của họ).
+async fn check_target(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<(), Error> {
     state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     state.roles.require_covers(tenant, principal, id).await
 }
 
 /// List the passkeys of a user.
 ///
-/// Requires `auth.passkeys.manage`, and that the user has no permission you lack. The same
-/// fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
+/// Requires `auth.passkeys.read` or `auth.passkeys.manage`, and that the user has no permission you
+/// lack. The same fields as `GET /api/v1/auth/me/passkeys`: no key material. Newest first unless
 /// `order=asc`.
 #[endpoint(
     get,
     path = "/users/{id}/passkeys",
-    permission = "auth.passkeys.manage",
+    permission = ["auth.passkeys.read", "auth.passkeys.manage"],
     operation_id = "list_user_passkeys",
     params(("id" = Uuid, Path, description = "Id of the user."), PageQuery),
     responses(
         (status = 200, description = "One page of the user's passkeys.", body = Page<PasskeyResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.passkeys.read` or `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -306,7 +330,7 @@ async fn list_user_passkeys(
     Query(query): Query<PageQuery>,
 ) -> Result<Page<PasskeyResponse>, Error> {
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422 (luật `permission-first` của xtask).
-    check_admin(&state, &tenant, &principal, id).await?;
+    check_reader(&state, &tenant, &principal, id).await?;
     let page = PageRequest::try_from(query)?;
     Ok(state.passkeys.list(&tenant, id, &page).await?.map(PasskeyResponse::from))
 }

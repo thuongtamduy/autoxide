@@ -14,8 +14,12 @@ use crate::entity::{
 };
 use crate::service::NotificationsService;
 
-/// Số dòng tối đa mỗi phần trong bản xuất (mới nhất trước).
-const EXPORT_LIMIT: u64 = 1000;
+/// Số dòng đọc mỗi lô khi xuất hộp thư và nhật ký gửi. Bản xuất LUÔN đủ mọi dòng: chủ thể có quyền nhận toàn bộ dữ
+/// liệu của mình (Luật 91/2025/QH15 Điều 4 khoản 1), cắt ở một trần là trả thiếu mà không ai biết. Hợp đồng
+/// `PersonalData::export` của kernel trả một giá trị JSON (không có luồng), nên đọc theo lô keyset để mỗi câu truy vấn
+/// nhỏ và đi theo index theo người dùng; tổng dữ liệu vẫn nằm trong bộ nhớ như phần của mọi module khác.
+/// Test: lô nhỏ, để test đi qua nhiều lô.
+const EXPORT_BATCH: u64 = if cfg!(test) { 3 } else { 1000 };
 
 pub(crate) struct NotificationsPersonalData;
 
@@ -24,13 +28,20 @@ impl PersonalData for NotificationsPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
         let db = tenant.db();
         let read = db.read();
-        let inbox = read
-            .find::<Inbox>()
-            .filter(Inbox::USER_ID.eq(user_id))
-            .order_desc(Inbox::ID)
-            .limit(EXPORT_LIMIT)
-            .all()
-            .await?;
+        // Mới nhất trước, theo lô: lô kế tiếp bắt đầu dưới id cuối của lô trước.
+        let mut inbox = Vec::new();
+        loop {
+            let mut select = read.find::<Inbox>().filter(Inbox::USER_ID.eq(user_id));
+            if let Some(last) = inbox.last().map(|row: &Inbox| row.id) {
+                select = select.filter(Inbox::ID.lt(last));
+            }
+            let batch = select.order_desc(Inbox::ID).limit(EXPORT_BATCH).all().await?;
+            let done = (batch.len() as u64) < EXPORT_BATCH;
+            inbox.extend(batch);
+            if done {
+                break;
+            }
+        }
         let preferences =
             read.find::<Preference>().filter(Preference::USER_ID.eq(user_id)).all().await?;
         let browsers = read
@@ -45,13 +56,19 @@ impl PersonalData for NotificationsPersonalData {
             .filter(DeliverySetting::USER_ID.eq(user_id))
             .one()
             .await?;
-        let messages = read
-            .find::<Message>()
-            .filter(Message::USER_ID.eq(Some(user_id)))
-            .order_desc(Message::ID)
-            .limit(EXPORT_LIMIT)
-            .all()
-            .await?;
+        let mut messages = Vec::new();
+        loop {
+            let mut select = read.find::<Message>().filter(Message::USER_ID.eq(Some(user_id)));
+            if let Some(last) = messages.last().map(|row: &Message| row.id) {
+                select = select.filter(Message::ID.lt(last));
+            }
+            let batch = select.order_desc(Message::ID).limit(EXPORT_BATCH).all().await?;
+            let done = (batch.len() as u64) < EXPORT_BATCH;
+            messages.extend(batch);
+            if done {
+                break;
+            }
+        }
         // Không xuất secret: khoá `auth` của trình duyệt và token thiết bị.
         Ok(json!({
             "inbox": inbox.iter().map(|row| json!({

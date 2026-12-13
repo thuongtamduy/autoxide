@@ -270,11 +270,26 @@ async fn may_chu_tu_choi_thi_doi_het_lan_thu_thi_loi() {
         let app = app(test, &outbox, &[("AUTOXIDE_MAIL_SMTP_URL", url.as_str())]).await;
         let a = app.tenant("a").await.unwrap();
         let mailer = app.api::<dyn Mailer>().unwrap();
-        mailer.send(&a, mail("ghost@example.com", "auth.verify_email:1")).await.unwrap();
+        let ghost = uuid::Uuid::from_u128(0x6057);
+        mailer
+            .send(&a, mail("ghost@example.com", "auth.verify_email:1").to_user(ghost))
+            .await
+            .unwrap();
         drain(&app).await;
         let page = list(&app, "reader-a", "").await;
         assert_eq!(page["data"][0]["status"], json!("bounced"));
         assert_eq!(page["data"][0]["provider_code"], json!("550 5.1.1"));
+        // Dội cứng lúc gửi: dòng sổ dội gắn tài khoản nhận của thư (xoá khi tài khoản bị xoá).
+        use autoxide_kernel::db::Queries as _;
+        let bounce = a
+            .db()
+            .read()
+            .find::<crate::bounces::entity::MailBounce>()
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(bounce.user_id, Some(ghost));
     })
     .await
     .unwrap();

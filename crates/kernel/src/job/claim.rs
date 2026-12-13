@@ -3,8 +3,9 @@
 //! The two databases do this differently, so it is hidden behind the [`Claim`] trait:
 //!
 //! - **Postgres** allows many write connections at once: it picks jobs with
-//!   `SELECT … FOR UPDATE SKIP LOCKED` (skipping rows locked by other workers) inside an
-//!   `UPDATE … RETURNING` statement. Workers take different jobs and nobody waits for anyone.
+//!   `SELECT … LIMIT n FOR UPDATE SKIP LOCKED` (skipping rows locked by other workers) in a `MATERIALIZED` CTE,
+//!   then one `UPDATE … WHERE id IN (SELECT id FROM picked) RETURNING`. Workers take different jobs and nobody
+//!   waits for anyone.
 //! - **SQLite** has only one writer at a time: a single `UPDATE … WHERE id IN (SELECT … LIMIT n) RETURNING`
 //!   statement is already atomic.
 //!
@@ -12,8 +13,8 @@
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{
-    Alias, Condition, Expr, ExprTrait as _, LockBehavior, LockType, Order, Query, SelectStatement,
-    UpdateStatement,
+    Alias, CommonTableExpression, Condition, Expr, ExprTrait as _, LockBehavior, LockType, Order,
+    Query, SelectStatement, UpdateStatement, WithClause, WithQuery,
 };
 use uuid::Uuid;
 
@@ -111,9 +112,7 @@ impl Claim for PostgresClaim {
         database: &Database,
         request: &ClaimRequest<'_>,
     ) -> Result<Vec<ClaimedJob>, Error> {
-        let mut candidates = candidates(request);
-        candidates.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked);
-        run(database, update(request, candidates)).await
+        run(database, postgres_statement(request)).await
     }
 }
 
@@ -126,6 +125,28 @@ impl Claim for SqliteClaim {
     ) -> Result<Vec<ClaimedJob>, Error> {
         run(database, update(request, candidates(request))).await
     }
+}
+
+/// The CTE holding the jobs a Postgres claim picked.
+const PICKED: &str = "picked";
+
+/// The Postgres claim statement: `WITH picked AS MATERIALIZED (SELECT id … LIMIT n FOR UPDATE SKIP LOCKED) UPDATE …
+/// WHERE id IN (SELECT id FROM picked) RETURNING …`.
+//
+// Vì sao CTE `MATERIALIZED`: với `UPDATE … WHERE id IN (SELECT … LIMIT n FOR UPDATE SKIP LOCKED)`, planner được phép
+// chạy lại subquery (vd thành nested loop / semi-join quét lại), và mỗi lần chạy lại `SKIP LOCKED` bỏ qua các dòng
+// lần trước đã khoá, nên câu có thể lấy QUÁ `n` job. CTE `MATERIALIZED` được tính đúng một lần (Postgres 12+), nên
+// tập job bị khoá và được cập nhật đúng là tập `LIMIT n` đó.
+fn postgres_statement(request: &ClaimRequest<'_>) -> WithQuery {
+    let mut picked = candidates(request);
+    picked.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked);
+    let cte = CommonTableExpression::new()
+        .query(picked)
+        .table_name(Alias::new(PICKED))
+        .materialized(true)
+        .to_owned();
+    let ids = Query::select().column(Alias::new("id")).from(Alias::new(PICKED)).to_owned();
+    WithClause::new().cte(cte).to_owned().query(update(request, ids))
 }
 
 /// The "pending run" condition: not finished, not permanently failed, due, and not held by anyone.
@@ -191,7 +212,7 @@ pub(super) fn returned_columns(table: &str) -> Vec<Alias> {
 
 pub(super) async fn run(
     database: &Database,
-    statement: UpdateStatement,
+    statement: impl sea_orm::StatementBuilder,
 ) -> Result<Vec<ClaimedJob>, Error> {
     let connection = database.write();
     let backend = connection.get_database_backend();
@@ -213,4 +234,28 @@ pub(super) async fn run(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sea_orm::sea_query::PostgresQueryBuilder;
+
+    // Câu claim của Postgres khoá và cập nhật đúng tập do CTE `MATERIALIZED` chọn một lần.
+    #[test]
+    fn claim_postgres_dung_cte_materialized() {
+        let now = Timestamp::UNIX_EPOCH;
+        let request = ClaimRequest::new("reports_jobs", "w1", now, now, 7);
+        let sql = postgres_statement(&request).to_string(PostgresQueryBuilder);
+        // sea-query viết hai dấu cách trước `MATERIALIZED`: so theo token, không theo khoảng trắng.
+        let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            sql.starts_with(r#"WITH "picked" AS MATERIALIZED (SELECT "id" FROM "reports_jobs""#),
+            "{sql}"
+        );
+        assert!(sql.contains("LIMIT 7 FOR UPDATE SKIP LOCKED)"), "{sql}");
+        assert!(sql.contains(r#"UPDATE "reports_jobs" SET"#), "{sql}");
+        assert!(sql.contains(r#"WHERE "id" IN (SELECT "id" FROM "picked")"#), "{sql}");
+        assert!(sql.contains("RETURNING"), "{sql}");
+    }
 }

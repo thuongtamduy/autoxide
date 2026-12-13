@@ -5,9 +5,11 @@ Read when: loading many records from a CSV or `.xlsx` file, or offering an impor
 A module declares an **importer** (key `<module>.<kind>`, columns, permission); the core keeps the file, reads it in
 the background, checks every row, writes in batches and reports progress and row errors. No official module of the
 release binary declares one, so `GET /api/v1/kernel/imports/importers` answers `"data": []` on a standard server. The
-examples use `notes.notes` of the sample module `notes`: to try them, build from source
-([`DEPLOY.md`](../DEPLOY.md#building-from-source)) with `notes` registered in `all()` of `crates/app/src/modules.rs`
-(and `autoxide-notes` moved to `[dependencies]` in `crates/app/Cargo.toml`).
+examples use `notes.notes` of the sample module `notes`, which is a teaching example: not in the release binary or the
+image, and the examples need a source build. To try them, build from source
+([`DEPLOY.md`](../DEPLOY.md#building-from-source)) after adding `autoxide_notes::module()` to `all()` of
+`crates/app/src/modules.rs` and moving `autoxide-notes` to `[dependencies]` in `crates/app/Cargo.toml`
+([`MODULES.md`](../MODULES.md)); no `AUTOXIDE_MODULES` change is needed (the default `official` includes it there).
 
 ## Rules
 

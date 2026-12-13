@@ -110,6 +110,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.connection_untestable"></a>`kernel.connection_untestable` | [404](#status-404) | Setting `{name}` belongs to no partner connection that can be tested. |
 | <a id="kernel.data_key_changed"></a>`kernel.data_key_changed` | [409](#status-409) | The key changed while it was being retired (another server or `autoxide keys rotate-kek`); retry. |
 | <a id="kernel.database_newer"></a>`kernel.database_newer` | [409](#status-409) | the database was migrated by a newer Autoxide than this program ({version}): module `{module}` has {count} migration(s) this program does not know (first: {first}); run the newer program, or go back with that newer program (`autoxide rollback --to {version}`, or restore the backup taken before the upgrade), then use this one |
+| <a id="kernel.dead_delivery_not_found"></a>`kernel.dead_delivery_not_found` | [404](#status-404) | There is no failed event delivery `{id}`; list them with `GET /api/v1/kernel/dead-letter/events`. |
+| <a id="kernel.dead_job_not_found"></a>`kernel.dead_job_not_found` | [404](#status-404) | Module `{module}` has no job `{id}` that failed for good; list them with `GET /api/v1/kernel/dead-letter/jobs?module={module}`. |
 | <a id="kernel.export_link_invalid"></a>`kernel.export_link_invalid` | [404](#status-404) | This download link is wrong, was replaced by a newer one, or has expired. Ask for a new link. |
 | <a id="kernel.export_needs_tenant_access"></a>`kernel.export_needs_tenant_access` | [403](#status-403) | Exporting the data of another tenant needs access to that tenant: get a support access grant in force for it, then call with the header `Autoxide-Tenant: {tenant}`. |
 | <a id="kernel.export_not_cancellable"></a>`kernel.export_not_cancellable` | [409](#status-409) | The data export is `{status}`: only a `pending` or `running` export can be cancelled. |
@@ -273,6 +275,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="address.country_unsupported"></a>`address.country_unsupported` | [422](#status-422) | There is no list of administrative units for country `{country}` yet. |
+| <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
@@ -301,6 +304,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.email_already_verified"></a>`auth.email_already_verified` | [409](#status-409) | This email address is already verified. |
 | <a id="auth.email_change_throttled"></a>`auth.email_change_throttled` | [429](#status-429) | Too many email change requests for this account. Wait {seconds} seconds, then try again. |
 | <a id="auth.email_taken"></a>`auth.email_taken` | [409](#status-409) | A user with the email `{email}` already exists. Use another email, or sign in with this one. |
+| <a id="auth.email_verification_required"></a>`auth.email_verification_required` | [403](#status-403) | Confirm your email address first (the link in the verification mail; ask for a new one with `POST /api/v1/auth/me/email/verification`), then try again. |
 | <a id="auth.emergency_admin_only"></a>`auth.emergency_admin_only` | [403](#status-403) | Only an administrator holding every permission marks emergency accounts. |
 | <a id="auth.emergency_needs_admin"></a>`auth.emergency_needs_admin` | [409](#status-409) | An emergency account must hold the built-in `admin` role at the root unit; give it that role first. |
 | <a id="auth.end_user_not_found"></a>`auth.end_user_not_found` | [404](#status-404) | There is no end-user account `{id}`. |
@@ -328,6 +332,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.invitation_not_pending"></a>`auth.invitation_not_pending` | [409](#status-409) | Invitation `{id}` was already accepted or revoked. |
 | <a id="auth.invitation_sign_in_required"></a>`auth.invitation_sign_in_required` | [409](#status-409) | This email already has an account: sign in, then accept the invitation. |
 | <a id="auth.last_admin"></a>`auth.last_admin` | [409](#status-409) | This change would leave no active user with the `admin` role, and nobody could manage the system any more. Give the `admin` role to another user first. |
+| <a id="auth.login_busy"></a>`auth.login_busy` | [429](#status-429) | Other sign-in attempts for this email are still being checked. Wait {seconds} seconds, then try again. |
 | <a id="auth.login_link_disabled"></a>`auth.login_link_disabled` | [404](#status-404) | Signing in with a link is not turned on on this server (AUTOXIDE_AUTH_LOGIN_LINK). |
 | <a id="auth.login_link_invalid"></a>`auth.login_link_invalid` | [401](#status-401) | This sign-in link is wrong, already used or expired; ask for a new one. |
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
@@ -411,6 +416,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.token_expired"></a>`auth.token_expired` | [401](#status-401) | Your session has expired. Sign in again. |
 | <a id="auth.user_disabled"></a>`auth.user_disabled` | [403](#status-403) | This account is disabled. Ask an administrator to enable it. |
 | <a id="auth.user_not_found"></a>`auth.user_not_found` | [404](#status-404) | User `{id}` does not exist. |
+| <a id="auth.verification_sign_in_required"></a>`auth.verification_sign_in_required` | [403](#status-403) | This link confirms a new email address for an account: sign in to that account, then open the link again. |
 | <a id="auth.view_as_consent_end_user_only"></a>`auth.view_as_consent_end_user_only` | [403](#status-403) | Only an end user allows support to view their own account. |
 | <a id="auth.view_as_consent_invalid"></a>`auth.view_as_consent_invalid` | [403](#status-403) | The consent code is wrong, used or expired. Ask the end user for a new one. |
 | <a id="auth.view_as_consent_required"></a>`auth.view_as_consent_required` | [403](#status-403) | Viewing as an end user needs the 6-digit code they made in their account ("Allow support to view my account"); send it as `consent_code`. |
@@ -435,7 +441,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.range_not_satisfiable"></a>`files.range_not_satisfiable` | [416](#status-416) | The requested range is outside the content, which is {size} bytes long. |
 | <a id="files.scan_failed"></a>`files.scan_failed` | [409](#status-409) | File `{id}` could not be scanned for viruses, so it cannot be downloaded. Someone with `files.manage` can scan it again. |
 | <a id="files.scan_pending"></a>`files.scan_pending` | [409](#status-409) | File `{id}` is being scanned for viruses. Try again in a moment. |
-| <a id="files.scan_unavailable"></a>`files.scan_unavailable` | [409](#status-409) | No virus scanner is configured (AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned. |
+| <a id="files.scan_unavailable"></a>`files.scan_unavailable` | [409](#status-409) | No virus scanner is configured (a scanner module, or AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files cannot be scanned. |
 | <a id="files.share_link_expired"></a>`files.share_link_expired` | [410](#status-410) | This share link has expired; ask whoever shared it for a new one. |
 | <a id="files.share_link_not_found"></a>`files.share_link_not_found` | [404](#status-404) | This share link does not exist. |
 | <a id="files.share_link_revoked"></a>`files.share_link_revoked` | [410](#status-410) | This share link was revoked; ask whoever shared it for a new one. |
@@ -453,6 +459,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.upload_link_invalid"></a>`files.upload_link_invalid` | [403](#status-403) | This upload address is not valid. Get a fresh one with `GET /api/v1/files/uploads/{id}/parts`. |
 | <a id="files.upload_mismatch"></a>`files.upload_mismatch` | [422](#status-422) | The uploaded content does not match what was declared: {detail}. The upload failed and its content was removed; start a new upload with the right file. |
 | <a id="files.upload_not_found"></a>`files.upload_not_found` | [404](#status-404) | There is no upload `{id}` of yours. |
+| <a id="files.upload_too_large_for_tool"></a>`files.upload_too_large_for_tool` | [413](#status-413) | The content is larger than {max} bytes, the most a tool takes. Upload it with `files.start_upload`. |
 | <a id="files.variant_not_found"></a>`files.variant_not_found` | [404](#status-404) | File `{id}` has no thumbnail of size {size}. See `GET /api/v1/files/{id}/variants` for the sizes it has. |
 
 ## Module `idempotency`
@@ -495,7 +502,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.push_subscription_not_found"></a>`notifications.push_subscription_not_found` | [404](#status-404) | There is no such push subscription of yours. |
 | <a id="notifications.recipient_unknown"></a>`notifications.recipient_unknown` | [422](#status-422) | There is no user with this id in the tenant. |
 | <a id="notifications.template_draft_not_found"></a>`notifications.template_draft_not_found` | [404](#status-404) | There is no draft for this template; save one with `PUT …/draft` first. |
-| <a id="notifications.template_locked"></a>`notifications.template_locked` | [422](#status-422) | This message always uses its default text and cannot be replaced with a custom template: a security message carries a secret code or link. |
+| <a id="notifications.template_locked"></a>`notifications.template_locked` | [422](#status-422) | This message always uses its default text and cannot be replaced with a custom template: it is a security message (it carries a secret code or link) or a notice written by the platform. |
 | <a id="notifications.template_not_published"></a>`notifications.template_not_published` | [404](#status-404) | This template has no published version in use; the default text applies. |
 | <a id="notifications.template_version_not_found"></a>`notifications.template_version_not_found` | [404](#status-404) | There is no such published version of this template (only the last 20 are kept). |
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |
@@ -550,15 +557,20 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_kind_mismatch"></a>`privacy.request_kind_mismatch` | [409](#status-409) | Request `{id}` is not a request to see or receive data; only those are answered with an export. |
+| <a id="privacy.request_not_completed"></a>`privacy.request_not_completed` | [409](#status-409) | Request `{id}` is `{status}`. Only a completed restriction or objection is lifted; close an open one as `rejected` instead. |
 | <a id="privacy.request_not_found"></a>`privacy.request_not_found` | [404](#status-404) | There is no request `{id}`. |
+| <a id="privacy.request_not_restricting"></a>`privacy.request_not_restricting` | [409](#status-409) | Request `{id}` is not a request to restrict or object to processing; only those can be lifted. |
 | <a id="privacy.request_overdue"></a>`privacy.request_overdue` | [409](#status-409) | Request `{id}` is past its deadline; its deadline can no longer be moved later. |
+| <a id="privacy.request_subject_deleted"></a>`privacy.request_subject_deleted` | [409](#status-409) | The account of the subject of request `{id}` was deleted; there is no processing to resume. |
 
 ## Module `webhooks`
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="webhooks.delivery_body_removed"></a>`webhooks.delivery_body_removed` | [409](#status-409) | Delivery `{id}` can no longer be sent: its body was removed after `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days. |
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
+| <a id="webhooks.delivery_skipped"></a>`webhooks.delivery_skipped` | [409](#status-409) | Delivery `{id}` was skipped while its endpoint was turned off; send the skipped deliveries again with `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`. |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
 | <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |

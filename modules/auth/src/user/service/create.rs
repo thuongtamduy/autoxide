@@ -30,14 +30,21 @@ impl UserService {
         self.insert(tenant, actor, prepared, admin).await
     }
 
-    /// Ghi người dùng đã chuẩn bị (không role), trong một transaction của riêng nó.
-    pub(crate) async fn insert_new(
+    /// Ghi tài khoản tự đăng ký (không role), cùng dấu "tự đăng ký, chưa xác minh" (`verify::mark_pending_in`) trong
+    /// CÙNG transaction: tới khi người đăng ký chứng minh giữ hộp thư, tài khoản không thêm được cửa vào bền và lần xác
+    /// minh đầu không kèm phiên của chính nó thì gỡ mọi cửa vào đặt trước đó.
+    pub(crate) async fn insert_registered(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
         prepared: PreparedUser,
     ) -> Result<User, Error> {
-        self.insert(tenant, actor, prepared, false).await
+        let transaction = tenant.db().begin_write().await?;
+        let user =
+            self.insert_new_in(&transaction, tenant, Actor::system(), prepared, false).await?;
+        crate::pending_registration::mark_pending_in(&transaction, tenant, user.id).await?;
+        transaction.commit().await?;
+        tracing::info!(user_id = %user.id, "account registered");
+        Ok(user)
     }
 
     async fn insert(

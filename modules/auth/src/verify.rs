@@ -14,6 +14,7 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
@@ -134,7 +135,7 @@ impl EmailVerifications {
             let params = [("email", user.email.as_str())];
             let mail =
                 REGISTRATION_EXISTING.mail(&user.email, &self.translations, language, &params);
-            self.mailer.send(tenant, mail).await
+            self.mailer.send(tenant, mail.to_user(user.id)).await
         };
         if let Err(error) = sent.await {
             tracing::warn!(user_id = %user.id, %error, "cannot send the registration notice");
@@ -291,17 +292,28 @@ impl EmailVerifications {
     /// minh. Email đổi thì xếp mail báo tới địa chỉ cũ (bằng `language`) trong cùng transaction.
     /// Khách lấy từ token (`request`: khách của request, nếu xác định được — xem
     /// `token::resolve`).
+    ///
+    /// `holder`: người gọi đã đăng nhập (nếu có). Mở link mà KHÔNG kèm phiên còn sống của chính tài khoản đó:
+    /// - token đổi email: từ chối (`auth.verification_sign_in_required`), token còn nguyên — người xin đổi email đăng
+    ///   nhập rồi mở lại link; người chỉ giữ hộp thư mới không gắn được địa chỉ của mình vào tài khoản người khác.
+    /// - lần xác minh đầu của tài khoản tự đăng ký: người giữ hộp thư NHẬN tài khoản — mọi cửa vào đặt trước đó (mật
+    ///   khẩu, phiên, TOTP, passkey, API key, liên kết ngoài) bị gỡ, và một mail đặt lại mật khẩu được xếp gửi tới
+    ///   email này. Người đăng ký thật mở link trên máy đã đăng nhập thì không mất gì.
     pub(crate) async fn confirm(
         &self,
         request: Option<&TenantContext>,
         token: &str,
         language: Language,
+        holder: Option<&autoxide_kernel::access::Principal>,
     ) -> Result<(TenantContext, User), Error> {
         let Some((tenant, raw)) = crate::token::resolve(&self.tenants, request, token).await?
         else {
             return Err(invalid_token().with_reason(TokenRejection::Unknown.as_str()));
         };
-        let user = self.confirm_in(&tenant, raw, language).await?;
+        let holder = holder.filter(|principal| {
+            principal.tenant_id() == tenant.id() && principal.viewer().is_none()
+        });
+        let user = self.confirm_in(&tenant, raw, language, holder).await?;
         Ok((tenant, user))
     }
 
@@ -310,6 +322,7 @@ impl EmailVerifications {
         tenant: &TenantContext,
         token: &str,
         language: Language,
+        holder: Option<&autoxide_kernel::access::Principal>,
     ) -> Result<User, Error> {
         let now = now();
         let transaction = tenant.db().begin_write().await?;
@@ -327,6 +340,35 @@ impl EmailVerifications {
             transaction.rollback().await?;
             return Err(invalid_token().with_reason(why.as_str()));
         };
+        // Người mở link có phiên còn sống của CHÍNH tài khoản này không (đọc dưới khoá dòng người dùng).
+        let proven = match holder.filter(|principal| principal.user_id() == user_id) {
+            Some(principal) => crate::session::session_live_in(&transaction, principal).await?,
+            None => false,
+        };
+        let current = transaction
+            .find::<crate::user::entity::UserRow>()
+            .filter(crate::user::entity::UserRow::ID.eq(user_id))
+            .one()
+            .await?
+            .ok_or_else(|| user::user_not_found(user_id))?;
+        if current.email != email && !proven {
+            transaction.rollback().await?;
+            return Err(sign_in_required());
+        }
+        let claimed =
+            !proven && crate::pending_registration::is_pending_in(&transaction, user_id).await?;
+        if claimed {
+            // Người giữ hộp thư nhận tài khoản: gỡ mọi cửa vào do người đăng ký đặt (có thể là người khác), rồi gửi link
+            // đặt mật khẩu tới hộp thư vừa chứng minh.
+            self.users.lock_out_in(tenant, &transaction, Actor::user(user_id), user_id).await?;
+            let job = crate::reset::ResetJob {
+                email: email.clone(),
+                realm: crate::user::entity::realm_of(&current.realm),
+                language: language.tag().to_owned(),
+            };
+            let options = autoxide_kernel::job::EnqueueOptions::default();
+            self.jobs.enqueue(&transaction, tenant, &job, options).await?;
+        }
         let old = self.users.apply_verified_email(&transaction, user_id, &email, now).await?;
         // Token khác của người này (mail cũ hơn, hay cho địa chỉ khác) hết dùng được.
         // Mọi token xác minh khác của người này hết hiệu lực.
@@ -350,7 +392,7 @@ impl EmailVerifications {
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;
-        tracing::info!(user_id = %user_id, changed = old != email, "email verified");
+        tracing::info!(user_id = %user_id, changed = old != email, claimed, "email verified");
         self.users.get(tenant, user_id).await?.ok_or_else(|| user::user_not_found(user_id))
     }
 
@@ -394,6 +436,9 @@ impl EmailVerifications {
         let subject = user.id.to_string();
         let since = now - Duration::from_secs(COOLDOWN_SECONDS);
         let transaction = tenant.db().begin_write().await?;
+        // Thư của tài khoản tự đăng ký chưa xác minh đi bằng ngân sách thư THƯỜNG: ai cũng tạo được hàng loạt tài khoản như
+        // vậy, không được lấn ngân sách riêng của thư tài khoản (đặt lại mật khẩu, link đăng nhập của người đang dùng).
+        let account = !crate::pending_registration::is_pending_in(&transaction, user.id).await?;
         let recent = tokens().recent(&transaction, tenant, PURPOSE, &subject, since).await?;
         if recent.iter().any(|token| token.data.as_deref() == Some(email)) {
             transaction.commit().await?;
@@ -419,7 +464,7 @@ impl EmailVerifications {
             let language = self.users.mail_language(tenant, owner.id, language).await?;
             let params = [("email", email)];
             let mail = EMAIL_CHANGE_EXISTING.mail(email, &self.translations, language, &params);
-            return self.mailer.send(tenant, mail).await;
+            return self.mailer.send(tenant, mail.to_user(owner.id)).await;
         }
         let hours = TOKEN_HOURS.to_string();
         let page =
@@ -435,7 +480,8 @@ impl EmailVerifications {
                 VERIFY_CODE.mail(email, &self.translations, language, &params)
             }
         };
-        self.mailer.send(tenant, mail).await
+        let mail = if account { mail.account() } else { mail };
+        self.mailer.send(tenant, mail.to_user(user.id)).await
     }
 }
 
@@ -443,6 +489,13 @@ fn invalid_token() -> Error {
     Error::bad_request(
         "auth.invalid_verification_token",
         "This verification link is unknown, expired or already used. Ask for a new verification mail.",
+    )
+}
+
+fn sign_in_required() -> Error {
+    Error::forbidden(
+        "auth.verification_sign_in_required",
+        "This link confirms a new email address for an account: sign in to that account, then open the link again.",
     )
 }
 
@@ -530,18 +583,18 @@ mod tests {
             assert_eq!(sent(&services), 1);
 
             let (_, verified) =
-                verifications.confirm(Some(&tenant), &token, Language::En).await.unwrap();
+                verifications.confirm(Some(&tenant), &token, Language::En, None).await.unwrap();
             assert_eq!(verified.email, "ada@example.com");
             assert!(verified.email_verified_at.is_some());
             let again =
-                verifications.confirm(Some(&tenant), &token, Language::En).await.unwrap_err();
+                verifications.confirm(Some(&tenant), &token, Language::En, None).await.unwrap_err();
             assert_eq!(again.code(), "auth.invalid_verification_token");
             // Giao diện nói được "link đã dùng rồi" thay vì "link sai".
             assert_eq!(again.reason(), Some("used"));
             let done = verifications.send_current(&tenant, ada.id, Language::En).await.unwrap_err();
             assert_eq!(done.code(), "auth.email_already_verified");
             let unknown =
-                verifications.confirm(Some(&tenant), "nope", Language::En).await.unwrap_err();
+                verifications.confirm(Some(&tenant), "nope", Language::En, None).await.unwrap_err();
             assert_eq!(unknown.code(), "auth.invalid_verification_token");
             assert_eq!(unknown.reason(), Some("unknown"));
         })
@@ -561,7 +614,7 @@ mod tests {
 
             let expired = services
                 .verifications
-                .confirm(Some(&tenant), &token, Language::En)
+                .confirm(Some(&tenant), &token, Language::En, None)
                 .await
                 .unwrap_err();
             assert_eq!(expired.code(), "auth.invalid_verification_token");
@@ -617,8 +670,11 @@ mod tests {
             let before = services.users.get(&tenant, ada.id).await.unwrap().unwrap();
             assert_eq!(before.email, "ada@example.com");
 
-            let (_, changed) =
-                verifications.confirm(Some(&tenant), &token, Language::En).await.unwrap();
+            let holder = crate::testing::signed_in(&services, ada.id).await;
+            let (_, changed) = verifications
+                .confirm(Some(&tenant), &token, Language::En, Some(&holder))
+                .await
+                .unwrap();
             assert_eq!(changed.email, "ada@new.example");
             assert!(changed.email_verified_at.is_some());
             services.sessions.login(&tenant, "ada@new.example", PASSWORD, None).await.unwrap();
@@ -626,8 +682,10 @@ mod tests {
                 services.sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.is_err()
             );
             // Token cũ (cho địa chỉ cũ) hết dùng được: không quay email về được.
-            let stale =
-                verifications.confirm(Some(&tenant), &old_token, Language::En).await.unwrap_err();
+            let stale = verifications
+                .confirm(Some(&tenant), &old_token, Language::En, None)
+                .await
+                .unwrap_err();
             assert_eq!(stale.code(), "auth.invalid_verification_token");
         })
         .await
@@ -676,8 +734,11 @@ mod tests {
             };
             services.users.create(&tenant, Actor::system(), carol).await.unwrap();
 
-            let taken =
-                verifications.confirm(Some(&tenant), &token, Language::En).await.unwrap_err();
+            let holder = crate::testing::signed_in(&services, ada.id).await;
+            let taken = verifications
+                .confirm(Some(&tenant), &token, Language::En, Some(&holder))
+                .await
+                .unwrap_err();
 
             assert_eq!(taken.code(), "auth.email_taken");
             let ada = services.users.get(&tenant, ada.id).await.unwrap().unwrap();
@@ -702,7 +763,7 @@ mod tests {
                     let token = token.clone();
                     let tenant = tenant.clone();
                     tokio::spawn(async move {
-                        verifications.confirm(Some(&tenant), &token, Language::En).await
+                        verifications.confirm(Some(&tenant), &token, Language::En, None).await
                     })
                 })
                 .collect();

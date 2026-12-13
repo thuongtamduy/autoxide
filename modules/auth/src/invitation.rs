@@ -411,6 +411,9 @@ impl Invitations {
                 INVITE_CODE.mail(&invitation.email, &self.translations, language, &params)
             }
         };
+        // Ngân sách thư thường (trong hạn mức gói của khách), KHÔNG phải ngân sách thư tài khoản: thư mời do quản trị viên
+        // khách gửi tới địa chỉ người khác, không phải thư bảo mật của chính chủ — đi ngân sách tài khoản thì một khách
+        // gửi thêm được hàng trăm thư mỗi giờ ngoài gói.
         self.mailer.send(tenant, mail).await
     }
 
