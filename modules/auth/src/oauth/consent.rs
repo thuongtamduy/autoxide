@@ -401,14 +401,7 @@ impl OAuthService {
         principal.require_fresh_named(APPROVAL)?;
         // Tài khoản tự đăng ký chưa xác minh email không trao quyền bền (grant có refresh token) cho client — như API
         // key. Đọc sớm để không tiêu reauth token / yêu cầu duyệt vô ích; lần kiểm quyết định ở dưới khoá dòng.
-        if crate::pending_registration::is_pending_in(
-            &tenant.db().read_latest(),
-            principal.user_id(),
-        )
-        .await?
-        {
-            return Err(crate::pending_registration::verify_email_first());
-        }
+        crate::pending_registration::refuse_pending(tenant, principal.user_id()).await?;
         let (pending, _) = self.pending(token).await?;
         let offered = self.offered(principal, &pending);
         let mut problems = Vec::new();
@@ -481,7 +474,9 @@ impl OAuthService {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
         }
-        // Kiểm lại dưới khoá dòng người dùng: xác minh / nhận lại tài khoản xen giữa lần đọc sớm và lúc ghi.
+        // Kiểm lại dưới khoá: lớp phòng thủ thêm. Trạng thái chờ chỉ đi một chiều (đánh dấu lúc tự đăng ký, sau đó chỉ
+        // gỡ), nên lần đọc sớm ở trên đã đủ chặn tài khoản đang chờ; chủ hộp thư nhận lại tài khoản xen giữa thì
+        // `lock_out_in` kết thúc mọi phiên dưới cùng khoá dòng, và `session_live_in` ở trên đã từ chối.
         if crate::pending_registration::is_pending_in(&transaction, principal.user_id()).await? {
             transaction.rollback().await?;
             return Err(crate::pending_registration::verify_email_first());

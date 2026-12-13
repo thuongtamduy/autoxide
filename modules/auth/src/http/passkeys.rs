@@ -150,7 +150,7 @@ pub(crate) struct PasskeyLoginRequest {
         (status = 200, description = "Options for the browser, and the ceremony to finish with `POST /api/v1/auth/me/passkeys`.", body = Data<CeremonyResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`).", body = Problem),
+        (status = 403, description = "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "You already have the most passkeys allowed; code `auth.passkey_limit`.", body = Problem),
     )
 )]

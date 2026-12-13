@@ -65,6 +65,16 @@ pub(crate) async fn is_pending_in<H: Handle<Access = InTenant>>(
     Ok(unverified)
 }
 
+/// Lần kiểm sớm trước bước xác nhận lại (mật khẩu, reauth token, passkey) của một lệnh thêm cửa vào bền: tài khoản
+/// đang chờ xác minh thì từ chối ngay, không tiêu token / mở nghi thức vô ích. Đọc `read_latest()`; lần kiểm quyết
+/// định của từng đường vẫn ở dưới khoá dòng người dùng.
+pub(crate) async fn refuse_pending(tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
+    if is_pending_in(&tenant.db().read_latest(), user_id).await? {
+        return Err(verify_email_first());
+    }
+    Ok(())
+}
+
 /// Bỏ dấu "tự đăng ký, chưa xác minh" của `user_id` (email vừa được xác minh).
 pub(crate) async fn clear_pending_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
     transaction

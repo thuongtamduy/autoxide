@@ -14,6 +14,7 @@ use crate::role::RoleInput;
 use crate::testing::Services;
 
 mod keys;
+mod pending;
 mod races;
 
 /// Role `name` cấp `permissions` (không đòi MFA trừ khi `mfa`).

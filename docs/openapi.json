@@ -38600,7 +38600,7 @@
                 }
               }
             },
-            "description": "Called with an API key (code `auth.session_required`), or the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`)."
+            "description": "Called with an API key (code `auth.session_required`), the email domain is not allowed (code `auth.oidc_email_domain_not_allowed`), the account is disabled (code `auth.user_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -38750,7 +38750,7 @@
                 }
               }
             },
-            "description": "Called with an API key (code `auth.session_required`), or the `reauth_token` is not valid (code `auth.reauth_token_invalid`)."
+            "description": "Called with an API key (code `auth.session_required`), the `reauth_token` is not valid (code `auth.reauth_token_invalid`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "404": {
             "content": {
@@ -40036,7 +40036,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {

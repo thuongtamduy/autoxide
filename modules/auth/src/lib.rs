@@ -74,6 +74,8 @@ mod password;
 mod password_change_tests;
 #[cfg(test)]
 mod password_race_tests;
+#[cfg(test)]
+mod pending_paths_tests;
 mod pending_registration;
 mod permissions;
 #[cfg(test)]

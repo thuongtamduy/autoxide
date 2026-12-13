@@ -152,3 +152,58 @@ async fn lien_ket_da_go_thi_khong_mo_phien() {
     .await
     .unwrap();
 }
+
+/// Tài khoản tự đăng ký chưa xác minh email không liên kết được nhà cung cấp ngoài (cửa vào bền): bắt đầu liên kết bị
+/// từ chối trước bước xác nhận lại; lượt đã mở trước khi tài khoản rơi vào trạng thái chờ cũng không gắn được liên kết
+/// (lần kiểm dưới khoá dòng khi gắn).
+#[tokio::test]
+async fn chua_xac_minh_email_thi_chua_lien_ket_duoc() {
+    TestDatabase::run(async |test| {
+        let fake = fake_server().await;
+        let (app, services, admin) = app(test, true).await;
+        provider(&app, &admin, oidc_body(&fake, "second", false)).await;
+        let tenant = services.tenant.clone();
+        let login = json!({"email": "ada@example.com", "password": PASSWORD});
+        let response = app.post("/api/v1/auth/login").json(login).send().await.unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
+        let access = response.json()["data"]["access_token"].as_str().unwrap().to_owned();
+        let user = uuid::Uuid::parse_str(me(&app, &access).await["id"].as_str().unwrap()).unwrap();
+        let body = json!({"redirect_uri": REDIRECT, "current_password": PASSWORD});
+        let request = app.post("/api/v1/auth/me/identities/second/start").token(&access);
+        let response = request.json(body.clone()).send().await.unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
+        let query = started(&response.json());
+        let code = approve(&fake, &query, claims(&fake, "second", "z-1", "ada@example.com", true));
+
+        let transaction = tenant.db().begin_write().await.unwrap();
+        crate::pending_registration::mark_pending_in(&transaction, &tenant, user).await.unwrap();
+        transaction.commit().await.unwrap();
+
+        let response = app
+            .post("/api/v1/auth/me/identities/second/callback")
+            .token(&access)
+            .json(finish_body(&code, &query))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (response.status_code(), response.json()["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.email_verification_required")),
+            "{}",
+            response.json()
+        );
+        let linked = crate::oidc::identity::for_user(&tenant, user).await.unwrap();
+        assert!(linked.is_empty(), "không thêm liên kết: {linked:?}");
+
+        let request = app.post("/api/v1/auth/me/identities/second/start").token(&access);
+        let response = request.json(body).send().await.unwrap();
+        assert_eq!(
+            (response.status_code(), response.json()["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.email_verification_required")),
+            "{}",
+            response.json()
+        );
+    })
+    .await
+    .unwrap();
+}
