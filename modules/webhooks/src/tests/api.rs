@@ -141,6 +141,7 @@ async fn endpoint_kem_lan_gui_moi_nhat_va_loc_trang_thai() {
                 last_attempt_at: Some(now),
                 delivered_at: None,
                 retry_from: None,
+                body_kept_since: None,
             };
             let transaction = app.default_tenant().db().begin_write().await.unwrap();
             transaction.insert(row).exec().await.unwrap();

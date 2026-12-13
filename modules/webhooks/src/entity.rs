@@ -73,6 +73,10 @@ pub(crate) struct DeliveryRow {
     pub delivered_at: Option<Timestamp>,
     /// Mốc bắt đầu cửa sổ thử (tạo, gửi lại, mở lại; `load`); `None` (dòng trước khi có cột): `created_at`.
     pub retry_from: Option<Timestamp>,
+    /// Từ lúc này lần gửi không cần thân nữa (xong, hỏng hẳn, sandbox hay bị bỏ qua): thân (`body`) và phần đầu
+    /// phản hồi bị xoá sau `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` ngày, rồi cột về `NULL`. `NULL`: đang chờ gửi, hay thân
+    /// đã bị xoá (khi đó `body` rỗng).
+    pub body_kept_since: Option<Timestamp>,
 }
 
 /// Một lần thử gửi một lần gửi.

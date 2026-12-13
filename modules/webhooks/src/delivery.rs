@@ -2,7 +2,9 @@
 //!
 //! 1. [`Fanout`] nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó — endpoint của một nhánh
 //!    thì thêm điều kiện của `scope` (event trong nhánh, chủ còn quyền; không thì endpoint tạm dừng):
-//!    ghi một dòng `webhooks_delivery` và đưa một job vào hàng đợi, cùng transaction.
+//!    ghi một dòng `webhooks_delivery` và đưa một job vào hàng đợi, cùng transaction. Endpoint đang tắt (người tắt
+//!    hay máy chủ tạm dừng) mà lẽ ra nhận event: ghi lần gửi `skipped`, không xếp job — bật lại rồi gửi lại được
+//!    (`replay_skipped`) trong hạn giữ thân.
 //!    Event được giao lại thì index unique (endpoint, event) chặn bản trùng.
 //! 2. [`Sender`] chạy job: POST thân đã dựng tới endpoint, ký theo Standard Webhooks.
 //!    Bên nhận trả 2xx là xong; khác đi (hay quá giờ) thì job lỗi và job queue thử lại
@@ -74,13 +76,8 @@ impl EventHandler for Fanout {
         // Một câu đọc mỗi event: bảng endpoint nhỏ. `read_latest`: thấy mọi commit (không qua bản sao đọc) để
         // endpoint vừa tạo nhận ngay event kế tiếp, mà không lấy quyền ghi (SQLite: không giữ khoá ghi).
         let tenant = &event.tenant;
-        let rows = tenant
-            .db()
-            .read_latest()
-            .find::<EndpointRow>()
-            .filter(EndpointRow::DISABLED_AT.is_null())
-            .all()
-            .await?;
+        // Cả endpoint đang tắt: event lẽ ra tới chúng được ghi `skipped` để gửi lại sau.
+        let rows = tenant.db().read_latest().find::<EndpointRow>().all().await?;
         let mut targets = Vec::new();
         // Lỗi khi xét một endpoint (dòng hỏng, bộ xác thực / database lỗi tạm, endpoint vừa đổi lúc tạm dừng) không
         // chặn các endpoint khác: tạo lần gửi cho các endpoint đã xét xong, rồi báo lỗi để kernel giao lại event cho
@@ -89,8 +86,9 @@ impl EventHandler for Fanout {
         let mut failed: Option<Error> = None;
         for row in rows {
             let id = row.id;
-            match self.decide(tenant, row, event).await {
-                Ok(Some(endpoint)) => targets.push(endpoint),
+            let disabled = row.disabled_at.is_some();
+            match self.decide(tenant, row, event, disabled).await {
+                Ok(Some(endpoint)) => targets.push((endpoint, disabled)),
                 Ok(None) => {}
                 Err(error) => {
                     tracing::warn!(endpoint = %id, error = %error, "checking a webhook endpoint failed; the event is delivered again");
@@ -100,8 +98,8 @@ impl EventHandler for Fanout {
         }
         if !targets.is_empty() {
             let body = body(event)?;
-            for target in targets {
-                self.create(&target, event, &body).await?;
+            for (target, disabled) in targets {
+                self.create(&target, event, &body, disabled).await?;
             }
         }
         if let Some(error) = failed {
@@ -112,13 +110,15 @@ impl EventHandler for Fanout {
 }
 
 impl Fanout {
-    /// Endpoint của dòng `row` có nhận `event` không (`Some`: gửi); tạm dừng endpoint khi người / credential đứng sau
-    /// nó không còn được.
+    /// Endpoint của dòng `row` có nhận `event` không (`Some`: gửi, hay ghi `skipped` khi endpoint đang tắt); tạm dừng
+    /// endpoint đang bật khi người / credential đứng sau nó không còn được. Endpoint đang tắt mà chủ không còn được
+    /// thấy event thì không ghi gì: lần gửi bị bỏ qua chỉ giữ event mà endpoint đã được nhận lúc đó.
     async fn decide(
         &self,
         tenant: &TenantContext,
         row: EndpointRow,
         event: &Delivered,
+        disabled: bool,
     ) -> Result<Option<Endpoint>, Error> {
         let endpoint = Endpoint::from_row(row)?;
         if !endpoint.wants(&event.name) {
@@ -131,6 +131,7 @@ impl Fanout {
         };
         match verdict {
             Verdict::Deliver => Ok(Some(endpoint)),
+            Verdict::Skip | Verdict::Pause(_) if disabled => Ok(None),
             Verdict::Skip => Ok(None),
             Verdict::Pause(reason) => {
                 self.pause(tenant, &endpoint, reason).await?;
@@ -155,11 +156,28 @@ impl Fanout {
         ))
     }
 
-    async fn create(&self, target: &Endpoint, event: &Delivered, body: &str) -> Result<(), Error> {
+    async fn create(
+        &self,
+        target: &Endpoint,
+        event: &Delivered,
+        body: &str,
+        disabled: bool,
+    ) -> Result<(), Error> {
         let tenant = &event.tenant;
         let transaction = tenant.db().begin_write().await?;
-        match queue(&transaction, tenant, target.id, event.id, &event.name, body).await {
-            Ok(_) => transaction.commit().await,
+        let written = if disabled {
+            skip(&transaction, tenant, target.id, event, body).await
+        } else {
+            queue(&transaction, tenant, target.id, event.id, &event.name, body).await.map(|_| ())
+        };
+        match written {
+            Ok(()) => {
+                transaction.commit().await?;
+                if disabled {
+                    metrics::counter!("webhooks_skipped_total").increment(1);
+                }
+                Ok(())
+            }
             // Đã tạo ở lần giao trước của cùng event.
             Err(error) if is_unique_violation(&error) => transaction.rollback().await,
             Err(error) => Err(error),
@@ -193,10 +211,46 @@ pub(crate) async fn queue(
         last_attempt_at: None,
         delivered_at: None,
         retry_from: None,
+        body_kept_since: None,
     };
     transaction.insert(row.clone()).exec().await?;
     enqueue(transaction, tenant, row.id).await?;
     Ok(row)
+}
+
+/// Lý do ghi ở lần gửi bị bỏ qua.
+pub(crate) const SKIPPED_ERROR: &str = "not sent: the endpoint was turned off when the event happened; replay it once the endpoint is on";
+
+/// Ghi lần gửi `skipped` của `event` tới endpoint đang tắt `endpoint_id` (không xếp job), trên transaction của người
+/// gọi. Thân giữ như lần gửi đã xong (`body_kept_since`), để gửi lại được trong hạn giữ thân. Đã có thì lỗi unique.
+async fn skip(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    endpoint_id: Uuid,
+    event: &Delivered,
+    body: &str,
+) -> Result<(), Error> {
+    let moment = now();
+    let row = DeliveryRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        endpoint_id,
+        event_id: event.id,
+        event_name: event.name.clone(),
+        body: body.to_owned(),
+        status: STATUS_SKIPPED.to_owned(),
+        attempts: 0,
+        response_status: None,
+        last_error: Some(SKIPPED_ERROR.to_owned()),
+        response_body: None,
+        created_at: moment,
+        last_attempt_at: None,
+        delivered_at: None,
+        retry_from: None,
+        body_kept_since: Some(moment),
+    };
+    transaction.insert(row).exec().await?;
+    Ok(())
 }
 
 /// Xếp job gửi lần gửi `delivery_id`, trên transaction của người gọi.
@@ -240,6 +294,8 @@ pub(crate) const SANDBOX_HEADER: &str = "Autoxide-Sandbox";
 
 /// Sandbox: URL không có trong `kernel.sandbox.webhook_urls` — giữ ở hộp thư giả, không gửi.
 pub(crate) const STATUS_SANDBOXED: &str = "sandboxed";
+/// Event xảy ra lúc endpoint đang tắt: không gửi, gửi lại được bằng `replay_skipped`.
+pub(crate) const STATUS_SKIPPED: &str = "skipped";
 
 /// Chạy job gửi (job theo khách: database và secret của khách mang job).
 pub(crate) struct Sender {
@@ -398,6 +454,7 @@ impl JobHandler for Sender {
                 .set(DeliveryRow::STATUS, STATUS_FAILED.to_owned())
                 .set(DeliveryRow::LAST_ERROR, Some(GAVE_UP.to_owned()))
                 .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now()))
+                .set(DeliveryRow::BODY_KEPT_SINCE, Some(now()))
                 .filter(DeliveryRow::ID.eq(input.delivery_id))
                 .filter(DeliveryRow::STATUS.eq(STATUS_PENDING.to_owned()))
                 .exec()
@@ -553,8 +610,11 @@ impl Sender {
             .update::<DeliveryRow>()
             .set(DeliveryRow::STATUS, STATUS_PENDING.to_owned())
             .set(DeliveryRow::RETRY_FROM, Some(now()))
+            .set(DeliveryRow::BODY_KEPT_SINCE, None)
             .filter(DeliveryRow::ID.eq(row.id))
             .filter(DeliveryRow::STATUS.eq(STATUS_FAILED.to_owned()))
+            // Thân đã bị xoá (quá hạn giữ): không còn gì để gửi.
+            .filter(DeliveryRow::BODY.ne(String::new()))
             .exec()
             .await?;
         transaction.commit().await?;
@@ -603,6 +663,10 @@ impl Sender {
             .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now));
         if status == STATUS_SUCCEEDED {
             update = update.set(DeliveryRow::DELIVERED_AT, Some(now));
+        }
+        if status != STATUS_PENDING {
+            // Lần gửi đã xong: thân chỉ còn giữ ít ngày (`cleanup`).
+            update = update.set(DeliveryRow::BODY_KEPT_SINCE, Some(now));
         }
         // `RETURNING`: số thứ tự của lần thử là `attempts` sau khi cộng, đúng cả khi hai job cùng chạy.
         let updated = update.filter(DeliveryRow::ID.eq(row.id)).returning().await?;

@@ -26,6 +26,7 @@ pub(super) fn routes(service: Arc<WebhookService>) -> Routes {
         list_attempts,
         redeliver,
         recover_deliveries,
+        replay_skipped_deliveries,
         send_test_event
     ]
     .with_state(service)
@@ -40,9 +41,10 @@ pub(crate) struct DeliveryResponse {
     event_id: Uuid,
     #[schema(example = "auth.user_created")]
     event_name: String,
-    /// `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+    /// `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
     /// (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    /// message box, not sent).
+    /// message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    /// `POST /api/v1/webhooks/{id}/replay-skipped`).
     #[schema(example = "succeeded")]
     status: String,
     attempts: i32,
@@ -78,11 +80,13 @@ impl From<Delivery> for DeliveryResponse {
 pub(crate) struct DeliveryDetailResponse {
     #[serde(flatten)]
     delivery: DeliveryResponse,
-    /// The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`).
-    #[schema(value_type = Object)]
+    /// The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+    /// `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+    /// skipped.
+    #[schema(value_type = Option<Object>)]
     payload: serde_json::Value,
     /// The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-    /// answered nothing or could not be reached.
+    /// answered nothing, could not be reached, or once removed with `payload`.
     #[schema(example = "{\"error\":\"unknown customer\"}")]
     response_body: Option<String>,
 }
@@ -90,8 +94,12 @@ pub(crate) struct DeliveryDetailResponse {
 impl From<Delivery> for DeliveryDetailResponse {
     fn from(row: Delivery) -> Self {
         // Thân đã lưu luôn là JSON do máy chủ dựng; dòng hỏng (không xảy ra) thì trả chuỗi thô để vẫn xem được.
-        let payload =
-            serde_json::from_str(&row.body).unwrap_or(serde_json::Value::String(row.body.clone()));
+        // Thân rỗng: đã bị xoá theo hạn giữ.
+        let payload = if row.body.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_str(&row.body).unwrap_or(serde_json::Value::String(row.body.clone()))
+        };
         let response_body = row.response_body.clone();
         DeliveryDetailResponse { delivery: row.into(), payload, response_body }
     }
@@ -139,13 +147,13 @@ pub(crate) struct RecoverRequest {
     since: Timestamp,
 }
 
-/// What `recover` queued.
+/// What `recover` or `replay-skipped` queued.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct RecoverResponse {
-    /// How many failed deliveries are `pending` again.
+    /// How many deliveries are `pending` again.
     queued: u32,
-    /// `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-    /// `since`.
+    /// `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+    /// `recover`).
     more: bool,
 }
 
@@ -188,7 +196,7 @@ async fn list_deliveries(
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DeliveriesFilter {
-    /// `pending`, `succeeded`, `failed` or `sandboxed`.
+    /// `pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
     #[param(example = "failed")]
     status: Option<String>,
     /// Only deliveries to this endpoint.
@@ -249,8 +257,9 @@ async fn list_all_deliveries(
 ///
 /// Requires `webhooks.manage`. Reopens a delivery that succeeded or failed for good and sends it
 /// again with the same body and `webhook-id` (receivers can drop it if they already handled it),
-/// retrying as usual. Recorded in the audit log. At most 60 calls per minute for the endpoints sending to one
-/// address (`scheme://host:port`).
+/// retrying as usual. Not for a `skipped` delivery (use `POST /api/v1/webhooks/{id}/replay-skipped`), nor once its body
+/// was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`). Recorded in the audit log. At most 60 calls per minute for the
+/// endpoints sending to one address (`scheme://host:port`).
 #[endpoint(
     post,
     path = "/deliveries/{id}/redeliver",
@@ -262,7 +271,7 @@ async fn list_all_deliveries(
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage` at the endpoint's unit, code `permission_denied`; or the unit is not active, code `org_frozen`.", body = Problem),
         (status = 404, description = "No delivery to an endpoint you manage has this id; code `webhooks.delivery_not_found`.", body = Problem),
-        (status = 409, description = "The delivery is still being sent or retried; code `webhooks.delivery_in_progress`.", body = Problem),
+        (status = 409, description = "The delivery is still being sent or retried, code `webhooks.delivery_in_progress`; or it was skipped, code `webhooks.delivery_skipped`; or its body was removed, code `webhooks.delivery_body_removed`.", body = Problem),
         (status = 429, description = "More than 60 calls in a minute for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
     )
 )]
@@ -335,8 +344,9 @@ async fn list_attempts(
 /// Send the failed deliveries of an endpoint again, e.g. after it was down.
 ///
 /// Requires `webhooks.manage` at the endpoint's unit. Queues again the deliveries that failed for good since
-/// `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`.
-/// Turn the endpoint on first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
+/// `since`, oldest first, at most 100 per call (`more`: call again), with their original body and `webhook-id`;
+/// deliveries whose body was removed (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`) stay as they are. Turn the endpoint on
+/// first. Recorded in the audit log (`webhooks.deliveries_recovered`). At most 60 calls per hour
 /// for the endpoints sending to one address (`scheme://host:port`).
 #[endpoint(
     post,
@@ -364,6 +374,42 @@ async fn recover_deliveries(
 ) -> Result<Accepted<RecoverResponse>, Error> {
     let recovered = service.recover(&tenant, &principal, id, input.since).await?;
     Ok(Accepted(recovered.into()))
+}
+
+/// Send again the deliveries an endpoint skipped while it was turned off.
+///
+/// Requires `webhooks.manage` at the endpoint's unit and a recent sign-in (step-up); when an AI agent calls it, a
+/// person must approve first. Events that happened while the endpoint was turned off (by a person or by the server)
+/// are kept as `skipped` deliveries, not sent. Turn the endpoint on, then call this: it queues the skipped deliveries
+/// whose body is still kept (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days, 7 by default), oldest first, at most 100 per
+/// call (`more`: call again), with their original body and `webhook-id`. Each delivery is queued once: calling again,
+/// even at the same time, never sends one twice. Recorded in the audit log (`webhooks.deliveries_recovered`,
+/// `status: skipped`). Shares the limit of `recover`: at most 60 calls per hour for the endpoints sending to one address
+/// (`scheme://host:port`).
+#[endpoint(
+    post,
+    path = "/{id}/replay-skipped",
+    permission = "webhooks.manage",
+    operation_id = "replay_skipped_webhook_deliveries",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the endpoint.")),
+    responses(
+        (status = 202, description = "Queued.", body = Data<RecoverResponse>),
+        (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
+        (status = 403, description = "Missing permission `webhooks.manage` at the endpoint's unit, code `permission_denied`; or the unit is not active, code `org_frozen`.", body = Problem),
+        (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
+        (status = 409, description = "The endpoint is turned off; code `webhooks.endpoint_disabled`.", body = Problem),
+        (status = 429, description = "More than 60 calls (`recover` and `replay-skipped` together) in an hour for endpoints sending to this address; code `webhooks.rate_limited`, wait `Retry-After` seconds.", body = Problem),
+    )
+)]
+async fn replay_skipped_deliveries(
+    State(service): State<Arc<WebhookService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Accepted<RecoverResponse>, Error> {
+    let replayed = service.replay_skipped(&tenant, &principal, id).await?;
+    Ok(Accepted(replayed.into()))
 }
 
 /// Send a test event to an endpoint.

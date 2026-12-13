@@ -196,3 +196,33 @@
     index webhooks_delivery_status_idx (tenant_id, status, id)
     index webhooks_delivery_tenant_list_idx (tenant_id, id)
     FOREIGN KEY (endpoint_id) REFERENCES webhooks_endpoint(id) ON DELETE CASCADE
+
+## m0004_delivery_bodies
+~ table webhooks_delivery
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column endpoint_id uuid NOT NULL
+    column event_id uuid NOT NULL
+    column event_name character varying(200) NOT NULL
+    column body text NOT NULL
+    column status character varying(16) NOT NULL
+    column attempts integer NOT NULL
+    column response_status integer NULL
+    column last_error text NULL
+    column response_body text NULL
+    column created_at timestamp with time zone NOT NULL
+    column last_attempt_at timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column retry_from timestamp with time zone NULL
+    column body_kept_since timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index webhooks_delivery_endpoint_event_unique (tenant_id, endpoint_id, event_id)
+    index webhooks_delivery_body_sweep_idx (body_kept_since)
+    index webhooks_delivery_created_sweep_idx (created_at)
+    index webhooks_delivery_endpoint_created_idx (tenant_id, endpoint_id, created_at)
+    index webhooks_delivery_endpoint_idx (tenant_id, endpoint_id, id)
+    index webhooks_delivery_endpoint_status_idx (tenant_id, endpoint_id, status, id)
+    index webhooks_delivery_event_name_idx (tenant_id, event_name, id)
+    index webhooks_delivery_status_idx (tenant_id, status, id)
+    index webhooks_delivery_tenant_list_idx (tenant_id, id)
+    FOREIGN KEY (endpoint_id) REFERENCES webhooks_endpoint(id) ON DELETE CASCADE

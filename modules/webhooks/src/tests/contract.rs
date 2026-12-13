@@ -205,6 +205,7 @@ async fn module_tat_van_don_lich_su_gui_theo_han() {
             last_attempt_at: Some(at),
             delivered_at: Some(at),
             retry_from: None,
+            body_kept_since: None,
         };
         let old_done = delivery("delivered", long_ago);
         let old_pending = delivery("pending", long_ago);

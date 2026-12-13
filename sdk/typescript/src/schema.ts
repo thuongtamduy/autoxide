@@ -1905,11 +1905,15 @@ export type Data_DelegationResponse = {
 export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
-    /** The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`). */
-    payload: Record<string, unknown>;
+    /**
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+     * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+     * skipped.
+     */
+    payload?: Record<string, unknown> | null;
     /**
      * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-     * answered nothing or could not be reached.
+     * answered nothing, could not be reached, or once removed with `payload`.
      */
     response_body?: string | null;
   };
@@ -1933,9 +1937,10 @@ export type Data_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
      * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent).
+     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
   };
@@ -3111,14 +3116,14 @@ export type Data_ReceivedPartResponse = {
 
 /** Envelope of a single result. */
 export type Data_RecoverResponse = {
-  /** What `recover` queued. */
+  /** What `recover` or `replay-skipped` queued. */
   data: {
     /**
-     * `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-     * `since`.
+     * `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+     * `recover`).
      */
     more: boolean;
-    /** How many failed deliveries are `pending` again. */
+    /** How many deliveries are `pending` again. */
     queued: number;
   };
 };
@@ -4299,11 +4304,15 @@ export type DeleteAccountRequest = {
 
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
-  /** The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`). */
-  payload: Record<string, unknown>;
+  /**
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` once removed,
+   * `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for good or was
+   * skipped.
+   */
+  payload?: Record<string, unknown> | null;
   /**
    * The first 2048 bytes of the body the endpoint answered with on the last attempt (as text); `null` when it
-   * answered nothing or could not be reached.
+   * answered nothing, could not be reached, or once removed with `payload`.
    */
   response_body?: string | null;
 };
@@ -4324,9 +4333,10 @@ export type DeliveryResponse = {
   /** HTTP status of the last answer; `null` when there was none. */
   response_status?: number | null;
   /**
-   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
    * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-   * message box, not sent).
+   * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+   * `POST /api/v1/webhooks/{id}/replay-skipped`).
    */
   status: string;
 };
@@ -6923,9 +6933,10 @@ export type Page_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
      * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent).
+     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
   }[];
@@ -9203,14 +9214,14 @@ export type RecoverRequest = {
   since: string;
 };
 
-/** What `recover` queued. */
+/** What `recover` or `replay-skipped` queued. */
 export type RecoverResponse = {
   /**
-   * `true` when more failed deliveries are left (at most 100 are queued per call): call again with the same
-   * `since`.
+   * `true` when more deliveries are left (at most 100 are queued per call): call again (with the same `since` for
+   * `recover`).
    */
   more: boolean;
-  /** How many failed deliveries are `pending` again. */
+  /** How many deliveries are `pending` again. */
   queued: number;
 };
 
@@ -17436,6 +17447,23 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/webhooks/{id}/replay-skipped": {
+    /** Send again the deliveries an endpoint skipped while it was turned off. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
