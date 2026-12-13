@@ -195,7 +195,7 @@ pub(crate) async fn list_tokens(
     responses(
         (status = 201, description = "The token was created; `token_secret` holds it.", body = Data<CreatedScimTokenResponse>),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended (code `auth.session_ended`), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.scim_token_home_only`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "The tenant already has 5 SCIM tokens; code `auth.scim_token_limit`.", body = Problem),
         (status = 422, description = "`name` is empty or longer than 100 characters; code `validation_failed`.", body = Problem),
     )
@@ -566,7 +566,7 @@ async fn delete_scim_group_mapping(
     responses(
         (status = 200, description = "The member is approved; `synced` says whether the roles were given.", body = Data<ApprovedScimMemberResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`), or you entered this tenant through a delegation or support access (code `auth.home_account_required`).", body = Problem),
         (status = 404, description = "No SCIM group has this id (code `auth.scim_group_not_found`), or the user is not a member of it (code `auth.scim_member_not_found`).", body = Problem),
         (status = 409, description = "The account's email is not the `email` you sent: it changed (code `auth.scim_member_email_changed`). Look at the account again.", body = Problem),
         (status = 422, description = "`email` is missing; see `errors`.", body = Problem),

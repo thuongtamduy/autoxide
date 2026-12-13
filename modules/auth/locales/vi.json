@@ -289,7 +289,7 @@
   "field:this account has no email yet; add one first": "tài khoản này chưa có email; hãy thêm email trước",
   "auth.scim_token_not_found": "Không có token SCIM `{id}`.",
   "auth.scim_token_limit": "Khách đã có {limit} token SCIM. Hãy thu hồi token không còn dùng trước.",
-  "auth.scim_token_home_only": "Chỉ tài khoản nhân sự của chính khách này tạo được token SCIM; bạn vào khách bằng uỷ quyền hay quyền hỗ trợ. Hãy đăng nhập bằng một tài khoản của khách này.",
+  "auth.home_account_required": "Chỉ tài khoản nhân sự của chính khách này làm được việc này; bạn vào khách bằng uỷ quyền hay quyền hỗ trợ. Hãy đăng nhập bằng một tài khoản của khách này.",
   "text:See the SCIM tokens (never the token itself), the groups the identity provider pushed and the rules that map them to roles.": "Xem token SCIM (không bao giờ có chính token), các nhóm hệ thống danh tính đẩy sang và luật gán role theo nhóm.",
   "text:Create and revoke the SCIM tokens the company's identity provider (Entra ID, Okta, Google Workspace) uses to create, change and disable staff accounts, and map its groups to roles. Whoever holds this lets an outside system manage who works here.": "Tạo và thu hồi token SCIM mà hệ thống danh tính của doanh nghiệp (Entra ID, Okta, Google Workspace) dùng để tạo, sửa, khoá tài khoản nhân viên, và ánh xạ nhóm của nó sang role. Ai giữ quyền này cho một hệ thống bên ngoài quyết định ai làm việc ở đây.",
   "text:A SCIM token was created for the tenant's identity provider (`after`: id, name, prefix; never the token).": "Khách tạo một token SCIM cho hệ thống danh tính (`after`: id, tên, phần đầu; không bao giờ có token).",

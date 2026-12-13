@@ -149,6 +149,8 @@ pub(crate) struct ProviderChanges {
 pub(crate) struct ProviderService {
     pub secrets: SecretKey,
     pub outbox: Outbox,
+    /// Danh mục permission: kiểm "chỉ cấp được quyền mình có" cho role mặc định.
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
 fn now() -> Timestamp {
@@ -480,8 +482,16 @@ impl ProviderService {
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = BTreeSet::from([role]);
         let read = tenant.db().read();
-        let problems =
-            crate::role::grant_problems(&read, tenant, principal, "default_", org, &roles).await?;
+        let problems = crate::role::grant_problems(
+            &read,
+            tenant,
+            &self.catalog,
+            principal,
+            "default_",
+            org,
+            &roles,
+        )
+        .await?;
         // Câu chung của `grant_problems` không nói cách làm tiếp với nhà cung cấp: thay bằng câu
         // chỉ đường. Tên ô (`default_role_ids`) giữ nguyên — đã có trong bản phát hành.
         let mut checked = Vec::with_capacity(problems.len());

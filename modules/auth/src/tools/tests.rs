@@ -15,6 +15,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             providers: crate::oidc::ProviderService {
                 secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+                catalog: services.roles.catalog().clone(),
             },
             client: crate::oidc::OidcClient::new(false).unwrap(),
             users: services.users.clone(),

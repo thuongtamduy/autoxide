@@ -20,6 +20,7 @@ fn service(services: &Services) -> OidcService {
         providers: ProviderService {
             secrets: secrets.clone(),
             outbox: Outbox::standalone("auth", crate::events::all()),
+            catalog: services.roles.catalog().clone(),
         },
         client: OidcClient::new(false).unwrap(),
         users: services.users.clone(),

@@ -33,7 +33,7 @@ curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" -H "Id
   ([`ACCESS.md`](../ACCESS.md#guardrails-parent-tenant-limits-like-an-aws-scp)). It creates accounts, but changes,
   disables, deletes, gives or takes roles only within the creator's current permissions (else `403`, which the
   provider swallows quietly). Only a staff account of the tenant itself creates one: entered through a delegation or
-  support access, `403 auth.scim_token_home_only`.
+  support access, `403 auth.home_account_required`.
   Create it from an account that holds every role your group mappings give, and whose email the provider does **not**
   manage: changing or disabling the creator through SCIM revokes the token (sync stops with `401`).
 - `GET /api/v1/auth/scim/tokens` shows `creator_status`: `disabled`, `deleted`, `missing_permission` ⇒ rotate now;
@@ -123,9 +123,10 @@ account's **voucher** can give it; otherwise the person waits.
   (else `400 invalidFilter`).
 - `PATCH` `add` / `replace` / `remove`, with or without path (`active`, `name.givenName`,
   `emails[type eq "work"].value`); unknown attributes are ignored. Per request: ≤ 1000 operations, ≤ 1000 `members`
-  and ≤ 100 entries of any other multi-valued attribute (summed over operations; a filtered path counts one). A group
-  holds ≤ 10 000 members, a user ≤ 100 `emails`. Beyond: `400 invalidValue`. A resource changed by another request
-  three times while one runs: `409`, send it again.
+  and ≤ 100 `emails` (summed over operations; a filtered path or a single entry counts one), ≤ 100 entries in a list
+  value of any other attribute. A group holds ≤ 10 000 members, a user ≤ 100 `emails`; put many member changes into a
+  few operations (each operation walks the group once, at most 2 000 000 entries walked per request). Beyond:
+  `400 invalidValue`.
 - Paging `startIndex` (from 1), `count` ≤ 200. Not supported: bulk, sorting, ETags, password change.
 - Errors: `401` bad token; `403` plan lacks `auth.scim` or beyond the creator's permissions; `404` other tenant's id;
   `409 uniqueness`; `400` `invalidValue` / `invalidSyntax` / `invalidPath` / `noTarget` / `mutability`.

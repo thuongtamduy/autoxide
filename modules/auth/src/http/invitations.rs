@@ -184,7 +184,7 @@ async fn list_invitations(
     responses(
         (status = 201, description = "The invitation; its mail is on its way.", body = Data<InvitationResponse>, headers(("Location" = String, description = "Address of the invitation."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), the unit or a unit above it is not active (`org_frozen`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), the unit or a unit above it is not active (`org_frozen`), you entered this tenant through a delegation or support access (`auth.home_account_required`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role).", body = Problem),
         (status = 422, description = "The email is invalid or a role does not exist; see `errors`.", body = Problem),
     )
 )]
@@ -282,7 +282,7 @@ async fn resend_invitation(
     responses(
         (status = 200, description = "Accepted.", body = Data<AcceptedResponse>),
         (status = 400, description = "The invitation is wrong, used, revoked or expired (code `auth.invitation_invalid`); or, without signing in, a form token is needed and is missing, wrong, expired, already used or for another form, or its challenge was not solved (codes `antispam.token_missing`, `antispam.token_invalid`, `antispam.token_expired`, `auth.form_token_used`, `antispam.challenge_required`, `antispam.challenge_failed`; get a new token and send again).", body = Problem),
-        (status = 403, description = "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`).", body = Problem),
+        (status = 403, description = "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), the invitation's unit is no longer active (code `org_frozen`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`).", body = Problem),
         (status = 409, description = "The email already has an account: sign in, then accept; code `auth.invitation_sign_in_required`.", body = Problem),
         (status = 422, description = "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`.", body = Problem),
         (status = 429, description = "Without signing in: too many requests from this network in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),

@@ -468,6 +468,7 @@ impl Module for AuthModule {
             providers: oidc::ProviderService {
                 secrets: secrets.as_ref().clone(),
                 outbox: outbox.clone(),
+                catalog: context.permissions().clone(),
             },
             client: oidc::OidcClient::new(config.oidc_allow_private_networks)?,
             users: users.clone(),

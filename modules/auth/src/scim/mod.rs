@@ -93,6 +93,8 @@ pub(crate) struct ScimCaller {
     /// Địa chỉ và giờ của request: quyền của người tạo tính theo điều kiện membership của họ, như API
     /// key — không thì token SCIM là đường vòng qua điều kiện.
     pub facts: crate::role::conditions::RequestFacts,
+    /// Rào của khách, đọc lúc xác thực (ngoài mọi transaction ghi): quyền người tạo token thu về trong rào này.
+    pub rail: crate::guardrail::Allowed,
 }
 
 impl ScimCaller {

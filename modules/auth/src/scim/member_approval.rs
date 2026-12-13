@@ -28,6 +28,8 @@ impl ScimService {
         // Người duyệt bảo lãnh đúng email của tài khoản: phải xem được email đầy đủ, không thì 409 / 200
         // thành cách dò email.
         principal.require(&crate::permissions::READ_PERSONAL)?;
+        // Người duyệt thành người bảo lãnh, tính quyền ở khách này: người vào bằng uỷ quyền / hỗ trợ không bảo lãnh được.
+        crate::access::require_home_account(principal)?;
         // Duyệt để luật của nhóm cấp role qua SCIM: cần tính năng gói như token SCIM.
         self.entitlements.require_feature(tenant.id(), &super::SCIM_FEATURE).await?;
         let transaction = tenant.db().begin_write().await?;
@@ -82,8 +84,15 @@ impl ScimService {
             .into_iter()
             .map(|rule| (rule.org_id, rule.role_id))
             .collect();
-        if let Err(error) =
-            crate::role::require_grantable(&transaction, tenant, principal, &pairs, &[]).await
+        if let Err(error) = crate::role::require_grantable(
+            &transaction,
+            tenant,
+            self.roles.catalog(),
+            principal,
+            &pairs,
+            &[],
+        )
+        .await
         {
             transaction.rollback().await?;
             return Err(error);
@@ -147,7 +156,16 @@ impl ScimService {
         let voucher = self.authority_of(tenant, link.created_by).await?;
         let mut covered = true;
         for pair in pairs {
-            if !crate::role::grantable(transaction, tenant, &voucher, *pair, true).await? {
+            if !crate::role::grantable(
+                transaction,
+                tenant,
+                self.roles.catalog(),
+                &voucher,
+                *pair,
+                true,
+            )
+            .await?
+            {
                 covered = false;
                 break;
             }

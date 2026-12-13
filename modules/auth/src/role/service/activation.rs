@@ -201,7 +201,8 @@ impl RoleService {
             return Err(own_eligible_role());
         }
         if let Err(error) =
-            require_grantable(&transaction, tenant, actor, &[(root, role_id)], &[]).await
+            require_grantable(&transaction, tenant, &self.catalog, actor, &[(root, role_id)], &[])
+                .await
         {
             transaction.rollback().await?;
             return Err(error);
@@ -599,7 +600,9 @@ impl RoleService {
             let pair = [(row.org_id, row.role_id)];
             let allowed = match &decider {
                 Some(decider) => {
-                    require_grantable(&transaction, tenant, decider, &pair, &[]).await.is_ok()
+                    require_grantable(&transaction, tenant, &self.catalog, decider, &pair, &[])
+                        .await
+                        .is_ok()
                 }
                 None => false,
             };

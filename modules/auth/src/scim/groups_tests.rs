@@ -256,3 +256,46 @@ async fn patch_vuot_tran_phan_tu_bi_tu_choi_nhanh() {
     .await
     .unwrap();
 }
+
+/// Nhiều PATCH cùng lúc lên một nhóm (nhiều hơn số lần dựng lại ngoài transaction): không request nào thất bại, không
+/// mất thành viên nào. Cả SQLite và Postgres.
+#[tokio::test]
+async fn patch_dong_thoi_khong_mat_thanh_vien() {
+    TestDatabase::run(async |test| {
+        let (app, _services, _admin, token) = setup(test).await;
+        let mut users = Vec::new();
+        for index in 0..6 {
+            let email = format!("u{index}@example.com");
+            let (status, user) =
+                scim(&app, "POST", "/Users", &token, Some(user_body(&email, &email))).await;
+            assert_eq!(status, StatusCode::CREATED, "{user}");
+            users.push(user["id"].as_str().unwrap().to_owned());
+        }
+        let group = json!({
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+            "displayName": "Busy",
+            "members": [],
+        });
+        let (_, created) = scim(&app, "POST", "/Groups", &token, Some(group)).await;
+        let path = format!("/Groups/{}", created["id"].as_str().unwrap());
+        let add = |user: &str| {
+            let body = patch(json!([{"op": "add", "path": "members", "value": [{"value": user}]}]));
+            scim(&app, "PATCH", &path, &token, Some(body))
+        };
+        let answers = tokio::join!(
+            add(&users[0]),
+            add(&users[1]),
+            add(&users[2]),
+            add(&users[3]),
+            add(&users[4]),
+            add(&users[5]),
+        );
+        for (status, answer) in [answers.0, answers.1, answers.2, answers.3, answers.4, answers.5] {
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        let (_, kept) = scim(&app, "GET", &path, &token, None).await;
+        assert_eq!(kept["members"].as_array().unwrap().len(), users.len(), "{kept}");
+    })
+    .await
+    .unwrap();
+}

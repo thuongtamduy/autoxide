@@ -300,6 +300,7 @@ impl RoleService {
             && !grantable(
                 &transaction,
                 tenant,
+                &self.catalog,
                 authority,
                 (root_of(tenant.id()).as_uuid(), id),
                 true,
@@ -441,7 +442,8 @@ impl RoleService {
         }
         if let Some(authority) = authority {
             let take = [(root_of(tenant.id()).as_uuid(), id)];
-            if let Err(error) = require_grantable(&transaction, tenant, authority, &[], &take).await
+            if let Err(error) =
+                require_grantable(&transaction, tenant, &self.catalog, authority, &[], &take).await
             {
                 transaction.rollback().await?;
                 return Err(error);

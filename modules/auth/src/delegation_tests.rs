@@ -697,7 +697,7 @@ async fn tra_uy_quyen_theo_role_di_theo_index() {
 }
 
 /// Người vào khách con bằng uỷ quyền không tạo được token SCIM ở đó (token sống bằng quyền của một tài khoản của chính
-/// khách): 403 `auth.scim_token_home_only`, không phải "phiên đã kết thúc".
+/// khách): 403 `auth.home_account_required`, không phải "phiên đã kết thúc".
 #[tokio::test]
 async fn vao_bang_uy_quyen_khong_tao_duoc_token_scim() {
     TestDatabase::run(async |test| {
@@ -707,7 +707,11 @@ async fn vao_bang_uy_quyen_khong_tao_duoc_token_scim() {
             requires_mfa: false,
             name: "scim-operator".to_owned(),
             description: String::new(),
-            permissions: vec!["auth.scim.read".to_owned(), "auth.scim.manage".to_owned()],
+            permissions: vec![
+                "auth.scim.read".to_owned(),
+                "auth.scim.manage".to_owned(),
+                "auth.invitations.manage".to_owned(),
+            ],
             grants: Vec::new(),
         };
         let role = services.roles.create(&chain.parent, Actor::system(), role).await.unwrap();
@@ -723,7 +727,15 @@ async fn vao_bang_uy_quyen_khong_tao_duoc_token_scim() {
         let (status, refused) = call(&chain, "POST", "/scim/tokens", &ops, Some("child"), Some(body)).await;
         assert_eq!(
             (status, refused["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("auth.scim_token_home_only")),
+            (StatusCode::FORBIDDEN, Some("auth.home_account_required")),
+            "{refused}"
+        );
+        // Lời mời cũng vậy: lúc nhận, quyền người mời được đọc lại ở khách con — nơi họ không có tài khoản.
+        let body = json!({"email": "new@child.example", "role_ids": []});
+        let (status, refused) = call(&chain, "POST", "/invitations", &ops, Some("child"), Some(body)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.home_account_required")),
             "{refused}"
         );
     })

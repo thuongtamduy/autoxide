@@ -300,7 +300,7 @@ impl ScimService {
         body: &Value,
     ) -> Result<Value, ScimError> {
         let body = patch::lowercase_keys(body.clone());
-        self.update_user(caller, id, |_| parse_user(&body)).await
+        self.update_user(caller, id, false, |_| parse_user(&body)).await
     }
 
     /// `PATCH /Users/{id}` (RFC 7644 §3.5.2).
@@ -310,45 +310,67 @@ impl ScimService {
         id: &str,
         body: &Value,
     ) -> Result<Value, ScimError> {
-        self.update_user(caller, id, |current| {
+        // Thân kiểm trước khi đọc tài khoản: vượt trần thì không chạm database.
+        let body = patch::PatchBody::parse(body, USER_LIMITS)?;
+        self.update_user(caller, id, true, |current| {
             let mut resource = patch::lowercase_keys(current);
-            patch::apply(&mut resource, body, &["id"], USER_LIMITS)?;
+            patch::apply(&mut resource, &body, &["id"], USER_LIMITS)?;
             parse_user(&resource)
         })
         .await
     }
 
-    /// Dựng thân mới từ bản hiện tại bằng `change` NGOÀI transaction (áp PATCH, kiểm hợp lệ), rồi trong transaction
-    /// ghi khoá dòng tài khoản, đọc lại và chỉ ghi khi bản hiện tại vẫn đúng bản đã dựng từ đó — đổi giữa chừng thì dựng
-    /// lại (tối đa [`patch::ATTEMPTS`] lần). Transaction ghi không chạy việc tốn CPU theo kích thước thân request.
+    /// Ghi thân mới do `change` dựng, trong transaction khoá dòng tài khoản. `uses_current` (PATCH): `change` dựng từ bản
+    /// hiện tại — dựng NGOÀI transaction trên bản vừa commit, trong transaction chỉ so bản đó còn đúng rồi ghi; đổi giữa
+    /// chừng thì dựng lại, và lần thử cuối ([`patch::ATTEMPTS`]) dựng ngay dưới khoá (CPU đã có trần), nên ghi đồng thời
+    /// không làm request thất bại. Không `uses_current` (PUT): dựng một lần, ghi thẳng.
     async fn update_user(
         &self,
         caller: &ScimCaller,
         id: &str,
+        uses_current: bool,
         change: impl Fn(Value) -> Result<UserInput, ScimError>,
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let user_id = Uuid::try_parse(id).map_err(|_| user_not_found(id))?;
-        let mut saved = None;
-        for _ in 0..patch::ATTEMPTS {
-            // Bản vừa commit: dữ liệu dẫn tới lần ghi.
-            let (account, link) = user_and_link(&tenant.db().read_latest(), user_id, id).await?;
-            let before = render(&account, &link, &[]);
-            let input = change(before.clone())?;
+        let whole = if uses_current { None } else { Some(change(Value::Null)?) };
+        let mut attempt = 0;
+        let (account, link) = loop {
+            attempt += 1;
+            let prepared = if whole.is_none() && attempt < patch::ATTEMPTS {
+                // Bản vừa commit: dữ liệu dẫn tới lần ghi.
+                let (account, link) =
+                    user_and_link(&tenant.db().read_latest(), user_id, id).await?;
+                let before = render(&account, &link, &[]);
+                let input = change(before.clone())?;
+                Some((before, input))
+            } else {
+                None
+            };
             let transaction = tenant.db().begin_write().await?;
             let result = async {
                 let (account, link) = user_and_link_locked(&transaction, user_id, id).await?;
-                if render(&account, &link, &[]) != before {
-                    return Ok(None);
-                }
-                self.save(&transaction, caller, Some((account, link)), &input).await.map(Some)
+                let built;
+                let input = match (&whole, &prepared) {
+                    (Some(input), _) => input,
+                    (None, Some((before, input))) => {
+                        if render(&account, &link, &[]) != *before {
+                            return Ok(None);
+                        }
+                        input
+                    }
+                    (None, None) => {
+                        built = change(render(&account, &link, &[]))?;
+                        &built
+                    }
+                };
+                self.save(&transaction, caller, Some((account, link)), input).await.map(Some)
             }
             .await;
             match result {
                 Ok(Some(rows)) => {
                     transaction.commit().await?;
-                    saved = Some(rows);
-                    break;
+                    break rows;
                 }
                 Ok(None) => transaction.rollback().await?,
                 Err(error) => {
@@ -356,8 +378,7 @@ impl ScimService {
                     return Err(error);
                 }
             }
-        }
-        let (account, link) = saved.ok_or_else(patch::changed_meanwhile)?;
+        };
         let groups = self.groups_of(tenant, &[user_id]).await?;
         Ok(render(&account, &link, groups.get(&user_id).map(Vec::as_slice).unwrap_or_default()))
     }
@@ -452,7 +473,15 @@ impl ScimService {
             .into_iter()
             .map(|row| (row.org_id.unwrap_or(root), row.role_id))
             .collect();
-        crate::role::require_grantable(connection, tenant, &creator, &held, &[]).await?;
+        crate::role::require_grantable(
+            connection,
+            tenant,
+            self.roles.catalog(),
+            &creator,
+            &held,
+            &[],
+        )
+        .await?;
         Ok(())
     }
 
