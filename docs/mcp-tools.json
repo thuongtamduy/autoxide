@@ -23921,7 +23921,7 @@
         },
         "properties": {
           "data": {
-            "description": "Result of the `kernel.migrate_placements` tool: a dry run or the run just queued.",
+            "description": "What a request to migrate gives: a dry run or the run just queued (also the result of the tool\n`kernel.migrate_placements`).",
             "oneOf": [
               {
                 "$ref": "#/$defs/MigrationDryRun"
