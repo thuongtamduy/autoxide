@@ -43027,7 +43027,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
           },
           "409": {
             "content": {
@@ -43379,7 +43379,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
           },
           "404": {
             "content": {
