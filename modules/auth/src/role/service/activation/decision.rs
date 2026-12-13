@@ -53,12 +53,9 @@ impl RoleService {
                 (Some(_), _) => None,
                 (None, Some(id)) => {
                     let facts = crate::role::conditions::RequestFacts::new(None);
-                    match self.user_principal_at(tenant, id, &facts).await? {
-                        Some((_, principal)) => {
-                            Some(principal.within(rail.as_deref(), &self.catalog))
-                        }
-                        None => None,
-                    }
+                    self.user_principal_at(tenant, id, &facts)
+                        .await?
+                        .map(|(_, principal)| principal.within(rail.as_deref(), &self.catalog))
                 }
                 (None, None) => None,
             };
