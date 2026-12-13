@@ -66,9 +66,14 @@ the child, `admin` included (`reason: outside_guardrail`). Applies to sessions, 
 support access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current
 permissions: a SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking
 accounts (its configurer) — re-checked on each use (a change applies from the next request; other servers see it
-within 30 s). For acting on a person who holds a permission outside it — disable, delete, sign out, change email,
-take a role away — that permission counts as held: an administrator of a guardrailed tenant still manages other
-administrators. Single-tenant installs have none. Granting a delegation needs the right to give its role (403 `auth.role_beyond_you`). The platform tenant never delegates (422, field code
+within 30 s). For only weakening a person who holds a permission outside it — disable, delete, sign out, revoke
+their API keys or app approvals, take a role away or narrow it — that permission counts as held: an administrator of
+a guardrailed tenant still disables other administrators. Handing over control of an account (set its first password,
+change its email, remove its two-step sign-in or passkeys, re-enable it, view as it, SCIM or a sign-in provider taking
+over an existing account) and giving anything need the permission for real. One exception: granting a delegation
+down the tree counts the delegator's own permissions outside their guardrail as held, since the child is always inside
+the same guardrail (it is the intersection along the path) — lifting the parent's guardrail later lifts it for the
+child's delegated roles too. Single-tenant installs have none. Granting a delegation needs the right to give its role (403 `auth.role_beyond_you`). The platform tenant never delegates (422, field code
 `auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
 the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.
 

@@ -7,9 +7,10 @@
   (`members` ≤ 10 000, `emails` ≤ 100), and the work of many small operations on a large group; beyond is
   `400 invalidValue`.
 - Module `auth`: in a guardrailed tenant, an administrator (session or SCIM token) can again disable, delete, sign
-  out, change the email of, or take roles away from another administrator or a person whose roles hold permissions
-  outside the guardrail: for acting on such a person, permissions outside the guardrail count as held, since nobody
-  in the tenant can use them. Giving or widening a role still needs every permission it grants, so nobody in the
-  tenant gives a permission outside the guardrail (or the `admin` role).
+  out, revoke the keys of, or take roles away from another administrator or a person whose roles hold permissions
+  outside the guardrail: for only weakening such a person, permissions outside the guardrail count as held, since
+  nobody in the tenant can use them. Handing over control of such an account (first password, email change, removing
+  two-step sign-in, re-enabling, view-as, SCIM or OIDC taking it over) and giving or widening a role still need every
+  permission involved, so nobody in the tenant gives a permission outside the guardrail (or the `admin` role).
 - Module `auth`: sign-in through OIDC refuses a `sub` longer than 255 or an email longer than 254 bytes
   (`auth.oidc_token_invalid`, `reason` `subject_too_long` / `email_too_long`); a longer name is cut to 200 characters.

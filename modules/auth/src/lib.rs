@@ -45,6 +45,8 @@ mod find;
 mod grant_step_up_tests;
 mod guardrail;
 #[cfg(test)]
+mod guardrail_account_tests;
+#[cfg(test)]
 mod guardrail_tests;
 #[cfg(test)]
 mod hardening_tests;

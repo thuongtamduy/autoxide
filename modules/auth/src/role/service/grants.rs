@@ -24,7 +24,7 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
 
 /// Như [`grant_problems`] cho việc tác động lên người ĐANG giữ các role `roles` ở `org_id` (khoá, xoá, đổi email, nhận
 /// về tài khoản — không cấp thêm gì): permission nằm ngoài rào của khách coi như có ([`Reach::Hold`]).
-pub(crate) async fn held_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+async fn held_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
@@ -551,7 +551,8 @@ pub(crate) fn rules_beyond(
     for (permission, scope) in &before.grants {
         let now = after.grants.iter().find(|(new, _)| new == permission).map(|(_, new)| *new);
         let narrowed = now.is_none_or(|new| rank(new) < rank(*scope));
-        if narrowed && !actor_covers(actor, root, &[root], permission, *scope, Reach::Give) {
+        // Thu hẹp / bỏ là lấy đi (như xoá role): permission ngoài rào coi như có.
+        if narrowed && !actor_covers(actor, root, &[root], permission, *scope, Reach::Hold) {
             return Some(permission.clone());
         }
     }

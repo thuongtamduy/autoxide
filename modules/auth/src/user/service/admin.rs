@@ -45,7 +45,12 @@ impl<'a> UserAdmin<'a> {
     ) -> Result<User, Error> {
         principal.require(&USERS_MANAGE)?;
         self.require_person(tenant, id).await?;
-        self.roles.require_covers(tenant, principal, id).await?;
+        // Mở khoá trả cửa vào cho người giữ credential: chặt. Khoá, đổi tên, ngôn ngữ: chỉ làm yếu / không trao gì.
+        if changes.disabled == Some(false) {
+            self.roles.require_covers(tenant, principal, id).await?;
+        } else {
+            self.roles.require_covers_to_weaken(tenant, principal, id).await?;
+        }
         self.require_fresh_to_enable(tenant, principal, &USERS_MANAGE, id, changes.disabled)
             .await?;
         require_personal_ready(principal, id)?;
@@ -63,7 +68,7 @@ impl<'a> UserAdmin<'a> {
         principal.require(&USERS_MANAGE)?;
         self.require_person(tenant, id).await?;
         principal.require_fresh(&USERS_MANAGE)?;
-        self.roles.require_covers(tenant, principal, id).await?;
+        self.roles.require_covers_to_weaken(tenant, principal, id).await?;
         self.users.delete(tenant, Actor::from(principal), id).await
     }
 
@@ -92,8 +97,8 @@ impl<'a> UserAdmin<'a> {
         id: Uuid,
     ) -> Result<u64, Error> {
         principal.require(&USERS_MANAGE)?;
-        // `require_covers` trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
-        self.roles.require_covers(tenant, principal, id).await?;
+        // `require_covers…` trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
+        self.roles.require_covers_to_weaken(tenant, principal, id).await?;
         self.sessions.revoke_sessions(tenant, Actor::from(principal), id, None).await
     }
 
