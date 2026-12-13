@@ -440,8 +440,7 @@ impl ScimService {
             .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
-        // Xoá chỉ làm yếu: permission ngoài rào coi như có.
-        self.require_creator_covers(&read, caller, user_id, crate::role::Reach::Hold).await?;
+        self.require_creator_covers(&read, caller, user_id).await?;
         self.users.delete(tenant, caller.actor(), user_id).await.map_err(|error| {
             if error.code() == "auth.user_not_found" { user_not_found(id) } else { error.into() }
         })?;
@@ -452,20 +451,15 @@ impl ScimService {
     /// `Ok` nếu người tạo token SCIM của `caller` bao trùm mọi permission của tài khoản `target`:
     /// token do người quyền thấp tạo không nhận về, khoá hay đổi email tài khoản quyền cao
     /// hơn. Người tạo đã bị xoá hay khoá coi như không có permission nào.
-    ///
-    /// `reach`: [`Reach::Hold`](crate::role::Reach) cho việc chỉ làm yếu tài khoản (xoá, khoá) — permission ngoài rào của
-    /// khách coi như có; [`Reach::Give`](crate::role::Reach) cho việc trao quyền điều khiển nó (nhận về, đổi email, mở
-    /// khoá, đổi khoá khớp người).
     async fn require_creator_covers<H: Handle<Access = InTenant> + Executor>(
         &self,
         connection: &H,
         caller: &ScimCaller,
         target: Uuid,
-        reach: crate::role::Reach,
     ) -> Result<(), ScimError> {
         let creator = self.authority(caller).await?;
         let tenant = &caller.tenant;
-        self.roles.require_covers_as(tenant, &creator, target, reach).await?;
+        self.roles.require_covers(tenant, &creator, target).await?;
         // `require_covers` so từng grant (nút, độ sâu) của tài khoản. Thêm luật "giữ được"
         // của membership (PT-19): người tạo phải cấp được từng (nút, role) tài khoản đang giữ — cùng luật với nhóm SCIM
         // và luật ánh xạ; nó còn kiểm role `admin` và lệnh cấm của role.
@@ -479,17 +473,15 @@ impl ScimService {
             .into_iter()
             .map(|row| (row.org_id.unwrap_or(root), row.role_id))
             .collect();
-        let catalog = self.roles.catalog();
-        match reach {
-            crate::role::Reach::Hold => {
-                crate::role::require_held_covered(connection, tenant, catalog, &creator, &held)
-                    .await?;
-            }
-            crate::role::Reach::Give => {
-                crate::role::require_grantable(connection, tenant, catalog, &creator, &held, &[])
-                    .await?;
-            }
-        }
+        crate::role::require_grantable(
+            connection,
+            tenant,
+            self.roles.catalog(),
+            &creator,
+            &held,
+            &[],
+        )
+        .await?;
         Ok(())
     }
 
@@ -569,8 +561,7 @@ impl ScimService {
                         )));
                     }
                     // Nhận về tài khoản có sẵn: người tạo token phải bao trùm quyền của nó.
-                    let give = crate::role::Reach::Give;
-                    self.require_creator_covers(transaction, caller, account.id, give).await?;
+                    self.require_creator_covers(transaction, caller, account.id).await?;
                     (Some(snapshot(&account)), account, None)
                 }
                 None => {
@@ -621,20 +612,7 @@ impl ScimService {
                 || link.family_name != input.family_name
         });
         if changed {
-            // Chỉ khoá (không đổi gì khác) là làm yếu; mọi thay đổi khác trao quyền điều khiển hay khớp người: chặt.
-            let only_disabling = was_active
-                && !input.active
-                && !email_changed
-                && link_before.as_ref().is_some_and(|link| {
-                    account.name == input.name
-                        && link.user_name == input.user_name
-                        && link.external_id == input.external_id
-                        && link.given_name == input.given_name
-                        && link.family_name == input.family_name
-                });
-            let reach =
-                if only_disabling { crate::role::Reach::Hold } else { crate::role::Reach::Give };
-            self.require_creator_covers(transaction, caller, id, reach).await?;
+            self.require_creator_covers(transaction, caller, id).await?;
         }
         let mut update = transaction
             .update::<UserRow>()

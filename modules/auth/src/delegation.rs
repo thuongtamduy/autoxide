@@ -176,7 +176,10 @@ impl DelegationService {
                 "no such role in this tenant",
             )]));
         };
-        if !self.covers_role(principal, principal, parent_root, granted) {
+        // Rào của khách cha cắt bớt quyền của người cấp: phần ngoài rào xét theo quyền lâu dài của chính họ.
+        let unrailed =
+            crate::role::unrailed_of(&transaction, parent, &self.catalog, principal).await?;
+        if !self.covers_role(principal, unrailed.as_ref(), parent_root, granted) {
             transaction.rollback().await?;
             return Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id));
         }
@@ -208,7 +211,7 @@ impl DelegationService {
                 principal.user_id(),
             )
             .await?;
-            if !self.covers_role(principal, &lasting, parent_root, granted) {
+            if !self.covers_role(&lasting, None, parent_root, granted) {
                 transaction.rollback().await?;
                 return Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id));
             }
@@ -223,18 +226,24 @@ impl DelegationService {
         Ok(row)
     }
 
-    /// `principal` (rào của khách lấy từ người gọi `caller`) có mọi permission của role `granted` ở gốc `parent_root`
-    /// của khách mình, ít nhất rộng bằng role cho. Phần nằm ngoài rào của khách mình coi như có (xem `grant`).
+    /// `principal` có mọi permission của role `granted` ở gốc `parent_root` của khách mình, ít nhất rộng bằng role cho.
+    /// Permission nằm ngoài rào của khách mình (quyền của `principal` bị rào cắt): chỉ khi quyền lâu dài chưa qua rào
+    /// `unrailed` của chính người cấp có nó — như khi gán role (`crate::role::Covering`).
     fn covers_role(
         &self,
-        caller: &Principal,
         principal: &Principal,
+        unrailed: Option<&Principal>,
         parent_root: OrgId,
         granted: Option<&(bool, crate::role::RoleRules)>,
     ) -> bool {
         let covers = |name: &str, scope: autoxide_kernel::access::Scope| {
-            caller.outside_guardrail(name)
-                || crate::role::covers_at_root(principal, parent_root, name, scope)
+            if principal.outside_guardrail(name) {
+                unrailed.is_some_and(|lasting| {
+                    crate::role::covers_at_root(lasting, parent_root, name, scope)
+                })
+            } else {
+                crate::role::covers_at_root(principal, parent_root, name, scope)
+            }
         };
         match granted {
             Some((true, _)) => self.catalog.iter().all(|permission| {

@@ -160,7 +160,7 @@ impl OAuthService {
             .exists()
             .await?;
         if staff {
-            self.roles.require_covers_to_weaken(tenant, caller, owner).await?;
+            self.roles.require_covers(tenant, caller, owner).await?;
         }
         Ok(())
     }

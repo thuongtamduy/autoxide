@@ -45,11 +45,7 @@ impl OidcService {
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
-        // Gộp vào tài khoản là trao quyền điều khiển nó (`Reach::Give`): permission ngoài rào không coi như có.
-        let give = crate::role::Reach::Give;
-        if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target, give)
-            .await?
-        {
+        if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target).await? {
             return Ok(false);
         }
         use crate::role::entity::UserRoleRow;

@@ -150,11 +150,7 @@ impl ServiceAccounts<'_> {
         if changes.disabled == Some(false) && !account.is_active() {
             principal.require_fresh(&SERVICE_ACCOUNTS_MANAGE)?;
         }
-        if changes.disabled == Some(false) {
-            self.roles.require_covers(tenant, principal, id).await?;
-        } else {
-            self.roles.require_covers_to_weaken(tenant, principal, id).await?;
-        }
+        self.roles.require_covers(tenant, principal, id).await?;
         let changes =
             UserChanges { name: changes.name, disabled: changes.disabled, ..Default::default() };
         // Cùng đường với người dùng: khoá tài khoản dịch vụ thu hồi mọi key của nó trong cùng transaction, event
@@ -171,7 +167,7 @@ impl ServiceAccounts<'_> {
     ) -> Result<(), Error> {
         principal.require(&SERVICE_ACCOUNTS_MANAGE)?;
         find(tenant, id).await?;
-        self.roles.require_covers_to_weaken(tenant, principal, id).await?;
+        self.roles.require_covers(tenant, principal, id).await?;
         self.users.delete_account(tenant, Actor::from(principal), id, SERVICE).await
     }
 }

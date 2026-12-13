@@ -303,37 +303,11 @@ impl RoleService {
     /// quản trị viên tác động lên tài khoản người khác (gỡ MFA, khoá, đặt mật khẩu đầu):
     /// người chỉ có `auth.users.manage` không được làm yếu tài khoản của người quyền cao
     /// hơn mình, rồi chiếm nó.
-    ///
-    /// Chặt ([`super::grants::Reach::Give`]): việc trao quyền điều khiển tài khoản (đặt mật khẩu đầu, đổi email, gỡ MFA /
-    /// passkey, mở khoá, xem như, nhận về) — permission ngoài rào của khách KHÔNG coi như có. Việc chỉ làm yếu tài khoản
-    /// dùng [`Self::require_covers_to_weaken`].
     pub(crate) async fn require_covers(
         &self,
         tenant: &TenantContext,
         actor: &Principal,
         target: Uuid,
-    ) -> Result<(), Error> {
-        self.require_covers_as(tenant, actor, target, super::grants::Reach::Give).await
-    }
-
-    /// Như [`Self::require_covers`] cho việc chỉ làm YẾU tài khoản `target` (khoá, xoá, đăng xuất, thu hồi key / grant):
-    /// permission ngoài rào của khách coi như có — không ai trong khách dùng được nó — nên quản trị viên của khách bị rào
-    /// vẫn khoá, xoá được quản trị viên khác.
-    pub(crate) async fn require_covers_to_weaken(
-        &self,
-        tenant: &TenantContext,
-        actor: &Principal,
-        target: Uuid,
-    ) -> Result<(), Error> {
-        self.require_covers_as(tenant, actor, target, super::grants::Reach::Hold).await
-    }
-
-    pub(crate) async fn require_covers_as(
-        &self,
-        tenant: &TenantContext,
-        actor: &Principal,
-        target: Uuid,
-        reach: super::grants::Reach,
     ) -> Result<(), Error> {
         // Người dùng cuối không quản lý qua đây: `GET /end-users`, `PATCH /end-users/{id}`.
         // `read_latest()`: chốt này quyết một lần ghi; bản sao trễ chưa thấy role vừa gán cho `target` thì người
@@ -349,7 +323,7 @@ impl RoleService {
             return Err(crate::user::user_not_found(target));
         }
         let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target, reach).await? {
+        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target).await? {
             return Ok(());
         }
         Err(target_has_more_permissions())

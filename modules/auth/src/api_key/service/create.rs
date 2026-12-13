@@ -516,17 +516,8 @@ impl ApiKeyService {
         }
         let lasting = self.roles.lasting_principal_on(transaction, tenant, creator).await?;
         let target = self.roles.principal_on(transaction, tenant, account).await?;
-        // Trao cho key (cấp): không coi permission ngoài rào là có.
-        let give = crate::role::Reach::Give;
-        if !crate::role::covers_all(
-            transaction,
-            tenant,
-            self.roles.catalog(),
-            &lasting,
-            &target,
-            give,
-        )
-        .await?
+        if !crate::role::covers_all(transaction, tenant, self.roles.catalog(), &lasting, &target)
+            .await?
         {
             return Err(crate::role::target_has_more_permissions());
         }
