@@ -2,7 +2,9 @@
 //!
 //! - mỗi operation REST (không công khai, không phải SCIM của IdP) có tool MCP cùng việc, để agent làm được điều người
 //!   dùng REST làm được; chưa có thì ghi `rest-only` ở [`ALLOW_FILE`] kèm lý do;
-//! - tool và operation cùng việc phải đòi **đúng cùng tập permission** (tool không rộng hơn, không hẹp hơn REST);
+//! - tool và operation cùng việc phải nhận **đúng cùng tập permission**. Cả hai bên đều hiểu tập là "bất kỳ một" trong
+//!   danh sách (`x-permissions` của OpenAPI; `Tool::requires` + `or_requires` của tool), nên so hai tập bằng nhau là so
+//!   đúng nghĩa: tập khác nghĩa là một bên cho vào người bên kia từ chối;
 //!   lệch có chủ đích ghi `permission <tool>` ở [`ALLOW_FILE`].
 //!
 //! "Cùng việc": theo quy ước tên (`operationId` `<module>_<tên>` ↔ tool `<module>.<tên>`), hay theo cặp khai tay ở
@@ -155,8 +157,8 @@ fn check_documents(
                 rule: RULE,
                 location: format!("{MCP_FILE} {tool}"),
                 message: format!(
-                    "the tool requires {} but `{key}` requires {}; make them the same, or add `permission {tool}` \
-                     with a reason to {ALLOW_FILE}",
+                    "the tool accepts {} but `{key}` accepts {}; make the two sets the same, or add \
+                     `permission {tool}` with a reason to {ALLOW_FILE}",
                     show(tool_set),
                     show(rest_set)
                 ),
@@ -177,7 +179,7 @@ fn show(set: &BTreeSet<String>) -> String {
     if set.is_empty() {
         "no permission (any signed-in caller)".to_owned()
     } else {
-        format!("[{}]", set.iter().cloned().collect::<Vec<_>>().join(", "))
+        format!("any one of [{}]", set.iter().cloned().collect::<Vec<_>>().join(", "))
     }
 }
 
@@ -320,7 +322,8 @@ mod tests {
         assert!(
             messages
                 .iter()
-                .any(|m| m.contains("requires [notes.write]") && m.contains("[notes.read]"))
+                .any(|m| m.contains("accepts any one of [notes.write]")
+                    && m.contains("[notes.read]"))
         );
     }
 
