@@ -124,9 +124,10 @@ account's **voucher** can give it; otherwise the person waits.
 - `PATCH` `add` / `replace` / `remove`, with or without path (`active`, `name.givenName`,
   `emails[type eq "work"].value`); unknown attributes are ignored. Per request: ≤ 1000 operations, ≤ 1000 `members`
   and ≤ 100 `emails` (summed over operations; a filtered path or a single entry counts one), ≤ 100 entries in a list
-  value of any other attribute. A group holds ≤ 10 000 members, a user ≤ 100 `emails`; put many member changes into a
-  few operations (each operation walks the group once, at most 2 000 000 entries walked per request). Beyond:
-  `400 invalidValue`.
+  value of any other attribute. A group holds ≤ 10 000 members, a user ≤ 100 `emails`. Each operation walks its list
+  once; the work of a request (entries walked, times filter clauses, weighted by string length) and the bytes a
+  sub-attribute or filtered write copies into entries are capped, so put many member changes into a few operations
+  with simple filters. Beyond: `400 invalidValue`.
 - Paging `startIndex` (from 1), `count` ≤ 200. Not supported: bulk, sorting, ETags, password change.
 - Errors: `401` bad token; `403` plan lacks `auth.scim` or beyond the creator's permissions; `404` other tenant's id;
   `409 uniqueness`; `400` `invalidValue` / `invalidSyntax` / `invalidPath` / `noTarget` / `mutability`.

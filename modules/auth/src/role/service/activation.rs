@@ -555,6 +555,8 @@ impl RoleService {
         else {
             return Ok(());
         };
+        // Rào của khách đọc TRƯỚC transaction ghi (database nền tảng, kết nối khác): không chờ nó trong lúc giữ khoá.
+        let rail = guardrails.allowed(tenant.id()).await?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<ActivationRow>()
@@ -591,7 +593,9 @@ impl RoleService {
                 (None, Some(id)) => {
                     let facts = crate::role::conditions::RequestFacts::new(None);
                     match self.user_principal_at(tenant, id, &facts).await? {
-                        Some((_, principal)) => Some(guardrails.apply(principal).await?),
+                        Some((_, principal)) => {
+                            Some(principal.within(rail.as_deref(), &self.catalog))
+                        }
                         None => None,
                     }
                 }

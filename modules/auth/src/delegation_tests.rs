@@ -742,3 +742,38 @@ async fn vao_bang_uy_quyen_khong_tao_duoc_token_scim() {
     .await
     .unwrap();
 }
+
+/// Uỷ quyền role `admin` phủ cả permission thêm sau: người giữ role có từng permission của danh mục hôm nay (không phải
+/// `admin`) không uỷ quyền được nó; quản trị viên thì được.
+#[tokio::test]
+async fn uy_quyen_admin_doi_nguoi_cap_toan_quyen() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let every: Vec<String> =
+            services.roles.catalog().iter().map(|permission| permission.name().to_owned()).collect();
+        let role = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "everything".to_owned(),
+            description: String::new(),
+            permissions: every,
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&chain.parent, Actor::system(), role).await.unwrap();
+        let holder = person(&services, &chain.parent, "all@parent.example").await;
+        services.roles.set_user_roles(&chain.parent, Actor::system(), holder, vec![role.id]).await.unwrap();
+        let all = sign_in(&chain.app, "parent", "all@parent.example").await;
+        let admin_role = crate::role::role_by_name(&chain.parent, "admin").await.unwrap().unwrap();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": admin_role, "reason": "Run the shop"});
+        let (status, refused) = call(&chain, "POST", "/delegations", &all, None, Some(body.clone())).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.role_beyond_you")),
+            "{refused}"
+        );
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+    })
+    .await
+    .unwrap();
+}

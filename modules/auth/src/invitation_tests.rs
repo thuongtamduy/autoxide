@@ -689,3 +689,25 @@ async fn khong_moi_duoc_vao_nut_khong_con_hoat_dong() {
     .await
     .unwrap();
 }
+
+/// Kiểm cấp role khi mời đọc bản vừa commit: role bị xoá sau khi bản đọc ngừng cập nhật (bản sao trễ vẫn thấy nó) thì
+/// lời mời kèm role đó bị từ chối.
+#[tokio::test]
+async fn moi_doc_ban_vua_commit() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let role = role(&services, &["auth.users.read"]).await;
+        let boss = admin(&services).await;
+        test.freeze_reads(&services.database).await.unwrap();
+        services.roles.delete(tenant, Actor::system(), role).await.unwrap();
+        let invitations = invitations(&services);
+        let refused = invitations
+            .create(tenant, Some(&boss), invite("late@example.com", role), Language::En)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.fields()[0].code, "unknown", "{refused:?}");
+    })
+    .await
+    .unwrap();
+}

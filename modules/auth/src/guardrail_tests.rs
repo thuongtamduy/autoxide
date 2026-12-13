@@ -249,7 +249,8 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
 
 /// Duyệt kích hoạt role theo cùng luật với gán role: khách cha rào khách con bỏ `auth.users.read`; admin thật của khách
 /// con (quyền lâu dài toàn quyền, vẫn còn `auth.roles.manage`) duyệt được role mang `auth.users.read` — như gán thẳng
-/// role đó — nhưng rào vẫn cắt quyền đó của người xin.
+/// role đó — nhưng rào vẫn cắt quyền đó của người xin; người duyệt chỉ có quản lý role (không giữ `auth.users.read`
+/// lâu dài) thì lần kích hoạt bị từ chối.
 #[tokio::test]
 async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
     TestDatabase::run(async |test| {
@@ -314,8 +315,45 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
             "reason": "Check who signed up this week",
             "minutes": 30,
         });
-        let (status, pending) = call(&app, "POST", "/me/role-activations", &ada, Some(body)).await;
+        let (status, pending) =
+            call(&app, "POST", "/me/role-activations", &ada, Some(body.clone())).await;
         assert_eq!(status, StatusCode::CREATED, "{pending}");
+        // Người duyệt thứ hai không phải admin: role chỉ có quản lý role (nằm trong rào sắp đặt).
+        let manager_role =
+            json!({"name": "manager", "permissions": ["auth.roles.read", "auth.roles.manage"]});
+        let (_, manager_role) = call(&app, "POST", "/roles", &young, Some(manager_role)).await;
+        for (who, roles) in
+            [("bob", json!([role_id])), ("max", json!([manager_role["data"]["id"]]))]
+        {
+            let input = NewUser {
+                email: format!("{who}@child.example"),
+                name: who.to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            let id = services.users.create(&child, Actor::system(), input).await.unwrap().id;
+            let eligible = if who == "bob" { roles.clone() } else { json!([]) };
+            let memberships = json!({"memberships": [{
+                "org_id": child.id().as_uuid(), "role_ids": roles, "eligible_role_ids": eligible,
+            }]});
+            let path = format!("/users/{id}/memberships");
+            let (status, saved) = call(&app, "PUT", &path, &young, Some(memberships)).await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+        }
+        let sign_in = async |email: &str| {
+            let login = app
+                .post("/api/v1/auth/login")
+                .header("autoxide-tenant", "child")
+                .json(json!({"email": email, "password": PASSWORD}))
+                .send()
+                .await
+                .unwrap();
+            login.json()["data"]["access_token"].as_str().unwrap().to_owned()
+        };
+        let bob_token = sign_in("bob@child.example").await;
+        let max = sign_in("max@child.example").await;
+        let (status, bob_pending) =
+            call(&app, "POST", "/me/role-activations", &bob_token, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{bob_pending}");
 
         // Khách cha rào khách con: còn quản lý role, không còn xem người dùng.
         let rail = json!({"max_permissions": ["auth.roles.read", "auth.roles.manage"]});
@@ -323,14 +361,16 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         let (status, set) = call(&app, "PUT", &path, &boss, Some(rail)).await;
         assert_eq!(status, StatusCode::OK, "{set}");
 
-        let approval = pending["data"]["approval_id"].as_str().unwrap();
-        let answer = app
-            .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
-            .token(&young)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        for (pending, approver) in [(&pending, &young), (&bob_pending, &max)] {
+            let approval = pending["data"]["approval_id"].as_str().unwrap();
+            let answer = app
+                .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
+                .token(approver)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        }
         let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
         let dispatcher = app.modules().dispatcher().unwrap();
         for _ in 0..10 {
@@ -347,6 +387,10 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
             (StatusCode::FORBIDDEN, Some("outside_guardrail")),
             "rào vẫn cắt quyền của người xin: {refused}"
         );
+        // Người duyệt không phải admin không mở được permission ngoài rào mà chính họ không giữ lâu dài.
+        let path = format!("/me/role-activations/{}", bob_pending["data"]["id"].as_str().unwrap());
+        let (_, seen) = call(&app, "GET", &path, &bob_token, None).await;
+        assert_eq!(seen["data"]["status"], "rejected", "{seen}");
     })
     .await
     .unwrap();

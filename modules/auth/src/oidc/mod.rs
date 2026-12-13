@@ -22,6 +22,7 @@ mod exchange;
 pub(crate) mod identity;
 mod jwt;
 pub(crate) mod provider;
+mod provider_defaults;
 #[cfg(test)]
 mod registration_tests;
 #[cfg(test)]
