@@ -29,13 +29,18 @@ curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" -H "Id
 ```
 
 - Give the provider your public address + `scim_base_path` from the answer.
-- **The token can do only what its creator can do now.** It creates accounts, but changes, disables, deletes, gives
-  or takes roles only within the creator's current permissions (else `403`, which the provider swallows quietly).
+- **The token can do only what its creator can do now**, within the parent tenant's guardrails
+  ([`ACCESS.md`](../ACCESS.md#guardrails-parent-tenant-limits-like-an-aws-scp)). It creates accounts, but changes,
+  disables, deletes, gives or takes roles only within the creator's current permissions (else `403`, which the
+  provider swallows quietly). Only a staff account of the tenant itself creates one: entered through a delegation or
+  support access, `403 auth.home_account_required`.
   Create it from an account that holds every role your group mappings give, and whose email the provider does **not**
   manage: changing or disabling the creator through SCIM revokes the token (sync stops with `401`).
 - `GET /api/v1/auth/scim/tokens` shows `creator_status`: `disabled`, `deleted`, `missing_permission` ⇒ rotate now;
   rotate also when the creator was demoted (still `active`). Rotate: create new, switch the provider,
   `DELETE /api/v1/auth/scim/tokens/{id}` the old one.
+- Ending a person's sessions (`DELETE /api/v1/auth/users/{id}/sessions`) keeps the SCIM tokens they created, like
+  their API keys; disabling or deleting the account, or a password reset, revokes them.
 
 ## 2. Set up the provider
 
@@ -117,7 +122,12 @@ account's **voucher** can give it; otherwise the person waits.
 - Filters `eq ne co sw ew pr`, `and` / `or`, parentheses; Users by `userName`, `externalId`, `emails`, `active`, `id`
   (else `400 invalidFilter`).
 - `PATCH` `add` / `replace` / `remove`, with or without path (`active`, `name.givenName`,
-  `emails[type eq "work"].value`); unknown attributes are ignored.
+  `emails[type eq "work"].value`); unknown attributes are ignored. Per request: ≤ 1000 operations, ≤ 1000 `members`
+  and ≤ 100 `emails` (summed over operations; a filtered path or a single entry counts one), ≤ 100 entries in a list
+  value of any other attribute. A group holds ≤ 10 000 members, a user ≤ 100 `emails`. Each operation walks its list
+  once; the work of a request (entries walked, times filter clauses, weighted by string length) and the bytes a
+  sub-attribute or filtered write copies into entries are capped, so put many member changes into a few operations
+  with simple filters. Beyond: `400 invalidValue`.
 - Paging `startIndex` (from 1), `count` ≤ 200. Not supported: bulk, sorting, ETags, password change.
 - Errors: `401` bad token; `403` plan lacks `auth.scim` or beyond the creator's permissions; `404` other tenant's id;
   `409 uniqueness`; `400` `invalidValue` / `invalidSyntax` / `invalidPath` / `noTarget` / `mutability`.

@@ -59,8 +59,15 @@ impl<'a> Owners<'a> {
         };
         // Kết nối GHI (transaction ngắn chỉ đọc): chạy ngay sau commit nhóm / luật (read replica có thể trễ).
         let transaction = self.tenant.db().begin_write().await?;
-        let answer =
-            crate::role::grantable(&transaction, self.tenant, principal, pair, true).await?;
+        let answer = crate::role::grantable(
+            &transaction,
+            self.tenant,
+            self.service.roles.catalog(),
+            principal,
+            pair,
+            true,
+        )
+        .await?;
         transaction.commit().await?;
         self.answers.insert((owner, pair), answer);
         Ok(answer)

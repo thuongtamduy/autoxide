@@ -187,7 +187,8 @@ impl RoleService {
             let take: Vec<(Uuid, Uuid)> =
                 held.difference(&role_ids).map(|role| (root, *role)).collect();
             if let Err(error) =
-                require_grantable(&transaction, tenant, authority, &give, &take).await
+                require_grantable(&transaction, tenant, &self.catalog, authority, &give, &take)
+                    .await
             {
                 transaction.rollback().await?;
                 return Err(error);
@@ -497,8 +498,10 @@ impl RoleService {
         lock_admin_roles(&transaction).await?;
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
             let field = format!("memberships[{index}].");
-            problems
-                .extend(grant_problems(&transaction, tenant, actor, &field, *org_id, roles).await?);
+            problems.extend(
+                grant_problems(&transaction, tenant, &self.catalog, actor, &field, *org_id, roles)
+                    .await?,
+            );
             let eligible = &eligible_of[index];
             problems.extend(eligible_problems(&transaction, &field, roles, eligible).await?);
         }
@@ -526,7 +529,9 @@ impl RoleService {
                 (!kept).then_some((org, row.role_id))
             })
             .collect();
-        if let Err(error) = require_grantable(&transaction, tenant, actor, &[], &take).await {
+        if let Err(error) =
+            require_grantable(&transaction, tenant, &self.catalog, actor, &[], &take).await
+        {
             transaction.rollback().await?;
             return Err(error);
         }
@@ -534,6 +539,17 @@ impl RoleService {
         // hoặc gỡ role cấm permission nhạy cảm: người trao vừa xác nhận lại (step-up). Dòng giữ nguyên y hệt không tính.
         let root = root_of(tenant.id()).as_uuid();
         let changed = changed_pairs(&held, &wanted, &conditions_of, &eligible_of, root);
+        // Membership thêm hay đổi phải ở nút còn hoạt động (nút và các nút cha): nút lưu trữ / tạm dừng → `org_frozen`,
+        // như lời mời. Dòng giữ nguyên hay bị gỡ ở nút đó thì được (gỡ chỉ làm yếu).
+        let frozen_check: BTreeSet<Uuid> = changed.iter().map(|(org, _)| *org).collect();
+        for org in frozen_check {
+            if let Err(error) =
+                OrgTree::ensure_writable(&transaction, tenant.id(), OrgId::from_uuid(org)).await
+            {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        }
         let given: BTreeSet<Uuid> = changed.iter().map(|(_, role)| *role).collect();
         let taken = take.iter().map(|(_, role)| *role);
         if let Err(error) = self.require_fresh_grant(&transaction, actor, given, taken).await {

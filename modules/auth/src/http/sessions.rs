@@ -175,7 +175,8 @@ async fn end_sessions(
 ///
 /// Requires `auth.users.manage`, and every permission the user has. Ends all their
 /// sessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them
-/// are refused at once. API keys stay. To keep them out for good, disable the account instead.
+/// are refused at once. Their API keys and the SCIM tokens they created stay, like other credentials meant to outlive
+/// a session; to cut those too, disable the account (or revoke them one by one).
 #[endpoint(
     delete,
     path = "/users/{id}/sessions",

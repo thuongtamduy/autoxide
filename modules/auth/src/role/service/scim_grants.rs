@@ -81,14 +81,14 @@ impl RoleService {
             if will_hold {
                 break;
             }
-            will_hold =
-                live.contains(pair) || grantable(&read, tenant, authority, *pair, true).await?;
+            will_hold = live.contains(pair)
+                || grantable(&read, tenant, &self.catalog, authority, *pair, true).await?;
         }
         for pair in live.iter().filter(|pair| !wanted.contains(pair) && !waiting.contains(pair)) {
             if will_hold {
                 break;
             }
-            will_hold = !grantable(&read, tenant, authority, *pair, false).await?;
+            will_hold = !grantable(&read, tenant, &self.catalog, authority, *pair, false).await?;
         }
         read.rollback().await?;
         // `Box::pin`: future của phần ghi lớn (nhiều câu trong một transaction); giữ nó trên heap để chuỗi gọi từ
@@ -215,11 +215,13 @@ impl RoleService {
         for pair in add {
             let lasting_allows = match &lasting {
                 Some(lasting) if self_vouched.contains(&pair) => {
-                    grantable(&transaction, tenant, lasting, pair, true).await?
+                    grantable(&transaction, tenant, &self.catalog, lasting, pair, true).await?
                 }
                 _ => true,
             };
-            if lasting_allows && grantable(&transaction, tenant, authority, pair, true).await? {
+            if lasting_allows
+                && grantable(&transaction, tenant, &self.catalog, authority, pair, true).await?
+            {
                 kept_add.push(pair);
             } else {
                 tracing::warn!(%user_id, role_id = %pair.1, "SCIM sync left a role it may not give");
@@ -237,7 +239,16 @@ impl RoleService {
         };
         let mut kept_remove = Vec::new();
         for row in remove {
-            if grantable(&transaction, tenant, authority, (row.org_id, row.role_id), false).await? {
+            if grantable(
+                &transaction,
+                tenant,
+                &self.catalog,
+                authority,
+                (row.org_id, row.role_id),
+                false,
+            )
+            .await?
+            {
                 kept_remove.push(row);
             } else {
                 tracing::warn!(%user_id, role_id = %row.role_id, "SCIM sync left a role it may not take away");

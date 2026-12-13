@@ -85,10 +85,14 @@ impl ScimService {
                         {
                             CreatorStatus::Disabled
                         }
-                        Some((_, principal)) if !principal.has(&SCIM_MANAGE) => {
-                            CreatorStatus::MissingPermission
+                        // Như lúc dùng token (`authority_at`): rào của khách cấp trên áp trước khi xét quyền.
+                        Some((_, principal)) => {
+                            if self.guardrails.apply(principal).await?.has(&SCIM_MANAGE) {
+                                CreatorStatus::Active
+                            } else {
+                                CreatorStatus::MissingPermission
+                            }
                         }
-                        Some(_) => CreatorStatus::Active,
                     };
                     by_creator.insert(token.created_by, status);
                     status
@@ -123,6 +127,7 @@ impl ScimService {
         // Token SCIM tạo và đổi email được mọi tài khoản mà người tạo bao trùm: một API key (dù chỉ
         // mang `auth.scim.manage`) không được tạo nó, như key không tạo được key (pentest 2026-11).
         crate::access::require_session(principal)?;
+        crate::access::require_home_account(principal)?;
         // Token SCIM là quyền bền làm thay người tạo (như API key): đòi lần xác thực gần đây, và tài khoản tự đăng ký
         // chưa xác minh email không tạo được (đọc sớm; lần kiểm dưới khoá ở transaction ghi).
         principal.require_fresh(&crate::permissions::SCIM_MANAGE)?;
@@ -249,7 +254,9 @@ impl ScimService {
         // Token chỉ làm được điều người tạo làm được LÚC NÀY — kể cả đọc danh bạ: người tạo không còn
         // `auth.scim.manage` (bị gỡ quyền, khoá, xoá, hay điều kiện membership không thoả ở request này) thì mọi thao tác
         // bằng token bị từ chối. Thao tác ghi còn kiểm quyền người tạo trên từng tài khoản / role (`authority`).
-        let creator = self.authority_at(&tenant, Some(row.created_by), Some(&facts)).await?;
+        let rail = self.guardrails.allowed(tenant.id()).await?;
+        let creator =
+            self.authority_at(&tenant, Some(row.created_by), Some(&facts), Some(&rail)).await?;
         if !creator.has(&crate::permissions::SCIM_MANAGE) {
             tracing::info!(token_id = %row.id, "SCIM token refused: its creator cannot manage SCIM now");
             return Err(creator_cannot_manage());
@@ -274,7 +281,7 @@ impl ScimService {
             }
         }
         tracing::debug!(token_id = %row.id, "SCIM request authenticated");
-        Ok(ScimCaller { tenant, created_by: row.created_by, facts })
+        Ok(ScimCaller { tenant, created_by: row.created_by, facts, rail })
     }
 }
 

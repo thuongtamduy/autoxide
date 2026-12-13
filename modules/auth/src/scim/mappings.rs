@@ -140,9 +140,16 @@ impl ScimService {
             return Err(group_not_found(group_id));
         };
         let roles = BTreeSet::from([role_id]);
-        let mut problems =
-            crate::role::grant_problems(&transaction, tenant, principal, "", org_id, &roles)
-                .await?;
+        let mut problems = crate::role::grant_problems(
+            &transaction,
+            tenant,
+            self.roles.catalog(),
+            principal,
+            "",
+            org_id,
+            &roles,
+        )
+        .await?;
         // Luật cấp role MÃI cho mọi người vào nhóm sau này (qua token của bất kỳ ai): người đặt luật phải cấp được role
         // bằng quyền lâu dài của mình — role đủ điều kiện đang kích hoạt tạm không đủ, không thì quyền tạm để lại quyền
         // lâu dài. Người của khách vào trực tiếp: xét membership thường trực của họ. Nhân sự nền tảng vào bằng lần cấp hỗ
@@ -158,9 +165,16 @@ impl ScimService {
             };
             let lasting = lasting
                 .unwrap_or_else(|| Principal::new(principal.user_id(), []).in_tenant(tenant.id()));
-            problems =
-                crate::role::grant_problems(&transaction, tenant, &lasting, "", org_id, &roles)
-                    .await?;
+            problems = crate::role::grant_problems(
+                &transaction,
+                tenant,
+                self.roles.catalog(),
+                &lasting,
+                "",
+                org_id,
+                &roles,
+            )
+            .await?;
         }
         if let Err(error) = crate::role::refuse_grants(problems) {
             transaction.rollback().await?;
@@ -240,8 +254,15 @@ impl ScimService {
         // Bỏ luật là gỡ role đó khỏi mọi thành viên nhóm: chỉ người cấp được role đó ở nút đó mới
         // bỏ được (cùng luật như khi đặt luật).
         let taken = [(row.org_id, row.role_id)];
-        if let Err(error) =
-            crate::role::require_grantable(&transaction, tenant, principal, &[], &taken).await
+        if let Err(error) = crate::role::require_grantable(
+            &transaction,
+            tenant,
+            self.roles.catalog(),
+            principal,
+            &[],
+            &taken,
+        )
+        .await
         {
             transaction.rollback().await?;
             return Err(error);

@@ -48,7 +48,8 @@ fn names(stored: &str) -> Vec<String> {
     stored.split_whitespace().map(str::to_owned).collect()
 }
 
-type Allowed = Option<Arc<BTreeSet<String>>>;
+/// Permission tối đa của một khách (giao mọi rào trên đường từ gốc); `None`: không rào.
+pub(crate) type Allowed = Option<Arc<BTreeSet<String>>>;
 
 pub(crate) struct GuardrailService {
     tenants: TenantDirectory,

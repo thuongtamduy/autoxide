@@ -1012,7 +1012,8 @@ class Operations:
 
         Requires `auth.users.manage`, and every permission the user has. Ends all their
         sessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them
-        are refused at once. API keys stay. To keep them out for good, disable the account instead.
+        are refused at once. Their API keys and the SCIM tokens they created stay, like other credentials meant to outlive
+        a session; to cut those too, disable the account (or revoke them one by one).
         """
         return cast(
             'EndedSessionsResponse',
@@ -2275,7 +2276,8 @@ class Operations:
         Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have
         yourself (and, to take one away, every permission it bans), in units you work in; the
         built-in `admin` role only at the root unit. Takes effect on the
-        user's next request. The last user with the `admin` role cannot lose it.
+        user's next request. The last user with the `admin` role cannot lose it. A role's permissions at scope `tenant`
+        apply across the whole tenant even at another unit; the answer lists them in `tenant_wide_permissions`.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
