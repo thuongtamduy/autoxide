@@ -1,7 +1,7 @@
 //! Lần gửi mới nhất của mỗi endpoint trên trang `GET /webhooks` (`Find::newest_per`: một `UNION ALL`, mỗi nhánh
 //! `ORDER BY created_at DESC LIMIT 1`) đi theo index `webhooks_delivery_endpoint_created_idx` `(tenant_id, endpoint_id,
-//! created_at)`: mỗi nhánh tra index đọc một dòng, không quét theo số lần gửi đã tích tụ. Trang giữ ba câu (endpoint,
-//! id mới nhất, dòng) dù endpoint có nhiều lần gửi. Kế hoạch chỉ đọc trên SQLite (Postgres: `EXPLAIN` khác, đo ở `docs/BENCHMARKS.md`); kết
+//! created_at)`: mỗi nhánh tra index đọc một dòng, không quét theo số lần gửi đã tích tụ. Trang giữ hai câu (endpoint, lần gửi mới
+//! nhất) dù endpoint có nhiều lần gửi. Kế hoạch chỉ đọc trên SQLite (Postgres: `EXPLAIN` khác, đo ở `docs/BENCHMARKS.md`); kết
 //! quả kiểm trên cả hai database.
 
 use super::*;

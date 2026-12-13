@@ -177,3 +177,116 @@ async fn khach_a_khong_thay_dong_cua_khach_b() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn dung_tran_khoa_chay_nhieu_cau_ca_hai_database() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        // 1 000 khoá = ba câu (400 + 400 + 200): quá 500 vế của một câu ghép trên SQLite nếu gộp một câu.
+        let mut rows = Vec::new();
+        for n in 0..1000u128 {
+            rows.push((n, 1, "old"));
+            rows.push((n, 2, "new"));
+        }
+        insert(&a, &rows).await;
+        let owners: Vec<u128> = (0..1000).collect();
+        let found = newest(&a, &owners).await;
+        assert_eq!(found.len(), 1000);
+        assert!(found.iter().all(|(_, created)| *created == 2), "mỗi khoá một dòng mới nhất");
+        assert_eq!(found.first(), Some(&(0, 2)));
+        assert_eq!(found.last(), Some(&(999, 2)));
+
+        // Vượt trần: lỗi rõ, không chạy câu nào.
+        let owners: Vec<u128> = (0..1001).collect();
+        let keys: Vec<Uuid> = owners.iter().map(|n| owner(*n)).collect();
+        let error = a
+            .db()
+            .read()
+            .find::<Attempt>()
+            .newest_per(Attempt::OWNER_ID, keys, Attempt::CREATED)
+            .await
+            .unwrap_err();
+        assert!(format!("{error:?}").contains("at most 1000"), "{error:?}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn bo_loc_gan_qua_nhieu_gia_tri_bi_tu_choi_ro_rang() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        insert(&a, &[(1, 1, "x")]).await;
+        // 31 bộ lọc, mỗi bộ 1 000 giá trị gắn từng cái (danh sách dài hơn mới gửi thành một tham số): mỗi nhánh lặp
+        // lại 31 000 giá trị, một câu không chứa nổi cả một khoá.
+        let read = a.db().read();
+        let mut find = read.find::<Attempt>();
+        for group in 0..31 {
+            let statuses: Vec<String> = (0..1000).map(|n| format!("s{group}-{n}")).collect();
+            find = find.filter(Attempt::STATUS.is_in(statuses));
+        }
+        let error =
+            find.newest_per(Attempt::OWNER_ID, [owner(1)], Attempt::CREATED).await.unwrap_err();
+        assert!(format!("{error:?}").contains("bind"), "{error:?}");
+        // Bộ lọc vừa phải: chia câu theo số giá trị, kết quả vẫn đúng.
+        let statuses: Vec<String> =
+            (0..200).map(|n| format!("s{n}")).chain(["x".to_owned()]).collect();
+        let rows = a
+            .db()
+            .read()
+            .find::<Attempt>()
+            .filter(Attempt::STATUS.is_in(statuses))
+            .newest_per(Attempt::OWNER_ID, (0..300u128).map(owner), Attempt::CREATED)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn trung_thoi_diem_lay_id_lon_hon() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        // Cùng `created`; `Uuid::now_v7` tăng dần nên dòng ghi sau có id lớn hơn.
+        insert(&a, &[(1, 10, "first")]).await;
+        insert(&a, &[(1, 10, "second")]).await;
+        for _ in 0..3 {
+            let rows = a
+                .db()
+                .read()
+                .find::<Attempt>()
+                .newest_per(Attempt::OWNER_ID, [owner(1)], Attempt::CREATED)
+                .await
+                .unwrap();
+            assert_eq!(rows[0].status, "second");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn handle_moi_khach_lay_dong_moi_nhat_qua_moi_khach() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let a = tenant(&database, 0xA);
+        let b = tenant(&database, 0xB);
+        insert(&a, &[(1, 10, "a")]).await;
+        insert(&b, &[(1, 99, "b")]).await;
+        let rows = all_tenants(&database)
+            .read()
+            .find::<Attempt>()
+            .newest_per(Attempt::OWNER_ID, [owner(1)], Attempt::CREATED)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!((rows[0].created, rows[0].status.as_str()), (99, "b"));
+    })
+    .await
+    .unwrap();
+}
