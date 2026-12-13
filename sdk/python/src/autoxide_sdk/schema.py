@@ -2122,6 +2122,13 @@ class Data_NotificationOutcome(TypedDict):
     data: NotificationOutcome
 
 
+class Data_NotificationPreferencesSaved(TypedDict):
+    """Envelope of a single result."""
+
+    #: What was saved.
+    data: NotificationPreferencesSaved
+
+
 class Data_NotificationPushSubscription(TypedDict):
     """Envelope of a single result."""
 
@@ -2542,12 +2549,6 @@ class Data_Vec_MembershipResponse(TypedDict):
     """Envelope of a single result."""
 
     data: list[MembershipResponse]
-
-
-class Data_Vec_NotificationKindPreference(TypedDict):
-    """Envelope of a single result."""
-
-    data: list[NotificationKindPreference]
 
 
 class Data_Vec_RoleResponse(TypedDict):
@@ -4644,8 +4645,10 @@ class NotificationBrandingRequest(TypedDict):
     #: `#rrggbb`; default `#f4f5f7`.
     background_color: NotRequired[str | None]
 
+    #: Shown at the top of every email when there is no logo.
     brand_name: NotRequired[str | None]
 
+    #: Footer line of every email (e.g. the address of the business).
     footer_text: NotRequired[str | None]
 
     #: An https URL.
@@ -4934,8 +4937,10 @@ class NotificationOutcome(TypedDict):
 class NotificationPreferenceChange(TypedDict):
     """One change of your choices."""
 
+    #: `email`, `sms`, `web_push`, `in_app` or `mobile_push`.
     channel: str
 
+    #: `true`: you get it on this channel; `false`: you do not (not allowed for security notifications).
     enabled: bool
 
     #: `kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it).
@@ -4946,6 +4951,13 @@ class NotificationPreferencesRequest(TypedDict):
     """Changes of your choices."""
 
     items: list[NotificationPreferenceChange]
+
+
+class NotificationPreferencesSaved(TypedDict):
+    """What was saved."""
+
+    #: Number of choices saved (one per item). Read the result with `GET /me/preferences`.
+    saved: int
 
 
 class NotificationPushKeys(TypedDict):
@@ -6018,13 +6030,16 @@ class PlatformNotice(TypedDict):
 class PlatformNoticeRequest(TypedDict):
     """A notice from the platform to the admins of every tenant."""
 
+    #: Text of the notice.
     body: str
 
     #: `transactional` (admins may turn it off) or `security` (always delivered).
     category: str
 
+    #: Page opened from the notice: an http(s) URL or a path.
     link: NotRequired[str | None]
 
+    #: Title of the notice (inbox title, email subject).
     title: str
 
 

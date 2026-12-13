@@ -567,7 +567,7 @@ pub(crate) struct TestSendRequest {
 #[schema(as = NotificationTemplateTestResult)]
 pub(crate) struct TestSendResponse {
     /// `email` (your verified email) or `in_app` (your inbox).
-    channel: Channel,
+    pub(crate) channel: Channel,
 }
 
 /// Send a template to yourself as a test.
@@ -644,6 +644,7 @@ impl From<Branding> for BrandingResponse {
 #[serde(deny_unknown_fields)]
 #[schema(as = NotificationBrandingRequest)]
 pub(crate) struct BrandingRequest {
+    /// Shown at the top of every email when there is no logo.
     brand_name: Option<String>,
     /// An https URL.
     logo_url: Option<String>,
@@ -652,7 +653,20 @@ pub(crate) struct BrandingRequest {
     primary_color: Option<String>,
     /// `#rrggbb`; default `#f4f5f7`.
     background_color: Option<String>,
+    /// Footer line of every email (e.g. the address of the business).
     footer_text: Option<String>,
+}
+
+impl BrandingRequest {
+    pub(crate) fn into_input(self) -> BrandingInput {
+        BrandingInput {
+            brand_name: self.brand_name,
+            logo_url: self.logo_url,
+            primary_color: self.primary_color,
+            background_color: self.background_color,
+            footer_text: self.footer_text,
+        }
+    }
 }
 
 /// Show the branding of the tenant's HTML emails.
@@ -700,12 +714,5 @@ async fn put_branding(
     principal: Principal,
     ValidJson(input): ValidJson<BrandingRequest>,
 ) -> Result<Data<BrandingResponse>, Error> {
-    let input = BrandingInput {
-        brand_name: input.brand_name,
-        logo_url: input.logo_url,
-        primary_color: input.primary_color,
-        background_color: input.background_color,
-        footer_text: input.footer_text,
-    };
-    Ok(Data { data: service.put_branding(&tenant, &principal, input).await?.into() })
+    Ok(Data { data: service.put_branding(&tenant, &principal, input.into_input()).await?.into() })
 }

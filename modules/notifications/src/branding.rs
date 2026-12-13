@@ -145,11 +145,12 @@ impl NotificationsService {
         Ok(row)
     }
 
-    /// Thương hiệu cho khung mail lúc gửi / xem trước.
+    /// Thương hiệu cho khung mail lúc gửi / xem trước: bản vừa commit (`read_latest`), mail gửi sau khi đổi mang thương
+    /// hiệu mới.
     pub(crate) async fn brand(&self, tenant: &TenantContext) -> Result<Brand, Error> {
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<Branding>()
             .one()
             .await?

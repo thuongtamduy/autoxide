@@ -8,13 +8,12 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::mail::Mail;
 use autoxide_kernel::unstable::template::{Output, TemplateSchema, Variable};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::api::{Category, Channel, NotificationKind, Reason};
-use crate::entity::{Inbox, Message, TemplateDraft, TemplateLive, TemplateVersion};
+use crate::api::{Category, Channel, NotificationKind};
+use crate::entity::{Message, TemplateDraft, TemplateLive, TemplateVersion};
 use crate::events;
 use crate::layout::{mail_html, text_to_html};
 use crate::permissions::{TEMPLATES_MANAGE, TEMPLATES_READ};
@@ -63,30 +62,6 @@ pub(crate) fn template_locked() -> Error {
 /// quản trị viên của mình).
 pub(crate) fn locked(kind: &NotificationKind) -> bool {
     kind.category == Category::Security || kind.key() == crate::registry::PLATFORM_NOTICE.key()
-}
-
-pub(crate) fn test_send_unsupported() -> Error {
-    Error::new(
-        ErrorKind::Validation,
-        "notifications.test_send_unsupported",
-        "A test can only be sent on the `email` channel (to your verified email) or the `in_app` \
-         channel (to your inbox).",
-    )
-}
-
-pub(crate) fn test_address_unverified() -> Error {
-    Error::new(
-        ErrorKind::Validation,
-        "notifications.test_address_unverified",
-        "Your email is not verified; a test email only goes to your own verified address.",
-    )
-}
-
-pub(crate) fn test_send_throttled() -> Error {
-    Error::too_many_requests(
-        "notifications.test_send_throttled",
-        "Too many test sends in the last hour; try again later.",
-    )
 }
 
 /// Nội dung một mẫu (bản nháp hay bản đã xuất bản).
@@ -221,7 +196,7 @@ pub(crate) fn sample_of(kind: &NotificationKind) -> Value {
 }
 
 /// Khoá gốc `key` có thuộc schema không (là một biến, hay gốc của một biến đã khai).
-fn schema_has_root(schema: &TemplateSchema, key: &str) -> bool {
+pub(crate) fn schema_has_root(schema: &TemplateSchema, key: &str) -> bool {
     schema.variables.iter().any(|variable| {
         variable.path == key
             || variable.path.strip_prefix(key).is_some_and(|rest| rest.starts_with('.'))
@@ -241,7 +216,7 @@ pub(crate) fn send_context(params: &str, link: Option<&str>) -> Value {
 }
 
 // Một mẫu là (loại, kênh, ngôn ngữ) trong khách; khách do handle `tenant.db()` lọc. Ba bảng mẫu cùng ba cột đó.
-fn draft_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateDraft> {
+pub(crate) fn draft_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateDraft> {
     Cond::all()
         .with(TemplateDraft::KIND.eq(kind.to_owned()))
         .with(TemplateDraft::CHANNEL.eq(channel.to_owned()))
@@ -255,7 +230,7 @@ fn live_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateLive> {
         .with(TemplateLive::LOCALE.eq(locale.to_owned()))
 }
 
-fn version_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateVersion> {
+pub(crate) fn version_key(kind: &str, channel: &str, locale: &str) -> Cond<TemplateVersion> {
     Cond::all()
         .with(TemplateVersion::KIND.eq(kind.to_owned()))
         .with(TemplateVersion::CHANNEL.eq(channel.to_owned()))
@@ -362,7 +337,8 @@ impl NotificationsService {
         Ok(Preview { subject, text, html, short })
     }
 
-    /// Bản đang dùng của (loại, kênh, ngôn ngữ), nếu khách đã xuất bản.
+    /// Bản đang dùng của (loại, kênh, ngôn ngữ), nếu khách đã xuất bản. Dùng để dựng tin sắp gửi: đọc bản vừa commit
+    /// (`read_latest`), để tin gửi sau khi xuất bản / gỡ mang đúng mẫu đang dùng.
     pub(crate) async fn live_content(
         &self,
         tenant: &TenantContext,
@@ -371,7 +347,7 @@ impl NotificationsService {
         locale: &str,
     ) -> Result<Option<Content>, Error> {
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         let Some(live) =
             read.find::<TemplateLive>().filter(live_key(kind, channel, locale)).one().await?
         else {
@@ -644,159 +620,6 @@ impl NotificationsService {
             .await?
             .map(|row| row.version);
         Ok(Versions { items, live })
-    }
-
-    /// Nội dung của bản `source`.
-    async fn content_of(
-        &self,
-        tenant: &TenantContext,
-        kind: &NotificationKind,
-        channel: Channel,
-        locale: &str,
-        source: Source,
-    ) -> Result<Content, Error> {
-        let db = tenant.db();
-        let read = db.read();
-        match source {
-            Source::Draft => read
-                .find::<TemplateDraft>()
-                .filter(draft_key(kind.key(), channel.as_str(), locale))
-                .one()
-                .await?
-                .as_ref()
-                .map(Content::from)
-                .ok_or_else(draft_not_found),
-            Source::Published => self
-                .live_content(tenant, kind.key(), channel.as_str(), locale)
-                .await?
-                .ok_or_else(not_published),
-            Source::Version(version) => read
-                .find::<TemplateVersion>()
-                .filter(version_key(kind.key(), channel.as_str(), locale))
-                .filter(TemplateVersion::VERSION.eq(version))
-                .one()
-                .await?
-                .as_ref()
-                .map(Content::from)
-                .ok_or_else(version_not_found),
-        }
-    }
-
-    /// Xem trước bản `source` với dữ liệu mẫu của loại, hay `data` của người gọi (chỉ khoá có
-    /// trong schema).
-    pub(crate) async fn preview_template(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        target: (&str, &str, &str),
-        source: Source,
-        data: Option<Value>,
-    ) -> Result<Preview, Error> {
-        require_read(principal)?;
-        let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        let schema = schema_of(&kind);
-        let context = match data {
-            None | Some(Value::Null) => sample_of(&kind),
-            Some(Value::Object(map)) => {
-                let unknown: Vec<FieldError> = map
-                    .keys()
-                    .filter(|key| !schema_has_root(&schema, key))
-                    .map(|key| {
-                        FieldError::new(
-                            format!("data.{key}"),
-                            "template.unknown_variable",
-                            "is not a variable of this kind of template",
-                        )
-                    })
-                    .collect();
-                if !unknown.is_empty() {
-                    return Err(Error::validation(unknown));
-                }
-                Value::Object(map)
-            }
-            Some(_) => {
-                return Err(Error::validation(vec![FieldError::new(
-                    "data",
-                    "invalid",
-                    "must be an object",
-                )]));
-            }
-        };
-        let content = self.content_of(tenant, &kind, channel, locale, source).await?;
-        self.render_content(tenant, channel, locale, &content, &context).await
-    }
-
-    /// Gửi thử bản `source` (dữ liệu mẫu) tới CHÍNH người gọi: email đã xác minh của họ, hay hộp
-    /// thư của họ. Không nhận địa chỉ tuỳ ý — không dùng làm công cụ gửi thư rác; có throttle.
-    pub(crate) async fn test_send_template(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        target: (&str, &str, &str),
-        source: Source,
-    ) -> Result<Channel, Error> {
-        principal.require(&TEMPLATES_MANAGE)?;
-        let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
-        if !matches!(channel, Channel::Email | Channel::InApp) {
-            return Err(test_send_unsupported());
-        }
-        let content = self.content_of(tenant, &kind, channel, locale, source).await?;
-        let user = principal.user_id();
-        let email = match channel {
-            Channel::Email => {
-                let mailer = self.mailer.clone().ok_or_else(test_send_unsupported)?;
-                let users = self.users.clone().ok_or_else(test_address_unverified)?;
-                let found = users.find(tenant, user).await?.ok_or_else(test_address_unverified)?;
-                if found.email_verified_at.is_none() || !found.is_active() {
-                    return Err(test_address_unverified());
-                }
-                Some((mailer, found.email))
-            }
-            _ => None,
-        };
-        if !self.test_throttle.hit(tenant, &format!("test:{user}")).await?.is_allowed() {
-            return Err(test_send_throttled());
-        }
-        let rendered =
-            self.render_content(tenant, channel, locale, &content, &sample_of(&kind)).await?;
-        let subject = format!("[Test] {}", rendered.subject);
-        match email {
-            Some((mailer, address)) => {
-                let mut mail = Mail::new(address, subject, rendered.text);
-                if let Some(html) = rendered.html {
-                    mail = mail.html(html);
-                }
-                mailer.send(tenant, mail).await?;
-            }
-            None => {
-                let item = Inbox {
-                    id: Uuid::now_v7(),
-                    tenant_id: TenantKey::new(tenant.id()),
-                    user_id: user,
-                    kind: kind.key().to_owned(),
-                    category: kind.category.as_str().to_owned(),
-                    reason: Reason::Manual.as_str().to_owned(),
-                    title: subject.chars().take(300).collect(),
-                    body: rendered.text,
-                    link: None,
-                    read_at: None,
-                    done: false,
-                    done_at: None,
-                    saved: false,
-                    created_at: now(),
-                };
-                let transaction = tenant.db().begin_write().await?;
-                transaction.insert(item.clone()).exec().await?;
-                self.record_received(&transaction, tenant, &item).await?;
-                transaction.commit().await?;
-            }
-        }
-        tracing::info!(
-            kind = kind.key(),
-            channel = channel.as_str(),
-            "notification template test sent"
-        );
-        Ok(channel)
     }
 
     /// Ghi `template_fallback` vào tin đã phải dùng mẫu mặc định vì mẫu của khách không dựng được.

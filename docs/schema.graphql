@@ -7809,7 +7809,8 @@ type Mutation {
 	"""
 	Send a failed message again.
 	
-	Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes
+	Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
+	with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
 	back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
 	returned unchanged, so calling again is harmless.
 	
@@ -7853,7 +7854,8 @@ type Mutation {
 	"""
 	Send a notification.
 	
-	Requires `notifications.send`. Channels without
+	Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
+	`user_id` or `tenant_admins` does not). Channels without
 	preference, address or provider are skipped and listed in `skipped`. Delivery runs in
 	the background; follow it with `GET /messages/{id}`.
 	
@@ -7868,7 +7870,8 @@ type Mutation {
 	"""
 	Send a notification by email with copies and attachments.
 	
-	Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+	Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`
+	(a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
 	`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
 	files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
 	built from the template when the request is accepted: later template changes do not change this email,
@@ -7923,7 +7926,8 @@ type Mutation {
 	"""
 	Choose which notifications you get.
 	
-	Any signed-in user. Security notifications cannot be turned off.
+	Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one
+	transaction); read your choices after the change with `GET /me/preferences`.
 	
 	REST: `PUT /api/v1/notifications/me/preferences`.
 	"""
@@ -7932,7 +7936,7 @@ type Mutation {
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: NotificationPreferencesRequestInput!
-	): [NotificationKindPreference]
+	): NotificationPreferencesSaved
 	"""
 	Change the branding of the tenant's HTML emails.
 	
@@ -9242,7 +9246,13 @@ input NotificationBrandingRequestInput {
 	`#rrggbb`; default `#f4f5f7`.
 	"""
 	background_color: String
+	"""
+	Shown at the top of every email when there is no logo.
+	"""
 	brand_name: String
+	"""
+	Footer line of every email (e.g. the address of the business).
+	"""
 	footer_text: String
 	"""
 	An https URL.
@@ -9681,7 +9691,13 @@ type NotificationOutcome {
 One change of your choices.
 """
 input NotificationPreferenceChangeInput {
+	"""
+	`email`, `sms`, `web_push`, `in_app` or `mobile_push`.
+	"""
 	channel: String!
+	"""
+	`true`: you get it on this channel; `false`: you do not (not allowed for security notifications).
+	"""
 	enabled: Boolean!
 	"""
 	`kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it).
@@ -9694,6 +9710,16 @@ Changes of your choices.
 """
 input NotificationPreferencesRequestInput {
 	items: [NotificationPreferenceChangeInput]!
+}
+
+"""
+What was saved.
+"""
+type NotificationPreferencesSaved {
+	"""
+	Number of choices saved (one per item). Read the result with `GET /me/preferences`.
+	"""
+	saved: Int64
 }
 
 """
@@ -10585,12 +10611,21 @@ type PlatformNotice {
 A notice from the platform to the admins of every tenant.
 """
 input PlatformNoticeRequestInput {
+	"""
+	Text of the notice.
+	"""
 	body: String!
 	"""
 	`transactional` (admins may turn it off) or `security` (always delivered).
 	"""
 	category: String!
+	"""
+	Page opened from the notice: an http(s) URL or a path.
+	"""
 	link: String
+	"""
+	Title of the notice (inbox title, email subject).
+	"""
 	title: String!
 }
 
@@ -14237,7 +14272,8 @@ type Query {
 	"""
 	List the send log.
 	
-	Requires `notifications.messages.read` (it shows addresses).
+	Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined
+	filters have no index of their own and read more rows.
 	
 	REST: `GET /api/v1/notifications/messages`. Permission: `notifications.messages.read`.
 	"""

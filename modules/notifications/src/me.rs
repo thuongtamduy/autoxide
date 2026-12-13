@@ -92,14 +92,14 @@ impl NotificationsService {
             .await
     }
 
-    /// Đổi tuỳ chọn nhận; mọi lỗi của đầu vào báo một lần. Tắt thông báo bảo mật →
+    /// Đổi tuỳ chọn nhận; trả số lựa chọn đã lưu. Mọi lỗi của đầu vào báo một lần. Tắt thông báo bảo mật →
     /// `notifications.preference_locked`.
     pub(crate) async fn set_preferences(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         changes: Vec<PreferenceChange>,
-    ) -> Result<Vec<Preference>, Error> {
+    ) -> Result<usize, Error> {
         let mut problems = Vec::new();
         let mut locked = false;
         if changes.is_empty() || changes.len() > 200 {
@@ -170,7 +170,9 @@ impl NotificationsService {
             )
             .await?;
         transaction.commit().await?;
-        self.my_preferences(tenant, principal).await
+        // Trả số lựa chọn đã lưu, không đọc lại danh sách: bản đọc có thể trễ, và danh sách đầy đủ có trang riêng
+        // (`GET /me/preferences`).
+        Ok(changes.len())
     }
 
     // ---- Web push --------------------------------------------------------------------------------

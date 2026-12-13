@@ -100,6 +100,11 @@ impl NotificationsService {
         request: EmailRequest,
     ) -> Result<Outcome, Error> {
         principal.require(&SEND)?;
+        let raw = request.recipient.email.is_some()
+            || request.recipient.phone.is_some()
+            || !request.extras.cc.is_empty()
+            || !request.extras.bcc.is_empty();
+        crate::messages::require_external(principal, raw)?;
         let mut problems = Vec::new();
         let kind = self.kinds.get(&request.kind);
         match &kind {

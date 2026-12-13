@@ -7615,6 +7615,29 @@
         ],
         "type": "object"
       },
+      "Data_NotificationPreferencesSaved": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "What was saved.",
+            "properties": {
+              "saved": {
+                "description": "Number of choices saved (one per item). Read the result with `GET /me/preferences`.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "saved"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_NotificationPushSubscription": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -11338,42 +11361,6 @@
                 "org_id",
                 "roles",
                 "eligible_role_ids"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_Vec_NotificationKindPreference": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "items": {
-              "description": "Your choices for one kind (a kind setting wins over the category setting; no setting: on).",
-              "properties": {
-                "category": {
-                  "$ref": "#/components/schemas/NotificationCategory"
-                },
-                "channels": {
-                  "items": {
-                    "$ref": "#/components/schemas/NotificationChannelPreference"
-                  },
-                  "type": "array"
-                },
-                "kind": {
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                }
-              },
-              "required": [
-                "kind",
-                "category",
-                "channels"
               ],
               "type": "object"
             },
@@ -16180,6 +16167,7 @@
             "x-autoxide-untrusted": true
           },
           "brand_name": {
+            "description": "Shown at the top of every email when there is no logo.",
             "type": [
               "string",
               "null"
@@ -16187,6 +16175,7 @@
             "x-autoxide-untrusted": true
           },
           "footer_text": {
+            "description": "Footer line of every email (e.g. the address of the business).",
             "type": [
               "string",
               "null"
@@ -16861,11 +16850,13 @@
         "description": "One change of your choices.",
         "properties": {
           "channel": {
+            "description": "`email`, `sms`, `web_push`, `in_app` or `mobile_push`.",
             "example": "email",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "enabled": {
+            "description": "`true`: you get it on this channel; `false`: you do not (not allowed for security notifications).",
             "type": "boolean"
           },
           "target": {
@@ -16895,6 +16886,20 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "NotificationPreferencesSaved": {
+        "description": "What was saved.",
+        "properties": {
+          "saved": {
+            "description": "Number of choices saved (one per item). Read the result with `GET /me/preferences`.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "saved"
         ],
         "type": "object"
       },
@@ -25860,6 +25865,7 @@
         "description": "A notice from the platform to the admins of every tenant.",
         "properties": {
           "body": {
+            "description": "Text of the notice.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -25870,6 +25876,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
+            "description": "Page opened from the notice: an http(s) URL or a path.",
             "type": [
               "string",
               "null"
@@ -25877,6 +25884,7 @@
             "x-autoxide-untrusted": true
           },
           "title": {
+            "description": "Title of the notice (inbox title, email subject).",
             "example": "Scheduled maintenance on Sunday",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -71095,7 +71103,7 @@
         "x-permissions": []
       },
       "put": {
-        "description": "Any signed-in user. Security notifications cannot be turned off.",
+        "description": "Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one\ntransaction); read your choices after the change with `GET /me/preferences`.",
         "operationId": "notifications_set_my_notification_preferences",
         "parameters": [
           {
@@ -71139,11 +71147,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Data_Vec_NotificationKindPreference"
+                  "$ref": "#/components/schemas/Data_NotificationPreferencesSaved"
                 }
               }
             },
-            "description": "Your choices after the change."
+            "description": "How many choices were saved."
           },
           "401": {
             "content": {
@@ -71378,7 +71386,7 @@
     },
     "/api/v1/notifications/messages": {
       "get": {
-        "description": "Requires `notifications.messages.read` (it shows addresses).",
+        "description": "Requires `notifications.messages.read` (it shows addresses). Each filter alone follows its own index; combined\nfilters have no index of their own and read more rows.",
         "operationId": "notifications_list_notification_messages",
         "parameters": [
           {
@@ -71542,7 +71550,7 @@
         ]
       },
       "post": {
-        "description": "Requires `notifications.send`. Channels without\npreference, address or provider are skipped and listed in `skipped`. Delivery runs in\nthe background; follow it with `GET /messages/{id}`.",
+        "description": "Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a\n`user_id` or `tenant_admins` does not). Channels without\npreference, address or provider are skipped and listed in `skipped`. Delivery runs in\nthe background; follow it with `GET /messages/{id}`.",
         "operationId": "notifications_send_notification",
         "parameters": [
           {
@@ -71610,7 +71618,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`; code `permission_denied`."
+            "description": "Missing `notifications.send`, or `notifications.send_external` for a raw `email` or `phone` recipient; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -71648,7 +71656,7 @@
     },
     "/api/v1/notifications/messages/email": {
       "post": {
-        "description": "Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`\n(a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "notifications_send_notification_email",
         "parameters": [
           {
@@ -71726,7 +71734,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`; code `permission_denied`."
+            "description": "Missing `notifications.send`, or `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`; code `permission_denied`."
           },
           "409": {
             "content": {
@@ -71878,7 +71886,7 @@
     },
     "/api/v1/notifications/messages/{id}/retry": {
       "post": {
-        "description": "Requires `notifications.send`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
+        "description": "Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or\nwith `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
         "operationId": "notifications_retry_notification_message",
         "parameters": [
           {
@@ -71946,7 +71954,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`; code `permission_denied`."
+            "description": "Missing `notifications.send`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`."
           },
           "404": {
             "content": {

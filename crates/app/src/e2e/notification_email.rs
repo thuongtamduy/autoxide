@@ -15,8 +15,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 const ADA: u128 = 0xada;
-const ADA_PERMISSIONS: [&str; 3] =
-    ["files.upload", "notifications.send", "notifications.messages.read"];
+const ADA_PERMISSIONS: [&str; 4] = [
+    "files.upload",
+    "notifications.send",
+    "notifications.send_external",
+    "notifications.messages.read",
+];
 
 const INVOICE: NotificationKind = NotificationKind::new(
     Category::Transactional,
@@ -181,7 +185,12 @@ async fn thu_hoi_quyen_giua_chung_thi_khong_gui() {
             "ada",
             Principal::new(
                 Uuid::from_u128(ADA),
-                ["notifications.send", "notifications.messages.read"].map(str::to_owned),
+                [
+                    "notifications.send",
+                    "notifications.send_external",
+                    "notifications.messages.read",
+                ]
+                .map(str::to_owned),
             ),
         );
         drain(&app).await;

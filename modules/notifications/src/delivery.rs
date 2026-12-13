@@ -258,9 +258,10 @@ impl NotificationsService {
         let Some(user) = row.user_id else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
+        // Gửi tới đâu: bản vừa commit (`read_latest`) — đăng ký vừa gỡ không còn nhận.
         let subscriptions = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<PushSubscription>()
             .filter(PushSubscription::USER_ID.eq(user))
             .limit(20)
@@ -327,9 +328,10 @@ impl NotificationsService {
         let Some(user) = row.user_id else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
+        // Gửi tới đâu: bản vừa commit (`read_latest`) — thiết bị vừa gỡ không còn nhận.
         let devices = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<DeviceRow>()
             .filter(DeviceRow::USER_ID.eq(user))
             .limit(20)

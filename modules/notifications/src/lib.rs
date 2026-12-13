@@ -16,6 +16,7 @@ mod config;
 mod consent;
 mod cross_tenant;
 mod custom;
+mod custom_preview;
 mod delivery;
 mod digest;
 mod entity;
@@ -47,7 +48,9 @@ mod schedule;
 mod service;
 mod templates;
 mod tools;
+mod tools_admin;
 mod tools_inbox;
+mod tools_me;
 
 #[cfg(test)]
 mod tests;

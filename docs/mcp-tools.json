@@ -27993,6 +27993,320 @@
         "destructive": false,
         "idempotent": true,
         "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Register a mobile device of yours for push: `platform` (`ios`, `android`), the FCM / APNs `token`, `app_id` and optional `locale`. The token is stored encrypted and never shown again; registering the same token again updates it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A mobile device to register.",
+        "properties": {
+          "app_id": {
+            "description": "Bundle id / package name of the app.",
+            "type": "string"
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "description": "`ios` or `android`.",
+            "type": "string"
+          },
+          "token": {
+            "description": "The push token from FCM or APNs.",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "platform",
+          "token",
+          "app_id"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.add_my_device_token",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A registered mobile device (the token is never shown again).",
+            "properties": {
+              "app_id": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_used_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "locale": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "platform": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "platform",
+              "app_id",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Add my device token"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Register a browser of yours for web push (the browser's `PushSubscription.toJSON()`: `endpoint`, `keys.p256dh`, `keys.auth`). Registering the same browser again updates it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A browser push subscription (same body as `POST /me/push-subscriptions`: the browser's\n`PushSubscription.toJSON()`).",
+        "properties": {
+          "endpoint": {
+            "description": "The push service URL of the browser (https, public host).",
+            "type": "string"
+          },
+          "expirationTime": {
+            "description": "Ignored when sent (some browsers add it).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "keys": {
+            "additionalProperties": false,
+            "description": "Keys of a browser push subscription.",
+            "properties": {
+              "auth": {
+                "description": "Authentication secret (base64url).",
+                "type": "string",
+                "writeOnly": true
+              },
+              "p256dh": {
+                "description": "P-256 public key of the browser (base64url).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "p256dh",
+              "auth"
+            ],
+            "type": "object"
+          },
+          "user_agent": {
+            "description": "Shown in your device list.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.add_my_push_subscription",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A registered browser.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "endpoint": {
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "last_used_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user_agent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "endpoint",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Add my push subscription"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Count your unread in-app notifications (those marked done are not counted).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "type": "object"
+      },
+      "name": "notifications.count_my_unread_notifications",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "How many notifications you have not read.",
+            "properties": {
+              "unread": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "unread"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Count my unread notifications"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Throw the draft of a notification template away; the published version, if any, stays in use. An AI agent is refused here: ask for a person's approval with `DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which template: kind, channel and language.",
+        "properties": {
+          "channel": {
+            "description": "One channel of the kind, e.g. `email`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Key of the kind, e.g. `orders.order_shipped`.",
+            "type": "string"
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "channel",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.delete_notification_template_draft",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The draft that was thrown away.",
+            "properties": {
+              "deleted": {
+                "description": "`true`: the draft is gone; the published version, if any, stays in use.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.templates.manage"
+      ],
+      "stability": "official",
+      "title": "Delete notification template draft"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
         "read_only": true,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -28072,6 +28386,333 @@
       "permissions": [],
       "stability": "official",
       "title": "Get my delivery settings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Show the branding of the tenant's HTML emails (name, logo, colors, footer); defaults when never set. Needs `notifications.templates.read` or `notifications.branding.manage`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "type": "object"
+      },
+      "name": "notifications.get_notification_branding",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The branding of the tenant's HTML emails.",
+            "properties": {
+              "background_color": {
+                "description": "`#rrggbb`: page background.",
+                "type": "string"
+              },
+              "brand_name": {
+                "description": "Shown at the top when there is no logo.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "footer_text": {
+                "description": "Footer line of every email.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "logo_url": {
+                "description": "https URL of the logo image.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "primary_color": {
+                "description": "`#rrggbb`: top line and headings.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "primary_color",
+              "background_color"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.templates.read",
+        "notifications.branding.manage"
+      ],
+      "stability": "official",
+      "title": "Get notification branding"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one message of the send log (channel, status, skip reason, error code, address of the recipient). Error `notifications.message_not_found` when there is none.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which message of the send log.",
+        "properties": {
+          "id": {
+            "description": "Id of the message.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.get_notification_message",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One message of the send log (one notification on one channel).",
+            "properties": {
+              "address": {
+                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "attachments": {
+                "description": "Ids of the files attached to an email sent with `POST /messages/email`.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "attempts": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "category": {
+                "type": "string"
+              },
+              "cc": {
+                "description": "Copy recipients of an email sent with `POST /messages/email`; emptied after the retention time. Blind copies\nare never shown.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "channel": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "dedupe_key": {
+                "type": "string"
+              },
+              "deliver_after": {
+                "description": "Held back until then by the recipient's quiet hours; `null`: sent right away.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error_code": {
+                "description": "Why it failed (error code of the provider…).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "provider_reference": {
+                "description": "Reference of the provider; `digest:<id>` for an email sent inside the digest message `<id>`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "description": "Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`).",
+                "type": "string"
+              },
+              "sent_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "skip_reason": {
+                "description": "Why it was skipped (see `NotificationSkipReason`); empty otherwise.",
+                "type": "string"
+              },
+              "status": {
+                "description": "`queued`, `batched` (an email held for the recipient's digest), `sent`, `failed`, `skipped` or\n`canceled` (the recipient's account was deleted before sending).",
+                "type": "string"
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "category",
+              "reason",
+              "channel",
+              "locale",
+              "status",
+              "skip_reason",
+              "attempts",
+              "dedupe_key",
+              "created_at",
+              "cc",
+              "attachments"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.messages.read"
+      ],
+      "stability": "official",
+      "title": "Get notification message"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Show the draft of a notification template (kind, channel, language). Error `notifications.template_draft_not_found` when there is no draft.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which template: kind, channel and language.",
+        "properties": {
+          "channel": {
+            "description": "One channel of the kind, e.g. `email`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Key of the kind, e.g. `orders.order_shipped`.",
+            "type": "string"
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "channel",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.get_notification_template_draft",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The draft of a template (not in use until published).",
+            "properties": {
+              "body_html": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body_text": {
+                "type": "string"
+              },
+              "channel": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "short": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "channel",
+              "locale",
+              "subject",
+              "body_text",
+              "short",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.templates.read",
+        "notifications.templates.manage"
+      ],
+      "stability": "official",
+      "title": "Get notification template draft"
     },
     {
       "annotations": {
@@ -28171,6 +28812,49 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get the public key a browser subscribes to web push with (`PushManager.subscribe({applicationServerKey})`). Error `web_push_disabled` when the server has no web push.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "type": "object"
+      },
+      "name": "notifications.get_web_push_key",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The public key browsers subscribe with.",
+            "properties": {
+              "public_key": {
+                "description": "VAPID public key (base64url) for `PushManager.subscribe({applicationServerKey})`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "public_key"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get web push key"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the notification kinds declared by modules: key, category (`security`, `transactional`) and channels, by key. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -28200,7 +28884,7 @@
             ]
           },
           "order": {
-            "description": "`asc` or `desc`; the default is the list's own (newest first for devices, by key for kinds).",
+            "description": "`asc` or `desc`; the default is the list's own (newest first for devices and versions, by key for kinds and\npreferences).",
             "type": [
               "string",
               "null"
@@ -28621,7 +29305,7 @@
             ]
           },
           "order": {
-            "description": "`asc` or `desc`; the default is the list's own (newest first for devices, by key for kinds).",
+            "description": "`asc` or `desc`; the default is the list's own (newest first for devices and versions, by key for kinds and\npreferences).",
             "type": [
               "string",
               "null"
@@ -28939,6 +29623,360 @@
         "destructive": false,
         "idempotent": true,
         "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List which notifications you get: every kind with each of its channels, `enabled` and `locked` (security cannot be turned off). By kind; follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One page of a list (same parameters as REST).",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` or `desc`; the default is the list's own (newest first for devices and versions, by key for kinds and\npreferences).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "notifications.list_my_notification_preferences",
+      "output_schema": {
+        "$defs": {
+          "NotificationCategory": {
+            "description": "Group of a notification kind: decides whether preferences apply.",
+            "enum": [
+              "security",
+              "transactional"
+            ],
+            "type": "string"
+          },
+          "NotificationChannel": {
+            "description": "Where a notification goes.",
+            "enum": [
+              "email",
+              "sms",
+              "web_push",
+              "in_app",
+              "mobile_push"
+            ],
+            "type": "string"
+          },
+          "NotificationChannelPreference": {
+            "description": "Whether you get a kind on one channel.",
+            "properties": {
+              "channel": {
+                "$ref": "#/$defs/NotificationChannel"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "locked": {
+                "description": "Security notifications cannot be turned off.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "channel",
+              "enabled",
+              "locked"
+            ],
+            "type": "object"
+          },
+          "NotificationKindPreference": {
+            "description": "Your choices for one kind (a kind setting wins over the category setting; no setting: on).",
+            "properties": {
+              "category": {
+                "$ref": "#/$defs/NotificationCategory"
+              },
+              "channels": {
+                "items": {
+                  "$ref": "#/$defs/NotificationChannelPreference"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "category",
+              "channels"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/NotificationKindPreference"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List my notification preferences"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the published versions of a notification template, newest first (the last 20 are kept); `live` marks the one in use. Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which template, and one page of its published versions.",
+        "properties": {
+          "channel": {
+            "description": "One channel of the kind, e.g. `email`.",
+            "type": "string"
+          },
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Key of the kind, e.g. `orders.order_shipped`.",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of versions, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": "string"
+          },
+          "order": {
+            "description": "`asc` or `desc` (default: newest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "channel",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.list_notification_template_versions",
+      "output_schema": {
+        "$defs": {
+          "NotificationTemplateVersion": {
+            "description": "A published version of a template; it never changes.",
+            "properties": {
+              "body_html": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "body_text": {
+                "type": "string"
+              },
+              "channel": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "live": {
+                "description": "This version is the one in use.",
+                "type": "boolean"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "published_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "short": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "version": {
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "channel",
+              "locale",
+              "version",
+              "live",
+              "subject",
+              "body_text",
+              "short",
+              "published_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/NotificationTemplateVersion"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.templates.read",
+        "notifications.templates.manage"
+      ],
+      "stability": "official",
+      "title": "List notification template versions"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
@@ -29093,6 +30131,114 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Stop push to one of your mobile devices (`notifications.device_token_not_found` when it is not yours). Register it again any time.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which of your records.",
+        "properties": {
+          "id": {
+            "description": "Id of one of your browser subscriptions or devices.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.remove_my_device_token",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Remove my device token"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Stop web push to one of your browsers (`notifications.push_subscription_not_found` when it is not yours). Register it again any time.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which of your records.",
+        "properties": {
+          "id": {
+            "description": "Id of one of your browser subscriptions or devices.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.remove_my_push_subscription",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Remove my push subscription"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": true,
         "read_only": false,
@@ -29101,7 +30247,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a `failed` message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again.",
+      "description": "Send a `failed` message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a kind only the server sends is refused (422, error `automatic` on `kind`). A manual message to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which message to send again.",
@@ -29261,7 +30407,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to send (flat fields: give exactly one recipient).",
@@ -29416,7 +30562,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind). A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
@@ -29574,6 +30720,79 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Platform staff only (an account of the platform tenant): queue a notice to the admins of every tenant, in-app and by email. `category` `transactional` (admins may turn it off) or `security` (always delivered), `title`, `body`, optional `link`. Goes in the background; running again never sends twice to the same person.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A notice from the platform to the admins of every tenant.",
+        "properties": {
+          "body": {
+            "description": "Text of the notice.",
+            "type": "string"
+          },
+          "category": {
+            "description": "`transactional` (admins may turn it off) or `security` (always delivered).",
+            "example": "transactional",
+            "type": "string"
+          },
+          "link": {
+            "description": "Page opened from the notice: an http(s) URL or a path.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "Title of the notice (inbox title, email subject).",
+            "example": "Scheduled maintenance on Sunday",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "title",
+          "body"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.send_platform_notice",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A queued platform notice.",
+            "properties": {
+              "notice_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "notice_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.platform_notices.send"
+      ],
+      "stability": "official",
+      "title": "Send platform notice"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": false,
@@ -29685,6 +30904,286 @@
       "permissions": [],
       "stability": "official",
       "title": "Set my delivery settings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Turn notifications on or off for you: `items` (1 to 200), each `target` (`kind:<key>` or `category:<security|transactional>`; a kind setting beats its category), `channel` and `enabled`. Security notifications cannot be turned off (`notifications.preference_locked`). Returns how many were saved; read them back with `list_my_notification_preferences`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Changes of your choices (same body as `PUT /me/preferences`).",
+        "properties": {
+          "items": {
+            "description": "1 to 200 changes.",
+            "items": {
+              "additionalProperties": false,
+              "description": "One change of your choices.",
+              "properties": {
+                "channel": {
+                  "description": "`email`, `sms`, `web_push`, `in_app` or `mobile_push`.",
+                  "example": "email",
+                  "type": "string"
+                },
+                "enabled": {
+                  "description": "`true`: you get it on this channel; `false`: you do not (not allowed for security notifications).",
+                  "type": "boolean"
+                },
+                "target": {
+                  "description": "`kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it).",
+                  "example": "category:transactional",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
+                "channel",
+                "enabled"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.set_my_notification_preferences",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "What was saved.",
+            "properties": {
+              "saved": {
+                "description": "Number of choices saved (one per item). Read the result with `GET /me/preferences`.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "saved"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Set my notification preferences"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Replace the branding of the tenant's HTML emails: `brand_name`, `logo_url` (https), `primary_color` and `background_color` (`#rrggbb`), `footer_text`. Omitted fields go back to the defaults; every problem is reported at once. Every email of `notifications` uses it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "New branding (replaces the whole branding; omitted fields go back to the defaults).",
+        "properties": {
+          "background_color": {
+            "description": "`#rrggbb`; default `#f4f5f7`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand_name": {
+            "description": "Shown at the top of every email when there is no logo.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footer_text": {
+            "description": "Footer line of every email (e.g. the address of the business).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo_url": {
+            "description": "An https URL.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primary_color": {
+            "description": "`#rrggbb`; default `#1f6feb`.",
+            "example": "#1f6feb",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "notifications.set_notification_branding",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The branding of the tenant's HTML emails.",
+            "properties": {
+              "background_color": {
+                "description": "`#rrggbb`: page background.",
+                "type": "string"
+              },
+              "brand_name": {
+                "description": "Shown at the top when there is no logo.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "footer_text": {
+                "description": "Footer line of every email.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "logo_url": {
+                "description": "https URL of the logo image.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "primary_color": {
+                "description": "`#rrggbb`: top line and headings.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "primary_color",
+              "background_color"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.branding.manage"
+      ],
+      "stability": "official",
+      "title": "Set notification branding"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Send a notification template to yourself as a test, rendered with the sample data of the kind: on `email` to your verified email, on `in_app` to your inbox — never to anyone else. At most 10 tests per hour (`notifications.test_send_throttled`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which template to send to yourself as a test.",
+        "properties": {
+          "channel": {
+            "description": "`email` (your verified email) or `in_app` (your inbox).",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Key of the kind, e.g. `orders.order_shipped`.",
+            "type": "string"
+          },
+          "locale": {
+            "description": "`en` or `vi`.",
+            "type": "string"
+          },
+          "source": {
+            "description": "`draft` (default), `published` or `version`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "With `source = version`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "channel",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.test_send_notification_template",
+      "output_schema": {
+        "$defs": {
+          "NotificationChannel": {
+            "description": "Where a notification goes.",
+            "enum": [
+              "email",
+              "sms",
+              "web_push",
+              "in_app",
+              "mobile_push"
+            ],
+            "type": "string"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "Where the test went.",
+            "properties": {
+              "channel": {
+                "$ref": "#/$defs/NotificationChannel",
+                "description": "`email` (your verified email) or `in_app` (your inbox)."
+              }
+            },
+            "required": [
+              "channel"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.templates.manage"
+      ],
+      "stability": "official",
+      "title": "Test send notification template"
     },
     {
       "annotations": {
