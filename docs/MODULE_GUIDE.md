@@ -331,6 +331,15 @@ Publish a trait in `src/api.rs`, `context.provide::<dyn Trait>(…)` in `start`;
 (`mail`), `dyn Storage` (`files`). A module ships fakes for tests in `api::testing` behind a `testing` feature
 ([tests](#tests)).
 
+**Used if present.** A trait the user runs without: the user declares `Manifest::optional::<dyn Trait>()` and reads
+`context.optional::<dyn Trait>()?` (`Option`) in `start`; the provider declares `Manifest::provides::<dyn Trait>()`
+and starts before the user whatever the registration order (a module from another repository plugs in this way).
+Neither names the other in `depends_on`. Example: a virus scanner for `files` (`autoxide_files::api::Scanner`).
+A module that declares `provides` must publish the trait in every `start` (not depending on its configuration):
+leave the module out with `AUTOXIDE_MODULES` instead. Do not write `context.require::<…>().ok()` for a trait you can
+do without: if a module publishes it after you asked and found nothing, the start fails. `context.later::<dyn
+Trait>()` is only for a handle read while serving, between two modules that need each other.
+
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;

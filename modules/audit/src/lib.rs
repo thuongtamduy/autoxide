@@ -77,6 +77,8 @@ impl Module for AuditModule {
         )
         // Module nền: không gói nào tắt được.
         .always_enabled()
+        // Nơi lưu checkpoint của module bộ nối, nếu có (`anchor.rs`).
+        .optional::<dyn autoxide_kernel::unstable::security::AuditAnchor>()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
         .records([
@@ -128,11 +130,11 @@ impl Module for AuditModule {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         // Khoá chuỗi băm của mọi khách.
         let keys = (*context.require::<DataKeys>()?).clone();
-        // Nơi lưu checkpoint: của module bộ nối (đăng ký sau) nếu có, không thì thư mục đã cấu hình.
-        let anchors = anchor::Anchors {
-            connector: context.later::<dyn autoxide_kernel::unstable::security::AuditAnchor>(),
-            directory: self.anchor_dir.clone().map(|dir| Arc::new(anchor::DirectoryAnchor { dir })),
-        };
+        // Nơi lưu checkpoint: của module bộ nối nếu có (kernel cho nó start trước), hay thư mục đã cấu hình.
+        let anchors = anchor::Anchors::choose(
+            context.optional::<dyn autoxide_kernel::unstable::security::AuditAnchor>()?,
+            self.anchor_dir.clone(),
+        )?;
         let service = Arc::new(
             AuditService::new(context.kernel()?)
                 .with_events(context.events().clone(), context.translations().clone())

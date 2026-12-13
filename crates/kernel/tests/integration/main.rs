@@ -80,6 +80,7 @@ mod migration_primary;
 mod migration_rollback;
 mod module;
 mod module_catalog;
+mod module_optional;
 mod module_webhooks;
 mod multi_server;
 mod navigation;

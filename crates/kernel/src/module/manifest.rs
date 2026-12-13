@@ -49,6 +49,10 @@ pub struct Manifest {
     pub(crate) essential: bool,
     pub(crate) always_enabled: bool,
     pub(crate) depends_on: Vec<&'static str>,
+    /// Traits this module publishes that others may use "if present" (`Manifest::provides`).
+    pub(crate) provides: Vec<super::apis::Contract>,
+    /// Traits this module uses if some module publishes them (`Manifest::optional`).
+    pub(crate) optional: Vec<super::apis::Contract>,
     pub(crate) migrations: Option<MigrationsFn>,
     pub(crate) upgrades: Option<UpgradesFn>,
     pub(crate) records: Vec<crate::db::RecordInfo>,
@@ -90,6 +94,8 @@ impl Manifest {
             essential: false,
             always_enabled: false,
             depends_on: Vec::new(),
+            provides: Vec::new(),
+            optional: Vec::new(),
             migrations: None,
             upgrades: None,
             records: Vec::new(),
@@ -212,6 +218,44 @@ impl Manifest {
     /// Things used "if present" (`.require::<…>().ok()`) are not declared here.
     pub fn depends_on(mut self, modules: impl IntoIterator<Item = &'static str>) -> Self {
         self.depends_on.extend(modules);
+        self
+    }
+
+    /// Declares that this module publishes trait `T` in `start` (`context.provide::<T>(…)`), so modules that use
+    /// `T` "if present" ([`optional`](Self::optional)) start after it, whatever the registration order.
+    /// Starting without publishing a declared trait is an error. Not needed for traits only reached through
+    /// [`StartContext::require`] or [`StartContext::later`].
+    ///
+    /// ```
+    /// # use autoxide_kernel::module::Manifest;
+    /// # trait Scanner: Send + Sync {}
+    /// let manifest = Manifest::new("clamav", "Virus scanning with ClamAV.").provides::<dyn Scanner>();
+    /// ```
+    //
+    // Hàm generic không tham số: gọi bằng `.provides::<dyn Trait>()`. Kernel chỉ giữ "danh tính" của kiểu (`TypeId`).
+    pub fn provides<T>(mut self) -> Self
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        self.provides.push(super::apis::Contract::of::<T>());
+        self
+    }
+
+    /// Declares that this module uses trait `T` if an enabled module publishes it, and runs without it otherwise:
+    /// read it in `start` with [`StartContext::optional`]. The kernel starts every module that declares
+    /// [`provides::<T>`](Self::provides) before this one; the provider is neither enabled with this module nor named
+    /// in [`depends_on`](Self::depends_on).
+    ///
+    /// ```
+    /// # use autoxide_kernel::module::Manifest;
+    /// # trait Scanner: Send + Sync {}
+    /// let manifest = Manifest::new("files", "File storage.").optional::<dyn Scanner>();
+    /// ```
+    pub fn optional<T>(mut self) -> Self
+    where
+        T: ?Sized + Send + Sync + 'static,
+    {
+        self.optional.push(super::apis::Contract::of::<T>());
         self
     }
 

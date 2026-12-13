@@ -47,7 +47,7 @@
     },
     {
       "default": null,
-      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store.",
+      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store; setting both is a startup error.",
       "name": "AUTOXIDE_AUDIT_ANCHOR_DIR",
       "old_names": [],
       "required": false,
@@ -605,7 +605,7 @@
     },
     {
       "default": null,
-      "description": "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are quarantined. Unset: files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
+      "description": "Scan every uploaded file for viruses with ClamAV: the `host:port` where clamd listens on TCP (`TCPSocket` in clamd.conf). A file cannot be downloaded until it is found clean; infected files are quarantined. Unset, and no enabled module provides a scanner (`autoxide_files::api::Scanner`): files are not scanned (`scan_status` is `unscanned`) and can be downloaded as soon as they are uploaded. Do not set it when a module provides a scanner. Set clamd's StreamMaxLength at least as large as the biggest file you accept.",
       "name": "AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS",
       "old_names": [],
       "required": false,

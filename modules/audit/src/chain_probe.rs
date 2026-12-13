@@ -66,7 +66,7 @@ impl ChainProbe {
         // mở, ở số thứ tự snapshot chưa thấy — so nó sẽ báo nhầm "chuỗi bị cắt". Chỉ so checkpoint đã có trước snapshot
         // (số thứ tự không quá checkpoint mới nhất đọc ở đây); checkpoint sau đó để lượt kiểm sau.
         let mut anchored: HashMap<Uuid, Checkpoint> = HashMap::new();
-        if let Some(anchor) = self.anchors.get()? {
+        if let Some(anchor) = self.anchors.get() {
             // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
             let chained: Vec<(TenantKey,)> =
                 all.read().find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
@@ -86,7 +86,7 @@ impl ChainProbe {
         let tenants: Vec<(TenantKey,)> =
             snapshot.find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
         let mut checked = Checked::default();
-        let anchor = self.anchors.get()?;
+        let anchor = self.anchors.get();
         for (tenant,) in tenants {
             let keys =
                 keys_of(&self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid()))).await?;
@@ -313,7 +313,7 @@ pub(crate) struct VerifyAnchors {
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
     async fn run(&self, _: &autoxide_kernel::unstable::task::TaskArgs) -> Result<String, Error> {
-        let Some(anchor) = self.probe.anchors.get()? else {
+        let Some(anchor) = self.probe.anchors.get() else {
             return Ok(
                 "No checkpoint store is configured (AUTOXIDE_AUDIT_ANCHOR_DIR or a connector \
                        module); nothing to compare."
