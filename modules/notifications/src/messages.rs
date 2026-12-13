@@ -8,9 +8,9 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use crate::api::{Channel, Notification, Outcome, Reason};
+use crate::api::{Channel, Notification, Outcome, Reason, Recipient};
 use crate::entity::Message;
-use crate::permissions::{MESSAGES_READ, SEND};
+use crate::permissions::{EMAIL_EXTERNAL, MESSAGES_READ, SEND};
 use crate::service::{DELIVER_ATTEMPTS, Deliver, NotificationsService, kind_unknown};
 
 /// Bộ lọc nhật ký gửi.
@@ -39,8 +39,16 @@ pub(crate) fn message_not_retryable(status: &str) -> Error {
     .with_param("status", status)
 }
 
+/// Gửi tay tới địa chỉ thô (`external`: email hay số điện thoại người nhận, cc, bcc) cần thêm
+/// `notifications.email_external`; tới người dùng của khách (theo id) hay mọi quản trị viên thì không. Kiểm trên đầu vào
+/// thô, trước mọi tra cứu (như `notifications.send`).
+pub(crate) fn require_external(principal: &Principal, external: bool) -> Result<(), Error> {
+    if external { principal.require(&EMAIL_EXTERNAL) } else { Ok(()) }
+}
+
 impl NotificationsService {
-    /// Gửi theo yêu cầu của người gọi: `notifications.send`. Permission được kiểm TRƯỚC khi tra loại.
+    /// Gửi theo yêu cầu của người gọi: `notifications.send` (và `notifications.email_external` khi người nhận là địa
+    /// chỉ thô). Permission được kiểm TRƯỚC khi tra loại.
     pub(crate) async fn send_manual(
         &self,
         tenant: &TenantContext,
@@ -48,6 +56,8 @@ impl NotificationsService {
         mut notification: Notification,
     ) -> Result<Outcome, Error> {
         principal.require(&SEND)?;
+        let raw = matches!(notification.recipient, Recipient::Email(_) | Recipient::Phone(_));
+        require_external(principal, raw)?;
         notification.reason = Some(Reason::Manual);
         let kind =
             self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;

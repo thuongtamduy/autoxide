@@ -362,7 +362,8 @@ impl NotificationsService {
         Ok(Preview { subject, text, html, short })
     }
 
-    /// Bản đang dùng của (loại, kênh, ngôn ngữ), nếu khách đã xuất bản.
+    /// Bản đang dùng của (loại, kênh, ngôn ngữ), nếu khách đã xuất bản. Dùng để dựng tin sắp gửi: đọc bản vừa commit
+    /// (`read_latest`), để tin gửi sau khi xuất bản / gỡ mang đúng mẫu đang dùng.
     pub(crate) async fn live_content(
         &self,
         tenant: &TenantContext,
@@ -371,7 +372,7 @@ impl NotificationsService {
         locale: &str,
     ) -> Result<Option<Content>, Error> {
         let db = tenant.db();
-        let read = db.read();
+        let read = db.read_latest();
         let Some(live) =
             read.find::<TemplateLive>().filter(live_key(kind, channel, locale)).one().await?
         else {

@@ -32,15 +32,19 @@ use crate::api::{
 };
 
 mod consent;
+mod dedupe;
 mod email;
 mod emergency;
 mod inbox;
 mod incidents;
+mod latest;
+mod list_plan;
 mod listeners;
 mod mobile;
 mod purge;
 mod schedule;
 mod templates;
+mod tools;
 
 // Bọc `NotificationTemplate::new` để `cargo xtask check` không đòi bản dịch cho loại chỉ có trong test.
 const fn template(
@@ -54,6 +58,7 @@ const fn template(
 
 const ADMIN_PERMISSIONS: &[&str] = &[
     "notifications.send",
+    "notifications.email_external",
     "notifications.messages.read",
     "notifications.templates.manage",
     "notifications.branding.manage",
@@ -329,7 +334,9 @@ async fn tuy_chon_tat_bo_qua_nhung_bao_mat_khong_tat_duoc() {
         let off = json!({"items": [{"target": "category:transactional", "channel": "email", "enabled": false}]});
         let (status, prefs) = call(&fx.app, "PUT", "/me/preferences", "alice", Some(off)).await;
         assert_eq!(status, StatusCode::OK, "{prefs}");
-        let shipped = prefs["data"].as_array().unwrap().iter().find(|kind| kind["kind"] == "shop.order_shipped").unwrap();
+        assert_eq!(prefs["data"]["saved"], 1, "{prefs}");
+        let (_, mine) = call(&fx.app, "GET", "/me/preferences?limit=200", "alice", None).await;
+        let shipped = mine["data"].as_array().unwrap().iter().find(|kind| kind["kind"] == "shop.order_shipped").unwrap();
         assert_eq!(shipped["channels"][0]["enabled"], false);
         let locked = json!({"items": [{"target": "kind:shop.new_sign_in", "channel": "email", "enabled": false}]});
         let (status, problem) = call(&fx.app, "PUT", "/me/preferences", "alice", Some(locked)).await;

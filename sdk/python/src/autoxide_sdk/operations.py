@@ -6102,7 +6102,8 @@ class Operations:
     ) -> NotificationOutcome:
         """`POST /api/v1/notifications/messages`: Send a notification.
 
-        Requires `notifications.send`. Channels without
+        Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.email_external` (a
+        `user_id` or `tenant_admins` does not). Channels without
         preference, address or provider are skipped and listed in `skipped`. Delivery runs in
         the background; follow it with `GET /messages/{id}`.
         """
@@ -6119,7 +6120,8 @@ class Operations:
     ) -> NotificationOutcome | dict[str, Any]:
         """`POST /api/v1/notifications/messages/email`: Send a notification by email with copies and attachments.
 
-        Requires `notifications.send`. Sends only the `email` channel of the kind, to one user or address, with
+        Requires `notifications.send`, and `notifications.email_external` for a raw `email` recipient, `cc` or `bcc`
+        (a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with
         `cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including
         files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
         built from the template when the request is accepted: later template changes do not change this email,
@@ -6173,13 +6175,14 @@ class Operations:
         *,
         body: NotificationPreferencesRequest,
         idempotency_key: str | None = None,
-    ) -> list[NotificationKindPreference]:
+    ) -> NotificationPreferencesSaved:
         """`PUT /api/v1/notifications/me/preferences`: Choose which notifications you get.
 
-        Any signed-in user. Security notifications cannot be turned off.
+        Any signed-in user. Security notifications cannot be turned off. Every item is saved or none (one
+        transaction); read your choices after the change with `GET /me/preferences`.
         """
         return cast(
-            'list[NotificationKindPreference]',
+            'NotificationPreferencesSaved',
             self._call('put', '/api/v1/notifications/me/preferences', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 

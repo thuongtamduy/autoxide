@@ -2762,6 +2762,15 @@ export type Data_NotificationOutcome = {
 };
 
 /** Envelope of a single result. */
+export type Data_NotificationPreferencesSaved = {
+  /** What was saved. */
+  data: {
+    /** Number of choices saved (one per item). Read the result with `GET /me/preferences`. */
+    saved: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_NotificationPushSubscription = {
   /** A registered browser. */
   data: {
@@ -4067,15 +4076,6 @@ export type Data_Vec_MembershipResponse = {
      * unit (`unit`: this unit, `subtree`: this unit and the units below it).
      */
     roles: RoleResponse[];
-  }[];
-};
-
-/** Envelope of a single result. */
-export type Data_Vec_NotificationKindPreference = {
-  data: {
-    category: NotificationCategory;
-    channels: NotificationChannelPreference[];
-    kind: string;
   }[];
 };
 
@@ -5795,7 +5795,9 @@ export type NotificationBranding = {
 export type NotificationBrandingRequest = {
   /** `#rrggbb`; default `#f4f5f7`. */
   background_color?: string | null;
+  /** Shown at the top of every email when there is no logo. */
   brand_name?: string | null;
+  /** Footer line of every email (e.g. the address of the business). */
   footer_text?: string | null;
   /** An https URL. */
   logo_url?: string | null;
@@ -6015,7 +6017,9 @@ export type NotificationOutcome = {
 
 /** One change of your choices. */
 export type NotificationPreferenceChange = {
+  /** `email`, `sms`, `web_push`, `in_app` or `mobile_push`. */
   channel: string;
+  /** `true`: you get it on this channel; `false`: you do not (not allowed for security notifications). */
   enabled: boolean;
   /** `kind:<key>` (one kind) or `category:<security|transactional>` (every kind of it). */
   target: string;
@@ -6024,6 +6028,12 @@ export type NotificationPreferenceChange = {
 /** Changes of your choices. */
 export type NotificationPreferencesRequest = {
   items: NotificationPreferenceChange[];
+};
+
+/** What was saved. */
+export type NotificationPreferencesSaved = {
+  /** Number of choices saved (one per item). Read the result with `GET /me/preferences`. */
+  saved: number;
 };
 
 /** Keys of a browser push subscription. */
@@ -8913,10 +8923,13 @@ export type PlatformNotice = {
 
 /** A notice from the platform to the admins of every tenant. */
 export type PlatformNoticeRequest = {
+  /** Text of the notice. */
   body: string;
   /** `transactional` (admins may turn it off) or `security` (always delivered). */
   category: string;
+  /** Page opened from the notice: an http(s) URL or a path. */
   link?: string | null;
+  /** Title of the notice (inbox title, email subject). */
   title: string;
 };
 
@@ -16031,7 +16044,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
       requestBody: NotificationPreferencesRequest;
       responses: {
-        200: Data_Vec_NotificationKindPreference;
+        200: Data_NotificationPreferencesSaved;
         401: Problem;
         422: Problem;
         429: Problem;

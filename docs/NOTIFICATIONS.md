@@ -72,6 +72,10 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
   `channel_disabled`, not an error, never retried; other channels go as usual.
 - Push secrets (browser `auth` key, device tokens) are stored encrypted; tokens are never returned. A subscription or
   token the push service reports gone (or rejects) is removed at once; a device token failing 10 times in a row too.
+- When `auth` locks an account out because someone else may have held it (`auth.access_revoked`, reason
+  `locked_out`, e.g. the mailbox owner takes back an account a stranger signed up first) its browser subscriptions and
+  device tokens are removed, and its preferences and delivery settings go back to the defaults; with reason
+  `recovered` (reset by email) only the push channels are removed.
 
 ## For people: inbox and preferences
 
@@ -91,7 +95,8 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 ### Preferences
 
 `GET /me/preferences` lists every kind with each of its channels (`enabled`, `locked`), paged. `PUT /me/preferences`
-changes some of them and returns the full list after the change (`data`, not paged). Body: an object with `items`
+changes some of them in one transaction and returns how many were saved (`{"data": {"saved": 2}}`); read the result
+with `GET /me/preferences`. Body: an object with `items`
 (1 to 200), each item exactly `target`, `channel`, `enabled` (other fields → 422):
 
 - `target`: `kind:<key>` (one kind, e.g. `kind:notifications.job_finished`) or `category:<name>` (`transactional` or
@@ -110,19 +115,7 @@ curl -X PUT "$BASE/api/v1/notifications/me/preferences" \
   }'
 ```
 
-```json
-{
-  "data": [
-    {
-      "kind": "notifications.job_finished",
-      "category": "transactional",
-      "channels": [{"channel": "in_app", "enabled": true, "locked": false}]
-    }
-  ]
-}
-```
-
-(`data` holds every kind; one shown.) Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
+Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
 `category` as separate fields — the target is one string with its prefix.
 
 ### Quiet hours and email digest
@@ -139,10 +132,18 @@ curl -X PUT "$BASE/api/v1/notifications/me/preferences" \
 
 ## For admins
 
-`POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds), send log `GET /messages[/{id}]` (`notifications.messages.read`),
+`POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds).
+With `notifications.send` alone a manual notification reaches only users of the tenant (`user_id`, `tenant_admins`);
+a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.email_external` (403
+`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`),
 `POST /messages/{id}/retry` (`notifications.send`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
+
+Every endpoint has an MCP tool with the same permission, input and paging (list in
+[`guides/mcp.md`](guides/mcp.md)), except publishing, unpublishing and rolling back a template, which stay REST only
+so a person publishes what customers receive. `delete_notification_template_draft` and `send_notification_email`
+refuse an AI agent's call; ask for a person's approval over REST.
 
 ## Built-in notifications
 

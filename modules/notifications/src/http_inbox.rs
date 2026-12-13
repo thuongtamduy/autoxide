@@ -131,7 +131,7 @@ async fn my_inbox(
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationUnreadCount)]
 pub(crate) struct UnreadCount {
-    unread: u64,
+    pub(crate) unread: u64,
 }
 
 /// Count your unread notifications.

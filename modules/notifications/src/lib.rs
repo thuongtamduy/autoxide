@@ -47,7 +47,9 @@ mod schedule;
 mod service;
 mod templates;
 mod tools;
+mod tools_admin;
 mod tools_inbox;
+mod tools_me;
 
 #[cfg(test)]
 mod tests;
