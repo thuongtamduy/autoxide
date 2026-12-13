@@ -15903,7 +15903,8 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.data.export"
+        "kernel.data.export",
+        "kernel.tenants.operate"
       ],
       "stability": "official",
       "title": "Cancel tenant export"
@@ -17076,7 +17077,8 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.data.export"
+        "kernel.data.export",
+        "kernel.tenants.operate"
       ],
       "stability": "official",
       "title": "Export tenant"
@@ -19254,7 +19256,8 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.data.export"
+        "kernel.data.export",
+        "kernel.tenants.operate"
       ],
       "stability": "official",
       "title": "Get tenant export"
