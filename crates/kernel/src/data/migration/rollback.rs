@@ -136,6 +136,14 @@ impl Migrator {
                 if !applied.contains(entry.name()) {
                     continue;
                 }
+                // Nâng cấp bảng phụ của kernel (`h…`) chỉ thêm vào bảng của module, không gì chạy sau dựa vào nó: lùi được
+                // riêng, không theo thứ tự — bản cũ hơn không biết nó thì gỡ (trước khi bảng bị bỏ, vì đi ngược thứ tự).
+                if let Entry::Helper(_) = entry {
+                    if !keep(set.module, entry.name()) {
+                        reverting.push(entry);
+                    }
+                    continue;
+                }
                 if keep(set.module, entry.name()) {
                     kept_after.get_or_insert_with(|| entry.name().to_owned());
                     continue;

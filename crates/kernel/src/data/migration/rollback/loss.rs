@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, TransactionTrait};
 
+use super::super::migrator::Direction;
 use super::super::{Entry, ModuleMigrations, Plan, history};
 use super::{LostData, RollbackStep};
 use crate::database::Database;
@@ -268,32 +269,28 @@ async fn run_downs(
             skip(set, entry, &mut unmeasured);
             continue;
         }
-        let migration = match entry {
-            Entry::Schema(migration) => migration,
-            Entry::Upgrade(upgrade) => {
-                skipped_after.push((set.module, upgrade.after()));
-                continue;
-            }
-        };
+        if let Entry::Upgrade(upgrade) = entry {
+            skipped_after.push((set.module, upgrade.after()));
+            continue;
+        }
         let nested = connection.begin().await?;
         let outcome = async {
             let mut plan = Plan::new(crate::db::backend_of(nested.get_database_backend()));
-            migration.down(&mut plan);
+            entry.plan(&mut plan, set.module, Direction::Down);
             plan.run(&nested).await?;
-            history::forget(&nested, &set.history_table(), migration.name()).await?;
+            history::forget(&nested, &set.history_table(), entry.name()).await?;
             Ok::<(), Error>(())
         }
         .await;
         match outcome {
             Ok(()) => nested.commit().await?,
             Err(error)
-                if skipped_after.contains(&(set.module, migration.name()))
-                    && about_data(&error) =>
+                if skipped_after.contains(&(set.module, entry.name())) && about_data(&error) =>
             {
                 nested.rollback().await?;
                 tracing::info!(
                     module = set.module,
-                    migration = migration.name(),
+                    migration = entry.name(),
                     %error,
                     "rollback dry run: this revert needs a data upgrade reverted first; not measured"
                 );

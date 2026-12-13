@@ -51,3 +51,26 @@ pub(crate) fn create_table(plan: &mut Plan, module: &str) {
 pub(crate) fn drop_table(plan: &mut Plan, module: &str) {
     plan.drop_table(super::table_name(module));
 }
+
+/// Helper upgrade `h0001_jobs_dead_letter_idx`: the index of the dead-letter list of one tenant (jobs that failed for
+/// good, by id) — a partial index over those rows only, so it stays small and costs nothing to the jobs that run well.
+pub(crate) fn add_dead_letter_index(plan: &mut Plan, module: &str) {
+    let table = super::table_name(module);
+    plan.create_index(
+        Index::new(dead_letter_index(&table))
+            .on(&table, ["tenant_id", "id"])
+            .filter("\"failed_at\" IS NOT NULL AND \"completed_at\" IS NULL")
+            .if_not_exists(),
+    );
+}
+
+/// The `down` of [`add_dead_letter_index`].
+pub(crate) fn drop_dead_letter_index(plan: &mut Plan, module: &str) {
+    // `IF EXISTS`: cùng câu trên cả hai database; chạy lại không lỗi.
+    plan.sql(format!("DROP INDEX IF EXISTS \"{}\"", dead_letter_index(&super::table_name(module))));
+}
+
+/// Name of the dead-letter index of the job table `table`.
+pub(crate) fn dead_letter_index(table: &str) -> String {
+    format!("{table}_dead_letter_idx")
+}

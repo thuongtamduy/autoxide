@@ -35,6 +35,7 @@ mod db_text_search;
 mod db_trash;
 mod db_within;
 mod dead_letter;
+mod dead_letter_plan;
 mod dormant;
 mod dormant_relocation;
 mod dormant_seed;

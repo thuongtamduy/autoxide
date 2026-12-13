@@ -496,8 +496,8 @@ pub(crate) struct WorkCountInput {
     org_id: Option<Uuid>,
 }
 
-/// The MCP tools `kernel.list_work` and `kernel.count_work`: they call exactly the functions REST calls. Titles are
-/// in English (a tool call has no `Accept-Language`).
+/// The MCP tools `kernel.list_work` and `kernel.count_work`: they call exactly the functions REST calls, and share its
+/// count cache. Titles are in the language of the MCP request's `Accept-Language`, as in REST.
 pub(crate) fn tools(state: WorkState) -> Vec<crate::mcp::Tool> {
     let (items, counts) = (state.clone(), state);
     vec![
@@ -510,7 +510,7 @@ pub(crate) fn tools(state: WorkState) -> Vec<crate::mcp::Tool> {
                 let items = items.clone();
                 async move {
                     let query = WorkQuery { org_id: input.org_id, limit: input.limit };
-                    items.items(&tenant, &principal, &query, Language::En).await
+                    items.items(&tenant, &principal, &query, crate::mcp::language()).await
                 }
             },
         )

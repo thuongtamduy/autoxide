@@ -304,8 +304,9 @@ pub(crate) fn tools(state: NavigationState) -> Vec<Tool> {
                 let state = state.clone();
                 async move {
                     let mobile = is_mobile(input.device.as_deref())?;
-                    let view =
-                        state.view(&tenant, &principal, input.org_id, Language::En, mobile).await?;
+                    let view = state
+                        .view(&tenant, &principal, input.org_id, crate::mcp::language(), mobile)
+                        .await?;
                     // Trả thẳng `view`: lớp MCP bọc `{"data": …}` như REST (trả `Data` sẽ thành hai lớp `data`).
                     Ok::<NavigationView, Error>(view)
                 }
