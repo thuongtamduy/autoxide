@@ -24,15 +24,9 @@ pub(super) async fn reject(
     id: Uuid,
     reason: Option<&str>,
 ) -> Result<ApprovalView, Error> {
-    let reason = reason.map(str::trim).unwrap_or_default().to_owned();
-    if reason.is_empty() || reason.chars().count() > 500 {
-        return Err(Error::validation(vec![FieldError::new(
-            "reason",
-            "invalid",
-            "must be 1 to 500 characters long",
-        )]));
-    }
-    decide(state, tenant, principal, id, "rejected", Some(reason)).await
+    // Kiểm `reason` (422) nằm trong `decide`, SAU mọi kiểm quyền: người không được quyết nhận 403/404 như khi duyệt,
+    // không biết được gì từ lỗi của thân request.
+    decide(state, tenant, principal, id, "rejected", Some(reason.unwrap_or_default())).await
 }
 
 /// Records the decision `status` (`approved` / `rejected`) of the person `principal` on request `id`, once, while it is
@@ -43,7 +37,7 @@ async fn decide(
     principal: &Principal,
     id: Uuid,
     status: &str,
-    reason: Option<String>,
+    reason: Option<&str>,
 ) -> Result<ApprovalView, Error> {
     // API key, client OAuth hay agent không bao giờ duyệt: từ chối trước khi tìm bản ghi, để câu trả lời không
     // phụ thuộc `id` (không dò được yêu cầu nào tồn tại) và khớp tài liệu (operation chỉ khai `bearer`).
@@ -107,6 +101,7 @@ async fn decide(
         let name = approval.permissions.first().map_or(AGENT_COMMAND, String::as_str);
         principal.require_fresh_named(name)?;
     }
+    let reason = reason.map(valid_reason).transpose()?;
     let reason_text = reason.clone();
     let decider = if approval.kind.is_some() {
         Some(serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?)
@@ -158,4 +153,17 @@ async fn decide(
     transaction.commit().await?;
     // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
     view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))
+}
+
+/// The reason of a rejection, trimmed: 1 to 500 characters.
+fn valid_reason(reason: &str) -> Result<String, Error> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > 500 {
+        return Err(Error::validation(vec![FieldError::new(
+            "reason",
+            "invalid",
+            "must be 1 to 500 characters long",
+        )]));
+    }
+    Ok(reason.to_owned())
 }

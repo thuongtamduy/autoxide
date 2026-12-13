@@ -240,3 +240,37 @@ async fn rest_va_mcp_chung_bo_dem_va_cung_ngon_ngu() {
     .await
     .unwrap();
 }
+
+// Bộ nhớ đếm khoá theo quyền của credential, không chỉ theo người: API key thiếu quyền của cùng một người, hỏi ngay sau
+// phiên đăng nhập đủ quyền, không nhận số đếm của nguồn nó không được xem.
+#[tokio::test]
+async fn hai_credential_khac_quyen_khong_chung_so_dem() {
+    TestDatabase::run(async |test| {
+        let asked = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let app = TestApp::builder(test)
+            .user("session", 1, &["demo.review"])
+            .principal(
+                "key",
+                Principal::new(uuid::Uuid::from_u128(1), Vec::<String>::new())
+                    .via_api_key(uuid::Uuid::from_u128(77)),
+            )
+            .module(Translated(asked.clone()))
+            .build()
+            .await
+            .unwrap();
+        let full =
+            app.get("/api/v1/kernel/work/counts").token("session").send().await.unwrap().json();
+        assert_eq!(full["data"]["counts"]["demo.counted"], 1, "{full}");
+        let narrow =
+            app.get("/api/v1/kernel/work/counts").token("key").send().await.unwrap().json();
+        assert!(narrow["data"]["counts"].get("demo.counted").is_none(), "{narrow}");
+        assert_eq!(narrow["data"]["counts"]["work"], 0, "{narrow}");
+        // Cùng credential hỏi lại: vẫn dùng bộ nhớ (nguồn chỉ bị hỏi một lần).
+        let again =
+            app.get("/api/v1/kernel/work/counts").token("session").send().await.unwrap().json();
+        assert_eq!(again["data"]["counts"]["demo.counted"], 1, "{again}");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}

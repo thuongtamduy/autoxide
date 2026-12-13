@@ -376,6 +376,7 @@ impl Migrator {
 }
 
 /// One entry in the run list of a module.
+#[derive(Clone)]
 pub(super) enum Entry {
     Schema(Arc<dyn Migration>),
     /// The kernel's upgrade of a helper table of the module (see `helpers`).

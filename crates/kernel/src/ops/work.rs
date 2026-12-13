@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -246,7 +247,8 @@ pub(crate) struct WorkState {
 }
 
 /// Counters already computed per (tenant, caller, node), with the time of computation.
-type CountCache = HashMap<(Uuid, Uuid, Uuid), (Instant, WorkCounts)>;
+/// Key: tenant, node (`Uuid::nil()` for the root) and the fingerprint of the caller's access.
+type CountCache = HashMap<(Uuid, Uuid, [u8; 32]), (Instant, WorkCounts)>;
 
 impl WorkState {
     pub(crate) fn new(
@@ -363,10 +365,14 @@ impl WorkState {
         principal: &Principal,
         org_id: Option<Uuid>,
     ) -> Result<WorkCounts, Error> {
-        let key = (tenant.id().as_uuid(), principal.user_id(), org_id.unwrap_or(Uuid::nil()));
-        {
+        // Nguồn nào được đếm và đếm tới đâu tuỳ toàn bộ quyền của người gọi (grant theo nút, rào API key, grant
+        // OAuth của agent, chia sẻ…), không chỉ tuỳ người: khoá theo dấu vân tay của ảnh chụp quyền, để hai credential
+        // của cùng một người (phiên đăng nhập và API key / agent MCP thiếu quyền) không dùng chung số đếm.
+        let key = access_fingerprint(principal)
+            .map(|access| (tenant.id().as_uuid(), org_id.unwrap_or(Uuid::nil()), access));
+        if let Some(key) = &key {
             let cache = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((at, counts)) = cache.get(&key)
+            if let Some((at, counts)) = cache.get(key)
                 && at.elapsed() < COUNT_CACHE
             {
                 return Ok(counts.clone());
@@ -399,7 +405,9 @@ impl WorkState {
         let result = WorkCounts { counts, incomplete };
         // Kết quả thiếu nguồn (nguồn chậm hay lỗi) không giữ lại: lần hỏi sau thử lại ngay, thay vì
         // hiện số trống suốt `COUNT_CACHE`.
-        if result.incomplete.is_empty() {
+        if let Some(key) = key
+            && result.incomplete.is_empty()
+        {
             let mut cache = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
             // Bộ nhớ không phình mãi: dọn mục đã hết hạn khi thêm mục mới.
             cache.retain(|_, (at, _)| at.elapsed() < COUNT_CACHE);
@@ -407,6 +415,13 @@ impl WorkState {
         }
         Ok(result)
     }
+}
+
+/// SHA-256 of the caller's [`PrincipalSnapshot`](crate::access::PrincipalSnapshot): equal only for callers with the
+/// same access. `None` (not cached) if it cannot be serialized.
+fn access_fingerprint(principal: &Principal) -> Option<[u8; 32]> {
+    let snapshot = serde_json::to_vec(&principal.snapshot()).ok()?;
+    Some(Sha256::digest(&snapshot).into())
 }
 
 fn target_of(tenant: &TenantContext, org_id: Option<Uuid>) -> OrgTarget {

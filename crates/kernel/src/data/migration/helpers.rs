@@ -16,7 +16,7 @@ use super::Plan;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum HelperTable {
-    /// `<module>_events`: transactional outbox sau `Outbox::record` (`StartContext::kernel::<Outbox>()`).
+    /// `<module>_events`: the transactional outbox behind `Outbox::record` (`StartContext::kernel::<Outbox>()`).
     Events,
     /// `<module>_jobs`: the job queue behind `StartContext::kernel::<JobQueue>()`, `StartContext::job` and
     /// `Manifest::schedules`.
@@ -52,6 +52,10 @@ pub enum HelperTable {
 /// ```
 ///
 /// The order of `tables` does not matter; a table named twice counts once.
+///
+/// Call it the same way on both databases: the kernel finds which helper tables a migration creates (to add its
+/// helper upgrades right after it) by recording the migration's `up` once with the SQLite backend, so a call made
+/// only on the Postgres branch of a migration is missed.
 pub fn helper_tables(plan: &mut Plan, module: &str, tables: &[HelperTable]) {
     // Thứ tự cố định, không theo thứ tự của `tables`: cùng một module luôn ra cùng một schema.
     if tables.contains(&HelperTable::Events) {
@@ -92,6 +96,8 @@ impl std::fmt::Debug for HelperUpgrade {
 
 /// Every helper upgrade, in the order they run. Append only: a released upgrade is never edited or removed.
 // Thêm phần tử mới ở cuối, tên `h<số kế tiếp>_…`; không sửa phần tử đã phát hành (như migration đã phát hành).
+// Bước h tự giữ luật "mở rộng rồi thu hẹp" (chỉ thêm index / cột cho phép NULL, không bỏ hay đổi gì bản đang chạy
+// cần): gate `migration-safety` chỉ quét migration của module, không quét bước ở đây.
 pub(crate) const UPGRADES: &[HelperUpgrade] = &[HelperUpgrade {
     name: "h0001_jobs_dead_letter_idx",
     table: HelperTable::Jobs,
@@ -245,6 +251,30 @@ mod tests {
                 assert_eq!(names, ["h0001_jobs_dead_letter_idx"]);
                 assert!(!has_index(&database, INDEX).await);
                 migrator.up(&database).await.unwrap();
+
+                // Module bản phát hành không theo dõi (giữ mọi migration của nó): bản của kernel vẫn quyết bước h — bản
+                // đích của kernel chưa có `h0001` thì gỡ, để binary bản cũ không thấy tên lạ.
+                let untracked =
+                    |module: &str, name: &str| module == "demo" || !is_helper_upgrade_name(name);
+                let reverted =
+                    crate::migration::rollback::rollback(&migrator, &database, &untracked)
+                        .await
+                        .unwrap();
+                let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
+                assert_eq!(names, ["h0001_jobs_dead_letter_idx"]);
+                migrator.up(&database).await.unwrap();
+
+                // Bản đích của kernel có `h0001` nhưng gỡ migration tạo bảng: bước h đi theo, không để dòng `h…` khi
+                // bảng đã mất.
+                let kernel_only = |module: &str, _: &str| module == crate::ops::builtin::NAME;
+                let reverted =
+                    crate::migration::rollback::rollback(&migrator, &database, &kernel_only)
+                        .await
+                        .unwrap();
+                let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
+                assert_eq!(names, ["m0002_later", "h0001_jobs_dead_letter_idx", "m0001_jobs"]);
+                assert_eq!(migrator.pending(&database).await.unwrap().len(), 3);
+                migrator.up(&database).await.unwrap();
             }
             let reverted = migrator.down(&database, "demo", 3).await.unwrap();
             let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
@@ -287,8 +317,11 @@ mod tests {
             #[cfg(feature = "host")]
             {
                 let previous = demo().names();
-                let keep =
-                    |module: &str, name: &str| previous.contains(&format!("{module}/{name}"));
+                // Bản trước của kernel đã có `h0001` (bước h theo bản của kernel).
+                let keep = |module: &str, name: &str| {
+                    previous.contains(&format!("{module}/{name}"))
+                        || (module == crate::ops::builtin::NAME && is_helper_upgrade_name(name))
+                };
                 let reverted =
                     crate::migration::rollback::rollback(&newer, &database, &keep).await.unwrap();
                 let names: Vec<&str> = reverted.iter().map(|state| state.name.as_str()).collect();
