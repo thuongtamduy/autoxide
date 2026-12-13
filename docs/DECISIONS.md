@@ -530,6 +530,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Máy chủ HTTP
 - **Kernel tự phục vụ kết nối bằng `hyper-util` có timer** chống slowloris; `AUTOXIDE_HTTP_MAX_CONNECTIONS` (4096) hết
   chỗ thì chờ trước `accept`, không từ chối (`http/server.rs`). CORS mặc định không cho origin nào.
+- **Giới hạn kết nối theo mạng nguồn** `AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP` (mặc định 256, `0` tắt): đếm theo địa chỉ
+  TCP (không theo header), một IPv4 hay một khối IPv6 /56; địa chỉ trong `AUTOXIDE_HTTP_TRUSTED_PROXIES` miễn; vượt thì
+  đóng ngay, đếm `http_connections_refused_total`. Manifest Kubernetes đặt `0` (mọi kết nối đến từ ingress).
+  Vì: một IP mở hàng nghìn kết nối im lặng giữ hết trần chung (test xâm nhập 0.0.5).
+  Giới hạn: nhiều địa chỉ (16 IPv4, một IPv6 /52) vẫn lấp được trần chung; sau proxy chỉ khai số lượng thì phải tự
+  nâng hay đặt `0` (cảnh báo lúc khởi động).
+- **Byte đầu trong `AUTOXIDE_HTTP_FIRST_BYTE_SECONDS`** (mặc định 10 s), tách khỏi 30 s đọc header: kết nối im lặng giữ
+  một chỗ mà client không tốn gì, nên trả chỗ sớm hơn.
 - **Health ngoài `/api/v1`:** `/health/live` không chạm database; `/health/ready` 503 khi database chính không trả lời 2
   giây. Readiness chỉ kiểm database chính: bản sao đọc (`DATABASE_READ_URL`) được hỏi nền vài giây một lần, ghi gauge
   `database_read_replica_up` và có cảnh báo, vì bản sao treo không được làm cả bản chạy ra khỏi cân bằng tải.
@@ -1088,7 +1096,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`/api/docs` tắt mặc định**; CSP riêng chỉ cho chạy đúng file Scalar đã ghim (SRI).
 - **Chống SSRF gom ở `unstable::net`:** kiểm lúc lưu và lúc kết nối (đúng IP đã kiểm, chống DNS rebinding). Mọi cài
   đặt khách chứa URL / host phải `.checked(…)`; mạng riêng chỉ khi bật cờ `…_ALLOW_PRIVATE_NETWORKS`; lỗi trả khách là
-  câu chung.
+  câu chung. `PublicPeer` (connector layer của reqwest, mở ở `unstable::net`) kiểm địa chỉ thật của kết nối trước byte
+  đầu, kể cả URL là IP viết thẳng; client của kernel cho địa chỉ khách chọn và client webhooks dùng nó, module khác gọi
+  địa chỉ khách chọn thì dùng lại, không tự viết.
 - **Câu trả lời nhà cung cấp ngoài** đọc tối đa `AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES`; vượt thì coi như không tới.
 - **Webhook:** tạo, đổi `url` / `events`, bật lại đòi `stream_permission` của từng event.
 
@@ -1198,6 +1208,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chốt sớm `may_attempt`; kiểm bản ghi `require_at` / `require_write_at` / `check`; danh sách `scope`.
 - **`own` đọc ở mọi nút, GHI chỉ trong nhánh của nút grant `own`**; lệnh ghi (cả chia sẻ / trao quan hệ) kiểm bằng hàm
   ghi. API key gắn nút là hàng rào.
+- **Endpoint webhook là cấu hình của nút (`OrgTarget::unowned`)**: `webhooks.manage` ở độ sâu `own` quản lý mọi endpoint
+  của nút như `unit`. `owner_id` là người chịu trách nhiệm (người sửa / bật lại sau cùng), không phải chủ bản ghi;
+  ghi rõ ở `docs/ACCESS.md`.
 - **Một cách khai duy nhất**: `ScopedPermission::new`, đích `OrgTarget::owned` / `unowned`, nút mặc định
   `default_unit` (422 `org_required` chung, không mã riêng của module; key gắn nút: chỉ phần giao của grant với rào —
   grant phủ rào cho nút rào, grant trong rào cho nút của nó, không còn gì thì 403 `org_out_of_scope`, như key chỉ bản
