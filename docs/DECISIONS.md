@@ -77,6 +77,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phụ thuộc binary; testkit chỉ ở `[dev-dependencies]` trừ `bench-seed` dưới đây), bề mặt module; crate module không
   xuất macro.
 - **`notes`** không đăng ký trong binary; là khuôn của `cargo xtask new-module` (chép rồi đổi tên, không tự đăng ký).
+  Danh sách `notes` bắt buộc `org_id`; `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
+  (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm).
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
   transfer, rollback migration, quản lý placement). Binary chỉ dùng `autoxide_host::…`.
@@ -379,6 +381,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dụng (không email). Job API chung `/api/v1/kernel/jobs`.
 - **Job tự hoãn** (`Deferred::until(t)`, `unstable::job`): về hàng đợi tới `t`, không tăng số lần thử, không vào
   dead-letter; không thêm mã lỗi. Dùng cho việc chờ hạn mức (mail).
+- **Dead-letter theo khách:** `GET /kernel/dead-letter/jobs` và lần giao event hỏng, quyền `kernel.jobs.read` /
+  `kernel.jobs.manage`; nhân sự nền tảng dùng header `Autoxide-Tenant`; ops toàn database dùng CLI `autoxide jobs`.
+  Chạy lại job / lần giao event không cần duyệt (chỉ đưa lại hàng đợi, bên nhận chịu được nhận lại) nhưng tool MCP đánh
+  `open_world`. `kernel_job_runs`, `kernel_event_deliveries` là `Record` scope tenant.
+- **Claim:** Postgres dùng CTE `MATERIALIZED` + `FOR UPDATE SKIP LOCKED` để `LIMIT` giữ khi nhiều worker; SQLite nhánh
+  riêng sau trait `Claim`.
+  Ngoại lệ index: danh sách job hỏng sắp theo id chưa có index khớp, vì bảng `<module>_jobs` do helper tạo trong
+  migration đã phát hành của từng module; chờ cơ chế nâng cấp bảng phụ.
 
 ### Tìm kiếm
 - **Ô tìm `q` của danh sách**: `search::TextSearch` trên cột `search_text` (`search::word_key`), khớp khi mọi từ gõ là
@@ -489,11 +499,26 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: vẫn chậm hơn không key khoảng 25%; bỏ hẳn cần ghi kết quả trong transaction của lệnh (chưa làm).
 - **ETag mạnh = `"<micro giây của updated_at>"`;** `If-Match` nằm ngay trong câu `UPDATE` → 412 `precondition_failed`.
   Không gửi thì sửa bình thường; `*` không kiểm; ETag yếu không khớp; bản nén mang hậu tố `-gzip` / `-br`.
+- **`Cache-Control: no-store` chỉ cho route trả secret / token**, để lớp idempotency không lưu thứ đó mà vẫn phát lại
+  được response của mọi route khác. Câu trả lời WebAuthn (credential) miễn `writeOnly`: nó ký trên thử thách dùng một
+  lần, không phải secret lưu lâu.
 
 ### Máy chủ HTTP
 - **Kernel tự phục vụ kết nối bằng `hyper-util` có timer** chống slowloris; `AUTOXIDE_HTTP_MAX_CONNECTIONS` (4096) hết
   chỗ thì chờ trước `accept`, không từ chối (`http/server.rs`). CORS mặc định không cho origin nào.
-- **Health ngoài `/api/v1`:** `/health/live` không chạm database; `/health/ready` 503 khi database không trả lời 2 giây.
+- **Health ngoài `/api/v1`:** `/health/live` không chạm database; `/health/ready` 503 khi database chính không trả lời 2
+  giây. Readiness chỉ kiểm database chính: bản sao đọc (`DATABASE_READ_URL`) được hỏi nền vài giây một lần, ghi gauge
+  `database_read_replica_up` và có cảnh báo, vì bản sao treo không được làm cả bản chạy ra khỏi cân bằng tải.
+- **Kết nối nằm không bị đóng êm** (`http/server.rs`): không handler chạy và thân response không tiến triển 30 giây thì
+  HTTP/2 gửi `GOAWAY`, HTTP/1 để response hiện tại xong; còn đứng yên thêm 30 giây thì cắt. Handler đang chạy giữ kết
+  nối — thời gian chạy tối đa do request timeout của router giới hạn, không phải `serve`. Response vẫn gửi dữ liệu
+  (tải file, SSE có keep-alive) không bị cắt.
+  Vì: chống kết nối chiếm chỗ (slowloris sau request đầu, client bỏ đọc).
+- **Giới hạn bộ nhớ mỗi kết nối.** HTTP/1: bộ đệm header 32 KiB, vượt → 431. HTTP/2: danh sách header 32 KiB, cửa sổ
+  nhận 256 KiB mỗi stream và 512 KiB mỗi kết nối, 100 stream, bộ đệm gửi 64 KiB mỗi stream (xấu nhất ≈ 6,4 MiB so với ≈ 80
+  MiB mặc định của hyper). Vì: một kết nối không đọc chỉ giữ được nửa MiB; upload thường (thân mặc định 1 MiB) vẫn đủ.
+- **Không hỗ trợ WebSocket qua HTTP/2** (RFC 8441 tắt): core không có WebSocket, và stream đã nâng cấp không gửi thân
+  response nên sẽ bị coi là nằm không. WebSocket qua HTTP/1 `Upgrade` không bị chặn.
 
 ### Đồng bộ, tải thẳng
 - **Đồng bộ khi mất mạng:** module khai `sync_resources()`, bảng `<module>_changes` chỉ giữ ID, ghi bằng `SyncLog` cùng
@@ -622,6 +647,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   audit); module kiểm lại bằng `unstable::approvals::decider`.
 - **Tách nhiệm vụ:** `Manifest::conflicts([PermissionConflict…])`; role giữ cặp xung đột vẫn lưu, câu trả lời có
   `conflicts` để cảnh báo. Giới hạn: báo cáo trong rà soát quyền chưa làm.
+- **`RecordLabels`:** nhãn hiển thị cho yêu cầu duyệt theo tên trường cấp đầu, xét theo quyền của người đọc, không lưu
+  (đổi quyền hay nhãn là thấy ngay). Map `writeOnly` giữ khoá, che giá trị.
 
 ### Không gọi nhà cung cấp AI
 - **Không module `ai`, không trait mô hình** (`TextModel`, `Embedder`…), không sinh nội dung, dịch hay tìm theo ý nghĩa
@@ -668,10 +695,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   viên gỡ (`auth.passkeys.manage`).
 - **Đổi email báo địa chỉ cũ** kèm link "không phải tôi" 7 ngày: báo thì email về địa chỉ cũ, khoá mọi cửa vào (trừ yếu tố
   thứ hai), gửi mail đặt lại tới đó. Vì: kẻ biết mật khẩu đổi email thì chủ mất cả đường đặt lại.
-- **Chống chiếm trước (pre-hijacking):** mở link đăng nhập trên tài khoản chưa xác minh, chưa có yếu tố thứ hai thì xác
-  minh email và gỡ mọi cửa đặt trước (`UserService::lock_out_in`).
-  Giới hạn: không bắt xác minh email trước khi bật TOTP / passkey (nhân viên do quản trị tạo vẫn bật được) — kẻ đăng ký
-  trước bằng email người khác rồi bật TOTP giữ được tài khoản rỗng đó; quản trị viên xoá được.
+- **Chống chiếm trước (pre-hijacking):** tài khoản tự đăng ký mang dấu `auth_pending_registration`. Lần xác minh email
+  đầu mà không kèm phiên còn sống của chính tài khoản → chủ hộp thư nhận tài khoản (`UserService::lock_out_in`: gỡ mọi
+  cửa vào, gửi link đặt mật khẩu); link đăng nhập và đặt lại mật khẩu cũng vậy. Chưa xác minh thì không bật TOTP /
+  passkey / liên kết OIDC; xác nhận email mới cần đăng nhập. Đăng ký bỏ dở bị xoá sau
+  `AUTOXIDE_AUTH_UNVERIFIED_SIGNUP_DAYS` (mặc định 7) nếu chưa xác minh, chưa đăng nhập, không role.
+  Giới hạn: nhân viên do quản trị tạo (không qua đăng ký công khai) vẫn bật được TOTP / passkey khi chưa xác minh.
 - **Cấp credential kiểm lại điều vừa chứng minh dưới khoá dòng người dùng** trong transaction cấp (`session/service/
   proof.rs`, `lock_grant`); cửa vào bền (duyệt client OAuth / MCP, tạo / duyệt API key, tự liên kết nhà cung cấp đăng
   nhập) còn kiểm phiên của access token còn sống; duyệt client OAuth đòi step-up với mọi client.
@@ -817,6 +846,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chia do AI agent gọi chờ người duyệt.
   Giới hạn: chia cho người khác có thể sống lâu hơn quyền tạm của người chia (thu hồi bằng tay); tách / gộp khách thì
   chia sẻ ở lại khách nguồn; sync ngoại tuyến (`SyncLog`) không xét chia sẻ (đóng, không lộ).
+- **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
+  quản trị; REST và tool nhận `read` hoặc `manage`, không buộc `manage` chỉ để đọc.
+- **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
+- **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**
+- **Ngôn ngữ mail của tool MCP** = tham số `language` → locale người gọi → `en`, như REST.
 
 ### API key
 
@@ -864,8 +898,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
 - **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); gate `address-key`, ngoại lệ
   ghi `// address-key: <lý do>`. Không module nào lưu IP thô: dùng `ip_hash` (`fingerprint` / `bucket`).
-- **Login throttling:** đếm sai theo cặp email + khối địa chỉ (5 lần / 15 phút) cộng trần ×10 cho cả email; mật khẩu
-  hiện tại, mã MFA đếm theo tài khoản. Vì: người lạ chỉ khoá được cặp của chính họ, trần email vẫn chặn đoán phân tán.
+- **Login throttling:** đếm sai theo cặp email + khối địa chỉ (IPv4 một địa chỉ, IPv6 /56; 5 lần / 15 phút) cộng trần
+  ×10 cho cả email; mật khẩu hiện tại, mã MFA đếm theo tài khoản. Lượt tách khỏi khoá: lần thử chưa xong còn giữ lượt thì
+  `auth.login_busy` (thử lại sau), không phải `auth.login_throttled`. Mạng đã đăng nhập đúng cho email đó trong 30
+  ngày bỏ trần theo email (gắn với mật khẩu hiện tại: đổi mật khẩu thì mất dấu). Tài khoản bị vô hiệu đăng nhập bằng
+  mật khẩu trả cùng `invalid_credentials`. Vì: người lạ chỉ khoá được cặp của chính họ, trần email vẫn chặn đoán phân tán.
 - **Địa chỉ client** giải một lần mỗi request (`ClientInfo` / `ClientIp`); sau proxy dùng `AUTOXIDE_HTTP_CLIENT_IP_HEADER`
   + `AUTOXIDE_HTTP_TRUSTED_PROXIES` (nên dùng hơn `_TRUSTED_PROXY_COUNT`). `X-Forwarded-Host` chỉ đọc từ dải tin cậy.
 
@@ -918,6 +955,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Giới hạn form `auth`:** theo khối IP (30 / giờ) → 429 `auth.form_rate_limited` + `Retry-After`, không bỏ im lặng
   như kernel vì người thật cần biết phải chờ; đếm trước khi tra tài khoản nên không lộ email. Theo email mặc định tắt:
   ai cũng gửi được email người khác để khoá họ.
+- **Form công khai luôn giới hạn** theo mạng (IPv4 /24, IPv6 /64) và theo email (mặc định 10 / giờ / form,
+  `AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR`), kể cả khi `AUTOXIDE_AUTH_ANTISPAM` tắt. Giới hạn: người lạ làm chậm mail
+  của chủ hộp thư tới hết giờ.
 
 ### Truy cập xuyên khách
 
@@ -951,6 +991,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đang kích hoạt vẫn làm việc được.
   Giới hạn: kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP là thoả.
 - **Xuất dữ liệu, tạo sandbox khách khác** cần đã vào khách đó; mỗi lần ghi event vào outbox của khách bị xuất.
+  Xuất dữ liệu kiểm trạng thái phục vụ của khách (`tenant_suspended` / `tenant_maintenance` nếu không), trừ nhân sự nền
+  tảng đã vào khách đó được xuất khách tạm khoá (để trả dữ liệu trước khi xoá); `maintenance` / `moving` thì không ai
+  xuất được. Link tải của khách tạm khoá bị chặn ngay từ bước tạo link (nhân sự vẫn tải bằng endpoint `content` có đăng
+  nhập).
+- **Khách nền tảng chỉ vào khách khác bằng support grant**, không bằng delegation. Khách con thu hồi được delegation
+  mình nhận; khách cha vẫn thu hồi được.
 
 ### OIDC và SCIM
 
@@ -1128,6 +1174,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
 - **`ConnectionStatus::record` ghi gộp**: `last_used_at` trễ tối đa 1 phút, để mỗi lần gọi đối tác không thành một lệnh ghi.
+- **Cache id nút gốc theo khách** (`organizations`): nút gốc không bao giờ bị xoá nên id không đổi; bộ nhớ tăng theo số
+  khách, cố ý (một UUID mỗi khách).
 
 ### Gói, quyền dùng, hạn mức
 - **Gói là dữ liệu của kernel** (`unstable::entitlement`; module công bố `dyn Entitlements` thì thay). Chưa có gói / hạn
@@ -1231,6 +1279,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `<`, `>`); Content-Type đọc không được thì `application/octet-stream`.
   Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người vào từ khách khác
   (uỷ quyền, hỗ trợ) → không đính kèm được (`mail.attachment_not_found`).
+- **`MailPriority::Account` có ngân sách riêng** (`AUTOXIDE_MAIL_ACCOUNT_PER_MINUTE` 30, `_PER_HOUR` 300): thư xác minh,
+  đặt lại mật khẩu, link đăng nhập, lời mời không chờ sau cơn thư khác tới khi link hết hạn. Chỉ module đặt (`.account()`
+  trên thư); thư của tài khoản tự đăng ký chưa xác minh dùng ngân sách thường, để kẻ đăng ký hàng loạt không rút ngân
+  sách này.
 
 ### files
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
@@ -1259,6 +1311,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
+- **Tool MCP `upload_file` tối đa 512 KiB** (vừa giới hạn thân HTTP mặc định sau base64); lớn hơn thì
+  `files.upload_too_large_for_tool` (dùng đường tải lên cấp đích). Ổ đĩa cục bộ: thư mục `0700`, file `0600`, chỉ cho
+  cái mới tạo (không đổi quyền thư mục có sẵn).
 
 ### webhooks
 - **Gửi.** Chỉ tới endpoint cùng khách, chỉ `https://`, ký theo Standard Webhooks; không theo chuyển hướng, chặn địa chỉ
@@ -1280,9 +1335,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không giữ worker); hoãn vì hết chỗ dài dần theo thời gian đã chờ (1 giây tới 2 phút) để hàng chờ dài không bị lấy ra
   liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
   đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
-  sổ thử (khoảng hai giờ + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
+  sổ thử (50 lần thử, khoảng một ngày rưỡi + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
+- **Thử lại 50 lần**, chờ 2^n giây trần 1 giờ, nhân jitter 0,5–1: danh nghĩa ≈ 1,5 ngày, trung bình ≈ 1,25 ngày. Xoá
+  endpoint bởi AI agent cần người duyệt. Danh sách lần gửi lọc `event_name`, `from` / `to` có index
+  (`m0003_delivery_list_indexes`).
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
@@ -1342,11 +1400,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mỗi giờ UTC (đợt tải lên hàng loạt hay gửi tới danh sách hỏng không thành hàng trăm tin; câu chữ nói rõ sự cố cùng giờ
   không báo lại). Tin chỉ mang ID, mã lý do, `scheme://host` của webhook, tên mối đe doạ (lọc ký tự) — không địa chỉ
   email, tên hay nội dung file. Chặn tay (`manual`) không báo: chính quản trị làm.
+- **`server_only` trên `NotificationKind`:** loại có cờ này chỉ máy chủ gửi — gửi tay hay gửi lại tin gửi tay của loại đó
+  → 422 `automatic`. Loại `Security` mặc định `server_only`; mọi loại có sẵn của `notifications` đều `server_only`.
+  `GET /kinds` công khai cờ cho giao diện. `notifications.platform_notice` khoá mẫu như `Security` (khách không thay
+  mẫu), vì câu chữ là `{title}` / `{body}` tuỳ ý của nền tảng.
+- **Gỡ kênh đẩy khi mất truy cập:** `auth.access_revoked` lý do `locked_out` / `recovered` thì `notifications` xoá push
+  subscription và device token của người đó (người lạ có thể đã giữ tài khoản, không để tin tiếp tục tới thiết bị cũ).
 
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn bản gốc.
+- **Nhập bộ đơn vị:** cùng ngày hiệu lực = đính chính (sửa tại chỗ, mở lại đơn vị đóng nhầm); bộ cũ hơn bộ đang dùng →
+  409 `address.import_older`. Bộ đang dùng chọn theo `effective_from` rồi `imported_at`; "hôm nay" theo múi +07:00 cố
+  định. Tool MCP `get_unit` cùng `search_units`, `validate_address`.
 
 ## Dữ liệu cá nhân
 
@@ -1533,9 +1600,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Mặc định dùng được** cho mọi biến trừ secret; không đặt gì thì chạy SQLite. Lỗi cấu hình gom báo một lượt, không lộ
   secret, thoát mã 2.
 - **Không có biến "chế độ"** kiểu `APP_ENV`: mỗi hành vi một biến. Log và thông báo CLI viết tiếng Anh.
+- **Secret đọc được từ file:** biến secret `<TÊN>` có `<TÊN>_FILE` trỏ tới file chứa giá trị (`DATABASE_URL_FILE`,
+  `AUTOXIDE_SECRET_KEY_FILE`…), cho Docker / Kubernetes secret; `ConfigReader` là chỗ duy nhất đọc.
 
 ### Log, số đo, trace
-- **`/metrics` tắt mặc định** vì không có xác thực; `AUTOXIDE_HTTP_METRICS_ADDRESS` đưa nó sang port riêng. Nhãn số đo
+- **`/metrics` chỉ phục vụ trên `AUTOXIDE_HTTP_METRICS_ADDRESS`** (port riêng), không bao giờ trên port API, vì không có
+  xác thực: bật `AUTOXIDE_HTTP_METRICS` mà thiếu địa chỉ thì `serve` và `doctor` từ chối. Nhãn số đo
   không dùng ID khách / tổ chức / người (gate `metric-labels`).
 - **TLS: rustls với `ring`, đích là `aws-lc-rs`** (rà 07/12/2026): `ring` không có trao đổi khoá hậu lượng tử, hàm
   provider của nó deprecated; `aws-lc-rs` là mặc định của rustls, có FIPS. Chưa chuyển vì đổi gọn trong một phiên thì
@@ -1566,6 +1636,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **SQLite build với `SQLITE_ENABLE_QPSG`** và chạy `PRAGMA optimize`, vì thiếu chúng SQLite biên dịch lại câu và chọn
   sai index.
 - **Lệnh quản trị của module** qua `StartContext::task` (`autoxide task <module>.<lệnh>`), chỉ gọi service.
+- **File SQLite tạo mới là `0600`** (unix; file cũ rộng hơn được siết lại, không thể thì cảnh báo), và unit systemd mẫu
+  đặt `UMask=0077` (`docs/DEPLOY.md`), để file `-wal` / `-shm` và bản backup cùng kín. Vì: database chứa hash mật khẩu,
+  secret mã hoá.
 
 ### Backup và khôi phục
 - **Job `kernel.backup`** backup mọi database vào nơi lưu file chung; mặc định không chép file (sao bucket ra nơi khác).
