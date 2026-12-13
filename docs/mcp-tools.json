@@ -34165,6 +34165,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -34199,8 +34222,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -34958,6 +34989,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -34992,8 +35046,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -35679,6 +35741,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -35713,8 +35798,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -35843,6 +35936,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -35877,8 +35993,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -36075,6 +36199,208 @@
       "permissions": [],
       "stability": "official",
       "title": "Get purpose"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Lift a completed `restrict` or `object` request so processing may resume; the status becomes `lifted` with the reason. Calling it again returns the request unchanged.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Lift a completed restriction or objection.",
+        "properties": {
+          "id": {
+            "description": "Id of the `restrict` or `object` request, closed as `completed`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.lift_privacy_restriction",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
+                "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Lift privacy restriction"
     },
     {
       "annotations": {
@@ -36627,6 +36953,7 @@
             "description": "One entry of the consent history. Entries are never changed or removed.",
             "properties": {
               "channel": {
+                "description": "Same values as the current consent's `channel`.",
                 "type": "string"
               },
               "evidence": {
@@ -36794,7 +37121,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
                 "type": "string"
               },
               "effective": {
@@ -37038,6 +37365,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -37072,8 +37422,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -38015,6 +38373,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -38049,8 +38430,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -38173,6 +38562,7 @@
             "description": "One entry of the consent history. Entries are never changed or removed.",
             "properties": {
               "channel": {
+                "description": "Same values as the current consent's `channel`.",
                 "type": "string"
               },
               "evidence": {
@@ -38349,7 +38739,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
                 "type": "string"
               },
               "effective": {
@@ -39378,6 +39768,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -39412,8 +39825,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -39521,7 +39942,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
                 "type": "string"
               },
               "effective": {
@@ -39886,7 +40307,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
                 "type": "string"
               },
               "effective": {
@@ -40039,6 +40460,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -40073,8 +40517,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -40655,6 +41107,29 @@
                 "example": "delete",
                 "type": "string"
               },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "purpose_id": {
                 "format": "uuid",
                 "type": [
@@ -40689,8 +41164,16 @@
                 "type": "string"
               },
               "status": {
-                "description": "`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).",
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",

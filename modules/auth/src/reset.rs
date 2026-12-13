@@ -175,7 +175,7 @@ impl PasswordResets {
         };
         // Thư tài khoản: ngân sách gửi riêng, thư thường không làm nó chờ quá hạn của link.
         let mail = if account { mail.account() } else { mail };
-        self.mailer.send(tenant, mail).await
+        self.mailer.send(tenant, mail.to_user(user.id)).await
     }
 
     /// Đặt mật khẩu mới bằng `token` lấy từ mail. Khách lấy từ token (`request`: khách của

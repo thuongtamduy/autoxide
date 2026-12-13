@@ -264,3 +264,39 @@
     index privacy_request_remind_sweep_idx (remind_at, id)
     index privacy_request_status_idx (tenant_id, status, id)
     index privacy_request_user_idx (tenant_id, user_id, id)
+
+## m0006_request_lift
+~ table privacy_request
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column kind character varying(30) NOT NULL
+    column status character varying(20) NOT NULL
+    column details text NOT NULL
+    column purpose_id uuid NULL
+    column channel character varying(20) NOT NULL
+    column submitted_by uuid NULL
+    column received_at timestamp with time zone NOT NULL
+    column respond_by timestamp with time zone NOT NULL
+    column due_at timestamp with time zone NOT NULL
+    column third_parties boolean NOT NULL
+    column extension_days integer NOT NULL
+    column extension_reason character varying(1000) NULL
+    column responded_at timestamp with time zone NULL
+    column assignee_id uuid NULL
+    column resolution text NULL
+    column closed_at timestamp with time zone NULL
+    column closed_by uuid NULL
+    column remind_at timestamp with time zone NULL
+    column rule_version character varying(10) NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column evidence text NULL
+    column lifted_at timestamp with time zone NULL
+    column lifted_by uuid NULL
+    column lift_reason text NULL
+    column subject_deleted_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    index privacy_request_list_idx (tenant_id, id)
+    index privacy_request_remind_sweep_idx (remind_at, id)
+    index privacy_request_status_idx (tenant_id, status, id)
+    index privacy_request_user_idx (tenant_id, user_id, id)

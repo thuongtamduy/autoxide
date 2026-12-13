@@ -557,8 +557,11 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_already_extended"></a>`privacy.request_already_extended` | [409](#status-409) | Request `{id}` was already extended once; the law allows one extension. |
 | <a id="privacy.request_closed"></a>`privacy.request_closed` | [409](#status-409) | Request `{id}` is closed and cannot change. |
 | <a id="privacy.request_kind_mismatch"></a>`privacy.request_kind_mismatch` | [409](#status-409) | Request `{id}` is not a request to see or receive data; only those are answered with an export. |
+| <a id="privacy.request_not_completed"></a>`privacy.request_not_completed` | [409](#status-409) | Request `{id}` is `{status}`. Only a completed restriction or objection is lifted; close an open one as `rejected` instead. |
 | <a id="privacy.request_not_found"></a>`privacy.request_not_found` | [404](#status-404) | There is no request `{id}`. |
+| <a id="privacy.request_not_restricting"></a>`privacy.request_not_restricting` | [409](#status-409) | Request `{id}` is not a request to restrict or object to processing; only those can be lifted. |
 | <a id="privacy.request_overdue"></a>`privacy.request_overdue` | [409](#status-409) | Request `{id}` is past its deadline; its deadline can no longer be moved later. |
+| <a id="privacy.request_subject_deleted"></a>`privacy.request_subject_deleted` | [409](#status-409) | The account of the subject of request `{id}` was deleted; there is no processing to resume. |
 
 ## Module `webhooks`
 

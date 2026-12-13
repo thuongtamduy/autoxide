@@ -118,7 +118,7 @@ impl Reauthentication {
         let minutes = self.ttl.as_mins().to_string();
         let params = [("minutes", minutes.as_str()), ("token", issued.token.as_str())];
         let mail = REAUTH_MAIL.mail(&email, &self.translations, language, &params);
-        self.mailer.send(tenant, mail).await?;
+        self.mailer.send(tenant, mail.to_user(user_id)).await?;
         Ok(Issued { token: None, expires_at: issued.expires_at })
     }
 }

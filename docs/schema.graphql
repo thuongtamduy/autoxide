@@ -1521,6 +1521,9 @@ type ConnectionWebhookEdge {
 One entry of the consent history. Entries are never changed or removed.
 """
 type ConsentRecordResponse {
+	"""
+	Same values as the current consent's `channel`.
+	"""
 	channel: String
 	"""
 	Proof attached by staff (a document number, a call recording id).
@@ -1594,7 +1597,9 @@ A person's latest answer to a purpose, and whether it counts now.
 """
 type ConsentStateResponse {
 	"""
-	Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`.
+	Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
+	`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
+	given it.
 	"""
 	channel: String
 	"""
@@ -3519,6 +3524,16 @@ type LastDelivery {
 	(kept in the sandbox message box) — the same values as a delivery's `status`.
 	"""
 	status: String
+}
+
+"""
+Why a completed restriction or objection is lifted.
+"""
+input LiftRequestInput {
+	"""
+	Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters.
+	"""
+	reason: String!
 }
 
 """
@@ -8476,6 +8491,30 @@ type Mutation {
 		"""
 		approval: ID
 	): DossierResponse
+	"""
+	Lift a completed restriction or objection.
+	
+	For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+	The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+	again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+	waits for a person's approval (202).
+	
+	REST: `POST /api/v1/privacy/requests/{id}/lift`. Permission: `privacy.requests.manage`.
+	"""
+	privacy_lift_privacy_request(
+		"""
+		Id of the request.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: LiftRequestInput!
+	): RequestResponse
 	"""
 	Publish a new version of the notice of a purpose.
 	
@@ -14883,7 +14922,7 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		`received`, `in_progress`, `completed`, `rejected` or `cancelled`.
+		`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.
 		"""
 		status: String,
 		"""
@@ -15730,6 +15769,18 @@ type RequestResponse {
 	`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
 	"""
 	kind: String
+	"""
+	Why it was lifted.
+	"""
+	lift_reason: String
+	"""
+	When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).
+	"""
+	lifted_at: String
+	"""
+	Who lifted it.
+	"""
+	lifted_by: ID
 	purpose_id: ID
 	received_at: String
 	resolution: String
@@ -15743,9 +15794,14 @@ type RequestResponse {
 	"""
 	rule_version: String
 	"""
-	`received`, `in_progress`, `completed`, `rejected`, or `cancelled` (the account was deleted first).
+	`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a
+	completed `restrict` / `object` request was lifted later).
 	"""
 	status: String
+	"""
+	When the subject's account was deleted; such a request can no longer be lifted.
+	"""
+	subject_deleted_at: String
 	"""
 	A processor or third party must act too (longer deadline).
 	"""

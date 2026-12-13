@@ -6945,6 +6945,25 @@ class Operations:
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
         )
 
+    def privacy_lift_privacy_request(
+        self,
+        id: str,
+        *,
+        body: LiftRequest,
+        idempotency_key: str | None = None,
+    ) -> RequestResponse | dict[str, Any]:
+        """`POST /api/v1/privacy/requests/{id}/lift`: Lift a completed restriction or objection.
+
+        For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
+        The status becomes `lifted`, with who, when and why; `privacy.processing_resumed` tells other modules. Calling it
+        again returns the request unchanged. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call
+        waits for a person's approval (202).
+        """
+        return cast(
+            'RequestResponse | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/requests/{id}/lift', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_list_breaches(
         self,
         *,

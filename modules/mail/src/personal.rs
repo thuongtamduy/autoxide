@@ -1,24 +1,20 @@
 //! Phần của `mail` trong bản xuất dữ liệu cá nhân (`GET /auth/me/export`, yêu cầu "xem" / "cung cấp" của `privacy`):
 //! chủ thể có quyền biết dữ liệu nào về mình đang được xử lý (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 Điều 4 khoản 1).
 //!
-//! Mail không giữ ID người dùng — chỉ địa chỉ (sổ dội: địa chỉ rõ; nhật ký thư: địa chỉ che bớt và mã băm theo khách).
-//! Nên phần này hỏi module tài khoản địa chỉ HIỆN TẠI của người đó (`autoxide_auth::api::Users`, lấy bằng `later` vì
-//! `auth` đăng ký sau `mail`), rồi tra sổ dội theo địa chỉ và nhật ký thư theo mã băm (index
-//! `(tenant_id, recipient_hash, id)`), đọc theo lô, không cắt.
+//! - **Theo tài khoản:** thư bên gửi nêu tài khoản nhận (`Mail::to_user`, cột `user_id`) và dòng sổ dội gắn với tài
+//!   khoản đó (thư gần nhất dội / bị khiếu nại thuộc tài khoản) — đúng của người này kể cả sau khi họ đổi email, không
+//!   lẫn chủ cũ hay chủ mới của địa chỉ. Index một phần `(tenant_id, user_id, id)`.
+//! - **Theo địa chỉ hiện tại** (thư không gắn tài khoản: thư ghi trước khi có cột, thư bên gửi không nêu tài khoản):
+//!   hỏi module tài khoản địa chỉ HIỆN TẠI (`autoxide_auth::api::Users`, lấy bằng `later` vì `auth` đăng ký sau `mail`),
+//!   tra nhật ký theo mã băm (index `(tenant_id, recipient_hash, id)`) chỉ từ lúc tài khoản được tạo — thư trước đó gửi
+//!   tới chủ cũ của địa chỉ; và dòng sổ dội của địa chỉ đó.
 //!
-//! Nhật ký thư chỉ lấy thư từ lúc tài khoản được tạo: thư trước đó gửi tới chủ cũ của địa chỉ (người khác từng dùng nó)
-//! không phải dữ liệu của người này.
-//!
-//! Giới hạn: địa chỉ cũ (trước khi người đó đổi email) không còn tra được; tài khoản ĐÃ CÓ đổi sang một địa chỉ người
-//! khác từng dùng thì thư của chủ cũ sau ngày tạo tài khoản vẫn lẫn vào (`auth::api` không cho biết từ lúc nào địa chỉ
-//! thuộc tài khoản); dòng sổ dội là trạng thái của địa chỉ, xuất nguyên. Chương trình không có module tài khoản, hay
-//! tài khoản dịch vụ (không có email), thì phần này rỗng. Xoá khi tài khoản bị xoá: chưa làm — event `auth.user_deleted`
-//! chỉ mang ID và tới sau khi tài khoản (cùng địa chỉ) đã mất; dữ liệu tự hết hạn theo `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS`
-//! / `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`, hay xoá theo địa chỉ qua `DELETE /api/v1/mail/bounces/{id}`.
+//! Đọc theo lô, không cắt. Giới hạn còn lại chỉ với thư không gắn tài khoản: địa chỉ cũ không còn tra được, địa chỉ đổi
+//! chủ sau ngày tạo tài khoản thì thư của chủ cũ lẫn vào. Xoá khi tài khoản bị xoá: `erasure.rs`.
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Later;
 use autoxide_kernel::privacy::PersonalData;
@@ -54,45 +50,80 @@ pub(crate) struct MailPersonalData {
     pub messages: Arc<MessageLog>,
 }
 
+/// Mọi dòng nhật ký khớp `condition`, theo thứ tự ID, đọc từng lô [`BATCH`] dòng.
+async fn messages_where(
+    tenant: &TenantContext,
+    condition: impl Fn() -> Cond<MailMessage>,
+) -> Result<Vec<MailMessage>, Error> {
+    let read = tenant.db().read();
+    let mut rows: Vec<MailMessage> = Vec::new();
+    loop {
+        let mut select = read.find::<MailMessage>().filter(condition());
+        if let Some(last) = rows.last() {
+            select = select.filter(MailMessage::ID.gt(last.id));
+        }
+        let batch = select.order_asc(MailMessage::ID).limit(BATCH).all().await?;
+        let done = (batch.len() as u64) < BATCH;
+        rows.extend(batch);
+        if done {
+            return Ok(rows);
+        }
+    }
+}
+
 #[autoxide_kernel::async_trait]
 impl PersonalData for MailPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let Some(users) = self.users.get()? else { return Ok(Value::Null) };
-        let Some(user) = users.find(tenant, user_id).await? else { return Ok(Value::Null) };
-        if user.service_account || user.email.is_empty() {
+        let user = match self.users.get()? {
+            Some(users) => users.find(tenant, user_id).await?,
+            None => None,
+        };
+        // Địa chỉ hiện tại của tài khoản (tài khoản dịch vụ không có email).
+        let current =
+            user.filter(|user| !user.service_account && !user.email.is_empty()).map(|user| {
+                let address = crate::bounces::address_of(&user.email)
+                    .unwrap_or_else(|| user.email.trim().to_lowercase());
+                (address, user.created_at)
+            });
+        let mut messages =
+            messages_where(tenant, || Cond::all().with(MailMessage::USER_ID.eq(Some(user_id))))
+                .await?;
+        let mut bounce_condition = Cond::any().with(MailBounce::USER_ID.eq(Some(user_id)));
+        if let Some((address, created_at)) = &current {
+            let hash = self.messages.recipient_hash(tenant, address).await?;
+            // Thư không gắn tài khoản tới địa chỉ hiện tại, từ lúc tài khoản có mặt (trước đó: chủ cũ của địa chỉ).
+            let unlinked = messages_where(tenant, || {
+                Cond::all()
+                    .with(MailMessage::USER_ID.is_null())
+                    .with(MailMessage::RECIPIENT_HASH.eq(hash.clone()))
+                    .with(MailMessage::CREATED_AT.gte(*created_at))
+            })
+            .await?;
+            messages.extend(unlinked);
+            messages.sort_by_key(|row| row.id);
+            bounce_condition = bounce_condition.with(MailBounce::ADDRESS.eq(address.clone()));
+        }
+        let bounces = tenant
+            .db()
+            .read()
+            .find::<MailBounce>()
+            .filter(bounce_condition)
+            .order_asc(MailBounce::ID)
+            .all()
+            .await?;
+        if current.is_none() && messages.is_empty() && bounces.is_empty() {
             return Ok(Value::Null);
         }
-        let address = crate::bounces::address_of(&user.email)
-            .unwrap_or_else(|| user.email.trim().to_lowercase());
-        let read = tenant.db().read();
-        let bounce =
-            read.find::<MailBounce>().filter(MailBounce::ADDRESS.eq(address.clone())).one().await?;
-        let hash = self.messages.recipient_hash(tenant, &address).await?;
-        let mut messages: Vec<MailMessage> = Vec::new();
-        loop {
-            // Thư trước khi tài khoản có mặt gửi tới chủ cũ của địa chỉ (địa chỉ đổi chủ), không phải người này.
-            let mut select = read
-                .find::<MailMessage>()
-                .filter(MailMessage::RECIPIENT_HASH.eq(hash.clone()))
-                .filter(MailMessage::CREATED_AT.gte(user.created_at));
-            if let Some(last) = messages.last() {
-                select = select.filter(MailMessage::ID.gt(last.id));
-            }
-            let batch = select.order_asc(MailMessage::ID).limit(BATCH).all().await?;
-            let done = (batch.len() as u64) < BATCH;
-            messages.extend(batch);
-            if done {
-                break;
-            }
-        }
         Ok(json!({
-            "address": address,
-            "bounce": bounce.map(|row| json!({
+            "address": current.map(|(address, _)| address),
+            // Mỗi địa chỉ một dòng: địa chỉ hiện tại, và địa chỉ (có thể đã đổi) của thư gắn tài khoản bị dội.
+            "bounces": bounces.iter().map(|row| json!({
+                "address": row.address,
                 "hard_count": row.hard_count, "first_at": row.first_at, "last_at": row.last_at,
                 "last_code": row.last_code, "suppressed_at": row.suppressed_at,
                 "suppressed_reason": row.suppressed_reason, "complaint_count": row.complaint_count,
                 "last_complaint_at": row.last_complaint_at, "released_at": row.released_at,
-            })),
+            })).collect::<Vec<_>>(),
             // Không có tiêu đề hay nội dung thư: nhật ký không bao giờ giữ chúng.
             "messages": messages.iter().map(|row| json!({
                 "id": row.id, "recipient": row.recipient, "copy": row.copy, "template": row.template,

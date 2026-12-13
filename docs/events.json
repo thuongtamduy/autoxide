@@ -12127,6 +12127,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12214,6 +12230,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12370,6 +12402,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12457,6 +12505,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
@@ -12570,6 +12634,22 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": [
@@ -12657,6 +12737,22 @@
                   "kind": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "lifted_at": {
+                    "description": "When a completed restriction or objection was lifted (status `lifted`).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lifted_by": {
+                    "description": "The staff member who lifted it.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "purpose_id": {
                     "format": "uuid",
