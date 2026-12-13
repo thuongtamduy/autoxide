@@ -16,6 +16,7 @@ mod config;
 mod consent;
 mod cross_tenant;
 mod custom;
+mod custom_preview;
 mod delivery;
 mod digest;
 mod entity;
