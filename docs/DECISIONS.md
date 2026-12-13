@@ -77,7 +77,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phụ thuộc binary; testkit chỉ ở `[dev-dependencies]` trừ `bench-seed` dưới đây), bề mặt module; crate module không
   xuất macro.
 - **`notes`** không đăng ký trong binary; là khuôn của `cargo xtask new-module` (chép rồi đổi tên, không tự đăng ký).
-  Danh sách `notes` bắt buộc `org_id`; `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
+  Cột `org_id` của `notes` NOT NULL (tạo ghi chú khi người gọi ở nhiều nút mà không nêu → 422 `org_required`); `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
   (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm).
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
@@ -499,9 +499,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: vẫn chậm hơn không key khoảng 25%; bỏ hẳn cần ghi kết quả trong transaction của lệnh (chưa làm).
 - **ETag mạnh = `"<micro giây của updated_at>"`;** `If-Match` nằm ngay trong câu `UPDATE` → 412 `precondition_failed`.
   Không gửi thì sửa bình thường; `*` không kiểm; ETag yếu không khớp; bản nén mang hậu tố `-gzip` / `-br`.
-- **`Cache-Control: no-store` chỉ cho route trả secret / token**, để lớp idempotency không lưu thứ đó mà vẫn phát lại
-  được response của mọi route khác. Câu trả lời WebAuthn (credential) miễn `writeOnly`: nó ký trên thử thách dùng một
-  lần, không phải secret lưu lâu.
+- **`no-store` cho lệnh ghi:** chỉ route trả secret / token mang `Cache-Control: no-store`, để lớp idempotency không lưu
+  thứ đó mà vẫn phát lại được response của mọi route ghi khác. (Mọi `GET` có `Authorization` / cookie mà handler không
+  đặt header đã nhận `private, no-store`, xem mục Cache ở Vận hành.)
+- **Câu trả lời WebAuthn (credential) miễn `writeOnly`**: nó ký trên thử thách dùng một lần, không phải secret lưu lâu.
 
 ### Máy chủ HTTP
 - **Kernel tự phục vụ kết nối bằng `hyper-util` có timer** chống slowloris; `AUTOXIDE_HTTP_MAX_CONNECTIONS` (4096) hết
@@ -847,7 +848,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: chia cho người khác có thể sống lâu hơn quyền tạm của người chia (thu hồi bằng tay); tách / gộp khách thì
   chia sẻ ở lại khách nguồn; sync ngoại tuyến (`SyncLog`) không xét chia sẻ (đóng, không lộ).
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
-  quản trị; REST và tool nhận `read` hoặc `manage`, không buộc `manage` chỉ để đọc.
+  quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
+  nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
+  handler.
 - **Phân quyền quản trị người dùng chốt ở service `UserAdmin`**; REST và MCP gọi chung, không kiểm riêng ở handler.
 - **Xoá tài khoản người khác và mở lại tài khoản bị vô hiệu đòi step-up.**
 - **Ngôn ngữ mail của tool MCP** = tham số `language` → locale người gọi → `en`, như REST.
@@ -896,7 +899,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Bộ đếm `Throttle`** (`unstable::throttle`, bảng `<module>_throttle`): một câu `INSERT … ON CONFLICT DO UPDATE …
   RETURNING count` (chủ dự án); đếm trước rồi xét; lượt bị chặn chỉ một `SELECT` không khoá dòng. Khoá đếm lưu HMAC
   theo khách (bản sao bảng không dò ngược IPv4 / số điện thoại); job worker tự dọn mọi bảng `*_throttle`.
-- **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); gate `address-key`, ngoại lệ
+- **Khoá theo địa chỉ** chỉ dựng bằng `throttle::address_key` (một IPv4, khối /64 IPv6); nơi cần gom rộng hơn gom trước khi gọi (đăng nhập IPv6 /56, form công khai IPv4 /24); gate `address-key`, ngoại lệ
   ghi `// address-key: <lý do>`. Không module nào lưu IP thô: dùng `ip_hash` (`fingerprint` / `bucket`).
 - **Login throttling:** đếm sai theo cặp email + khối địa chỉ (IPv4 một địa chỉ, IPv6 /56; 5 lần / 15 phút) cộng trần
   ×10 cho cả email; mật khẩu hiện tại, mã MFA đếm theo tài khoản. Lượt tách khỏi khoá: lần thử chưa xong còn giữ lượt thì
@@ -953,11 +956,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   định tắt để người tự cài chạy được ngay; chống bot thật cần thêm ALTCHA. Token giữ một lần (`claim`) trước việc nặng
   (hash mật khẩu) (chủ dự án, 09/12/2026).
 - **Giới hạn form `auth`:** theo khối IP (30 / giờ) → 429 `auth.form_rate_limited` + `Retry-After`, không bỏ im lặng
-  như kernel vì người thật cần biết phải chờ; đếm trước khi tra tài khoản nên không lộ email. Theo email mặc định tắt:
-  ai cũng gửi được email người khác để khoá họ.
-- **Form công khai luôn giới hạn** theo mạng (IPv4 /24, IPv6 /64) và theo email (mặc định 10 / giờ / form,
-  `AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR`), kể cả khi `AUTOXIDE_AUTH_ANTISPAM` tắt. Giới hạn: người lạ làm chậm mail
-  của chủ hộp thư tới hết giờ.
+  như kernel vì người thật cần biết phải chờ; đếm trước khi tra tài khoản nên không lộ email. Luôn giới hạn theo mạng
+  (IPv4 /24, IPv6 /64) và theo email (mặc định 10 / giờ / form, `AUTOXIDE_AUTH_ANTISPAM_PER_EMAIL_PER_HOUR`), kể cả khi
+  `AUTOXIDE_AUTH_ANTISPAM` tắt. Giới hạn: người lạ làm chậm mail của chủ hộp thư tới hết giờ.
 
 ### Truy cập xuyên khách
 
@@ -995,8 +996,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tảng đã vào khách đó được xuất khách tạm khoá (để trả dữ liệu trước khi xoá); `maintenance` / `moving` thì không ai
   xuất được. Link tải của khách tạm khoá bị chặn ngay từ bước tạo link (nhân sự vẫn tải bằng endpoint `content` có đăng
   nhập).
-- **Khách nền tảng chỉ vào khách khác bằng support grant**, không bằng delegation. Khách con thu hồi được delegation
-  mình nhận; khách cha vẫn thu hồi được.
 
 ### OIDC và SCIM
 
@@ -1160,7 +1159,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`is_session()` chỉ đúng cho phiên đăng nhập của chính người** (`Credential::Automation`, `Job` tách riêng), để chỗ
   "chỉ phiên của người" (duyệt, tạo credential, xác nhận) không tự loại từng đường vào.
 - **Vào khách con** bằng `Autoxide-Tenant` + credential khách nhà, kernel hỏi `Authenticator::enter` mỗi request;
-  `auth_delegation` ở khách CHA; API key và người mua không vào bằng uỷ quyền; không ghi event mỗi lần vào.
+  `auth_delegation` ở khách CHA; API key và người mua không vào bằng uỷ quyền; không ghi event mỗi lần vào. Khách nền
+  tảng chỉ vào khách khác bằng support grant, không bằng delegation. Khách con thu hồi được delegation mình nhận; khách
+  cha vẫn thu hồi được.
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.
@@ -1335,10 +1336,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không giữ worker); hoãn vì hết chỗ dài dần theo thời gian đã chờ (1 giây tới 2 phút) để hàng chờ dài không bị lấy ra
   liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
   đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
-  sổ thử (50 lần thử, khoảng một ngày rưỡi + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
+  sổ thử (cửa sổ thử của mục "Thử lại 50 lần" + 15 phút, tính từ `retry_from`: tạo, gửi lại, mở lại) thì thành `failed` không gửi.
 - **Header tuỳ biến** lưu mã hoá như secret, API / event chỉ nêu tên. Đổi URL sang origin khác mà không khai lại thì
   header cũ bị bỏ, như trình duyệt bỏ `Authorization` khi chuyển origin.
-- **Thử lại 50 lần**, chờ 2^n giây trần 1 giờ, nhân jitter 0,5–1: danh nghĩa ≈ 1,5 ngày, trung bình ≈ 1,25 ngày. Xoá
+- **Thử lại 50 lần**, chờ 2^n giây trần 1 giờ, nhân jitter 0,5–1: danh nghĩa ≈ 39 giờ, trung bình ≈ 29 giờ
+  (`delivery.rs`). Xoá
   endpoint bởi AI agent cần người duyệt. Danh sách lần gửi lọc `event_name`, `from` / `to` có index
   (`m0003_delivery_list_indexes`).
 

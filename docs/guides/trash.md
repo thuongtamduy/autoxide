@@ -22,7 +22,7 @@ Reference implementation: the sample module `notes` (`modules/notes`); `files` u
 
 | Step | What | `notes` reference |
 | --- | --- | --- |
-| 1. Migration | `Table::soft_delete()` (nullable `deleted_at`, `deleted_by`); `.live_only()` on list and unique indexes; one `.trashed_only()` index for the trash list and purge; `HelperTable::Jobs` if the module has no job queue | `src/migration/m0002_org_required_and_list_indexes.rs` |
+| 1. Migration | `Table::soft_delete()` (nullable `deleted_at`, `deleted_by`); `.live_only()` on list and unique indexes; one `.trashed_only()` index for the trash list and purge; `HelperTable::Jobs` if the module has no job queue | `src/migration/m0001_create_note.rs` (table, `HelperTable::Jobs`, `soft_delete`); `m0002_org_required_and_list_indexes.rs` (current indexes) |
 | 2. Record | `#[record(…, soft_delete)]` with `deleted_at: Option<Timestamp>`, `deleted_by: Option<Uuid>` | `src/entity.rs` |
 | 3. Service | `tx.trash` (0 rows → 404), `tx.restore`, `tx.purge` in the write transaction; trash list with `.only_deleted()` | `src/service.rs` |
 | 4. Purge job | `impl autoxide_kernel::db::trash::Purge` (re-check in the transaction that each row is still trashed before `trashed_before`); `.schedules([Trash::schedule(…)])` and `.cross_tenant([…])` in `manifest`; `context.job(trash.purge_job::<R>(…))` in `start` | `src/service.rs`, `src/lib.rs` |
