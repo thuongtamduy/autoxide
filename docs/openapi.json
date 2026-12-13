@@ -42107,7 +42107,7 @@
     },
     "/api/v1/auth/oauth/authorize": {
       "get": {
-        "description": "Opened in the browser by the client. Needs no sign-in. Checks the client (a client metadata document URL or a\nregistered `client_id`) and `redirect_uri` first: when either is wrong the answer is a 400 here, never a\nredirect. Then checks the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`): when wrong, redirects\nback to the client with `error`, `state` and `iss`. When valid, redirects to the interface's consent page\n(`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token.",
+        "description": "Opened in the browser by the client. Needs no sign-in. Checks the client (a client metadata document URL or a\nregistered `client_id`), `redirect_uri`, then the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`).\nAny failed check answers 400 here and never redirects back to the client, because a self-registered client\nchooses its own `redirect_uri`. When valid, redirects to the interface's consent page\n(`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token; only approving or declining the request later sends\nthe browser back to the client.",
         "operationId": "auth_oauth_authorize",
         "parameters": [
           {
@@ -42197,7 +42197,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the consent page, or back to the client with `error`, `state` and `iss`."
+            "description": "The request is valid: redirect to the consent page with the request token."
           },
           "400": {
             "content": {
@@ -42207,7 +42207,7 @@
                 }
               }
             },
-            "description": "The client is unknown or invalid (code `auth.oauth_client_invalid`), or `redirect_uri` is not one it registered (code `auth.oauth_redirect_invalid`)."
+            "description": "The request is not valid; nothing is redirected. Codes: `auth.oauth_client_invalid` (client unknown or invalid), `auth.oauth_redirect_invalid` (`redirect_uri` not one the client registered), `auth.oauth_request_invalid` (`detail` names the RFC 6749 error: `unsupported_response_type` when `response_type` is not `code`, `invalid_request` when PKCE `S256` is missing or `code_challenge` is not a 43-character base64url value, `invalid_target` for a wrong `resource`, `invalid_scope` for an unknown `scope`)."
           },
           "404": {
             "content": {

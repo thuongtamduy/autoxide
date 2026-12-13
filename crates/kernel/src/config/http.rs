@@ -204,8 +204,10 @@ pub const CLIENT_IP_HEADER: Setting = Setting::new(
     "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
     "Behind a reverse proxy, the header in which the proxy passes the client's address, \
      usually `X-Forwarded-For`. Set it only when every request goes through your proxies: \
-     clients can forge the header otherwise. When unset, the address of the connection is \
-     used.",
+     clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address \
+     is found by counting proxies, so a client that reaches this port directly chooses its own \
+     address (the server warns at startup): list your proxies there, or open the port only to \
+     them. When unset, the address of the connection is used.",
 )
 // Ổn định như hai biến dựa vào nó (`TRUSTED_PROXY_COUNT`, `TRUSTED_PROXIES`): ba biến nằm cạnh nhau trong
 // `.env.example` và cùng cam kết ổn định.

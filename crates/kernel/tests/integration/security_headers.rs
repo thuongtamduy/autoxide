@@ -25,7 +25,16 @@ async fn own_policy() -> axum::response::Response {
     ([(header::CONTENT_SECURITY_POLICY, "default-src 'none'")], "own").into_response()
 }
 
-/// Module thử: một route tự đặt CSP.
+/// Download a file sent as a stream.
+#[autoxide_kernel::http::endpoint(get, path = "/stream", public, responses((status = 200, description = "A file.", body = String, content_type = "text/html")))]
+async fn streamed() -> autoxide_kernel::unstable::http::StreamedDownload {
+    use futures_util::StreamExt as _;
+    let content =
+        futures_util::stream::iter([Ok(bytes::Bytes::from("<script>1</script>"))]).boxed();
+    autoxide_kernel::unstable::http::StreamedDownload::new(content, "text/html", "a.html").inline()
+}
+
+/// Module thử: một route tự đặt CSP, một route tải file dạng stream.
 struct Pages;
 
 impl Module for Pages {
@@ -37,7 +46,7 @@ impl Module for Pages {
         &mut self,
         context: &mut autoxide_kernel::module::StartContext<'_>,
     ) -> Result<(), autoxide_kernel::error::Error> {
-        context.routes(autoxide_kernel::routes![own_policy])
+        context.routes(autoxide_kernel::routes![own_policy, streamed])
     }
 }
 
@@ -188,6 +197,11 @@ async fn tat_header_bang_cau_hinh() {
         ] {
             assert!(!live.has_header(&name), "{name}");
         }
+        // Tải file dạng stream tự gắn `nosniff` và CSP `sandbox`, không dựa vào lớp header chung vừa tắt.
+        let file = app.get("/api/v1/pages/stream").send().await.unwrap();
+        assert_eq!(file.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
+        assert_eq!(file.header(header::CONTENT_SECURITY_POLICY), API_CSP);
+        assert!(!file.has_header(header::X_FRAME_OPTIONS));
     })
     .await
     .unwrap();
