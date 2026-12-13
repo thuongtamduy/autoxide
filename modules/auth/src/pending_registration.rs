@@ -99,7 +99,8 @@ pub(crate) async fn claim_pending_in(
     Ok(true)
 }
 
-/// Lỗi khi tài khoản tự đăng ký chưa xác minh email xin thêm một cửa vào bền (TOTP, passkey, liên kết đăng nhập ngoài).
+/// Lỗi khi tài khoản tự đăng ký chưa xác minh email xin thêm một cửa vào bền (TOTP, passkey, API key, liên kết đăng
+/// nhập ngoài).
 pub(crate) fn verify_email_first() -> Error {
     Error::forbidden(
         "auth.email_verification_required",

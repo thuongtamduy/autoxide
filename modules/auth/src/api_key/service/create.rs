@@ -172,6 +172,13 @@ impl ApiKeyService {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
         }
+        // Tài khoản tự đăng ký chưa xác minh email: chưa tạo key — key là cửa vào bền, người đặt mật khẩu có thể không
+        // phải chủ hộp thư (như TOTP / passkey). Kiểm dưới khoá dòng người tạo (`lock_grant`): nhận tài khoản bằng link
+        // đăng nhập / đặt lại mật khẩu khoá cùng dòng rồi mới gỡ cửa vào, nên không có key nào lọt qua giữa hai bên.
+        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+            transaction.rollback().await?;
+            return Err(crate::pending_registration::verify_email_first());
+        }
         // Tài khoản dịch vụ: khoá dòng của nó (sau dòng người tạo — thứ tự khoá chung); bị khoá hay xoá chen giữa thì
         // không tạo key (khoá tài khoản thu hồi mọi key dưới cùng khoá dòng này, nên không có key nào lọt qua).
         if let KeyOwner::ServiceAccount(account) = owner

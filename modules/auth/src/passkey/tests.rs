@@ -604,3 +604,96 @@ async fn passkey_vua_go_khong_xac_nhan_lai_duoc_du_ban_doc_tre() {
     .await
     .unwrap();
 }
+
+/// Câu trả lời passkey để xác nhận lại (`passkey_credential` của tạo API key, key tài khoản dịch vụ, xoay key,
+/// `/me/reauth`) dùng được đúng một lần: nghi thức bị tiêu thụ ở lần dùng đầu, gửi lại vào bất kỳ luồng nào bị từ chối.
+/// Đây là lý do trường đó được miễn khai `writeOnly` (crates/kernel/src/ops/approvals/secret_fields.rs).
+#[tokio::test]
+async fn cau_tra_loi_passkey_xac_nhan_lai_chi_dung_mot_lan() {
+    TestDatabase::run(async |test| {
+        use crate::api_key::Reauth;
+        use crate::reauth::Proof;
+        use autoxide_kernel::i18n::Language;
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let ada = user(&services, "ada@example.com").await;
+        let as_ada = autoxide_kernel::access::Principal::with_all_permissions(ada);
+        let mut phone = SoftAuthenticator::new(9);
+        register(&services, ada, &mut phone).await;
+        let replayed = |error: autoxide_kernel::error::Error| {
+            assert_eq!(error.code(), "auth.invalid_passkey_ceremony", "{error:?}");
+        };
+        let passkey = |ceremony_id: Uuid, credential: &Value| Reauth::Passkey {
+            ceremony_id,
+            credential: credential.clone(),
+        };
+
+        // `/me/reauth`.
+        let (ceremony, answer) = sign_in(&services.passkeys, &tenant, &mut phone).await;
+        let proof = || Proof::Factor(passkey(ceremony, &answer));
+        services.reauth.issue(&tenant, ada, proof(), Language::En).await.unwrap();
+        replayed(services.reauth.issue(&tenant, ada, proof(), Language::En).await.err().unwrap());
+
+        // Tạo API key.
+        let (ceremony, answer) = sign_in(&services.passkeys, &tenant, &mut phone).await;
+        let key = || agent_key("", Some(passkey(ceremony, &answer)));
+        let made = services.api_keys.create(&tenant, &as_ada, key()).await.unwrap();
+        replayed(services.api_keys.create(&tenant, &as_ada, key()).await.err().unwrap());
+
+        // Xoay API key.
+        let (ceremony, answer) = sign_in(&services.passkeys, &tenant, &mut phone).await;
+        let rotation = || crate::api_key::Rotation {
+            overlap_hours: 0,
+            expires_at: None,
+            current_password: String::new(),
+            second_factor: Some(passkey(ceremony, &answer)),
+        };
+        let rotated =
+            services.api_keys.rotate(&tenant, &as_ada, made.key.id, rotation()).await.unwrap();
+        let again = services.api_keys.rotate(&tenant, &as_ada, rotated.key.id, rotation()).await;
+        replayed(again.err().unwrap());
+
+        // Key của tài khoản dịch vụ: câu trả lời vừa dùng ở `/me/reauth` không dùng lại được.
+        let accounts = crate::service_account::ServiceAccounts {
+            users: &services.users,
+            roles: &services.roles,
+        };
+        let account = accounts.create(&tenant, &as_ada, "sync".to_owned()).await.unwrap();
+        let reader = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "reader".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let reader = services.roles.create(&tenant, Actor::system(), reader).await.unwrap().id;
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), account.id, vec![reader])
+            .await
+            .unwrap();
+        let (ceremony, answer) = sign_in(&services.passkeys, &tenant, &mut phone).await;
+        services
+            .reauth
+            .issue(&tenant, ada, proof_of(ceremony, &answer), Language::En)
+            .await
+            .unwrap();
+        let input = crate::api_key::NewApiKey {
+            kind: autoxide_kernel::access::ActorKind::Service,
+            ..agent_key("", Some(passkey(ceremony, &answer)))
+        };
+        let refused =
+            services.api_keys.create_for_service_account(&tenant, &as_ada, account.id, input).await;
+        replayed(refused.err().unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+fn proof_of(ceremony_id: Uuid, credential: &Value) -> crate::reauth::Proof {
+    crate::reauth::Proof::Factor(crate::api_key::Reauth::Passkey {
+        ceremony_id,
+        credential: credential.clone(),
+    })
+}

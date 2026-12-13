@@ -79,6 +79,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -95,11 +96,13 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "token": {
             "description": "The token from the invitation mail.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -2686,6 +2689,7 @@
           "current_password": {
             "description": "Your current password: a stolen access token alone must not create a key that\noutlives it. Or confirm with `totp_code` or a passkey (`passkey_ceremony_id` and\n`passkey_credential`) or a `reauth_token` instead — exactly one of them.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -2751,6 +2755,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "records": {
@@ -2944,6 +2949,7 @@
           "current_password": {
             "description": "YOUR current password (the person creating the key): a stolen access token alone must not create a key. Or\nconfirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`\ninstead — exactly one of them.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -3000,6 +3006,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -11971,6 +11978,7 @@
           "current_password": {
             "description": "Your current password.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "reauth_token": {
@@ -11979,6 +11987,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17554,6 +17563,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17833,6 +17843,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },
@@ -17855,6 +17866,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "audience": {
@@ -17879,6 +17891,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "code_verifier": {
@@ -17887,6 +17900,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "grant_type": {
@@ -17911,6 +17925,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "requested_token_type": {
@@ -17943,6 +17958,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "subject_token_type": {
@@ -26510,6 +26526,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -27732,6 +27749,7 @@
           "current_password": {
             "description": "Your current password, as when creating a key. Or `totp_code`, a passkey\n(`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token` instead — exactly one.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "expires_at": {
@@ -27773,6 +27791,7 @@
               "string",
               "null"
             ],
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           },
           "totp_code": {
@@ -36714,7 +36733,7 @@
                 }
               }
             },
-            "description": "With AUTOXIDE_AUTH_ANTISPAM on and without signing in: too many requests from this network in the last hour; code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
+            "description": "Without signing in: too many requests from this network in the last hour (AUTOXIDE_AUTH_ANTISPAM_PER_ADDRESS_PER_HOUR); code `auth.form_rate_limited`. Wait the number of seconds in the `Retry-After` header.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

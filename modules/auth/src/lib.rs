@@ -53,6 +53,8 @@ mod invitation;
 mod links;
 #[cfg(test)]
 mod list_pages_tests;
+#[cfg(test)]
+mod list_plan_tests;
 mod login_link;
 #[cfg(test)]
 mod login_policy_tests;

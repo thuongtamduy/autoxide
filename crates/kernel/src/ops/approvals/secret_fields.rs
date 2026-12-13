@@ -20,32 +20,12 @@ const ALLOWED: &[(&str, &str)] = &[
     // Câu trả lời WebAuthn của authenticator: ký trên thử thách dùng một lần của chính lần đó, không dùng lại được.
     ("AddPasskeyRequest.credential", "câu trả lời WebAuthn ký một lần"),
     ("PasskeyLoginRequest.credential", "câu trả lời WebAuthn ký một lần"),
-];
-
-// Trường của module `auth` chưa khai `write_only` (phiên khác đang sửa module đó; lưới tên trong `details` vẫn che
-// chúng). Chỉ giảm: gắn `write_only` (hay miễn có lý do ở [`ALLOWED`]) rồi xoá dòng.
-const AUTH_PENDING: &[&str] = &[
-    "AcceptInvitationRequest.form_token",
-    "AcceptInvitationRequest.password",
-    "AcceptInvitationRequest.token",
-    "CreateApiKeyRequest.current_password",
-    "CreateApiKeyRequest.passkey_credential",
-    "CreateApiKeyRequest.reauth_token",
-    "CreateServiceAccountKeyRequest.current_password",
-    "CreateServiceAccountKeyRequest.passkey_credential",
-    "CreateServiceAccountKeyRequest.reauth_token",
-    "DeleteAccountRequest.current_password",
-    "DeleteAccountRequest.reauth_token",
-    "OAuthDecision.reauth_token",
-    "OAuthRevokeRequest.token",
-    "OAuthTokenRequest.actor_token",
-    "OAuthTokenRequest.refresh_token",
-    "OAuthTokenRequest.subject_token",
-    "ReauthRequest.passkey_credential",
-    "ReauthRequest.password",
-    "RotateApiKeyRequest.current_password",
-    "RotateApiKeyRequest.passkey_credential",
-    "RotateApiKeyRequest.reauth_token",
+    // Như trên, câu trả lời WebAuthn để xác nhận lại danh tính (`passkey_credential`): ký trên thử thách của một nghi
+    // thức, nghi thức bị tiêu thụ ở lần dùng đầu. utoipa bỏ `writeOnly` trên kiểu `Object`, nên không khai được.
+    ("CreateApiKeyRequest.passkey_credential", "câu trả lời WebAuthn ký một lần"),
+    ("CreateServiceAccountKeyRequest.passkey_credential", "câu trả lời WebAuthn ký một lần"),
+    ("ReauthRequest.passkey_credential", "câu trả lời WebAuthn ký một lần"),
+    ("RotateApiKeyRequest.passkey_credential", "câu trả lời WebAuthn ký một lần"),
 ];
 
 fn is_boolean(schema: &Value) -> bool {
@@ -134,7 +114,6 @@ fn truong_ten_bi_mat_cua_than_request_khai_write_only() {
     let missing: Vec<String> = unmarked(&document)
         .into_iter()
         .filter(|found| !ALLOWED.iter().any(|(allowed, _)| allowed == found))
-        .filter(|found| !AUTH_PENDING.contains(&found.as_str()))
         .collect();
     assert!(
         missing.is_empty(),

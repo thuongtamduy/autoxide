@@ -107,6 +107,7 @@ pub(crate) struct CreateServiceAccountKeyRequest {
     /// confirm with `totp_code`, a passkey (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token`
     /// instead — exactly one of them.
     #[serde(default)]
+    #[schema(write_only)]
     current_password: String,
     /// A code from your authenticator app, instead of the password.
     #[schema(example = "123456")]
@@ -117,6 +118,7 @@ pub(crate) struct CreateServiceAccountKeyRequest {
     #[schema(value_type = Option<Object>)]
     passkey_credential: Option<serde_json::Value>,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 

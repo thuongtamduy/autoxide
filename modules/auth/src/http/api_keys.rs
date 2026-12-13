@@ -313,6 +313,7 @@ pub(crate) struct CreateApiKeyRequest {
     /// outlives it. Or confirm with `totp_code` or a passkey (`passkey_ceremony_id` and
     /// `passkey_credential`) or a `reauth_token` instead — exactly one of them.
     #[serde(default)]
+    #[schema(write_only)]
     current_password: String,
     /// A code from your authenticator app, instead of the password (two-step sign-in must be
     /// on). Wrong codes count towards the same limit as at sign-in.
@@ -327,6 +328,7 @@ pub(crate) struct CreateApiKeyRequest {
     #[schema(value_type = Option<Object>)]
     passkey_credential: Option<serde_json::Value>,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+    #[schema(write_only)]
     reauth_token: Option<String>,
     /// Limit the key to these records, at most 100 (like a fine-grained token that picks
     /// repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
@@ -662,6 +664,39 @@ mod tests {
             assert_eq!(status, StatusCode::CREATED, "{own}");
             assert_eq!(own["data"]["status"], "active");
             assert!(own["data"]["approved_by"].is_null());
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Tài khoản tự đăng ký chưa xác minh email không tạo được API key (cửa vào bền); xác minh xong thì tạo được.
+    #[tokio::test]
+    async fn chua_xac_minh_email_thi_chua_tao_duoc_api_key() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app(test).await;
+            let root = NewAccount {
+                email: "root@example.com".to_owned(),
+                name: "Root".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+                admin: true,
+            };
+            let root = Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
+            let transaction = services.tenant.db().begin_write().await.unwrap();
+            crate::pending_registration::mark_pending_in(&transaction, &services.tenant, root.id).await.unwrap();
+            transaction.commit().await.unwrap();
+            let session = bearer(&app, "root@example.com", PASSWORD).await;
+
+            let body = json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": PASSWORD});
+            let (status, _, refused) = call(&app, "POST", "/api-keys", Some(&session), Some(body.clone())).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+            assert_eq!(refused["code"], "auth.email_verification_required");
+            assert_eq!(crate::testing::count_rows(&services.database, "auth_api_key").await, 0);
+
+            let transaction = services.tenant.db().begin_write().await.unwrap();
+            crate::pending_registration::clear_pending_in(&transaction, root.id).await.unwrap();
+            transaction.commit().await.unwrap();
+            let (status, _, created) = call(&app, "POST", "/api-keys", Some(&session), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
         })
         .await
         .unwrap();

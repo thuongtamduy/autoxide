@@ -134,6 +134,7 @@ pub(crate) struct Decision {
     pub days: Option<i64>,
     /// A token from `POST /api/v1/auth/me/reauth`: required when a chosen permission is `destructive`,
     /// `sensitive_data` or `money`.
+    #[schema(write_only)]
     pub reauth_token: Option<String>,
 }
 

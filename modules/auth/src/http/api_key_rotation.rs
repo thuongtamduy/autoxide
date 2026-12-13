@@ -37,6 +37,7 @@ pub(crate) struct RotateApiKeyRequest {
     /// Your current password, as when creating a key. Or `totp_code`, a passkey
     /// (`passkey_ceremony_id` and `passkey_credential`) or a `reauth_token` instead — exactly one.
     #[serde(default)]
+    #[schema(write_only)]
     current_password: String,
     /// A code from your authenticator app, instead of the password.
     #[schema(example = "123456")]
@@ -47,6 +48,7 @@ pub(crate) struct RotateApiKeyRequest {
     #[schema(value_type = Option<Object>)]
     passkey_credential: Option<serde_json::Value>,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
+    #[schema(write_only)]
     reauth_token: Option<String>,
 }
 
