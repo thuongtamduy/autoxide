@@ -6710,6 +6710,9 @@ class RequestResponse(TypedDict):
     #: completed `restrict` / `object` request was lifted later).
     status: str
 
+    #: When the subject's account was deleted; such a request can no longer be lifted.
+    subject_deleted_at: NotRequired[str | None]
+
     #: A processor or third party must act too (longer deadline).
     third_parties: bool
 

@@ -15732,6 +15732,10 @@ type RequestResponse {
 	"""
 	status: String
 	"""
+	When the subject's account was deleted; such a request can no longer be lifted.
+	"""
+	subject_deleted_at: String
+	"""
 	A processor or third party must act too (longer deadline).
 	"""
 	third_parties: Boolean

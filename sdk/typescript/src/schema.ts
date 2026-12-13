@@ -3232,6 +3232,8 @@ export type Data_RequestResponse = {
      * completed `restrict` / `object` request was lifted later).
      */
     status: string;
+    /** When the subject's account was deleted; such a request can no longer be lifted. */
+    subject_deleted_at?: string | null;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
     updated_at: string;
@@ -8046,6 +8048,8 @@ export type Page_RequestResponse = {
      * completed `restrict` / `object` request was lifted later).
      */
     status: string;
+    /** When the subject's account was deleted; such a request can no longer be lifted. */
+    subject_deleted_at?: string | null;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
     updated_at: string;
@@ -9515,6 +9519,8 @@ export type RequestResponse = {
    * completed `restrict` / `object` request was lifted later).
    */
   status: string;
+  /** When the subject's account was deleted; such a request can no longer be lifted. */
+  subject_deleted_at?: string | null;
   /** A processor or third party must act too (longer deadline). */
   third_parties: boolean;
   updated_at: string;

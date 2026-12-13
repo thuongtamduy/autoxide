@@ -32726,6 +32726,14 @@
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
               },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
                 "type": "boolean"
@@ -33542,6 +33550,14 @@
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
               },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
                 "type": "boolean"
@@ -34286,6 +34302,14 @@
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
               },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
                 "type": "boolean"
@@ -34472,6 +34496,14 @@
               "status": {
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -34819,6 +34851,14 @@
               "status": {
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -35886,6 +35926,14 @@
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
               },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
                 "type": "boolean"
@@ -36885,6 +36933,14 @@
               "status": {
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
@@ -38273,6 +38329,14 @@
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
               },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
                 "type": "boolean"
@@ -38957,6 +39021,14 @@
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
               },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",
                 "type": "boolean"
@@ -39595,6 +39667,14 @@
               "status": {
                 "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
                 "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "third_parties": {
                 "description": "A processor or third party must act too (longer deadline).",

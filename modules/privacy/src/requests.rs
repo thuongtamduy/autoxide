@@ -47,9 +47,9 @@ pub(crate) const STATUSES: [&str; 6] =
 
 /// Loại yêu cầu mà bản xuất dữ liệu trả lời.
 const EXPORT_KINDS: [&str; 2] = ["access", "provide"];
-/// Câu kết quả của mọi yêu cầu của người đã xoá tài khoản (thay kết quả tự do bị xoá): dấu để biết chủ thể không còn
-/// (`restrictions.rs` không gỡ hạn chế của họ).
-pub(crate) const ACCOUNT_DELETED: &str = "The account and its data were deleted.";
+/// Câu kết quả của mọi yêu cầu của người đã xoá tài khoản (thay kết quả tự do bị xoá), cho người đọc; logic dựa vào cột
+/// `subject_deleted_at`.
+const ACCOUNT_DELETED: &str = "The account and its data were deleted.";
 
 /// Một yêu cầu mới.
 #[derive(Debug, Clone)]
@@ -171,6 +171,7 @@ impl PrivacyService {
             lifted_at: None,
             lifted_by: None,
             lift_reason: None,
+            subject_deleted_at: None,
         };
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -562,8 +563,9 @@ pub(crate) async fn forget_user(
         .await?;
     let at = now();
     // Nội dung tự do có thể mang dữ liệu cá nhân: xoá ở MỌI yêu cầu của người đó (chi tiết, lý do gia hạn, kết quả, lý
-    // do gỡ hạn chế); kết quả thay bằng câu cố định [`ACCOUNT_DELETED`] (dấu chủ thể không còn). Dòng yêu cầu (loại,
-    // mốc thời gian) giữ làm bằng chứng đã xử lý đúng hạn.
+    // do gỡ hạn chế); kết quả thay bằng câu cố định [`ACCOUNT_DELETED`] cho người đọc; `subject_deleted_at` ghi lúc
+    // chủ thể không còn (giữ lần đầu khi event tới lại). Dòng yêu cầu (loại, mốc thời gian) giữ làm bằng chứng đã xử lý
+    // đúng hạn.
     transaction
         .update::<Request>()
         .set(Request::DETAILS, String::new())
@@ -571,6 +573,13 @@ pub(crate) async fn forget_user(
         .set(Request::RESOLUTION, Some(ACCOUNT_DELETED.to_owned()))
         .set(Request::LIFT_REASON, None::<String>)
         .filter(Request::USER_ID.eq(user_id))
+        .exec()
+        .await?;
+    transaction
+        .update::<Request>()
+        .set(Request::SUBJECT_DELETED_AT, Some(at))
+        .filter(Request::USER_ID.eq(user_id))
+        .filter(Request::SUBJECT_DELETED_AT.is_null())
         .exec()
         .await?;
     for before in &open {

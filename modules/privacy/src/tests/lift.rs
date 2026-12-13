@@ -246,6 +246,7 @@ async fn khong_go_han_che_cua_nguoi_da_xoa_tai_khoan() {
         let (_, got) = rest(&app, "GET", &format!("/requests/{id}"), "dpo", None).await;
         assert_eq!(got["data"]["status"], "completed", "{got}");
         assert_eq!(got["data"]["lift_reason"], Value::Null);
+        assert!(got["data"]["subject_deleted_at"].is_string(), "{got}");
         assert_eq!(got["data"]["details"], "");
         assert_eq!(events(app.database()).await.len(), before);
     })

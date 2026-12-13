@@ -294,6 +294,7 @@
     column lifted_at timestamp_with_timezone_text NULL
     column lifted_by uuid_text NULL
     column lift_reason text NULL
+    column subject_deleted_at timestamp_with_timezone_text NULL
     UNIQUE index (auto) (id)
     index privacy_request_list_idx (tenant_id, id)
     index privacy_request_remind_sweep_idx (remind_at, id)

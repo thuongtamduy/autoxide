@@ -268,6 +268,8 @@ pub(crate) struct RequestResponse {
     pub lifted_by: Option<Uuid>,
     /// Why it was lifted.
     pub lift_reason: Option<String>,
+    /// When the subject's account was deleted; such a request can no longer be lifted.
+    pub subject_deleted_at: Option<Timestamp>,
 }
 
 impl From<Request> for RequestResponse {
@@ -297,6 +299,7 @@ impl From<Request> for RequestResponse {
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,
+            subject_deleted_at: request.subject_deleted_at,
         }
     }
 }

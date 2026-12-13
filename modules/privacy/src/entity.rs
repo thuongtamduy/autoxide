@@ -140,6 +140,9 @@ pub(crate) struct Request {
     pub lifted_at: Option<Timestamp>,
     pub lifted_by: Option<Uuid>,
     pub lift_reason: Option<String>,
+    /// Lúc tài khoản của chủ thể bị xoá (`auth.user_deleted`); có giá trị thì không còn gì để xử lý tiếp (không gỡ hạn
+    /// chế, không ghi thêm nội dung tự do).
+    pub subject_deleted_at: Option<Timestamp>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).
