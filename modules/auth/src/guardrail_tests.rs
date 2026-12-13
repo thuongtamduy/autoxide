@@ -577,3 +577,77 @@ async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
     .await
     .unwrap();
 }
+
+/// Token SCIM của khách con làm việc bằng quyền LÚC NÀY của người tạo, trong rào của khách cha: rào đặt sau khi tạo
+/// token chặn ngay mọi lần dùng (tạo, sửa, xoá tài khoản), danh sách token báo `missing_permission`; gỡ rào thì token
+/// dùng lại được.
+#[tokio::test]
+async fn rao_khach_cha_ap_ca_token_scim_cua_khach_con() {
+    use crate::scim::tests::{scim, scim_token, user_body};
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("parent")
+            .tenant("child")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let child = app.tenant("child").await.unwrap();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .bind("up", parent.id().as_uuid())
+            .bind("down", child.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let mid = admin_of(&services, &app, &parent, "parent").await;
+        let young = admin_of(&services, &app, &child, "child").await;
+        let token = scim_token(&app, &format!("Bearer {young}"), Some("child")).await;
+        let (status, ada) =
+            scim(&app, "POST", "/Users", &token, Some(user_body("ada@child.example", "ada"))).await;
+        assert_eq!(status, StatusCode::CREATED, "{ada}");
+        let ada = ada["id"].as_str().unwrap().to_owned();
+
+        // Cha rào con chỉ còn quyền đọc: phiên của admin con và token SCIM của họ cùng bị chặn.
+        let rail = format!("/guardrails/{}", child.id().as_uuid());
+        let body = json!({"max_permissions": ["auth.users.read", "auth.scim.read"]});
+        let (status, set) = call(&app, "PUT", &rail, &mid, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+        let (status, refused) = call(&app, "POST", "/roles", &young, Some(json!({"name": "x", "permissions": []}))).await;
+        assert_eq!((status, refused["reason"].as_str()), (StatusCode::FORBIDDEN, Some("outside_guardrail")));
+        let email = json!({
+            "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            "Operations": [{"op": "replace", "path": "emails[type eq \"work\"].value", "value": "evil@child.example"}],
+        });
+        let attempts = [
+            ("POST", "/Users".to_owned(), Some(user_body("bob@child.example", "bob"))),
+            ("PATCH", format!("/Users/{ada}"), Some(email)),
+            ("DELETE", format!("/Users/{ada}"), None),
+            ("GET", "/Users".to_owned(), None),
+        ];
+        for (method, path, body) in attempts {
+            let (status, answer) = scim(&app, method, &path, &token, body).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
+        }
+        let (status, tokens) = call(&app, "GET", "/scim/tokens", &young, None).await;
+        assert_eq!(status, StatusCode::OK, "{tokens}");
+        assert_eq!(tokens["data"][0]["creator_status"], "missing_permission", "{tokens}");
+        let (_, user) = scim(&app, "GET", &format!("/Users/{ada}"), &token, None).await;
+        assert_ne!(user["userName"], "evil@child.example");
+
+        // Gỡ rào: token dùng lại được ngay, không cần tạo lại.
+        let (status, _) = call(&app, "DELETE", &rail, &mid, None).await;
+        assert!(status.is_success(), "{status}");
+        let (status, user) = scim(&app, "GET", &format!("/Users/{ada}"), &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{user}");
+        assert_eq!(user["userName"], "ada@child.example");
+    })
+    .await
+    .unwrap();
+}

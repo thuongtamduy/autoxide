@@ -4101,6 +4101,12 @@ export type Data_Vec_MembershipResponse = {
      * unit (`unit`: this unit, `subtree`: this unit and the units below it).
      */
     roles: RoleResponse[];
+    /**
+     * A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not
+     * unit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still
+     * apply across the whole tenant. Always empty at the root.
+     */
+    tenant_wide_permissions: string[];
   }[];
 };
 
@@ -5332,6 +5338,12 @@ export type MembershipResponse = {
    * unit (`unit`: this unit, `subtree`: this unit and the units below it).
    */
   roles: RoleResponse[];
+  /**
+   * A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not
+   * unit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still
+   * apply across the whole tenant. Always empty at the root.
+   */
+  tenant_wide_permissions: string[];
 };
 
 /** One role a user has in one unit. */
@@ -7483,6 +7495,12 @@ export type Page_MembershipResponse = {
      * unit (`unit`: this unit, `subtree`: this unit and the units below it).
      */
     roles: RoleResponse[];
+    /**
+     * A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not
+     * unit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still
+     * apply across the whole tenant. Always empty at the root.
+     */
+    tenant_wide_permissions: string[];
   }[];
   pagination: Pagination;
 };

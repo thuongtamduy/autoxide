@@ -2,6 +2,7 @@
 //! `PUT /users/{id}/roles` cũ vẫn chạy: nó là membership ở nút gốc.
 
 use autoxide_kernel::time::Timestamp;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -52,10 +53,28 @@ pub(crate) struct MembershipResponse {
     conditions: Option<Conditions>,
     /// Roles here the user is only eligible for: in effect only while activated.
     eligible_role_ids: Vec<Uuid>,
+    /// A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not
+    /// unit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still
+    /// apply across the whole tenant. Always empty at the root.
+    #[schema(example = json!(["auth.users.read"]))]
+    tenant_wide_permissions: Vec<String>,
 }
 
-impl From<Membership> for MembershipResponse {
-    fn from(membership: Membership) -> Self {
+impl MembershipResponse {
+    /// `root`: nút gốc của khách. Role ở nhánh có permission độ sâu `tenant` (mọi permission không theo nút chỉ có độ
+    /// sâu này) vẫn có hiệu lực cho cả khách: báo ra để người gán không tưởng nó chỉ ở nhánh đó.
+    fn new(membership: Membership, root: Uuid) -> Self {
+        let tenant_wide: BTreeSet<String> = if membership.org_id == root {
+            BTreeSet::new()
+        } else {
+            membership
+                .roles
+                .iter()
+                .flat_map(|role| role.grants.iter())
+                .filter(|(_, scope)| *scope == autoxide_kernel::access::Scope::Tenant)
+                .map(|(permission, _)| permission.clone())
+                .collect()
+        };
         MembershipResponse {
             org_id: membership.org_id,
             org_name: None,
@@ -63,6 +82,7 @@ impl From<Membership> for MembershipResponse {
             roles: membership.roles.into_iter().map(RoleResponse::from).collect(),
             conditions: membership.conditions,
             eligible_role_ids: membership.eligible_role_ids,
+            tenant_wide_permissions: tenant_wide.into_iter().collect(),
         }
     }
 }
@@ -159,8 +179,9 @@ pub(crate) async fn memberships(
     tenant: &TenantContext,
     list: Vec<Membership>,
 ) -> Result<Data<Vec<MembershipResponse>>, Error> {
+    let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
     let mut data: Vec<MembershipResponse> =
-        list.into_iter().map(MembershipResponse::from).collect();
+        list.into_iter().map(|membership| MembershipResponse::new(membership, root)).collect();
     if let Some(orgs) = &state.orgs {
         let ids: Vec<_> = data
             .iter()
@@ -213,7 +234,8 @@ async fn get_user_memberships(
 /// Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have
 /// yourself (and, to take one away, every permission it bans), in units you work in; the
 /// built-in `admin` role only at the root unit. Takes effect on the
-/// user's next request. The last user with the `admin` role cannot lose it.
+/// user's next request. The last user with the `admin` role cannot lose it. A role's permissions at scope `tenant`
+/// apply across the whole tenant even at another unit; the answer lists them in `tenant_wide_permissions`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
@@ -395,4 +417,75 @@ async fn get_my_memberships(
     }
     let list = state.roles.memberships_page(&tenant, principal.user_id(), &page).await?;
     membership_page(&state, &tenant, list).await
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::event::Actor;
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+    use autoxide_testkit::TestDatabase;
+    use autoxide_testkit::http::StatusCode;
+    use serde_json::json;
+
+    use crate::http::test_support::{PASSWORD, app, bearer, call};
+    use crate::user::NewUser;
+
+    /// Role có permission độ sâu `tenant` gán ở một nhánh: câu trả lời nêu các permission đó trong
+    /// `tenant_wide_permissions` (chúng có hiệu lực cho cả khách); ở gốc thì rỗng. Cả SQLite và Postgres.
+    #[tokio::test]
+    async fn gan_o_nhanh_bao_permission_ca_khach() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app(test).await;
+            let tenant = &services.tenant;
+            let input = NewUser {
+                email: "boss@example.com".to_owned(),
+                name: "Boss".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            services.users.create_with_roles(tenant, Actor::system(), input, true).await.unwrap();
+            let admin = bearer(&app, "boss@example.com", PASSWORD).await;
+            let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+            let write =
+                autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+            let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+            write.commit().await.unwrap();
+            let role = json!({
+                "name": "branch-lead",
+                "permissions": ["notes.read"],
+                "grants": [{"permission": "auth.invitations.manage", "scope": "subtree"}],
+            });
+            let (status, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(role)).await;
+            assert_eq!(status, StatusCode::CREATED, "{role}");
+            let role = role["data"]["id"].clone();
+            let (_, _, me) = call(&app, "GET", "/users?limit=100", Some(&admin), None).await;
+            let ada = me["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|user| user["email"] == "ada@example.com")
+                .map(|user| user["id"].as_str().unwrap().to_owned())
+                .unwrap();
+            let path = format!("/users/{ada}/memberships");
+            let body = json!({"memberships": [
+                {"org_id": branch.as_uuid(), "role_ids": [role]},
+                {"org_id": root.as_uuid(), "role_ids": [role]},
+            ]});
+            let (status, _, set) = call(&app, "PUT", &path, Some(&admin), Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{set}");
+            let warning = |org: OrgId| {
+                set["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|entry| entry["org_id"] == json!(org.as_uuid()))
+                    .map(|entry| entry["tenant_wide_permissions"].clone())
+            };
+            assert_eq!(warning(branch), Some(json!(["notes.read"])), "{set}");
+            assert_eq!(warning(root), Some(json!([])), "{set}");
+        })
+        .await
+        .unwrap();
+    }
 }

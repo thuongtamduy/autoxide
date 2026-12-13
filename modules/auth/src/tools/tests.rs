@@ -7,12 +7,7 @@ use serde_json::{Value, json};
 use crate::user::NewUser;
 
 fn state(services: &crate::testing::Services) -> Arc<HttpState> {
-    let guardrails = Arc::new(crate::guardrail::GuardrailService::new(
-        autoxide_testkit::tenant_directory(&services.database, &crate::testing::manifest()),
-        autoxide_testkit::control_plane(&services.database, "auth"),
-        services.roles.catalog().clone(),
-        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-    ));
+    let guardrails = crate::testing::guardrails(services);
     Arc::new(HttpState {
         oauth: None,
         oidc: Arc::new(crate::oidc::OidcService {
@@ -24,6 +19,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             client: crate::oidc::OidcClient::new(false).unwrap(),
             users: services.users.clone(),
             roles: services.roles.clone(),
+            guardrails: guardrails.clone(),
             sessions: services.sessions.clone(),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
@@ -44,6 +40,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             entitlements: Default::default(),
             users: services.users.clone(),
             roles: services.roles.clone(),
+            guardrails: guardrails.clone(),
         }),
         sessions: services.sessions.clone(),
         users: services.users.clone(),
@@ -84,6 +81,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
         invitations: Arc::new(crate::invitation::Invitations {
             users: services.users.clone(),
             roles: services.roles.clone(),
+            guardrails: guardrails.clone(),
             sessions: services.sessions.clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
             mailer: services.mails.clone(),

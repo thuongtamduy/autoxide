@@ -695,3 +695,38 @@ async fn tra_uy_quyen_theo_role_di_theo_index() {
     .await
     .unwrap();
 }
+
+/// Người vào khách con bằng uỷ quyền không tạo được token SCIM ở đó (token sống bằng quyền của một tài khoản của chính
+/// khách): 403 `auth.scim_token_home_only`, không phải "phiên đã kết thúc".
+#[tokio::test]
+async fn vao_bang_uy_quyen_khong_tao_duoc_token_scim() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let role = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "scim-operator".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.scim.read".to_owned(), "auth.scim.manage".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&chain.parent, Actor::system(), role).await.unwrap();
+        let operator = person(&services, &chain.parent, "ops@parent.example").await;
+        services.roles.set_user_roles(&chain.parent, Actor::system(), operator, vec![role.id]).await.unwrap();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": role.id, "reason": "Run the shop's sync"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let ops = sign_in(&chain.app, "parent", "ops@parent.example").await;
+        let (status, listed) = call(&chain, "GET", "/scim/tokens", &ops, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK, "uỷ quyền có hiệu lực: {listed}");
+        let body = json!({"name": "Entra ID"});
+        let (status, refused) = call(&chain, "POST", "/scim/tokens", &ops, Some("child"), Some(body)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.scim_token_home_only")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}

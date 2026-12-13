@@ -29,6 +29,20 @@ use crate::user::entity::UserRow;
 const NAME_MAX_LENGTH: usize = 255;
 /// Nhiều thành viên nhất trong một lần ghi nhóm.
 const MAX_MEMBERS: usize = 10_000;
+/// Trần phần tử của PATCH `/Groups`: một request thêm hay gỡ tối đa 1000 thành viên (Entra ID gửi tối đa vài trăm mỗi
+/// lệnh, Okta gửi từng lô nhỏ hơn); nhóm giữ tối đa [`MAX_MEMBERS`].
+const GROUP_LIMITS: &[patch::ItemLimit] =
+    &[patch::ItemLimit { attribute: "members", per_request: 1000, total: MAX_MEMBERS }];
+
+/// Bản SCIM hiện tại của nhóm `row` (kèm thành viên), đọc trên `handle`: gốc để áp PATCH, và để so trong transaction
+/// ghi xem nhóm có đổi từ lúc đó không.
+async fn current_group<H: Handle<Access = InTenant>>(
+    handle: &H,
+    row: &ScimGroupRow,
+) -> Result<Value, ScimError> {
+    let members = members_of(handle, &[row.id]).await?;
+    Ok(render(row, Some(members.get(&row.id).map(Vec::as_slice).unwrap_or_default())))
+}
 
 fn now() -> Timestamp {
     Timestamp::now()
@@ -314,7 +328,7 @@ impl ScimService {
     ) -> Result<Value, ScimError> {
         self.update_group(caller, id, named_users(body), |current| {
             let mut resource = patch::lowercase_keys(current);
-            patch::apply(&mut resource, body, &["id"])?;
+            patch::apply(&mut resource, body, &["id"], GROUP_LIMITS)?;
             parse_group(&resource)
         })
         .await
@@ -325,35 +339,55 @@ impl ScimService {
         caller: &ScimCaller,
         id: &str,
         named: BTreeSet<Uuid>,
-        change: impl FnOnce(Value) -> Result<GroupInput, ScimError>,
+        change: impl Fn(Value) -> Result<GroupInput, ScimError>,
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let group_id = Uuid::try_parse(id).map_err(|_| group_not_found(id))?;
-        let transaction = tenant.db().begin_write().await?;
-        let result = async {
-            // Khoá dòng nhóm: hai PATCH thành viên cùng lúc nối đuôi nhau.
-            let row = transaction
+        // Dựng bản mới NGOÀI transaction (áp PATCH, kiểm hợp lệ); trong transaction ghi chỉ khoá, đọc lại, so với bản đã
+        // dựng từ đó rồi ghi — đổi giữa chừng thì dựng lại (tối đa `patch::ATTEMPTS` lần).
+        let mut saved = None;
+        for _ in 0..patch::ATTEMPTS {
+            // Bản vừa commit: dữ liệu dẫn tới lần ghi.
+            let latest = tenant.db().read_latest();
+            let row = latest
                 .find::<ScimGroupRow>()
                 .filter(ScimGroupRow::ID.eq(group_id))
-                .for_update()
                 .one()
                 .await?
                 .ok_or_else(|| group_not_found(id))?;
-            let members = members_of(&transaction, &[group_id]).await?;
-            let current =
-                render(&row, Some(members.get(&group_id).map(Vec::as_slice).unwrap_or_default()));
-            let input = change(current)?;
-            self.save_group(&transaction, caller, Some(row), &input).await
-        }
-        .await;
-        let (row, changed) = match result {
-            Ok(saved) => saved,
-            Err(error) => {
-                transaction.rollback().await?;
-                return Err(error);
+            let before = current_group(&latest, &row).await?;
+            drop(latest);
+            let input = change(before.clone())?;
+            let transaction = tenant.db().begin_write().await?;
+            let result = async {
+                // Khoá dòng nhóm: hai PATCH thành viên cùng lúc nối đuôi nhau.
+                let row = transaction
+                    .find::<ScimGroupRow>()
+                    .filter(ScimGroupRow::ID.eq(group_id))
+                    .for_update()
+                    .one()
+                    .await?
+                    .ok_or_else(|| group_not_found(id))?;
+                if current_group(&transaction, &row).await? != before {
+                    return Ok(None);
+                }
+                self.save_group(&transaction, caller, Some(row), &input).await.map(Some)
             }
-        };
-        transaction.commit().await?;
+            .await;
+            match result {
+                Ok(Some(rows)) => {
+                    transaction.commit().await?;
+                    saved = Some(rows);
+                    break;
+                }
+                Ok(None) => transaction.rollback().await?,
+                Err(error) => {
+                    transaction.rollback().await?;
+                    return Err(error);
+                }
+            }
+        }
+        let (row, changed) = saved.ok_or_else(patch::changed_meanwhile)?;
         // `Box::pin`: đồng bộ role của thành viên là future lớn, đặt trên heap.
         Box::pin(self.sync_group_members(caller, row.id, changed, &named)).await?;
         let members = fresh_members(tenant, row.id).await?;

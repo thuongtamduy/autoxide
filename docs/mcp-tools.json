@@ -3648,7 +3648,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. API keys stay; to keep them out for good, disable the account. You need every permission the user has.",
+      "description": "Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. Their API keys and SCIM tokens stay; to cut those too, disable the account. You need every permission the user has.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
@@ -11005,12 +11005,23 @@
                     "$ref": "#/$defs/RoleResponse"
                   },
                   "type": "array"
+                },
+                "tenant_wide_permissions": {
+                  "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+                  "example": [
+                    "auth.users.read"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 }
               },
               "required": [
                 "org_id",
                 "roles",
-                "eligible_role_ids"
+                "eligible_role_ids",
+                "tenant_wide_permissions"
               ],
               "type": "object"
             },

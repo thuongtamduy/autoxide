@@ -14,6 +14,8 @@
 //!
 //! Thuộc tính của lược đồ mở rộng (`urn:…:extension:…`) mà Autoxide không lưu: bỏ qua.
 
+use std::collections::HashSet;
+
 use serde_json::{Map, Value};
 
 use super::error::{ScimError, ScimType};
@@ -23,6 +25,28 @@ use super::filter::{self, Filter, Literal, Op};
 pub(crate) const PATCH_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 /// Nhiều lệnh nhất trong một PATCH.
 const MAX_OPERATIONS: usize = 1000;
+
+/// Trần số phần tử của một thuộc tính nhiều giá trị: tổng phần tử các lệnh của MỘT request chạm tới (`per_request`), và
+/// số phần tử của nó trong bản kết quả (`total`). Kiểm trước khi áp lệnh nào: request vượt trần bị từ chối ngay, không
+/// tốn CPU theo kích thước thân.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ItemLimit {
+    pub attribute: &'static str,
+    pub per_request: usize,
+    pub total: usize,
+}
+
+/// Số lần dựng lại bản mới khi tài nguyên đổi giữa lúc đọc (ngoài transaction) và lúc ghi.
+pub(crate) const ATTEMPTS: usize = 3;
+
+/// 409 khi tài nguyên vẫn đổi sau [`ATTEMPTS`] lần dựng lại (nhiều lần ghi cùng lúc lên một tài nguyên).
+pub(crate) fn changed_meanwhile() -> ScimError {
+    ScimError::new(409, None, "The resource kept changing while this request ran; send it again.")
+}
+
+/// Trần cho thuộc tính nhiều giá trị không có trong danh sách của bên gọi (`phoneNumbers`, `addresses`… mà Autoxide
+/// không lưu): client thật gửi vài phần tử.
+const DEFAULT_LIMIT: usize = 100;
 
 /// Đổi mọi khoá object (mọi cấp) sang chữ thường: tên thuộc tính SCIM không phân biệt hoa
 /// thường (RFC 7643 §2.1).
@@ -39,11 +63,13 @@ pub(crate) fn lowercase_keys(value: Value) -> Value {
 }
 
 /// Áp thân PATCH `body` (JSON thô) lên `resource` (khoá chữ thường). `immutable`: thuộc tính
-/// không được đổi (`id`) — lệnh chạm tới là `mutability`.
+/// không được đổi (`id`) — lệnh chạm tới là `mutability`. `limits`: trần phần tử của thuộc tính nhiều giá trị (thuộc
+/// tính không nêu: [`DEFAULT_LIMIT`]) — vượt là `invalidValue`.
 pub(crate) fn apply(
     resource: &mut Value,
     body: &Value,
     immutable: &[&str],
+    limits: &[ItemLimit],
 ) -> Result<(), ScimError> {
     let body = lowercase_keys(body.clone());
     let schemas_ok = body
@@ -65,6 +91,7 @@ pub(crate) fn apply(
             format!("At most {MAX_OPERATIONS} operations per request."),
         ));
     }
+    check_request_size(operations, limits)?;
     for (index, operation) in operations.iter().enumerate() {
         let kind =
             operation.get("op").and_then(Value::as_str).map(str::to_ascii_lowercase).ok_or_else(
@@ -111,6 +138,71 @@ pub(crate) fn apply(
                     ScimType::InvalidSyntax,
                     format!("Operations[{index}].op must be `add`, `replace` or `remove`."),
                 ));
+            }
+        }
+    }
+    check_result_size(resource, limits)
+}
+
+fn limit_of(limits: &[ItemLimit], attribute: &str) -> ItemLimit {
+    limits.iter().find(|limit| limit.attribute == attribute).copied().unwrap_or(ItemLimit {
+        attribute: "",
+        per_request: DEFAULT_LIMIT,
+        total: DEFAULT_LIMIT,
+    })
+}
+
+/// Tổng phần tử mỗi thuộc tính mà các lệnh chạm tới (mảng: số phần tử; giá trị đơn hay lệnh theo bộ lọc: một), so với
+/// trần `per_request`. Chạy trước mọi lệnh. Đường dẫn sai để vòng áp lệnh báo (đúng chỉ số lệnh).
+fn check_request_size(operations: &[Value], limits: &[ItemLimit]) -> Result<(), ScimError> {
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut count = |path: &str, value: Option<&Value>| {
+        let Ok(path) = Path::parse(path) else { return };
+        if path.extension {
+            return;
+        }
+        let items = match value {
+            Some(Value::Array(items)) => items.len(),
+            _ => 1,
+        };
+        *counts.entry(path.attribute).or_default() += items;
+    };
+    for operation in operations {
+        let value = operation.get("value");
+        match operation.get("path").and_then(Value::as_str).filter(|path| !path.trim().is_empty()) {
+            Some(path) => count(path, value),
+            None => {
+                if let Some(Value::Object(map)) = value {
+                    for (key, value) in map {
+                        count(key, Some(value));
+                    }
+                }
+            }
+        }
+    }
+    for (attribute, items) in counts {
+        let limit = limit_of(limits, &attribute);
+        if items > limit.per_request {
+            return Err(ScimError::invalid_value(format!(
+                "A request may touch at most {} `{attribute}` entries; send the rest in further requests.",
+                limit.per_request
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Số phần tử của mỗi thuộc tính nhiều giá trị trong bản kết quả, so với trần `total`.
+fn check_result_size(resource: &Value, limits: &[ItemLimit]) -> Result<(), ScimError> {
+    let Some(object) = resource.as_object() else { return Ok(()) };
+    for (attribute, value) in object {
+        if let Value::Array(items) = value {
+            let limit = limit_of(limits, attribute);
+            if items.len() > limit.total {
+                return Err(ScimError::invalid_value(format!(
+                    "`{attribute}` may hold at most {} entries.",
+                    limit.total
+                )));
             }
         }
     }
@@ -234,10 +326,12 @@ fn apply_plain(
         return Ok(());
     }
     match (kind, object.get_mut(attribute), value) {
-        // Thêm vào thuộc tính nhiều giá trị: nối, bỏ phần tử đã có.
+        // Thêm vào thuộc tính nhiều giá trị: nối, bỏ phần tử đã có. So bằng tập khoá (`identity`): thời gian tuyến tính
+        // theo số phần tử, không so từng cặp.
         ("add", Some(Value::Array(items)), Some(Value::Array(new))) => {
+            let mut seen: HashSet<Identity> = items.iter().map(identity).collect();
             for item in new {
-                if !items.iter().any(|existing| same_item(existing, &item)) {
+                if seen.insert(identity(&item)) {
                     items.push(item);
                 }
             }
@@ -255,7 +349,8 @@ fn apply_plain(
         }
         // Bỏ các phần tử có cùng `value` (Entra ID gửi kiểu này cho `members`).
         ("remove", Some(Value::Array(items)), Some(Value::Array(gone))) => {
-            items.retain(|item| !gone.iter().any(|gone| same_item(item, gone)));
+            let gone: HashSet<Identity> = gone.iter().map(identity).collect();
+            items.retain(|item| !gone.contains(&identity(item)));
         }
         ("remove", _, _) => {
             object.remove(attribute);
@@ -295,6 +390,7 @@ fn apply_filtered(
         .collect();
     match (kind, sub) {
         ("remove", None) => {
+            let matched: HashSet<usize> = matched.into_iter().collect();
             let mut index = 0;
             items.retain(|_| {
                 let keep = !matched.contains(&index);
@@ -376,13 +472,71 @@ fn seed(filter: &Filter, item: &mut Map<String, Value>) {
     }
 }
 
-/// Hai phần tử là "một": cùng `value` khi cả hai có (thành viên, email), không thì bằng nhau.
+/// Khoá so "cùng một phần tử" của thuộc tính nhiều giá trị: hai phần tử là một khi cùng `value` (thành viên, email;
+/// chuỗi không phân biệt hoa thường ASCII), không có `value` thì khi bằng nhau.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum Identity {
+    /// `value` là chuỗi: chữ thường ASCII.
+    Text(String),
+    /// `value` không phải chuỗi: dạng chuẩn của nó.
+    Value(String),
+    /// Không có `value`: dạng chuẩn của cả phần tử.
+    Whole(String),
+}
+
+/// Như so hai [`identity`] nhưng không cấp phát: cho một phần tử so với cả danh sách.
 fn same_item(left: &Value, right: &Value) -> bool {
     match (left.get("value"), right.get("value")) {
         (Some(Value::String(left)), Some(Value::String(right))) => left.eq_ignore_ascii_case(right),
         (Some(left), Some(right)) => left == right,
         _ => left == right,
     }
+}
+
+fn identity(item: &Value) -> Identity {
+    match item.get("value") {
+        Some(Value::String(text)) => Identity::Text(text.to_ascii_lowercase()),
+        Some(value) => Identity::Value(canonical(value)),
+        None => Identity::Whole(canonical(item)),
+    }
+}
+
+/// Chuỗi JSON với khoá object đã sắp: hai giá trị bằng nhau cho cùng chuỗi, dù thứ tự khoá lúc nhận khác nhau.
+fn canonical(value: &Value) -> String {
+    fn write(value: &Value, out: &mut String) {
+        match value {
+            Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                out.push('{');
+                for (index, key) in keys.into_iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&Value::String(key.clone()).to_string());
+                    out.push(':');
+                    if let Some(value) = map.get(key) {
+                        write(value, out);
+                    }
+                }
+                out.push('}');
+            }
+            Value::Array(items) => {
+                out.push('[');
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    write(item, out);
+                }
+                out.push(']');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    write(value, &mut out);
+    out
 }
 
 #[cfg(test)]
@@ -410,11 +564,11 @@ mod tests {
         let mut resource = user();
         // Entra ID: `Replace`, path, giá trị chuỗi "False".
         let body = patch(json!([{"op": "Replace", "path": "active", "value": "False"}]));
-        apply(&mut resource, &body, &["id"]).unwrap();
+        apply(&mut resource, &body, &["id"], &[]).unwrap();
         assert_eq!(resource["active"], "False");
         // Okta: không path, value là object.
         let body = patch(json!([{"op": "replace", "value": {"active": true}}]));
-        apply(&mut resource, &body, &["id"]).unwrap();
+        apply(&mut resource, &body, &["id"], &[]).unwrap();
         assert_eq!(resource["active"], true);
     }
 
@@ -427,14 +581,14 @@ mod tests {
             {"op": "add", "value": {"name.familyName": "King", "externalId": "e-1"}},
             {"op": "add", "path": "emails[type eq \"home\"].value", "value": "home@example.com"},
         ]));
-        apply(&mut resource, &body, &["id"]).unwrap();
+        apply(&mut resource, &body, &["id"], &[]).unwrap();
         assert_eq!(resource["emails"][0]["value"], "ADA@new.example");
         assert_eq!(resource["emails"][1], json!({"type": "home", "value": "home@example.com"}));
         assert_eq!(resource["name"]["givenname"], "Augusta");
         assert_eq!(resource["name"]["familyname"], "King");
         assert_eq!(resource["externalid"], "e-1");
         let body = patch(json!([{"op": "remove", "path": "emails[type eq \"home\"]"}]));
-        apply(&mut resource, &body, &["id"]).unwrap();
+        apply(&mut resource, &body, &["id"], &[]).unwrap();
         assert_eq!(resource["emails"].as_array().unwrap().len(), 1);
     }
 
@@ -445,15 +599,15 @@ mod tests {
             {"op": "add", "path": "members", "value": [{"value": "a"}, {"value": "b"}]},
             {"op": "add", "path": "members", "value": [{"value": "a"}]},
         ]));
-        apply(&mut group, &body, &["id"]).unwrap();
+        apply(&mut group, &body, &["id"], &[]).unwrap();
         assert_eq!(group["members"].as_array().unwrap().len(), 2);
         // Entra ID: remove kèm value.
         let body = patch(json!([{"op": "Remove", "path": "members", "value": [{"value": "a"}]}]));
-        apply(&mut group, &body, &["id"]).unwrap();
+        apply(&mut group, &body, &["id"], &[]).unwrap();
         assert_eq!(group["members"], json!([{"value": "b"}]));
         // Chuẩn: remove theo bộ lọc.
         let body = patch(json!([{"op": "remove", "path": "members[value eq \"b\"]"}]));
-        apply(&mut group, &body, &["id"]).unwrap();
+        apply(&mut group, &body, &["id"], &[]).unwrap();
         assert_eq!(group["members"], json!([]));
     }
 
@@ -462,34 +616,101 @@ mod tests {
         let mut resource = user();
         let wrong_schema = json!({"schemas": ["x"], "Operations": []});
         assert_eq!(
-            apply(&mut resource, &wrong_schema, &[]).unwrap_err().body()["scimType"],
+            apply(&mut resource, &wrong_schema, &[], &[]).unwrap_err().body()["scimType"],
             "invalidSyntax"
         );
         let body = patch(json!([{"op": "replace", "path": "id", "value": "2"}]));
         assert_eq!(
-            apply(&mut resource, &body, &["id"]).unwrap_err().body()["scimType"],
+            apply(&mut resource, &body, &["id"], &[]).unwrap_err().body()["scimType"],
             "mutability"
         );
         let body = patch(json!([{"op": "remove"}]));
         assert_eq!(
-            apply(&mut resource, &body, &["id"]).unwrap_err().body()["scimType"],
+            apply(&mut resource, &body, &["id"], &[]).unwrap_err().body()["scimType"],
             "noTarget"
         );
         let body = patch(json!([{"op": "move", "path": "active"}]));
         assert_eq!(
-            apply(&mut resource, &body, &["id"]).unwrap_err().body()["scimType"],
+            apply(&mut resource, &body, &["id"], &[]).unwrap_err().body()["scimType"],
             "invalidSyntax"
         );
         let body = patch(json!([{"op": "replace", "path": "emails[type eq \"x\"]", "value": {}}]));
         assert_eq!(
-            apply(&mut resource, &body, &["id"]).unwrap_err().body()["scimType"],
+            apply(&mut resource, &body, &["id"], &[]).unwrap_err().body()["scimType"],
             "noTarget"
         );
         // Lược đồ mở rộng: bỏ qua, không lỗi.
         let body = patch(
             json!([{"op": "add", "path": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department", "value": "R&D"}]),
         );
-        apply(&mut resource, &body, &["id"]).unwrap();
+        apply(&mut resource, &body, &["id"], &[]).unwrap();
         assert!(resource.get("department").is_none());
+    }
+
+    #[test]
+    fn tran_phan_tu_moi_request_va_ket_qua() {
+        const LIMITS: &[ItemLimit] =
+            &[ItemLimit { attribute: "members", per_request: 3, total: 4 }];
+        let mut group =
+            lowercase_keys(json!({"displayName": "Sales", "members": [{"value": "a"}]}));
+        let add = |values: &[&str]| {
+            let values: Vec<Value> = values.iter().map(|value| json!({"value": value})).collect();
+            json!({"op": "add", "path": "members", "value": values})
+        };
+        // Tổng của mọi lệnh trong request, kể cả lệnh theo bộ lọc.
+        let body = patch(
+            json!([add(&["b", "c"]), {"op": "remove", "path": "members[value eq \"a\"]"}, add(&["d"])]),
+        );
+        let refused = apply(&mut group, &body, &["id"], LIMITS).unwrap_err();
+        assert_eq!(refused.body()["scimType"], "invalidValue");
+        assert_eq!(group["members"].as_array().unwrap().len(), 1, "chưa áp lệnh nào");
+        // Trong trần request nhưng kết quả vượt trần.
+        apply(&mut group, &patch(json!([add(&["b", "c"])])), &["id"], LIMITS).unwrap();
+        let refused = apply(&mut group, &patch(json!([add(&["d", "e"])])), &["id"], LIMITS);
+        assert_eq!(refused.unwrap_err().body()["scimType"], "invalidValue");
+        // Thuộc tính không nêu: trần mặc định; không path cũng đếm.
+        let many: Vec<Value> = (0..=DEFAULT_LIMIT).map(|index| json!({"value": index})).collect();
+        let body = patch(json!([{"op": "add", "value": {"phoneNumbers": many}}]));
+        assert!(apply(&mut user(), &body, &["id"], &[]).is_err());
+    }
+
+    #[test]
+    fn so_khop_phan_tu_giong_cach_cu_va_nhanh() {
+        // Khoá chuỗi không phân biệt hoa thường; khác kiểu `value` là khác phần tử; không `value` thì so cả phần tử,
+        // không phụ thuộc thứ tự khoá.
+        assert_eq!(
+            identity(&json!({"value": "Ada@X"})),
+            identity(&json!({"value": "ada@x", "type": "work"}))
+        );
+        assert_ne!(identity(&json!({"value": "1"})), identity(&json!({"value": 1})));
+        assert_eq!(identity(&json!({"a": 1, "b": [2]})), identity(&json!({"b": [2], "a": 1})));
+        assert_ne!(identity(&json!({"a": 1})), identity(&json!({"a": 1.0})));
+        // Nhóm 10 000 thành viên, thêm rồi gỡ 1000: tuyến tính, không so từng cặp.
+        const LIMITS: &[ItemLimit] =
+            &[ItemLimit { attribute: "members", per_request: 1000, total: 10_000 }];
+        let existing: Vec<Value> =
+            (0..9_000).map(|index| json!({"value": format!("m{index}")})).collect();
+        let mut group = lowercase_keys(json!({"displayName": "All", "members": existing}));
+        let new: Vec<Value> =
+            (0..1000).map(|index| json!({"value": format!("N{index}")})).collect();
+        let started = std::time::Instant::now();
+        apply(
+            &mut group,
+            &patch(json!([{"op": "add", "path": "members", "value": new}])),
+            &["id"],
+            LIMITS,
+        )
+        .unwrap();
+        let gone: Vec<Value> =
+            (0..1000).map(|index| json!({"value": format!("M{index}")})).collect();
+        apply(
+            &mut group,
+            &patch(json!([{"op": "remove", "path": "members", "value": gone}])),
+            &["id"],
+            LIMITS,
+        )
+        .unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        assert_eq!(group["members"].as_array().unwrap().len(), 9_000);
     }
 }

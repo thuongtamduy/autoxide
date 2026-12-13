@@ -393,6 +393,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.scim_mapping_taken"></a>`auth.scim_mapping_taken` | [409](#status-409) | This group already gives this role at this unit. |
 | <a id="auth.scim_member_email_changed"></a>`auth.scim_member_email_changed` | [409](#status-409) | The email of user `{user_id}` is not the one you approved: it changed. Look at the account again and approve with its current email if you vouch for it. |
 | <a id="auth.scim_member_not_found"></a>`auth.scim_member_not_found` | [404](#status-404) | User `{user_id}` is not a member of SCIM group `{group_id}`. |
+| <a id="auth.scim_token_home_only"></a>`auth.scim_token_home_only` | [403](#status-403) | Only a staff account of this tenant can create a SCIM token; you entered it through a delegation or support access. Sign in with an account of this tenant. |
 | <a id="auth.scim_token_limit"></a>`auth.scim_token_limit` | [409](#status-409) | This tenant already has {limit} SCIM tokens. Revoke one you no longer use first. |
 | <a id="auth.scim_token_not_found"></a>`auth.scim_token_not_found` | [404](#status-404) | There is no SCIM token with id `{id}`. |
 | <a id="auth.service_account_key_conditions"></a>`auth.service_account_key_conditions` | [403](#status-403) | Some of your memberships only apply from some IP ranges or at some hours, so you cannot give a service account a key that works everywhere at any time. Ask someone without such limits. |

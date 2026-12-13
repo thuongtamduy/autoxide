@@ -85,6 +85,9 @@ impl OidcService {
         };
         let latest = tenant.db().read_latest();
         let principal = self.roles.lasting_principal_on(&latest, tenant, user_id).await?;
+        // Rào quyền của khách cấp trên áp ở mỗi lần dùng, như với phiên của người cấu hình: rào đặt sau khi cấu hình nhà
+        // cung cấp vẫn cắt quyền nó trao.
+        let principal = self.guardrails.apply(principal).await?;
         Ok(Some((user, principal)))
     }
 

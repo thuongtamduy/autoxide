@@ -60,8 +60,10 @@ memberships cannot give themselves roles or change their conditions (403 `auth.o
 A parent with `auth.guardrails.manage` sets a child's `max_permissions`: `PUT` / `DELETE
 /api/v1/auth/guardrails/{tenant_id}`, `GET /guardrails`, `GET /guardrails/applied` (what applies to you). The
 effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
-`admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, delegation, support access and a
-view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
+`admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, OAuth clients, delegation, support
+access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current permissions: a
+SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
+configurer) — re-checked on each use, cached ≤ 30 s. Single-tenant installs have none. Granting a delegation needs the right to
 give its role (403 `auth.role_beyond_you`). The platform tenant never delegates (422, field code
 `auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
 the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.

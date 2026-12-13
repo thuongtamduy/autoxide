@@ -18,6 +18,7 @@ pub(crate) fn invitations(services: &Services) -> Invitations {
         links: Default::default(),
         users: services.users.clone(),
         roles: services.roles.clone(),
+        guardrails: crate::testing::guardrails(services),
         sessions: services.sessions.clone(),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
         mailer: services.mails.clone(),
@@ -634,6 +635,38 @@ async fn thu_moi_di_ngan_sach_thu_thuong() {
         let sent = services.mails.sent();
         let mail = sent.last().unwrap();
         assert_eq!(mail.priority, autoxide_kernel::unstable::mail::MailPriority::Normal);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nút không còn hoạt động (lưu trữ, tạm dừng): không mời người vào đó được (`org_frozen`); mở lại thì mời được.
+#[tokio::test]
+async fn khong_moi_duoc_vao_nut_khong_con_hoat_dong() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, branch, false).await.unwrap();
+        write.commit().await.unwrap();
+        let role = role(&services, &["auth.users.read"]).await;
+        let boss = admin(&services).await;
+        let invitations = invitations(&services);
+        let at_branch =
+            || NewInvitation { org_id: Some(branch.as_uuid()), ..invite("new@example.com", role) };
+        let refused =
+            invitations.create(tenant, Some(&boss), at_branch(), Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "org_frozen");
+
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, branch, true).await.unwrap();
+        write.commit().await.unwrap();
+        invitations.create(tenant, Some(&boss), at_branch(), Language::En).await.unwrap();
     })
     .await
     .unwrap();

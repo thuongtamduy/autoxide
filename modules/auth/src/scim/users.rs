@@ -29,6 +29,9 @@ use crate::user::entity::{self as user, UserRow};
 const ID_MAX_LENGTH: usize = 255;
 /// Độ dài tối đa của tên (như `auth_user.name`).
 const NAME_MAX_LENGTH: usize = 200;
+/// Trần phần tử của PATCH `/Users`: tài khoản giữ một email (email chính), client gửi vài email mỗi người.
+const USER_LIMITS: &[patch::ItemLimit] =
+    &[patch::ItemLimit { attribute: "emails", per_request: 100, total: 100 }];
 
 fn now() -> Timestamp {
     Timestamp::now()
@@ -309,53 +312,101 @@ impl ScimService {
     ) -> Result<Value, ScimError> {
         self.update_user(caller, id, |current| {
             let mut resource = patch::lowercase_keys(current);
-            patch::apply(&mut resource, body, &["id"])?;
+            patch::apply(&mut resource, body, &["id"], USER_LIMITS)?;
             parse_user(&resource)
         })
         .await
     }
 
-    /// Khoá dòng tài khoản, dựng thân mới từ bản hiện tại bằng `change`, rồi ghi — một
-    /// transaction (đọc → so → ghi không chen được).
+    /// Dựng thân mới từ bản hiện tại bằng `change` NGOÀI transaction (áp PATCH, kiểm hợp lệ), rồi trong transaction
+    /// ghi khoá dòng tài khoản, đọc lại và chỉ ghi khi bản hiện tại vẫn đúng bản đã dựng từ đó — đổi giữa chừng thì dựng
+    /// lại (tối đa [`patch::ATTEMPTS`] lần). Transaction ghi không chạy việc tốn CPU theo kích thước thân request.
     async fn update_user(
         &self,
         caller: &ScimCaller,
         id: &str,
-        change: impl FnOnce(Value) -> Result<UserInput, ScimError>,
+        change: impl Fn(Value) -> Result<UserInput, ScimError>,
     ) -> Result<Value, ScimError> {
         let tenant = &caller.tenant;
         let user_id = Uuid::try_parse(id).map_err(|_| user_not_found(id))?;
-        let transaction = tenant.db().begin_write().await?;
-        let result = async {
-            let account = transaction
-                .find::<UserRow>()
-                .filter(UserRow::ID.eq(user_id))
-                .for_update()
-                .one()
-                .await?
-                .ok_or_else(|| user_not_found(id))?;
-            let link = transaction
-                .find::<ScimUserRow>()
-                .filter(ScimUserRow::ID.eq(user_id))
-                .one()
-                .await?
-                .ok_or_else(|| user_not_found(id))?;
-            let input = change(render(&account, &link, &[]))?;
-            self.save(&transaction, caller, Some((account, link)), &input).await
-        }
-        .await;
-        let (account, link) = match result {
-            Ok(saved) => saved,
-            Err(error) => {
-                transaction.rollback().await?;
-                return Err(error);
+        let mut saved = None;
+        for _ in 0..patch::ATTEMPTS {
+            // Bản vừa commit: dữ liệu dẫn tới lần ghi.
+            let (account, link) = user_and_link(&tenant.db().read_latest(), user_id, id).await?;
+            let before = render(&account, &link, &[]);
+            let input = change(before.clone())?;
+            let transaction = tenant.db().begin_write().await?;
+            let result = async {
+                let (account, link) = user_and_link_locked(&transaction, user_id, id).await?;
+                if render(&account, &link, &[]) != before {
+                    return Ok(None);
+                }
+                self.save(&transaction, caller, Some((account, link)), &input).await.map(Some)
             }
-        };
-        transaction.commit().await?;
+            .await;
+            match result {
+                Ok(Some(rows)) => {
+                    transaction.commit().await?;
+                    saved = Some(rows);
+                    break;
+                }
+                Ok(None) => transaction.rollback().await?,
+                Err(error) => {
+                    transaction.rollback().await?;
+                    return Err(error);
+                }
+            }
+        }
+        let (account, link) = saved.ok_or_else(patch::changed_meanwhile)?;
         let groups = self.groups_of(tenant, &[user_id]).await?;
         Ok(render(&account, &link, groups.get(&user_id).map(Vec::as_slice).unwrap_or_default()))
     }
+}
 
+/// Dòng tài khoản `user_id` và liên kết SCIM của nó, đọc trên `handle`; không có (hay không do SCIM quản lý): 404.
+async fn user_and_link<H: Handle<Access = InTenant>>(
+    handle: &H,
+    user_id: Uuid,
+    id: &str,
+) -> Result<(UserRow, ScimUserRow), ScimError> {
+    let account = handle
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .one()
+        .await?
+        .ok_or_else(|| user_not_found(id))?;
+    let link = handle
+        .find::<ScimUserRow>()
+        .filter(ScimUserRow::ID.eq(user_id))
+        .one()
+        .await?
+        .ok_or_else(|| user_not_found(id))?;
+    Ok((account, link))
+}
+
+/// Như [`user_and_link`], trong transaction ghi, khoá dòng tài khoản (hai lần ghi cùng tài khoản nối đuôi).
+async fn user_and_link_locked(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    id: &str,
+) -> Result<(UserRow, ScimUserRow), ScimError> {
+    let account = transaction
+        .find::<UserRow>()
+        .filter(UserRow::ID.eq(user_id))
+        .for_update()
+        .one()
+        .await?
+        .ok_or_else(|| user_not_found(id))?;
+    let link = transaction
+        .find::<ScimUserRow>()
+        .filter(ScimUserRow::ID.eq(user_id))
+        .one()
+        .await?
+        .ok_or_else(|| user_not_found(id))?;
+    Ok((account, link))
+}
+
+impl ScimService {
     /// `DELETE /Users/{id}`: quy trình xoá tài khoản sẵn có (event `auth.user_deleted` để module
     /// khác xoá phần của họ; không xoá được admin cuối cùng). Người tạo token phải bao trùm quyền
     /// của tài khoản (như khi khoá — xoá còn nặng hơn khoá).

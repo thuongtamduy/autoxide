@@ -472,6 +472,7 @@ impl Module for AuthModule {
             client: oidc::OidcClient::new(config.oidc_allow_private_networks)?,
             users: users.clone(),
             roles: roles.clone(),
+            guardrails: guardrails.clone(),
             sessions: sessions.clone(),
             outbox: outbox.clone(),
             secrets: secrets.as_ref().clone(),
@@ -483,6 +484,7 @@ impl Module for AuthModule {
         let invitations = Arc::new(invitation::Invitations {
             users: users.clone(),
             roles: roles.clone(),
+            guardrails: guardrails.clone(),
             sessions: sessions.clone(),
             jobs: jobs.clone(),
             mailer: mailer.clone(),
@@ -503,6 +505,7 @@ impl Module for AuthModule {
             entitlements: entitlements.clone(),
             users: users.clone(),
             roles: roles.clone(),
+            guardrails: guardrails.clone(),
         });
         // Nhóm SCIM chưa có luật ánh xạ vào hộp việc.
         context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(

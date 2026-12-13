@@ -206,3 +206,53 @@ async fn hai_patch_thanh_vien_cung_luc_khong_mat_ai() {
     .await
     .unwrap();
 }
+
+/// PATCH vượt trần phần tử bị từ chối ngay (400 `invalidValue`), trước khi làm gì nặng, kể cả thân gần 1 MiB; nhóm và
+/// tài khoản không đổi.
+#[tokio::test]
+async fn patch_vuot_tran_phan_tu_bi_tu_choi_nhanh() {
+    TestDatabase::run(async |test| {
+        let (app, _services, _admin, token) = setup(test).await;
+        let (_, user) =
+            scim(&app, "POST", "/Users", &token, Some(user_body("a@example.com", "a"))).await;
+        let user = user["id"].as_str().unwrap().to_owned();
+        let group = json!({
+            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+            "displayName": "Sales",
+            "members": [{"value": user}],
+        });
+        let (status, created) = scim(&app, "POST", "/Groups", &token, Some(group)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let group = created["id"].as_str().unwrap().to_owned();
+
+        // Gần 1 MiB (trần thân request): 20 000 thành viên trong một lệnh.
+        let many: Vec<Value> =
+            (0..20_000).map(|_| json!({"value": uuid::Uuid::now_v7().to_string()})).collect();
+        let started = std::time::Instant::now();
+        let body = patch(json!([{"op": "add", "path": "members", "value": many}]));
+        let (status, refused) =
+            scim(&app, "PATCH", &format!("/Groups/{group}"), &token, Some(body)).await;
+        assert_eq!((status, refused["scimType"].as_str()), (StatusCode::BAD_REQUEST, Some("invalidValue")), "{refused}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        // Trần tính trên tổng mọi lệnh của request.
+        let ops: Vec<Value> = (0..1001)
+            .map(|_| json!({"op": "remove", "path": format!("members[value eq \"{}\"]", uuid::Uuid::now_v7())}))
+            .collect();
+        let (status, refused) =
+            scim(&app, "PATCH", &format!("/Groups/{group}"), &token, Some(patch(json!(ops)))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        let (_, kept) = scim(&app, "GET", &format!("/Groups/{group}"), &token, None).await;
+        assert_eq!(kept["members"].as_array().unwrap().len(), 1, "{kept}");
+
+        let emails: Vec<Value> =
+            (0..101).map(|index| json!({"value": format!("a{index}@example.com")})).collect();
+        let body = patch(json!([{"op": "add", "path": "emails", "value": emails}]));
+        let (status, refused) =
+            scim(&app, "PATCH", &format!("/Users/{user}"), &token, Some(body)).await;
+        assert_eq!((status, refused["scimType"].as_str()), (StatusCode::BAD_REQUEST, Some("invalidValue")), "{refused}");
+        let (_, kept) = scim(&app, "GET", &format!("/Users/{user}"), &token, None).await;
+        assert_eq!(kept["emails"][0]["value"], "a@example.com");
+    })
+    .await
+    .unwrap();
+}

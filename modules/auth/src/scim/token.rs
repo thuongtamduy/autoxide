@@ -85,10 +85,14 @@ impl ScimService {
                         {
                             CreatorStatus::Disabled
                         }
-                        Some((_, principal)) if !principal.has(&SCIM_MANAGE) => {
-                            CreatorStatus::MissingPermission
+                        // Như lúc dùng token (`authority_at`): rào của khách cấp trên áp trước khi xét quyền.
+                        Some((_, principal)) => {
+                            if self.guardrails.apply(principal).await?.has(&SCIM_MANAGE) {
+                                CreatorStatus::Active
+                            } else {
+                                CreatorStatus::MissingPermission
+                            }
                         }
-                        Some(_) => CreatorStatus::Active,
                     };
                     by_creator.insert(token.created_by, status);
                     status
@@ -123,6 +127,17 @@ impl ScimService {
         // Token SCIM tạo và đổi email được mọi tài khoản mà người tạo bao trùm: một API key (dù chỉ
         // mang `auth.scim.manage`) không được tạo nó, như key không tạo được key (pentest 2026-11).
         crate::access::require_session(principal)?;
+        // Token sống bằng quyền LÚC NÀY của người tạo ở chính khách này: người vào bằng uỷ quyền của khách cha hay lần cấp
+        // hỗ trợ không có tài khoản ở đây, nên token của họ không bao giờ dùng được — báo rõ thay vì "phiên đã kết thúc".
+        if principal.access() != autoxide_kernel::access::AccessPath::Direct
+            || principal.operator_from().is_some()
+        {
+            return Err(Error::forbidden(
+                "auth.scim_token_home_only",
+                "Only a staff account of this tenant can create a SCIM token; you entered it through a delegation or \
+                 support access. Sign in with an account of this tenant.",
+            ));
+        }
         // Token SCIM là quyền bền làm thay người tạo (như API key): đòi lần xác thực gần đây, và tài khoản tự đăng ký
         // chưa xác minh email không tạo được (đọc sớm; lần kiểm dưới khoá ở transaction ghi).
         principal.require_fresh(&crate::permissions::SCIM_MANAGE)?;

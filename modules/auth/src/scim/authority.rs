@@ -43,15 +43,17 @@ impl ScimService {
         // Bản vừa commit (`user_principal_for` đọc `read_latest`): gỡ quyền hay khoá người tạo có hiệu lực ngay với
         // request kế tiếp của token.
         let found = self.roles.user_principal_for(tenant, user_id, facts).await?;
-        Ok(match found {
-            Some((user, principal))
-                if user.is_active()
-                    && user.realm == Realm::Staff
-                    && principal.has(&crate::permissions::SCIM_MANAGE) =>
-            {
-                principal
-            }
-            _ => nobody(user_id),
+        let Some((user, principal)) = found else { return Ok(nobody(user_id)) };
+        if !user.is_active() || user.realm != Realm::Staff {
+            return Ok(nobody(user_id));
+        }
+        // Rào quyền của khách cấp trên áp như với phiên của chính người đó, ở MỌI lần dùng: rào đặt hay thu hẹp sau khi
+        // tạo token có hiệu lực ngay với request kế tiếp của token (rào chỉ cache vài chục giây, như mọi đường vào).
+        let principal = self.guardrails.apply(principal).await?;
+        Ok(if principal.has(&crate::permissions::SCIM_MANAGE) {
+            principal
+        } else {
+            nobody(user_id)
         })
     }
 }

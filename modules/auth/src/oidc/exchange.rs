@@ -15,10 +15,11 @@ impl OidcService {
         data: &StateData,
     ) -> Result<External, Error> {
         let secret = self.providers.secret(tenant, provider).await?;
-        match provider.kind() {
-            Kind::Github => self.github(provider, &secret, code, data).await,
-            _ => self.openid(provider, &secret, code, data).await,
-        }
+        let external = match provider.kind() {
+            Kind::Github => self.github(provider, &secret, code, data).await?,
+            _ => self.openid(provider, &secret, code, data).await?,
+        };
+        bounded(external)
     }
 
     async fn openid(
@@ -152,6 +153,51 @@ fn github_api(base: Option<&str>) -> String {
     )
 }
 
+/// Dài nhất của `sub` được lưu: OpenID Connect Core 1.0 §2 cho tối đa 255 ký tự ASCII.
+const SUBJECT_MAX_LENGTH: usize = 255;
+/// Dài nhất của email được lưu (RFC 5321 §4.5.3.1: đường dẫn 256 octet, trừ hai dấu ngoặc).
+const EMAIL_MAX_LENGTH: usize = 254;
+/// Dài nhất của tên lấy từ nhà cung cấp; tên hiển thị còn cắt ngắn hơn lúc tạo tài khoản.
+const NAME_MAX_LENGTH: usize = 200;
+
+/// Danh tính đã kiểm, giới hạn độ dài trước khi lưu: `sub` hay email quá dài là danh tính không hợp lệ
+/// (`auth.oidc_token_invalid`, `reason` `subject_too_long` / `email_too_long`); tên quá dài thì cắt.
+fn bounded(mut external: External) -> Result<External, Error> {
+    if external.subject.chars().count() > SUBJECT_MAX_LENGTH {
+        return Err(token_invalid("subject_too_long"));
+    }
+    if external.email.as_ref().is_some_and(|email| email.chars().count() > EMAIL_MAX_LENGTH) {
+        return Err(token_invalid("email_too_long"));
+    }
+    external.name = external.name.map(|name| name.chars().take(NAME_MAX_LENGTH).collect());
+    Ok(external)
+}
+
 fn reject(rejection: jwt::Rejection) -> Error {
     token_invalid(rejection.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn external(subject: &str, email: &str, name: &str) -> External {
+        External {
+            subject: subject.to_owned(),
+            email: Some(email.to_owned()),
+            email_verified: true,
+            name: Some(name.to_owned()),
+        }
+    }
+
+    #[test]
+    fn danh_tinh_qua_dai_bi_tu_choi_ten_bi_cat() {
+        let ok = bounded(external(&"s".repeat(255), "ada@example.com", &"n".repeat(500))).unwrap();
+        assert_eq!(ok.name.unwrap().chars().count(), NAME_MAX_LENGTH);
+        let long_subject = bounded(external(&"s".repeat(5000), "ada@example.com", "Ada"));
+        assert_eq!(long_subject.err().and_then(|error| error.reason()), Some("subject_too_long"));
+        let email = format!("{}@example.com", "a".repeat(250));
+        let long_email = bounded(external("1", &email, "Ada"));
+        assert_eq!(long_email.err().and_then(|error| error.reason()), Some("email_too_long"));
+    }
 }

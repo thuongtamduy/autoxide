@@ -80,6 +80,8 @@ pub(crate) struct ScimService {
     pub users: Arc<UserService>,
     /// Đồng bộ membership do nhóm SCIM cấp.
     pub roles: Arc<crate::role::RoleService>,
+    /// Rào quyền khách cấp trên đặt: áp cho quyền của người tạo token, người duyệt, người bảo lãnh ở mỗi lần dùng.
+    pub guardrails: Arc<crate::guardrail::GuardrailService>,
 }
 
 /// Bên gọi endpoint SCIM đã xác thực: khách của token.

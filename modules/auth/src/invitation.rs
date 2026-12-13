@@ -139,6 +139,8 @@ pub(crate) struct Invitations {
     pub users: Arc<UserService>,
     /// Quyền hiện tại của người mời, kiểm lại lúc chấp nhận.
     pub roles: Arc<crate::role::RoleService>,
+    /// Rào quyền khách cấp trên đặt: áp cho quyền người mời lúc kiểm lại.
+    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     pub sessions: Arc<SessionService>,
     pub jobs: JobQueue,
     pub mailer: Arc<dyn Mailer>,
@@ -190,10 +192,11 @@ impl Invitations {
             );
         }
         let read = &tenant.db().read();
+        let target = OrgTarget::unowned(OrgId::from_uuid(org_id));
         if let Some(actor) = principal {
-            actor
-                .require_at(read, &INVITATIONS_MANAGE, OrgTarget::unowned(OrgId::from_uuid(org_id)))
-                .await?;
+            // Kiểm GHI: lời mời tạo membership ở nút đó, nên nút (và các nút cha) phải còn hoạt động — nút đã lưu trữ
+            // trả `org_frozen`. Kiểm sớm ở đây, kiểm lại dưới khoá trong transaction ghi.
+            actor.require_write_at_unlocked(read, &INVITATIONS_MANAGE, target).await?;
             problems.extend(
                 crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
             );
@@ -222,6 +225,13 @@ impl Invitations {
         };
         let actor = principal.map_or_else(Actor::system, Actor::from);
         let transaction = tenant.db().begin_write().await?;
+        if let Some(actor) = principal
+            && let Err(error) =
+                actor.require_write_at(&transaction, &INVITATIONS_MANAGE, target).await
+        {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         transaction.insert(row.clone()).exec().await?;
         let event = events::InvitationCreated(Change::created(describe(&row)));
         self.outbox.record(&transaction, tenant, actor, subject(row.id), &event).await?;
@@ -557,6 +567,8 @@ impl Invitations {
         if user.disabled_at.is_some() || user.realm != Realm::Staff {
             return Err(refused());
         }
+        // Rào quyền của khách cấp trên áp như với phiên của người mời: rào đặt sau lúc mời vẫn chặn lần nhận.
+        let actor = self.guardrails.apply(actor).await?;
         let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
