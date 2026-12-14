@@ -4,7 +4,7 @@
 //! has been accepted, later mail with the same key is ignored. `reject_reply_to` simulates a mail server
 //! rejecting the `reply_to` address (`validation_failed`, field `reply_to`).
 //!
-//! ```ignore
+//! ```text
 //! let mailer = Arc::new(FakeMailer::new());
 //! let app = TestApp::builder(test).provide::<dyn Mailer>(mailer.clone())…;
 //! assert_eq!(mailer.to("ada@example.com").len(), 1);

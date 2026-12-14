@@ -108,7 +108,8 @@ cargo run -p acme-server -- migrate up && cargo run -p acme-server -- serve
 ```
 
 `cargo autoxide new --help` lists the options. Next: [Writing a module](MODULE_GUIDE.md) explains every part, then
-[module recipes](guides/module-recipes.md) add one part at a time.
+[module recipes](guides/module-recipes.md) add one part at a time. The Rust API you code against (kernel, test kit) is
+in the [API reference](https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/).
 
 ## 4. Working on Autoxide itself
 

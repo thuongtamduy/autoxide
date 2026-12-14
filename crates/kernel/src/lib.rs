@@ -10,6 +10,15 @@
 //! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::mail`). A new
 //! module goes into the group that fits it (each group file records which modules belong there)
 //! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
+//!
+//! # The `unstable` module
+//!
+//! `autoxide_kernel::unstable` holds the experimental tier: shared services and helpers that are not settled yet
+//! (see the contract tiers in `docs/COMPATIBILITY.md`). It exists only behind the Cargo feature `unstable`, which is
+//! off by default, so a module that depends on it shows that reliance in its own `Cargo.toml`. Nothing in it is
+//! promised to stay the same: it may change or disappear in any minor release, and each change is listed in the
+//! changelog. This reference is generated with default features, so the module is not rendered here; read its
+//! source on GitHub or build the docs with `--features unstable`. Everything outside `unstable` is the stable tier.
 
 // `#[derive(Record)]` sinh mã gọi `::autoxide_kernel::…`; dòng này cho chính kernel dùng được derive đó.
 extern crate self as autoxide_kernel;
