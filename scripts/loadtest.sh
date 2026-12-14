@@ -71,11 +71,15 @@ else
   BINARY="$PWD/target/release/autoxide"
 fi
 REPO="$PWD"
-WORK="$(mktemp -d)"
+# LOADTEST_SEEDED=<thư mục>: đo lại trên database đã gieo sẵn (một lần gieo `large` mất hàng chục phút) — thư mục
+# làm việc của lần gieo trước (có `bench-ids.json`, file SQLite nếu có); cần cùng LOADTEST_DATABASE_URL và
+# AUTOXIDE_SECRET_KEY như lúc gieo (mã băm người nhận thư dùng khoá đó). Không migrate, không tạo lại dữ liệu, không xoá.
+SEEDED="${LOADTEST_SEEDED:-}"
+WORK="${SEEDED:-$(mktemp -d)}"
 SERVER=""
 cleanup() {
   [ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null && wait "$SERVER" 2>/dev/null
-  rm -rf "$WORK"
+  [ -n "$SEEDED" ] || rm -rf "$WORK"
 }
 trap cleanup EXIT
 cd "$WORK"
@@ -106,12 +110,14 @@ TENANCY="${LOADTEST_TENANCY:-single}"
 # list thật sự phải lọc theo khách trên bảng chung.
 if [ "$TENANCY" = multi ] || [ "${LOADTEST_DATASET:-}" = large ]; then
   export AUTOXIDE_TENANCY_MODE=multi
-  export AUTOXIDE_SECRET_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  export AUTOXIDE_SECRET_KEY="${AUTOXIDE_SECRET_KEY:-$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}"
 fi
 
+if [ -z "$SEEDED" ]; then
 "$BINARY" migrate up >/dev/null
 printf '%s' "$PASSWORD" | "$BINARY" user create --email admin@example.com --name Admin \
   --admin --password-stdin >/dev/null
+fi
 if [ "$TENANCY" = multi ]; then
   # Khách chung: dữ liệu nằm cùng database chính. Khách riêng: mỗi khách một file SQLite.
   # Lệnh CLI in cảnh báo cấu hình (chưa đặt SMTP…) ra stderr: bỏ đi cho bảng kết quả gọn.
@@ -132,7 +138,7 @@ if [ "$TENANCY" = multi ]; then
       --name Admin --admin --password-stdin >/dev/null 2>&1
   done
 fi
-if [ -n "${LOADTEST_DATASET:-}" ]; then
+if [ -n "${LOADTEST_DATASET:-}" ] && [ -z "$SEEDED" ]; then
   echo "Sinh bộ dữ liệu '$LOADTEST_DATASET'…"
   BENCH_BINARY="$BINARY" "$REPO/scripts/bench-seed.sh" "$LOADTEST_DATASET"
 fi
@@ -153,10 +159,15 @@ TOKEN="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' 
 API_KEY="$(post /api/v1/auth/api-keys "{\"name\":\"loadtest\",\"permissions\":[\"auth.users.read\"],\"current_password\":\"$PASSWORD\"}" \
   | json '["data"]["key"]')"
 # Dữ liệu cho list: 120 người dùng (mỗi người tạo một event → audit log có dữ liệu).
+# Trên database đã gieo sẵn: người dùng đã có, lấy một người trong bộ gieo.
+if [ -z "$SEEDED" ]; then
 for i in $(seq 1 120); do
   post /api/v1/auth/users "{\"email\":\"user$i@example.com\",\"name\":\"User $i\"}" >/dev/null
 done
 BOB="$(post /api/v1/auth/users '{"email":"bob@example.com","name":"Bob"}' | json '["data"]["id"]')"
+else
+BOB="$(python3 -c "import json; print(json.load(open('bench-ids.json'))['users'][3])")"
+fi
 head -c 16384 /dev/urandom >file.bin
 # Tải file lên qua đường chung: bắt đầu lượt, PUT nội dung tới đích được cấp (link tương đối về chính máy chủ khi lưu
 # trên ổ đĩa), hoàn tất. In id của file.
