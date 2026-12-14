@@ -467,7 +467,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `ValidJson<T>` và tham số tool MCP kiểu `T` có tối đa `Validate::MAX_ITEMS` phần tử, mặc định `DEFAULT_MAX_ITEMS` =
   1 000; vượt → 422 `too_many_items` nêu mảng. Đếm trên byte trước khi serde đọc (`kernel/http/item_limit.rs`), không dựng
   cây giá trị. Ngoại lệ khai trên kiểu: `#[validate(max_items = N)]` kèm comment lý do; `#[endpoint]` thêm
-  `x-max-items` vào operation, mặc định nêu một lần ở phần Conventions của OpenAPI. (chủ dự án duyệt, 13/12/2026)
+  `x-max-items` vào operation, mặc định nêu một lần ở phần Conventions của OpenAPI. `DEFAULT_MAX_ITEMS` thuộc bề mặt
+  ổn định (`xtask/stable-surface.txt`). (chủ dự án duyệt, 13/12/2026)
   Vì: trần byte 1 MiB vẫn chứa hàng chục nghìn phần tử; mặc định an toàn ở kernel để module không phải tự nhớ. 1 000
   khớp trần lớn nhất đang có (quyền của một role); chưa endpoint nào cần ngoại lệ.
   Giới hạn: không ghi `maxItems` vào schema (component dùng chung giữa request và response). Thân đọc thô (`Body`,
