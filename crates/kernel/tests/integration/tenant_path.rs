@@ -103,7 +103,8 @@ async fn tao_khach_toi_tran_do_sau_roi_bi_chan() {
             let created = admin
                 .create(
                     Actor::system(),
-                    NewTenant::new(format!("t{level}"), format!("T{level}")).parent_id(Some(parent)),
+                    NewTenant::new(format!("t{level}"), format!("T{level}"))
+                        .parent_id(Some(parent)),
                 )
                 .await
                 .unwrap();
@@ -111,7 +112,10 @@ async fn tao_khach_toi_tran_do_sau_roi_bi_chan() {
         }
         let deepest = *chain.last().unwrap();
         let refused = admin
-            .create(Actor::system(), NewTenant::new("t33".to_owned(), "T33".to_owned()).parent_id(Some(deepest)))
+            .create(
+                Actor::system(),
+                NewTenant::new("t33".to_owned(), "T33".to_owned()).parent_id(Some(deepest)),
+            )
             .await
             .unwrap_err();
         assert_eq!(refused.code(), "tenant_too_deep");
@@ -124,7 +128,11 @@ async fn tao_khach_toi_tran_do_sau_roi_bi_chan() {
             .unwrap();
         let mut expected: Vec<Uuid> = chain[..31].to_vec();
         expected.reverse();
-        assert_eq!(ancestors.iter().map(|id| id.as_uuid()).collect::<Vec<_>>(), expected, "cha trước, gốc cuối");
+        assert_eq!(
+            ancestors.iter().map(|id| id.as_uuid()).collect::<Vec<_>>(),
+            expected,
+            "cha trước, gốc cuối"
+        );
         assert_eq!(path(&app, deepest).await.len(), 32 * 32);
     })
     .await
