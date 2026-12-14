@@ -18,6 +18,9 @@ async fn link_nguy_hiem_bi_tu_choi() {
             "/%5Cevil.com",
             "/%2fevil.com",
             "/%09/evil.com",
+            "/.//evil.com",
+            "/x/%2e%2e//evil.com",
+            "/\u{202e}abc",
             "/%0a/evil.com",
             "javascript:alert(1)",
             "https://evil.com/x",
@@ -153,6 +156,7 @@ async fn link_luu_tu_ban_cu_khong_ra_ngoai_va_khong_vao_hop_thu() {
         run_jobs(&fx.app).await;
         super::schedule::make_due(&fx.app, "notifications.digest").await;
         run_jobs(&fx.app).await;
+        assert!(!fx.mails.sent().is_empty(), "phải có mail để kiểm");
         for mail in fx.mails.sent() {
             assert!(!mail.text.contains("evil.com"), "{}", mail.text);
             assert!(!mail.html.unwrap_or_default().contains("evil.com"));

@@ -5936,7 +5936,7 @@ export type NotificationEmailRequest = {
   dedupe_key: string;
   /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
   kind: string;
-  /** Page opened from the notification: an http(s) URL or a path. */
+  /** Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
   link?: string | null;
   /** `en` or `vi`; default the language of the user, else English. */
   locale?: string | null;
@@ -6139,7 +6139,7 @@ export type NotificationRequest = {
   dedupe_key: string;
   /** Key of a declared kind (`GET /kinds`). */
   kind: string;
-  /** Page opened from the notification: an http(s) URL or a path. */
+  /** Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
   link?: string | null;
   /** `en` or `vi`; default the language of the user, else English. */
   locale?: string | null;
@@ -9002,7 +9002,7 @@ export type PlatformNoticeRequest = {
   body: string;
   /** `transactional` (admins may turn it off) or `security` (always delivered). */
   category: string;
-  /** Page opened from the notice: an http(s) URL or a path. */
+  /** Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
   link?: string | null;
   /** Title of the notice (inbox title, email subject). */
   title: string;

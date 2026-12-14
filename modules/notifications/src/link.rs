@@ -92,7 +92,8 @@ fn clean_path(link: &str) -> bool {
     let bytes = link.as_bytes();
     if bytes.first() != Some(&b'/')
         || link.contains('\\')
-        || link.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\u{feff}')
+        || link.chars().any(|c| c.is_control() || c.is_whitespace() || invisible(c))
+        || has_dot_segment(link)
     {
         return false;
     }
@@ -108,6 +109,21 @@ fn clean_path(link: &str) -> bool {
         }
         _ => true,
     }
+}
+
+/// Ký tự vô hình hay đảo chiều hiển thị (nhóm Cf): link in nguyên văn trong email / SMS, RLO làm nó trông như trỏ chỗ khác.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// Đoạn `.` / `..` (kể cả `%2e`) trong phần đường dẫn: trình duyệt và router chuẩn hoá chúng, `/.//evil.com` thành
+/// `//evil.com`.
+fn has_dot_segment(link: &str) -> bool {
+    let path = link.split(['?', '#']).next().unwrap_or("");
+    path.split('/').any(|segment| {
+        let segment = segment.to_ascii_lowercase().replace("%2e", ".");
+        segment == "." || segment == ".."
+    })
 }
 
 /// `(scheme, host[:port])` của link tuyệt đối `http(s)`, không user-info; `None` nếu không đúng dạng.
@@ -178,6 +194,13 @@ mod tests {
             "/%5Cevil.com",
             "/%5cevil.com",
             "/%2Fevil.com",
+            "/%09/evil.com",
+            "/.//evil.com",
+            "/x/..//evil.com",
+            "/%2e//evil.com",
+            "/x/%2E%2e//evil.com",
+            "/\u{202e}abc",
+            "/\u{200b}/evil.com",
             "/a\\b",
             "/a\nb",
             "/a\tb",
