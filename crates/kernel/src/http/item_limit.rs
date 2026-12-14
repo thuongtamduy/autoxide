@@ -12,11 +12,13 @@
 //! - The cap is set by the outermost input type only: `#[validate(max_items)]` on a nested struct has no effect.
 //! - For a `ValidJson` body the check runs before the body is turned into `T`, on the raw bytes, without building
 //!   a tree of values: a body over the cap costs one pass over its bytes and no allocation per item. Values serde
-//!   would skip (unknown fields of an open struct) are scanned too, at any depth.
+//!   would skip (unknown fields of an open struct) are scanned too, down to 128 levels (the parser's own depth
+//!   limit); deeper containers can only sit inside skipped values, which serde skips without allocating per item.
 //! - Over the cap: `422`, code `too_many_items`, one entry in `errors` naming the array or object (`items`,
 //!   `orders[2].lines`; `body` for the top level) with code `max_items` and the cap in `max`. Only the first
 //!   container over the cap is reported.
-//! - An MCP tool's `inputSchema` carries the cap: `maxItems` on every array, `maxProperties` on every object.
+//! - An MCP tool's `inputSchema` carries the cap: `maxItems` and `maxProperties` on every schema that may be an
+//!   array or object (typed so, or untyped such as a free-form value).
 //! - Order: a `ValidJson` body without a JSON `content-type` is not scanned (`415` as before). Malformed JSON is
 //!   not judged here, but an over-cap array that comes before the syntax error is reported as `too_many_items`.
 //! - MCP tool arguments are checked the same way after the JSON-RPC message is parsed (the tree already exists).
@@ -221,10 +223,12 @@ pub(crate) fn check_value(value: &Value, max: usize) -> Result<(), Error> {
     fn walk<'a>(value: &'a Value, max: usize, path: &mut Vec<Segment<'a>>) -> Result<(), Error> {
         match value {
             Value::Array(items) => {
-                if items.len() > max {
-                    return Err(too_many(&joined(path), max));
-                }
+                // Báo phần tử thứ `max + 1` khi tới nó, sau khi đã duyệt các phần tử trước: cùng chỗ bộ quét byte
+                // của REST báo (mảng con vượt trần nằm trước thì báo mảng con).
                 for (index, item) in items.iter().enumerate() {
+                    if index >= max {
+                        return Err(too_many(&joined(path), max));
+                    }
                     path.push(Segment::Index(index));
                     walk(item, max, path)?;
                     path.pop();
@@ -248,7 +252,8 @@ pub(crate) fn check_value(value: &Value, max: usize) -> Result<(), Error> {
 }
 
 /// Adds the cap to an MCP tool's `inputSchema` (inline, no `$ref`): `maxItems` on every array and `maxProperties`
-/// on every object, keeping a lower bound already there, so a client sees the cap before calling.
+/// on every object (and both on an untyped, free-form schema), keeping a lower bound already there, so a client
+/// sees the cap before calling.
 pub(crate) fn cap_schema(schema: &mut Value, max: usize) {
     // Schema đầu vào của tool là cây inline (kernel từ chối `$ref`), không dùng chung với ai: sửa tại chỗ an toàn.
     fn lower(object: &mut serde_json::Map<String, Value>, keyword: &str, max: usize) {
@@ -267,10 +272,13 @@ pub(crate) fn cap_schema(schema: &mut Value, max: usize) {
                 }
                 _ => Vec::new(),
             };
-            if types.iter().any(|name| name == "array") {
+            // Schema không ghi `type` (giá trị JSON tự do) nhận cả mảng lẫn object: ghi cả hai từ khoá; JSON Schema chỉ
+            // áp `maxItems` cho mảng, `maxProperties` cho object, nên không đổi nghĩa với kiểu khác.
+            let untyped = types.is_empty();
+            if untyped || types.iter().any(|name| name == "array") {
                 lower(object, "maxItems", max);
             }
-            if types.iter().any(|name| name == "object") {
+            if untyped || types.iter().any(|name| name == "object") {
                 lower(object, "maxProperties", max);
             }
             for (keyword, value) in object.iter_mut() {
@@ -282,8 +290,9 @@ pub(crate) fn cap_schema(schema: &mut Value, max: usize) {
                             schemas.values_mut().for_each(|schema| cap_schema(schema, max));
                         }
                     }
-                    // Giá trị mẫu là dữ liệu, không phải schema: không sửa.
-                    "example" | "examples" | "enum" | "const" | "default" => {}
+                    // Giá trị mẫu là dữ liệu, không phải schema: không sửa. `not` / `if` đảo nghĩa (thêm trần trong
+                    // đó là nới chứ không siết): không đụng.
+                    "example" | "examples" | "enum" | "const" | "default" | "not" | "if" => {}
                     _ => cap_schema(value, max),
                 }
             }
@@ -422,6 +431,19 @@ mod tests {
     }
 
     #[test]
+    fn rest_va_mcp_bao_cung_cho_vuot() {
+        // Mảng con vượt trần nằm trước phần tử thứ `max + 1` của mảng ngoài: cả hai cách kiểm báo mảng con.
+        let body = b"[[1,1,1,1],2,3,4]";
+        assert_eq!(field_of(check_bytes(body, 3)), "[0]");
+        let value: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(field_of(check_value(&value, 3)), "[0]");
+        let body = b"[1,2,3,[1,1,1,1]]";
+        assert_eq!(field_of(check_bytes(body, 3)), "body");
+        let value: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(field_of(check_value(&value, 3)), "body");
+    }
+
+    #[test]
     fn object_qua_nhieu_khoa_bi_tu_choi() {
         assert!(check_bytes(br#"{"m": {"a": 1, "b": [1, 2], "c": {}}}"#, 3).is_ok());
         let body = br#"{"m": {"a": 1, "b": 2, "c": 3, "d": 4}}"#;
@@ -444,7 +466,9 @@ mod tests {
                 "few": {"type": ["array", "null"], "maxItems": 5, "items": {"type": "integer"}},
                 "map": {"type": "object", "additionalProperties": {"type": "array"}},
                 "kind": {"type": "string", "example": {"type": "array"}, "enum": ["array"]},
-                "default": {"type": "array", "items": {"type": "string"}}
+                "default": {"type": "array", "items": {"type": "string"}},
+                "free": {"description": "Any JSON value."},
+                "odd": {"type": "array", "not": {"type": "array", "maxItems": 2}}
             }
         });
         cap_schema(&mut schema, 100);
@@ -458,6 +482,10 @@ mod tests {
         assert!(schema["properties"]["kind"].get("maxItems").is_none());
         // Trường tên trùng từ khoá (`default`) vẫn là schema, vẫn mang trần.
         assert_eq!(schema["properties"]["default"]["maxItems"], 100);
+        // Giá trị tự do (không `type`) mang cả hai trần; `not` không bị đụng.
+        assert_eq!(schema["properties"]["free"]["maxItems"], 100);
+        assert_eq!(schema["properties"]["free"]["maxProperties"], 100);
+        assert_eq!(schema["properties"]["odd"]["not"], serde_json::json!({"type": "array", "maxItems": 2}));
     }
 
     #[test]

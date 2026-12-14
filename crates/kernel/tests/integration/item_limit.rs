@@ -226,6 +226,14 @@ async fn tool_mcp_chiu_cung_tran_voi_rest() {
         let over = client.call_tool(tool("bulk.tags", matrix)).await.unwrap();
         let problem = over.structured_content.unwrap();
         assert_eq!(problem["errors"][0]["field"], "matrix[1]", "{problem}");
+        // Object đếm số khoá theo cùng trần như REST.
+        let map: serde_json::Map<String, Value> =
+            (0..=max).map(|index| (format!("k{index}"), json!(index))).collect();
+        let over =
+            client.call_tool(tool("bulk.tags", json!({"tags": [], "extra": map}))).await.unwrap();
+        let problem = over.structured_content.unwrap();
+        assert_eq!(problem["code"], "too_many_items", "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "extra", "{problem}");
 
         let rows = vec![1; max + 1];
         let wide = client.call_tool(tool("bulk.rows", json!({"rows": rows}))).await.unwrap();

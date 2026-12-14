@@ -5450,6 +5450,8 @@
           },
           "direction": {
             "description": "`outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Which delegations to list.",
@@ -5803,6 +5805,8 @@
           },
           "status": {
             "description": "Only `active` or only `disabled` accounts.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Account state to filter on.",
@@ -8930,6 +8934,8 @@
           },
           "include": {
             "description": "`roles`: add each user's roles (`roles` in each item), in the same call.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Extra data to add to each user of the list.",
@@ -8969,6 +8975,8 @@
           },
           "status": {
             "description": "Only `active` or only `disabled` accounts.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Account state to filter on.",
@@ -10728,6 +10736,8 @@
               "properties": {
                 "conditions": {
                   "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "maxItems": 1000,
+                  "maxProperties": 1000,
                   "oneOf": [
                     {
                       "additionalProperties": false,
@@ -10747,6 +10757,8 @@
                         },
                         "hours": {
                           "description": "Only during these working hours.",
+                          "maxItems": 1000,
+                          "maxProperties": 1000,
                           "oneOf": [
                             {
                               "additionalProperties": false,
@@ -33973,7 +33985,9 @@
             "type": "string"
           },
           "value": {
-            "description": "The new value, checked by the setting. To clear it use `clear_setting`."
+            "description": "The new value, checked by the setting. To clear it use `clear_setting`.",
+            "maxItems": 1000,
+            "maxProperties": 1000
           }
         },
         "required": [
@@ -42860,6 +42874,8 @@
           },
           "status": {
             "description": "`active`: only endpoints that receive events; `disabled`: only turned-off ones.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Whether an endpoint receives events.",

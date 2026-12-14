@@ -84,7 +84,7 @@ where
     if contains_nul_escape(&bytes) {
         return Err(nul_refused());
     }
-    // Trần số phần tử của mọi mảng, đếm trên byte trước khi đọc thành `T` (xem `item_limit`). Thân rõ ràng không
+    // Trần số phần tử của mọi mảng / số khoá của mọi object, đếm trên byte trước khi đọc thành `T` (xem `item_limit`). Thân rõ ràng không
     // phải JSON (header không nhắc `json`) thì để `Json` của axum trả 415 như trước. Phép thử này rộng hơn của axum
     // (axum chỉ nhận `application/json` hay `application/*+json`), nên thân nào axum chịu đọc cũng đã được quét.
     let maybe_json = parts

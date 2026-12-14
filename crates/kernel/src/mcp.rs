@@ -637,7 +637,7 @@ where
         if crate::http::value_contains_nul(&arguments) {
             return Err(crate::http::nul_refused());
         }
-        // Cùng trần số phần tử mảng như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
+        // Cùng trần số phần tử mảng / khoá object như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
         crate::http::check_items(&arguments, I::MAX_ITEMS)?;
         let input: I = serde_json::from_value(arguments).map_err(|error| {
             Error::validation(vec![
