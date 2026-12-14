@@ -291,15 +291,15 @@ mod request {
                 .ok_or_else(|| Error::unauthenticated("auth.missing_token", "Sign in."))
         }
 
-        // Không có đường vào khách khác. Bên gọi mang quyền giả `test.enter_fails` thì bước tra đường vào lỗi hạ tầng
-        // (như database nhà chập chờn) và được đếm.
+        // Không có đường vào khách khác. Bên gọi `FLAKY` thì bước tra đường vào lỗi hạ tầng (như database nhà chập
+        // chờn) và được đếm.
         async fn enter(
             &self,
             principal: &Principal,
             _: &TenantContext,
             _: &TenantHint,
         ) -> Result<Option<Principal>, Error> {
-            if principal.allows("test.enter_fails") {
+            if principal.user_id() == FLAKY {
                 FAILED_ENTERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return Err(Error::unavailable("test.home_down", "Home database is down."));
             }
@@ -307,7 +307,10 @@ mod request {
         }
     }
 
-    /// Số lần bước tra đường vào của bên gọi `flaky` chạy.
+    /// Bên gọi có bước tra đường vào luôn lỗi.
+    const FLAKY: Uuid = Uuid::from_u128(0xF1A);
+
+    /// Số lần bước tra đường vào của bên gọi `FLAKY` chạy.
     static FAILED_ENTERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// Khách của request và (nếu đăng nhập) bên gọi.
@@ -396,7 +399,7 @@ mod request {
                 ("staff", user(platform, &["kernel.tenants.operate"])),
                 ("plain-staff", user(platform, &[])),
                 ("reader", user(platform, &["kernel.tenants.read"])),
-                ("flaky", user(a, &["test.enter_fails"])),
+                ("flaky", Principal::new(FLAKY, []).in_tenant(a)),
                 ("admin-a", Principal::with_all_permissions(Uuid::now_v7()).in_tenant(a)),
             ]);
             let config = TenancyConfig::with_mode(TenancyMode::Multi);
