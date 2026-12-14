@@ -35,10 +35,7 @@ use crate::service::AddressService;
 /// đổi tên tỉnh…) thêm MỘT bộ mới ở cuối, đủ toàn bộ đơn vị tại ngày đó — không sửa bộ cũ, để người đã nhập bộ cũ
 /// chỉ cần nhập thêm và lịch sử (`as_of`) giữ đúng ngày.
 const BUNDLED_SETS: [(&str, &str); 4] = [
-    (
-        include_str!("../data/vn-2025/manifest.json"),
-        include_str!("../data/vn-2025/units.csv"),
-    ),
+    (include_str!("../data/vn-2025/manifest.json"), include_str!("../data/vn-2025/units.csv")),
     (
         include_str!("../data/vn-2026-04-30/manifest.json"),
         include_str!("../data/vn-2026-04-30/units.csv"),
@@ -53,7 +50,8 @@ const BUNDLED_SETS: [(&str, &str); 4] = [
     ),
 ];
 
-/// Bộ mới nhất trong các bộ đóng gói (danh mục đang có hiệu lực): dùng cho `autoxide doctor`, test, dữ liệu đo.
+/// `units.csv` của bộ mới nhất (danh mục đang có hiệu lực): chỉ test và dữ liệu đo dùng.
+#[cfg(any(test, feature = "bench-seed"))]
 pub(crate) const BUNDLED_UNITS: &str = BUNDLED_SETS[BUNDLED_SETS.len() - 1].1;
 
 /// Mọi bộ đóng gói, từ cũ tới mới: manifest, SHA-256 của `units.csv`, nội dung `units.csv`.
@@ -69,7 +67,8 @@ pub(crate) fn bundled_sets() -> Result<Vec<(Manifest, String, &'static str)>, Er
 
 /// Manifest của bộ đóng gói mới nhất và SHA-256 của `units.csv` của nó.
 pub(crate) fn bundled() -> Result<(Manifest, String), Error> {
-    let (manifest, sha256, _) = bundled_sets()?.pop().ok_or_else(|| Error::internal("no bundled list"))?;
+    let (manifest, sha256, _) =
+        bundled_sets()?.pop().ok_or_else(|| Error::internal("no bundled list"))?;
     Ok((manifest, sha256))
 }
 
