@@ -240,6 +240,10 @@ impl Tool {
         Fut: Future<Output = Result<O, Error>> + Send + 'static,
     {
         let output_schema = output::envelope_schema::<O::__Described>();
+        // Trần số phần tử / khoá (`Validate::MAX_ITEMS`) hiện trong `inputSchema` để client thấy trước khi gọi.
+        let mut input_schema = serde_json::to_value(<I::__Described as PartialSchema>::schema())
+            .unwrap_or(Value::Null);
+        crate::http::cap_schema(&mut input_schema, I::MAX_ITEMS);
         let untrusted = crate::untrusted::paths(&output_schema, None).into();
         Tool {
             name: name.to_owned(),
@@ -252,8 +256,7 @@ impl Tool {
             idempotent: false,
             open_world: false,
             secret: false,
-            input_schema: serde_json::to_value(<I::__Described as PartialSchema>::schema())
-                .unwrap_or(Value::Null),
+            input_schema,
             output_schema,
             untrusted,
             handler: Arc::new(Typed { handler, input: PhantomData }),

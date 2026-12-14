@@ -1,11 +1,11 @@
-//! Cap on the number of items in every JSON array of a request input.
+//! Cap on the number of items in every JSON array and object of a request input.
 //!
 //! The contract (also on [`Validate::MAX_ITEMS`](super::Validate::MAX_ITEMS)):
 //!
 //! - Every JSON array anywhere in a body read by [`ValidJson<T>`](super::ValidJson), and in the arguments of an MCP
-//!   tool whose input is `T`, holds at most `T::MAX_ITEMS` items. Nested arrays count one by one (an array of 10
-//!   arrays of 900 items passes a cap of 1000), and arrays inside free-form JSON values (`serde_json::Value`
-//!   fields) count too.
+//!   tool whose input is `T`, holds at most `T::MAX_ITEMS` items, and every object at most `T::MAX_ITEMS` keys.
+//!   Nested containers count one by one (an array of 10 arrays of 900 items passes a cap of 1000), and those inside
+//!   free-form JSON values (`serde_json::Value` fields, maps) count too.
 //! - The default is [`DEFAULT_MAX_ITEMS`]; an input type that needs more (or less) declares it with
 //!   `#[validate(max_items = N)]` on the struct, and the endpoint's OpenAPI operation then carries
 //!   `x-max-items: N`.
@@ -13,9 +13,10 @@
 //! - For a `ValidJson` body the check runs before the body is turned into `T`, on the raw bytes, without building
 //!   a tree of values: a body over the cap costs one pass over its bytes and no allocation per item. Values serde
 //!   would skip (unknown fields of an open struct) are scanned too, at any depth.
-//! - Over the cap: `422`, code `too_many_items`, one entry in `errors` naming the array (`items`,
-//!   `orders[2].lines`; `body` for a top-level array) with code `max_items` and the cap in `max`. Only the first
-//!   array over the cap is reported.
+//! - Over the cap: `422`, code `too_many_items`, one entry in `errors` naming the array or object (`items`,
+//!   `orders[2].lines`; `body` for the top level) with code `max_items` and the cap in `max`. Only the first
+//!   container over the cap is reported.
+//! - An MCP tool's `inputSchema` carries the cap: `maxItems` on every array, `maxProperties` on every object.
 //! - Order: a `ValidJson` body without a JSON `content-type` is not scanned (`415` as before). Malformed JSON is
 //!   not judged here, but an over-cap array that comes before the syntax error is reported as `too_many_items`.
 //! - MCP tool arguments are checked the same way after the JSON-RPC message is parsed (the tree already exists).
@@ -44,11 +45,11 @@ const MAX_PATH_BYTES: usize = 256;
 // `b'"'` trần làm lệch mọi chuỗi phía sau trong file.
 const QUOTE: u8 = b'\x22';
 
-/// One open container while scanning: the items of an array seen so far, or the byte range (in the body) of the
-/// key whose value is being read in an object.
+/// One open container while scanning: the items of an array seen so far; for an object, the keys seen so far and
+/// the byte range (in the body) of the key whose value is being read.
 enum Frame {
     Array { count: usize },
-    Object { key: Option<(usize, usize)> },
+    Object { count: usize, key: Option<(usize, usize)> },
 }
 
 /// Checks every array of the JSON body `bytes` against `max`; see the module doc.
@@ -80,10 +81,14 @@ pub(crate) fn check_bytes(bytes: &[u8], max: usize) -> Result<(), Error> {
                 let Some(end) = string_end(bytes, start) else { return Ok(()) };
                 index = end + 1;
                 // Trong object, chuỗi có dấu `:` theo sau là khoá; còn lại là một giá trị.
-                if let Some(Frame::Object { key }) = stack.last_mut()
+                if let Some(Frame::Object { count, key }) = stack.last_mut()
                     && next_byte(bytes, index) == Some(b':')
                 {
                     *key = Some((start, end));
+                    *count += 1;
+                    if *count > max {
+                        return Err(too_many(&path_of(&stack, bytes), max));
+                    }
                     continue;
                 }
                 count_item(&mut stack, bytes, max)?;
@@ -98,7 +103,7 @@ pub(crate) fn check_bytes(bytes: &[u8], max: usize) -> Result<(), Error> {
                 stack.push(if byte == b'[' {
                     Frame::Array { count: 0 }
                 } else {
-                    Frame::Object { key: None }
+                    Frame::Object { count: 0, key: None }
                 });
                 index += 1;
             }
@@ -162,11 +167,11 @@ fn path_of(stack: &[Frame], bytes: &[u8]) -> String {
     for frame in stack.iter().take(stack.len().saturating_sub(1)) {
         match frame {
             Frame::Array { count } => path.push_str(&format!("[{}]", count.saturating_sub(1))),
-            Frame::Object { key: Some((start, end)) } => {
+            Frame::Object { key: Some((start, end)), .. } => {
                 let key = String::from_utf8_lossy(bytes.get(*start..*end).unwrap_or_default());
                 push_key(&mut path, &key);
             }
-            Frame::Object { key: None } => {}
+            Frame::Object { key: None, .. } => {}
         }
         if path.len() > MAX_PATH_BYTES {
             break;
@@ -203,18 +208,21 @@ pub(crate) fn check_value(value: &Value, max: usize) -> Result<(), Error> {
         Key(&'a str),
         Index(usize),
     }
+    fn joined(path: &[Segment<'_>]) -> String {
+        let mut text = String::new();
+        for segment in path {
+            match segment {
+                Segment::Key(key) => push_key(&mut text, key),
+                Segment::Index(index) => text.push_str(&format!("[{index}]")),
+            }
+        }
+        truncate(text)
+    }
     fn walk<'a>(value: &'a Value, max: usize, path: &mut Vec<Segment<'a>>) -> Result<(), Error> {
         match value {
             Value::Array(items) => {
                 if items.len() > max {
-                    let mut text = String::new();
-                    for segment in path.iter() {
-                        match segment {
-                            Segment::Key(key) => push_key(&mut text, key),
-                            Segment::Index(index) => text.push_str(&format!("[{index}]")),
-                        }
-                    }
-                    return Err(too_many(&truncate(text), max));
+                    return Err(too_many(&joined(path), max));
                 }
                 for (index, item) in items.iter().enumerate() {
                     path.push(Segment::Index(index));
@@ -223,6 +231,9 @@ pub(crate) fn check_value(value: &Value, max: usize) -> Result<(), Error> {
                 }
             }
             Value::Object(map) => {
+                if map.len() > max {
+                    return Err(too_many(&joined(path), max));
+                }
                 for (key, item) in map {
                     path.push(Segment::Key(key));
                     walk(item, max, path)?;
@@ -236,14 +247,55 @@ pub(crate) fn check_value(value: &Value, max: usize) -> Result<(), Error> {
     walk(value, max, &mut Vec::new())
 }
 
-/// `too_many_items` for the array at `path` (empty: the body itself).
+/// Adds the cap to an MCP tool's `inputSchema` (inline, no `$ref`): `maxItems` on every array and `maxProperties`
+/// on every object, keeping a lower bound already there, so a client sees the cap before calling.
+pub(crate) fn cap_schema(schema: &mut Value, max: usize) {
+    // Schema đầu vào của tool là cây inline (kernel từ chối `$ref`), không dùng chung với ai: sửa tại chỗ an toàn.
+    fn lower(object: &mut serde_json::Map<String, Value>, keyword: &str, max: usize) {
+        let current =
+            object.get(keyword).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+        if current.is_none_or(|current| current > max) {
+            object.insert(keyword.to_owned(), max.into());
+        }
+    }
+    match schema {
+        Value::Object(object) => {
+            let types: Vec<String> = match object.get("type") {
+                Some(Value::String(name)) => vec![name.clone()],
+                Some(Value::Array(names)) => {
+                    names.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+                }
+                _ => Vec::new(),
+            };
+            if types.iter().any(|name| name == "array") {
+                lower(object, "maxItems", max);
+            }
+            if types.iter().any(|name| name == "object") {
+                lower(object, "maxProperties", max);
+            }
+            // Giá trị mẫu (`example`, `enum`…) là dữ liệu, không phải schema: không sửa.
+            for (keyword, value) in object.iter_mut() {
+                if !matches!(
+                    keyword.as_str(),
+                    "example" | "examples" | "enum" | "const" | "default"
+                ) {
+                    cap_schema(value, max);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| cap_schema(item, max)),
+        _ => {}
+    }
+}
+
+/// `too_many_items` for the array or object at `path` (empty: the body itself).
 fn too_many(path: &str, max: usize) -> Error {
     let field = if path.is_empty() { "body" } else { path };
     Error::new(
         ErrorKind::Validation,
         "too_many_items",
-        "The array `{field}` has more than {max} items, the most this endpoint accepts in one request. Send \
-         fewer items (split the work over several requests).",
+        "`{field}` has more than {max} items (array elements or object keys), the most this endpoint accepts in \
+         one request. Send fewer items (split the work over several requests).",
     )
     .with_param("field", field)
     .with_param("max", max)
@@ -277,7 +329,8 @@ mod tests {
         let value: Value = serde_json::from_str(&over).unwrap();
         assert_eq!(field_of(check_value(&value, 3)), "ids");
         assert!(check_bytes(b"[]", 0).is_ok());
-        assert!(check_bytes(b"{\"a\": [ ]}", 0).is_ok());
+        assert!(check_bytes(b"{\"a\": [ ]}", 1).is_ok());
+        assert!(check_bytes(b"[[ ], { }]", 2).is_ok());
     }
 
     #[test]
@@ -352,15 +405,51 @@ mod tests {
         assert!(check_bytes(body.as_bytes(), 5).is_ok());
         // `]` trong chuỗi ở phần quá sâu không làm lệch đếm tầng.
         let tricky = format!(
-            r#"{{"items":[{{"name":"a","junk":{}"]]]]"{}}},{{"name":"b"}}]}}"#,
+            r#"{{"items":[{{"name":"a","junk":{}"]]]]"{}}},{{"name":"b"}},{{"name":"c"}}]}}"#,
             "[".repeat(MAX_DEPTH + 2),
             "]".repeat(MAX_DEPTH + 2)
         );
         assert_eq!(
             serde_json::from_str::<Open>(&tricky).map(|open| open.items.len()).ok(),
-            Some(2)
+            Some(3)
         );
-        assert_eq!(field_of(check_bytes(tricky.as_bytes(), 1)), "items");
+        assert_eq!(field_of(check_bytes(tricky.as_bytes(), 2)), "items");
+    }
+
+    #[test]
+    fn object_qua_nhieu_khoa_bi_tu_choi() {
+        assert!(check_bytes(br#"{"m": {"a": 1, "b": [1, 2], "c": {}}}"#, 3).is_ok());
+        let body = br#"{"m": {"a": 1, "b": 2, "c": 3, "d": 4}}"#;
+        assert_eq!(field_of(check_bytes(body, 3)), "m");
+        let value: Value = serde_json::from_slice(body).unwrap();
+        assert_eq!(field_of(check_value(&value, 3)), "m");
+        // Gốc quá nhiều khoá; khoá trong mảng đếm theo từng object.
+        assert_eq!(field_of(check_bytes(br#"{"a":1,"b":2,"c":3,"d":4}"#, 3)), "body");
+        assert!(check_bytes(br#"[{"a":1,"b":2,"c":3},{"a":1,"b":2,"c":3}]"#, 3).is_ok());
+        // Chuỗi giá trị có dấu `:` không bị tính là khoá.
+        assert!(check_bytes(br#"{"a": "x:y", "b": ["c", "d"], "e": "f"}"#, 3).is_ok());
+    }
+
+    #[test]
+    fn schema_tool_mang_tran() {
+        let mut schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "few": {"type": ["array", "null"], "maxItems": 5, "items": {"type": "integer"}},
+                "map": {"type": "object", "additionalProperties": {"type": "array"}},
+                "kind": {"type": "string", "example": {"type": "array"}, "enum": ["array"]}
+            }
+        });
+        cap_schema(&mut schema, 100);
+        assert_eq!(schema["maxProperties"], 100);
+        assert_eq!(schema["properties"]["tags"]["maxItems"], 100);
+        assert_eq!(schema["properties"]["few"]["maxItems"], 5, "giữ trần thấp hơn sẵn có");
+        assert_eq!(schema["properties"]["map"]["maxProperties"], 100);
+        assert_eq!(schema["properties"]["map"]["additionalProperties"]["maxItems"], 100);
+        // Giá trị mẫu không bị sửa.
+        assert_eq!(schema["properties"]["kind"]["example"], serde_json::json!({"type": "array"}));
+        assert!(schema["properties"]["kind"].get("maxItems").is_none());
     }
 
     #[test]

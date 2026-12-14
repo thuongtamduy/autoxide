@@ -17,9 +17,9 @@ use crate::error::{Error, ErrorKind, FieldError};
 /// - missing `content-type: application/json`: 415 `unsupported_media_type`;
 /// - missing field, wrong type or format, unknown field: 422 `invalid_body`, one entry in `errors` for EVERY such
 ///   field (checked against the JSON Schema of `T`, the one OpenAPI publishes);
-/// - an array with more items than `T` accepts ([`Validate::MAX_ITEMS`], default
-///   [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS), checked on every array, nested ones too, before anything
-///   else is read): 422 `too_many_items` naming the array;
+/// - an array with more items, or an object with more keys, than `T` accepts ([`Validate::MAX_ITEMS`], default
+///   [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS), checked on every container, nested ones too, before anything
+///   else is read): 422 `too_many_items` naming it;
 /// - a value that fails validation: 422 `validation_failed` with the error for each field.
 ///
 /// The two lists come in turn: value rules run only once the body has the right shape.

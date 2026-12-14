@@ -301,8 +301,8 @@ A request must not cost far more than its size. The kernel caps what it can; per
 
 - [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more declares it in
       `Manifest::body_limits` (`BodyLimit`), e.g. uploads.
-- [ ] **Items**: every JSON array of a `ValidJson<T>` body or tool input holds at most `Validate::MAX_ITEMS` (1000)
-      items, checked before parsing. Raise it only for a bulk endpoint, with `#[validate(max_items = N)]` on `T`
+- [ ] **Items**: every JSON array (items) and object (keys) of a `ValidJson<T>` body or tool input holds at most
+      `Validate::MAX_ITEMS` (1000), checked before parsing; tools show it in `inputSchema`. Raise it only for a bulk endpoint, with `#[validate(max_items = N)]` on `T`
       (the outermost input type; on a nested struct it has no effect) and a comment saying why; OpenAPI then shows
       `x-max-items` when the handler names `ValidJson<T>` directly (not through a type alias). Still state the
       field's real bound (`#[validate(length(max = …))]`) when it is lower.

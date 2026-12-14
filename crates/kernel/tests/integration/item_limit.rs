@@ -142,6 +142,13 @@ async fn dung_tran_qua_tran_cong_mot_bi_tu_choi_ke_ca_mang_long_nhau() {
             post(&app, "/api/v1/bulk/tags", json!({"tags": [], "extra": vec![0; max + 1]})).await;
         assert_too_many(status, &problem, "extra", max);
 
+        // Object đếm số khoá theo cùng trần (map, giá trị JSON tự do).
+        let map: serde_json::Map<String, Value> =
+            (0..=max).map(|index| (format!("k{index}"), json!(index))).collect();
+        let (status, problem) =
+            post(&app, "/api/v1/bulk/tags", json!({"tags": [], "extra": map})).await;
+        assert_too_many(status, &problem, "extra", max);
+
         // Bản dịch tiếng Việt.
         let answer = app
             .post("/api/v1/bulk/tags")
@@ -192,6 +199,20 @@ async fn tool_mcp_chiu_cung_tran_voi_rest() {
         let app = TestApp::builder(test).user("ada", 1, &[]).module(Bulk).build().await.unwrap();
         let client = app.mcp("ada").await.unwrap();
         let max = DEFAULT_MAX_ITEMS;
+
+        // `inputSchema` mang trần: mặc định ở `bulk.tags`, trần riêng ở `bulk.rows`.
+        let tools = client.list_all_tools().await.unwrap();
+        let schema = |name: &str| {
+            tools
+                .iter()
+                .find(|tool| tool.name == name)
+                .map(|tool| Value::from(tool.input_schema.clone()))
+        };
+        let tags_schema = schema("bulk.tags").unwrap();
+        assert_eq!(tags_schema["properties"]["tags"]["maxItems"], json!(max), "{tags_schema}");
+        assert_eq!(tags_schema["properties"]["matrix"]["items"]["maxItems"], json!(max));
+        assert_eq!(tags_schema["maxProperties"], json!(max));
+        assert_eq!(schema("bulk.rows").unwrap()["properties"]["rows"]["maxItems"], json!(5000));
 
         let ok = client.call_tool(tool("bulk.tags", json!({"tags": tags(max)}))).await.unwrap();
         assert_ne!(ok.is_error, Some(true), "{ok:?}");
