@@ -252,8 +252,9 @@ async fn check(
             Err(_) => {
                 // Vẫn chạy bước tra đường vào (uỷ quyền, hỗ trợ) như với khách có thật, trên một khách không thể tồn
                 // tại (ID mới sinh, nên không có uỷ quyền hay lần cấp nào trỏ tới nó): số lần gọi `enter` như nhau.
-                // Kết quả bỏ đi, nhưng lỗi thì trả ra như nhánh khách có thật: lỗi của `enter` khi người gọi không có
-                // đường vào chỉ đến từ database nhà / nền tảng, nên hai nhánh lỗi giống nhau, không dò được khách.
+                // Kết quả bỏ đi, nhưng lỗi thì trả ra như nhánh khách có thật: khi người gọi không có lần cấp / uỷ quyền
+                // nào trỏ tới khách đích, lỗi của `enter` chỉ đến từ database nhà / nền tảng (hợp đồng ở doc của
+                // `Authenticator::enter`), nên hai nhánh lỗi giống nhau, không dò được khách.
                 let probe = TenantContext::new(
                     super::TenantId::from_uuid(Uuid::now_v7()),
                     "",

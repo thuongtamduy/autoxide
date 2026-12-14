@@ -523,7 +523,8 @@ mod request {
             let before = FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed);
             let down = problem("flaky", "b").await;
             assert_eq!(down.1, "test.home_down", "{down:?}");
-            for target in [b.to_string(), "ghost".to_owned(), ghost_id.clone(), "locked".to_owned()] {
+            for target in [b.to_string(), "ghost".to_owned(), ghost_id.clone(), "locked".to_owned()]
+            {
                 assert_eq!(problem("flaky", &target).await, down, "{target}");
             }
             assert_eq!(FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed) - before, 5);
@@ -532,6 +533,7 @@ mod request {
                 tenant_of(&[("authorization", "Bearer flaky"), ("autoxide-tenant", "a")]).await,
                 (StatusCode::OK, Some("a".to_owned()))
             );
+            assert_eq!(FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed) - before, 5);
         })
         .await
         .unwrap();
