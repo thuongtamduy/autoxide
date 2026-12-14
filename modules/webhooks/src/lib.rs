@@ -6,6 +6,8 @@
 //! một job trong `webhooks_jobs`.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod cleanup;
 mod config;
 mod delivery;
@@ -177,6 +179,11 @@ impl Module for WebhooksModule {
         ))?;
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::WebhookProcessors,
+        ))?;
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(
+            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            secrets.as_ref().clone(),
         ))?;
         context.tools(http::tools(service.clone()))?;
         context.routes(http::routes(service))

@@ -9,6 +9,8 @@
 //! giới hạn kích thước và loại (loại thật đọc từ nội dung, `sniff.rs`).
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod cleanup;
 mod config;
 mod doctor;
@@ -198,6 +200,9 @@ impl Module for FilesModule {
         let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         context.routes(http::routes(service.clone(), tenants))?;
         context.tools(tools::all(&service))?;
+        // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(databases.clone()))?;
         context.job(JobRegistration::new(
             cleanup::CLEAN_ORPHANS,
             Arc::new(cleanup::CleanOrphans {

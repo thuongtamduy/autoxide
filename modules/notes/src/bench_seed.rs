@@ -173,7 +173,7 @@ impl Plan {
             created_at
         };
         let by_admin =
-            !self.admins.is_empty() && (index % ADMIN_EVERY == 0 || self.users.is_empty());
+            !self.admins.is_empty() && (index.is_multiple_of(ADMIN_EVERY) || self.users.is_empty());
         let owner = if by_admin {
             self.admin_rows += 1;
             random.pick(&self.admins).copied()
@@ -186,7 +186,7 @@ impl Plan {
             .then(|| bench_seed::moment_before(self.now, TRASHED_WITHIN, random).max(updated_at));
         if trashed {
             self.trashed_rows += 1;
-        } else if by_admin && self.admin_rows % self.sample_every == 0 {
+        } else if by_admin && self.admin_rows.is_multiple_of(self.sample_every) {
             self.samples.push(id);
         }
         // Tiêu đề kèm số thứ tự: không hai ghi chú cùng tên của một người (index unique `notes_note_owner_title_unique`).
@@ -286,7 +286,7 @@ mod tests {
             let one = app.get(&format!("/api/v1/notes/{}", samples[0])).token("ada");
             assert_eq!(one.send().await.unwrap().status_code(), StatusCode::OK);
             let trash = app.get("/api/v1/notes/trash").token("ada").send().await.unwrap();
-            assert_eq!(trash.json::<Value>()["data"].as_array().unwrap().len(), 1);
+            assert_eq!(trash.json()["data"].as_array().unwrap().len(), 1);
 
             // Lần hai: khách đã có ghi chú → từ chối.
             let error = task.run(&task.parse(&raw).unwrap()).await.unwrap_err();

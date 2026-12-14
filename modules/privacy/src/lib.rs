@@ -15,6 +15,8 @@
 //! Không phụ thuộc module nào: xoá tài khoản nghe qua event `auth.user_deleted` của kernel.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod breaches;
 mod consent;
 mod controller;
@@ -149,6 +151,11 @@ impl Module for PrivacyModule {
             Arc::new(takeover::AccessRevokedListener(service.clone())),
         ))?;
         context.routes(http::routes(service.clone()))?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(
+            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+        ))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::Consents>(service)
     }
