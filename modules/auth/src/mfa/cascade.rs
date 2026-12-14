@@ -20,11 +20,12 @@ pub(crate) async fn remove_in(
     user_id: Uuid,
     by_admin: bool,
 ) -> Result<(), Error> {
-    let removed =
-        transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+    // TOTP đang bật dở (chưa xác nhận mã đầu) chưa từng bảo vệ tài khoản: gỡ nó không phải "tắt MFA", không ghi event
+    // (event này sinh thư cảnh báo tới chủ tài khoản).
+    let enabled = totp_enabled_in(transaction, user_id).await?;
+    transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
     super::recovery::remove(transaction, user_id).await?;
-    // Chưa bật thì không có gì thay đổi: không ghi event.
-    if removed > 0 {
+    if enabled {
         outbox
             .record(transaction, tenant, actor, events::user_subject(user_id), &disabled(by_admin))
             .await?;

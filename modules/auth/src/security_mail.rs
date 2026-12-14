@@ -61,7 +61,7 @@ const MFA_DISABLED: MailTemplate = MailTemplate::new(
     "Two-step sign-in was turned off",
     concat!(
         "Two-step sign-in was turned off for your account {email} at {at} UTC. Its recovery codes no longer \
-         work. Signing in now needs only your password.",
+         work.",
         sessions_hint!(),
         not_you!()
     ),
@@ -72,8 +72,7 @@ const MFA_DISABLED_BY_ADMIN: MailTemplate = MailTemplate::new(
     "An administrator turned off two-step sign-in",
     concat!(
         "An administrator of your organization turned off two-step sign-in for your account {email} at {at} UTC. \
-         Its recovery codes no longer work. Signing in now needs only your password; turn two-step sign-in on \
-         again when you can.",
+         Its recovery codes no longer work. Turn two-step sign-in on again when you can.",
         not_you!()
     ),
 );
@@ -139,7 +138,8 @@ const REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
     concat!(
         "At {at} UTC a sign-in token of your account {email} was used a second time. This can mean that the token \
          was stolen, or that an app refreshed the same session twice. The session was ended for safety, so that \
-         device must sign in again.\n\nThe session was opened on: {device} (country: {country}).",
+         device must sign in again.\n\nThe session was opened on the device \"{device}\" (country: {country}), as that \
+         device described itself.",
         not_you!()
     ),
 );
@@ -234,9 +234,11 @@ impl SecurityMail {
                 };
                 params.push(("device", device.map_or_else(|| "-".to_owned(), |d| clip(&d, 120))));
                 params.push(("country", country.map_or_else(|| "-".to_owned(), |c| clip(&c, 8))));
-                // Một thư mỗi phiên: kẻ phát lại token nhiều lần không làm ngập hộp thư của chủ.
-                let dedupe = session.map_or(default_dedupe, |session: Uuid| {
-                    format!("auth.security:refresh_token_reused:{session}")
+                // Tối đa một thư mỗi người mỗi giờ: kẻ phát lại token nhiều lần, hay mở nhiều phiên rồi phát lại
+                // từng phiên, không làm ngập hộp thư của chủ.
+                let dedupe = user.map_or(default_dedupe, |user: Uuid| {
+                    let hour = event.occurred_at.format("%Y%m%d%H");
+                    format!("auth.security:refresh_token_reused:{user}:{hour}")
                 });
                 (user, REFRESH_TOKEN_REUSED, dedupe)
             }
@@ -257,7 +259,7 @@ impl SecurityMail {
         };
         let mut params =
             vec![("name", one_line(&after["name"])), ("expires", readable(&after["expires_at"]))];
-        let Some(account) = self.users.get(&event.tenant, owner).await? else {
+        let Some(account) = self.users.get_latest(&event.tenant, owner).await? else {
             return Ok(None);
         };
         if !account.service_account {
@@ -281,7 +283,7 @@ impl SecurityMail {
         // Lọc cả người dùng: khớp index (`tenant_id`, `user_id`, `family_id`) của danh sách phiên.
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<RefreshTokenRow>()
             .filter(RefreshTokenRow::USER_ID.eq(user))
             .filter(RefreshTokenRow::FAMILY_ID.eq(session))
@@ -297,12 +299,19 @@ impl SecurityMail {
         event: &Delivered,
         alert: Alert,
     ) -> Result<(), Error> {
-        let Some(user) = self.users.get(tenant, alert.user_id).await? else {
+        // Đọc bản vừa commit: bản sao trễ có thể chưa thấy tài khoản vừa tạo (thư mất hẳn) hay còn email cũ.
+        let Some(user) = self.users.get_latest(tenant, alert.user_id).await? else {
             // Tài khoản đã xoá: không còn ai để báo.
             return Ok(());
         };
         // Tài khoản dịch vụ không có hộp thư; tài khoản bị khoá không đăng nhập được, nên không có gì để làm.
         if user.service_account || user.disabled_at.is_some() || user.email.is_empty() {
+            return Ok(());
+        }
+        // Tự đăng ký mà chưa xác minh email: hộp thư chưa chắc của người đăng ký. Không gửi, không thì ai cũng dùng
+        // địa chỉ người khác để bắn thư "cảnh báo bảo mật" (kèm chữ tự chọn) tới đó.
+        let read = tenant.db().read_latest();
+        if crate::pending_registration::is_pending_in(&read, user.id).await? {
             return Ok(());
         }
         let language = user.locale.as_deref().and_then(Language::from_tag).unwrap_or(Language::En);

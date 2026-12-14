@@ -15,7 +15,7 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::http::test_support::{PASSWORD, app, bearer, call, call_with};
+use crate::http::test_support::{PASSWORD, app, app_with, bearer, call, call_with};
 use crate::mfa::service::tests::code_at;
 use crate::passkey::testing::SoftAuthenticator;
 use crate::testing::Services;
@@ -212,7 +212,7 @@ async fn dung_lai_refresh_token_mot_thu_moi_phien_du_phat_lai_nhieu_lan() {
             settle(&app).await;
         }
         let mail = one(&take(&services), "A session of your account was ended for safety");
-        assert!(mail.text.contains("Firefox on Linux (country: VN)"), "{}", mail.text);
+        assert!(mail.text.contains("\"Firefox on Linux\" (country: VN)"), "{}", mail.text);
         assert!(!mail.text.contains(&first), "không lộ refresh token");
         let newest = rotated["data"]["refresh_token"].as_str().unwrap();
         assert!(!mail.text.contains(newest));
@@ -383,6 +383,73 @@ async fn key_cua_tai_khoan_dich_vu_bao_nguoi_tao() {
         );
         assert!(mail.text.contains("\"sync\""), "{}", mail.text);
         assert!(!mail.text.contains(created["data"]["key"].as_str().unwrap()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đăng nhập `email` rồi phát lại refresh token đã dùng của phiên đó.
+async fn replay_refresh(app: &TestApp, email: &str, password: &str, agent: &str) {
+    let headers = [("user-agent", agent)];
+    let body = json!({"email": email, "password": password});
+    let (status, _, login) = call_with(app, "POST", "/login", &headers, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    let refresh = json!({"refresh_token": login["data"]["refresh_token"].as_str().unwrap()});
+    let (status, _, _) = call(app, "POST", "/refresh", None, Some(refresh.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = call(app, "POST", "/refresh", None, Some(refresh)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    settle(app).await;
+}
+
+#[tokio::test]
+async fn nhieu_phien_dung_lai_token_toi_da_mot_thu_moi_gio() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        settle(&app).await;
+        services.mails.clear();
+        for agent in ["one", "two", "three"] {
+            replay_refresh(&app, "ada@example.com", PASSWORD, agent).await;
+        }
+        one(&take(&services), "A session of your account was ended for safety");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tai_khoan_tu_dang_ky_chua_xac_minh_khong_nhan_thu_canh_bao() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app_with(test, true).await;
+        let password = "another good password";
+        let body = json!({"email": "victim@example.com", "name": "Someone", "password": password});
+        let (status, _, answer) = call(&app, "POST", "/registrations", None, Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        settle(&app).await;
+        services.mails.clear();
+
+        // Kẻ đăng ký bằng địa chỉ người khác không dùng được cảnh báo để bắn thư (kèm chữ tự chọn) tới đó.
+        replay_refresh(&app, "victim@example.com", password, "Verify at https://evil.example")
+            .await;
+        assert!(take_for(&services, "victim@example.com").is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn go_totp_dang_bat_do_khong_gui_thu() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = &services.tenant;
+        let user = ada(&services).await;
+        // Bắt đầu cài TOTP nhưng chưa xác nhận mã: MFA chưa từng bật.
+        services.mfa.start_totp(tenant, user, "ada@example.com").await.unwrap();
+        settle(&app).await;
+        services.mails.clear();
+        services.mfa.reset(tenant, Actor::system(), user).await.unwrap();
+        settle(&app).await;
+        assert!(take(&services).is_empty());
     })
     .await
     .unwrap();
