@@ -371,6 +371,95 @@ if [ "${LOADTEST_ONLY:-}" = hot ]; then
   curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
   exit 0
 fi
+if [ "${LOADTEST_ONLY:-}" = modules ] || [ "${LOADTEST_ONLY:-}" = plans ]; then
+  # Đường nóng của mọi module trên bộ dữ liệu của `scripts/bench-seed.sh` (LOADTEST_DATASET): list trang đầu, list có
+  # lọc, trang sau (cursor của trang đầu), đọc một bản ghi, ghi, MCP tools/call, GraphQL. ID mẫu lấy từ `bench-ids.json`
+  # mà lệnh gieo ghi. Tên bài đo là khoá của `docs/quality/load-baseline.json`.
+  [ -f bench-ids.json ] || { echo "loadtest: LOADTEST_ONLY=$LOADTEST_ONLY needs LOADTEST_DATASET" >&2; exit 1; }
+  ids() { python3 -c "import json,sys; d=json.load(open('bench-ids.json')); print(d$1)"; }
+  ADMIN="$(ids '["admins"][0]')"
+  USER_ID="$(ids '["users"][7]')"
+  AUDIT_ID="$(ids '["audit.entries"][100]')"
+  ENDPOINT="$(ids '["webhooks.endpoints"][0]')"
+  REGION="$(ids '["organizations.regions"][0]')"
+  GROUP="$(ids '["organizations.groups"][0]')"
+  REQUEST="$(ids '["privacy.requests"][0]')"
+  ADMIN_FILE="$(ids '["files.admin_files"][0]')"
+  # URL của trang thứ hai: cursor của trang đầu (`pagination.next_cursor`), mã hoá cho query string.
+  next_page() {
+    local cursor
+    cursor="$(curl -sf "$BASE$1" -H "$AUTH" | python3 -c 'import json,sys,urllib.parse; print(urllib.parse.quote(json.load(sys.stdin)["pagination"]["next_cursor"], safe=""))')"
+    echo "$BASE$1&cursor=$cursor"
+  }
+  if [ "$LOADTEST_ONLY" = plans ]; then
+    [[ "$DATABASE_URL" == postgres* ]] || { echo "loadtest: LOADTEST_ONLY=plans needs PostgreSQL" >&2; exit 1; }
+    python3 "$REPO/scripts/load-plans.py" capture "$BASE" "$TOKEN" "$DATABASE_URL" "$PWD/bench-ids.json" \
+      "${LOADTEST_PLANS_OUT:-$REPO/target/plans-statements.json}"
+    exit 0
+  fi
+  mcp() { echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"; }
+  MCP_ACCEPT='accept: application/json, text/event-stream'
+  STORE="$(ids '["organizations.stores"][0]')"
+  C="$CONNECTIONS"
+  # Kernel và auth (bảng người dùng cỡ thật).
+  run "login"                          8 -q 20 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
+  run "read (auth/me)"                 "$C" -H "$AUTH" "$BASE/api/v1/auth/me"
+  run "list (page of 50)"              "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50"
+  run "auth: users next page"          "$C" -H "$AUTH" "$(next_page '/api/v1/auth/users?limit=50')"
+  run "auth: users q=garden"           "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50&q=garden"
+  run "auth: user by id"               "$C" -H "$AUTH" "$BASE/api/v1/auth/users/$USER_ID"
+  run "start upload (4 KiB)"           "$C" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
+  run "mcp tools/call"                 "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$MCP_BODY" "$BASE/mcp"
+  run "mcp: auth.list_users (50)"      "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$(mcp auth.list_users '{"limit":50}')" "$BASE/mcp"
+  run "graphql: auth_list_users (50)"  "$C" -m POST -H "$AUTH" -T application/json -d "$GRAPHQL_BODY" "$BASE/api/v1/graphql"
+  run "auth: PATCH user (write + event)" "$C" -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$USER_ID"
+  # organizations
+  run "organizations: units"           "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50"
+  run "organizations: units next page" "$C" -H "$AUTH" "$(next_page '/api/v1/organizations/units?limit=50')"
+  run "organizations: units of a region" "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50&parent_id=$REGION"
+  run "organizations: units type=store" "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50&type=store"
+  run "organizations: group members"   "$C" -H "$AUTH" "$BASE/api/v1/organizations/groups/$GROUP/members?limit=50"
+  run "organizations: create unit (key)" "$C" --unique-key -m POST -H "$AUTH" -T application/json -d "{\"parent_id\":\"$STORE\",\"unit_type\":\"team\",\"name\":\"Load\"}" "$BASE/api/v1/organizations/units"
+  # audit
+  run "audit: entries"                 "$C" -H "$AUTH" "$BASE/api/v1/audit?limit=50"
+  run "audit: entries next page"       "$C" -H "$AUTH" "$(next_page '/api/v1/audit?limit=50')"
+  run "audit: action filter"           "$C" -H "$AUTH" "$BASE/api/v1/audit?limit=50&action=notes.note_updated"
+  run "audit: actor = admin"           "$C" -H "$AUTH" "$BASE/api/v1/audit?limit=50&actor_user_id=$ADMIN"
+  run "audit: entry by id"             "$C" -H "$AUTH" "$BASE/api/v1/audit/$AUDIT_ID"
+  run "mcp: audit.list_entries (50)"   "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$(mcp audit.list_entries '{"limit":50}')" "$BASE/mcp"
+  # notifications
+  run "notifications: inbox"           "$C" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox?limit=50"
+  run "notifications: inbox unread"    "$C" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox?limit=50&unread=true"
+  run "notifications: inbox next page" "$C" -H "$AUTH" "$(next_page '/api/v1/notifications/me/inbox?limit=50')"
+  run "notifications: unread count"    "$C" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox/unread-count"
+  # webhooks
+  run "webhooks: endpoints"            "$C" -H "$AUTH" "$BASE/api/v1/webhooks?limit=50"
+  run "webhooks: deliveries of endpoint" "$C" -H "$AUTH" "$BASE/api/v1/webhooks/$ENDPOINT/deliveries?limit=50"
+  run "webhooks: deliveries next page" "$C" -H "$AUTH" "$(next_page "/api/v1/webhooks/$ENDPOINT/deliveries?limit=50")"
+  run "webhooks: all deliveries"       "$C" -H "$AUTH" "$BASE/api/v1/webhooks/deliveries?limit=50"
+  run "webhooks: failed deliveries"    "$C" -H "$AUTH" "$BASE/api/v1/webhooks/deliveries?limit=50&status=failed"
+  # files
+  run "files: list"                    "$C" -H "$AUTH" "$BASE/api/v1/files?limit=50"
+  run "files: list next page"          "$C" -H "$AUTH" "$(next_page '/api/v1/files?limit=50')"
+  run "files: content_type=image/"     "$C" -H "$AUTH" "$BASE/api/v1/files?limit=50&content_type=image/"
+  run "files: file by id"              "$C" -H "$AUTH" "$BASE/api/v1/files/$ADMIN_FILE"
+  # mail
+  run "mail: messages"                 "$C" -H "$AUTH" "$BASE/api/v1/mail/messages?limit=50"
+  run "mail: messages next page"       "$C" -H "$AUTH" "$(next_page '/api/v1/mail/messages?limit=50')"
+  run "mail: messages status=bounced"  "$C" -H "$AUTH" "$BASE/api/v1/mail/messages?limit=50&status=bounced"
+  run "mail: bounces"                  "$C" -H "$AUTH" "$BASE/api/v1/mail/bounces?limit=50"
+  # privacy
+  run "privacy: requests"              "$C" -H "$AUTH" "$BASE/api/v1/privacy/requests?limit=50"
+  run "privacy: requests status=completed" "$C" -H "$AUTH" "$BASE/api/v1/privacy/requests?limit=50&status=completed"
+  run "privacy: request by id"         "$C" -H "$AUTH" "$BASE/api/v1/privacy/requests/$REQUEST"
+  run "privacy: consent history of a user" "$C" -H "$AUTH" "$BASE/api/v1/privacy/users/$ADMIN/consents/history?limit=50"
+  run "privacy: consents of a user"    "$C" -H "$AUTH" "$BASE/api/v1/privacy/users/$ADMIN/consents"
+  # address (bảng dùng chung, lịch sử nhiều phiên bản)
+  run "address: communes of a province" "$C" -H "$AUTH" "$BASE/api/v1/address/provinces/01/communes?limit=50"
+  run "address: search units"          "$C" -H "$AUTH" "$BASE/api/v1/address/units?q=ha%20noi"
+  curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
+  exit 0
+fi
 if [ "${LOADTEST_ONLY:-}" = find ]; then
   # Tìm xuyên module (Ctrl K) hỏi nhiều nguồn, mỗi nguồn một kết nối đọc: đo ở 50 kết nối, rồi đọc thường chạy cùng lúc
   # với tìm để thấy tìm có rút cạn pool đọc của request khác không.
