@@ -28,9 +28,12 @@ use uuid::Uuid;
 
 // Module mẫu không có trong binary nên `autoxide task notes.bench_seed` không chạy được: bộ đo nạp thẳng hàm sinh
 // của task (và kiểu bản ghi nó ghi) từ mã nguồn của module, thay vì mở thêm API công khai cho crate.
+#[path = "../src/bench_reason.rs"]
+mod bench_reason;
 #[allow(dead_code, unreachable_pub)]
 #[path = "../src/bench_seed.rs"]
 mod bench_seed;
+use bench_reason::BENCH_SEED;
 #[allow(dead_code, unreachable_pub)]
 #[path = "../src/entity.rs"]
 mod entity;

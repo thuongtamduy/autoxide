@@ -55,13 +55,8 @@ use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::service::NoteService;
 
-/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
-/// danh sách lý do xuyên khách của module không đổi theo feature).
-pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
-    autoxide_kernel::tenancy::CrossTenant::new(
-        "notes.bench_seed",
-        "The operator's benchmark seed command fills the tenant it names by short name with made-up notes.",
-    );
+mod bench_reason;
+pub(crate) use bench_reason::BENCH_SEED;
 
 /// Module `notes`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
