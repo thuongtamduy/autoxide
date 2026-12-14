@@ -290,7 +290,25 @@ mod request {
                 .cloned()
                 .ok_or_else(|| Error::unauthenticated("auth.missing_token", "Sign in."))
         }
+
+        // Không có đường vào khách khác. Bên gọi mang quyền giả `test.enter_fails` thì bước tra đường vào lỗi hạ tầng
+        // (như database nhà chập chờn) và được đếm.
+        async fn enter(
+            &self,
+            principal: &Principal,
+            _: &TenantContext,
+            _: &TenantHint,
+        ) -> Result<Option<Principal>, Error> {
+            if principal.allows("test.enter_fails") {
+                FAILED_ENTERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Err(Error::unavailable("test.home_down", "Home database is down."));
+            }
+            Ok(None)
+        }
     }
+
+    /// Số lần bước tra đường vào của bên gọi `flaky` chạy.
+    static FAILED_ENTERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// Khách của request và (nếu đăng nhập) bên gọi.
     #[utoipa::path(get, path = "/", responses((status = 200, description = "Who and where.")))]
@@ -378,6 +396,7 @@ mod request {
                 ("staff", user(platform, &["kernel.tenants.operate"])),
                 ("plain-staff", user(platform, &[])),
                 ("reader", user(platform, &["kernel.tenants.read"])),
+                ("flaky", user(a, &["test.enter_fails"])),
                 ("admin-a", Principal::with_all_permissions(Uuid::now_v7()).in_tenant(a)),
             ]);
             let config = TenancyConfig::with_mode(TenancyMode::Multi);
@@ -496,6 +515,20 @@ mod request {
             );
             let operator = problem("staff", "ghost").await;
             assert_eq!((operator.0, operator.1), (StatusCode::FORBIDDEN, json!("tenant_mismatch")));
+            // Bước tra đường vào lỗi (database nhà): khách có, khách không có, khách bị khoá trả cùng lỗi, mỗi lần
+            // đúng một lần tra — lỗi hạ tầng không cho dò khách nào tồn tại, và không cho vào.
+            let before = FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed);
+            let down = problem("flaky", "b").await;
+            assert_eq!(down.1, "test.home_down", "{down:?}");
+            for target in [b.to_string(), "ghost".to_owned(), ghost_id.clone(), "locked".to_owned()] {
+                assert_eq!(problem("flaky", &target).await, down, "{target}");
+            }
+            assert_eq!(FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed) - before, 5);
+            // Header nêu chính khách của mình: không tra đường vào.
+            assert_eq!(
+                tenant_of(&[("authorization", "Bearer flaky"), ("autoxide-tenant", "a")]).await,
+                (StatusCode::OK, Some("a".to_owned()))
+            );
         })
         .await
         .unwrap();

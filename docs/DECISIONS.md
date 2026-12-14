@@ -1192,10 +1192,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Header `Autoxide-Tenant` không cho dò khách**: có credential, khách không có và khách không vào được trả cùng 403
   `tenant_mismatch` (cùng câu báo); chỉ nhân sự nền tảng có `kernel.tenants.read` (xem sổ khách) nhận 404
   `tenant_not_found`. Khách không có / không mở được vẫn chạy bước tra ID (đọc database, không cache) và bước
-  `Authenticator::enter` (trên ID mới sinh) như khách có thật, để thời gian không chênh theo số câu truy vấn.
+  `Authenticator::enter` (trên ID mới sinh) như khách có thật; lỗi của `enter` trả ra như nhau ở mọi nhánh.
   Vì: credential không cho biết thêm gì về khách nào tồn tại so với đường công khai. Slug coi là công khai (như subdomain).
-  Giới hạn: không credential thì header chọn khách cho route công khai (đăng nhập…), khách không có vẫn 404. Request
-  vào khách khác (uỷ quyền, hỗ trợ) tốn thêm một câu tra ID mỗi lần; header nêu khách của chính mình thì không.
+  Giới hạn: không credential thì header chọn khách cho route công khai (đăng nhập…), khách không có vẫn 404. Dựng ngữ
+  cảnh khách có thật có thể tốn thêm câu khi cache trượt, nên thời gian không giống hệt — chấp nhận vì đường công khai đã
+  cho biết khách có hay không. Lỗi tạm khi mở khách đích cũng trả 403 `tenant_mismatch` (cả với người được vào), không
+  phải lỗi thử lại. Request vào khách khác (uỷ quyền, hỗ trợ) tốn thêm một câu tra ID mỗi lần; header nêu khách của
+  chính mình thì không.
 - **Link trong thư ở `multi`** (`kernel.public_url`, cài đặt khách nhóm `link`, đọc bằng `SiteLinks::link`): host chỉ là
   tên miền đang `verified` của chính khách hay host nền tảng, kiểm lúc đặt và lúc dùng, vì token đặt lại mật khẩu không
   được tới tên miền đã đổi chủ. Gate `site-links` buộc mỗi `AUTOXIDE_…_URL` có link khách tương ứng.

@@ -240,7 +240,8 @@ async fn check(
         // credential không cho biết thêm gì về khách nào tồn tại hay tình trạng của nó. Chỉ nhân sự nền tảng xem được
         // sổ khách (`kernel.tenants.read`) mới nghe lỗi thật (`tenant_not_found`…).
         let sees_registry = home.is_platform() && principal.allows(READ);
-        // Tra ID luôn đọc thẳng database (không cache): khách có và khách không có cùng tốn một câu.
+        // Tra ID luôn đọc thẳng database (không cache): khách có và khách không có cùng tốn câu này. Dựng ngữ cảnh
+        // khách có thật (`registry.tenant`) có thể tốn thêm câu khi cache trượt — chấp nhận, xem DECISIONS.
         let found = match target_id(registry, raw).await? {
             Some(id) => registry.tenant(id).await,
             None => Err(errors::tenant_not_found(raw)),
@@ -250,8 +251,9 @@ async fn check(
             Err(error) if sees_registry => return Err(error),
             Err(_) => {
                 // Vẫn chạy bước tra đường vào (uỷ quyền, hỗ trợ) như với khách có thật, trên một khách không thể tồn
-                // tại (ID mới sinh, nên không có uỷ quyền hay lần cấp nào trỏ tới nó): thời gian hai trường hợp không
-                // chênh theo số câu truy vấn. Kết quả bỏ đi.
+                // tại (ID mới sinh, nên không có uỷ quyền hay lần cấp nào trỏ tới nó): số lần gọi `enter` như nhau.
+                // Kết quả bỏ đi, nhưng lỗi thì trả ra như nhánh khách có thật: lỗi của `enter` khi người gọi không có
+                // đường vào chỉ đến từ database nhà / nền tảng, nên hai nhánh lỗi giống nhau, không dò được khách.
                 let probe = TenantContext::new(
                     super::TenantId::from_uuid(Uuid::now_v7()),
                     "",
@@ -260,7 +262,7 @@ async fn check(
                     home.placement(),
                     home.database().clone(),
                 );
-                let _ = authenticator.enter(&principal, &probe, hint).await;
+                authenticator.enter(&principal, &probe, hint).await?;
                 return Err(errors::tenant_mismatch());
             }
         };
