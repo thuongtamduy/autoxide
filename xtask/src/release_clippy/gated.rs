@@ -69,8 +69,6 @@ pub struct Shape {
     pub differs_lines: Vec<(usize, usize)>,
     /// Dòng (đầu, cuối) của vùng "vắng".
     pub absent_lines: Vec<(usize, usize)>,
-    /// Dòng của mọi item / nhóm ngoặc chứa một vùng mà lần workspace thấy khác (lint xét cả hàm, cả khối `impl`).
-    pub enclosures: Vec<(usize, usize)>,
     /// Tên trong vùng mà lần workspace thấy khác.
     pub names: BTreeSet<String>,
     /// Tên khai bởi vùng nằm trong thân `struct` / `enum` / `union` / `mod` (trường, biến thể, item): crate khác gọi
@@ -88,9 +86,6 @@ pub struct Shape {
     pub gated_declared: BTreeSet<String>,
     /// Có `pub use …::*` trong vùng mà lần workspace thấy khác (không biết tên nó đưa ra).
     pub gated_glob: bool,
-    /// Có `use` riêng / `pub use` là chính vùng mà lần workspace thấy khác: nhập một trait thì gọi phương thức của nó
-    /// không lộ tên trait.
-    pub gated_private_use: bool,
     /// Tên mà `pub use` là chính vùng đưa ra.
     pub gated_pub_names: BTreeSet<String>,
     /// `macro_rules!` khai trong vùng mà lần workspace thấy khác (gọi bằng `tên!`).
@@ -169,13 +164,6 @@ pub fn analyze(tokens: &[Token], builds: &Builds, whole: Option<Kind>) -> Option
             nested_declarations(&tree, open, start, end, &mut shape);
         }
         shape.names.extend(names);
-        let mut parent = tree.parent.get(start).copied().flatten();
-        while let Some(open) = parent {
-            let from = tree.item_start(open);
-            let close = tree.close[open].unwrap_or(open);
-            shape.enclosures.push((tokens[from].first_line, tokens[close].last_line));
-            parent = tree.parent[open];
-        }
     }
     shape.impl_blocks = items::impl_blocks(&tree, 0, tokens.len(), true);
     shape.impl_items = items::impl_items(&tree, &shape.impl_blocks);
@@ -204,6 +192,14 @@ fn nested_declarations(tree: &Tree, open: usize, start: usize, end: usize, shape
             shape.nested_methods.extend(found.items);
         }
         Some(owner) => {
+            // Trường / biến thể vắng ở một bản đổi tính đầy đủ của `match` hay struct literal theo kiểu: tên kiểu cũng
+            // cần tránh.
+            if matches!(owner, "struct" | "enum" | "union") {
+                let keyword = (tree.item_start(open)..open).find(|&i| tree.text(i) == owner);
+                if let Some(keyword) = keyword {
+                    items::add_names(tree.text(keyword + 1), &mut shape.nested_declared);
+                }
+            }
             let mut found = items::Declared::default();
             items::declared(tree, start, end, &mut found);
             shape.nested_declared.extend(found.items);
@@ -402,9 +398,6 @@ fn region_items(tree: &Tree, start: usize, end: usize, kind: Kind, scope: bool, 
                 "macro_rules" if tree.text(i + 1) == "!" => {
                     items::add_names(tree.text(i + 2), &mut shape.gated_macros);
                 }
-                "use" if !(i > start && matches!(tree.text(i - 1), "pub" | ")")) => {
-                    shape.gated_private_use |= scope;
-                }
                 // `use` riêng chỉ có hiệu lực trong mô-đun của nó (luật `local` của bên gọi); `pub use` đưa tên ra ngoài.
                 "use" if i > start && matches!(tree.text(i - 1), "pub" | ")") => {
                     let stop = tree.item_end(i + 1).min(end);
@@ -452,7 +445,6 @@ mod tests {
         assert!(found.names.contains("b") && !found.names.contains("a"));
         assert!(!found.names.contains("c") && !found.names.contains("fn"));
         assert!(found.gated_declared.contains("b") && !found.gated_declared.contains("helper"));
-        assert!(found.enclosures.is_empty());
     }
 
     #[test]
@@ -486,9 +478,6 @@ mod tests {
         assert!(!found.nested_declared.contains("audit") && found.nested_declared.is_empty());
         assert!(found.names.contains("only_release") && found.names.contains("audit"));
         assert!(!found.names.contains("other") && !found.names.contains("done"));
-        // Khối `impl Store` và hàm `run` chứa vùng: cả hai là "vỏ".
-        assert!(found.enclosures.contains(&(1, 5)), "{:?}", found.enclosures);
-        assert!(found.enclosures.contains(&(8, 13)), "{:?}", found.enclosures);
     }
 
     #[test]

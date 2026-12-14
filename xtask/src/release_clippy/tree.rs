@@ -72,12 +72,36 @@ impl<'a> Tree<'a> {
 
     /// Vùng của item / câu lệnh bắt đầu ở `start` (sau các thuộc tính): tới `;` hay `,` cùng cấp, tới hết nhóm chứa
     /// nó, hay tới sau nhóm `{…}` cùng cấp mà token kế mở item mới. Thừa thì không sao (chỉ bảo thủ hơn).
+    ///
+    /// `,` chỉ kết thúc item trong thân `struct` / `enum` / `union` (trường, biến thể; không tính `,` trong `<…>`) và
+    /// trong thân hàm / biểu thức; ở cấp item (`mod`, file, `impl`, `trait`) `,` nằm trong generic hay `where`.
     pub fn item_end(&self, start: usize) -> usize {
         let end = start.checked_sub(1).map_or(self.tokens.len(), |before| self.group_end(before));
+        let parent = start.checked_sub(1).and_then(|before| {
+            // Nhóm chứa `start`: cùng nhóm với token ngay trước, trừ khi token đó là dấu mở của nhóm.
+            if matches!(self.text(before), "(" | "[" | "{") {
+                Some(before)
+            } else {
+                self.parent[before]
+            }
+        });
+        let owner = parent.and_then(|open| self.owner(open));
+        let item_level = parent.is_none() || matches!(owner, Some("mod" | "impl" | "trait"));
+        let fields = matches!(owner, Some("struct" | "enum" | "union"));
+        let mut angle = 0i32;
         let mut i = start;
         while i < end {
             match self.text(i) {
-                ";" | "," => return i + 1,
+                "<" if fields => {
+                    angle += 1;
+                    i += 1;
+                }
+                ">" if fields && angle > 0 => {
+                    angle -= 1;
+                    i += 1;
+                }
+                ";" => return i + 1,
+                "," if !item_level && angle == 0 => return i + 1,
                 "(" | "[" | "{" => {
                     let Some(close) = self.close[i] else { return end };
                     if self.text(i) == "{"
@@ -168,5 +192,12 @@ mod tests {
         // `let … else { 2 };` đi qua `else`.
         assert_eq!(tree.item_end(at("let")), tokens.len());
         assert_eq!(tree.enclosing(at("x")), (0, at("impl")));
+        // Ở cấp item, `,` trong generic không cắt item; trong thân struct, `,` trong `<…>` cũng không.
+        let generic =
+            spanned("fn f<A: Copy, B>() { g() } struct S { m: Map<A, B>, n: u8 }").unwrap();
+        let tree = Tree::new(&generic).unwrap();
+        let at = |text: &str| generic.iter().position(|t| t.text == text).unwrap();
+        assert_eq!(tree.text(tree.item_end(0)), "struct");
+        assert_eq!(tree.text(tree.item_end(at("m"))), "n");
     }
 }

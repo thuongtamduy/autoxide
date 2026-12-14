@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::gated::{self, Builds, GatedMod, Kind, Location, Shape};
+use super::items;
 use super::model::Model;
+use super::tree::Tree;
 use crate::affected::{Affected, touched};
 use crate::rust_tokens::{Token, spanned};
 use crate::workspace::Workspace;
@@ -105,10 +107,24 @@ fn decide(
                 .to_owned(),
         );
     }
+    // `build.rs` của crate ngoài đổi được feature thành `cfg` khác (`cfg_aliases`…), không thấy ở mã nguồn.
+    let built = crates.iter().find(|k| {
+        !k.member && reached(k) && sources.read(&format!("{}/build.rs", k.dir)).is_some()
+    });
+    if let Some(krate) = built {
+        return Err(format!(
+            "{} has a build script and its features differ between the two builds",
+            krate.name
+        ));
+    }
     let model = Model::build(crates, &scans, &texts, &reached)?;
     for (file, owner) in &analyzed {
+        // Crate có feature khác (hay crate mà một crate như thế dùng): chỉ bỏ khi không đổi mã bản dựng binary thấy.
+        let comments_only = owner.users.iter().any(|user| {
+            crates.iter().any(|k| k.member && &k.name == user && !k.differing.is_empty())
+        });
         model
-            .check(file, owner, &scans[owner.name.as_str()], sources)
+            .check(file, owner, comments_only, &scans[owner.name.as_str()], sources)
             .map_err(|why| format!("{file}: {why}"))?;
     }
     let files: Vec<&str> =
@@ -136,6 +152,13 @@ fn classify(file: &str, owner: &Crate, texts: &Texts) -> Result<bool, String> {
         };
     };
     if TEST_DIRS.iter().any(|dir| inner.starts_with(dir)) {
+        // Mã của crate nhúng được file ở đó (`#[path = "../tests/…"]`, `include!`): khi đó chạy.
+        if texts.code_include || texts.path_up {
+            return Err(format!(
+                "{file}: may be pulled into {} by `#[path]` or `include!`",
+                owner.name
+            ));
+        }
         return Ok(false);
     }
     if inner == "build.rs" || inner == "Cargo.toml" {
@@ -164,6 +187,8 @@ fn classify(file: &str, owner: &Crate, texts: &Texts) -> Result<bool, String> {
 pub(super) struct Texts {
     pub(super) files: BTreeMap<String, Vec<(String, String)>>,
     code_include: bool,
+    /// Có `#[path = "../…"]`: mô-đun lấy file ngoài `src/`.
+    path_up: bool,
 }
 
 impl Texts {
@@ -182,7 +207,11 @@ impl Texts {
                 .iter()
                 .any(|(_, text)| text.contains("include!(") || text.contains("include! ("))
         });
-        Ok(Texts { files, code_include })
+        let path_up = files
+            .values()
+            .flatten()
+            .any(|(_, text)| text.contains("path = \"..") || text.contains("path=\".."));
+        Ok(Texts { files, code_include, path_up })
     }
 }
 
@@ -212,6 +241,26 @@ impl Scan {
         for (file, text) in current.iter().cloned().chain(old) {
             let tokens =
                 spanned(&text).ok_or_else(|| format!("{file}: cannot split into tokens"))?;
+            // `macro_rules!` đặt `#[cfg(feature = …)]` lên mã nó nhận (`cfg_rt!`): mã ở chỗ gọi vắng ở một bản mà
+            // không có `cfg` nào để thấy.
+            if krate.member && !krate.differing.is_empty() {
+                let tree =
+                    Tree::new(&tokens).ok_or_else(|| format!("{file}: unbalanced brackets"))?;
+                for (name, body) in items::macro_bodies(&tree) {
+                    let feature = body.windows(3).find(|w| {
+                        w[0].text == "feature"
+                            && w[1].text == "="
+                            && items::string_value(&w[2].text)
+                                .is_some_and(|f| krate.differing.contains(f))
+                    });
+                    if let Some(w) = feature {
+                        return Err(format!(
+                            "{file}: macro `{name}` puts a feature condition ({}) on the code it is given",
+                            w[2].text
+                        ));
+                    }
+                }
+            }
             all.push((file, tokens));
         }
         let builds = krate.builds();

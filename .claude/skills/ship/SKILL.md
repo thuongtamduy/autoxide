@@ -24,8 +24,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     Gate gọi `regen --check --test-build` (binary của bản build test cả workspace, bước test sau đó không biên dịch
     lại); `regen --check` gõ tay vẫn dựng bản phát hành.
   - Gate nhanh bỏ `cargo clippy -p autoxide` khi `cargo xtask release-clippy --needed-since` in `false`: thay đổi không
-    chạm mã mà hai lần dựng (workspace bật `testing` của kernel, binary thì không) thấy khác, hay tên mã đó dùng (in lý
-    do; không chắc thì chạy; CI luôn chạy). Sửa module / app thường bỏ được; sửa kernel thường vẫn chạy.
+    chạm mã mà hai lần dựng (workspace bật `testing` của kernel, binary thì không) thấy khác, hay tên mã đó khai (in lý
+    do; không chắc thì chạy; CI luôn chạy). Sửa module / app thường bỏ được; sửa mã kernel / address luôn chạy (chỉ
+    comment thì bỏ).
     Clippy, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
     đủ trên cả workspace: module đổi được OpenAPI / MCP, và clippy thu hẹp theo crate dựng bộ feature khác. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ

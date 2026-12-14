@@ -31,7 +31,13 @@ fn workspace() -> Workspace {
             package("autoxide-macros", "crates/macros", &[]),
             package("autoxide-kernel", "crates/kernel", &["autoxide-macros"]),
             package("autoxide-notes", "modules/notes", &["autoxide-kernel"]),
-            package("autoxide", "crates/app", &["autoxide-notes", "autoxide-kernel"]),
+            package("autoxide-util", "crates/util", &[]),
+            package("autoxide-address", "modules/address", &["autoxide-kernel", "autoxide-util"]),
+            package(
+                "autoxide",
+                "crates/app",
+                &["autoxide-notes", "autoxide-kernel", "autoxide-address"],
+            ),
             package("xtask", "xtask", &[]),
         ],
     }
@@ -54,16 +60,24 @@ fn crates() -> Vec<Crate> {
     let mut kernel = member(
         "autoxide-kernel",
         "crates/kernel",
-        &["autoxide-kernel", "autoxide-notes", "autoxide"],
+        &["autoxide-kernel", "autoxide-notes", "autoxide-address", "autoxide"],
     );
     kernel.release = vec![set(&["unstable"])];
     kernel.workspace = vec![set(&["unstable", "testing"])];
     kernel.differing = set(&["testing"]);
     let mut macros = member("autoxide-macros", "crates/macros", &["autoxide-macros"]);
     macros.proc_macro = true;
+    // `address` có feature `testing` chỉ lần workspace bật, và dùng `util`.
+    let mut address =
+        member("autoxide-address", "modules/address", &["autoxide-address", "autoxide"]);
+    address.release = vec![BTreeSet::new()];
+    address.workspace = vec![set(&["testing"])];
+    address.differing = set(&["testing"]);
     vec![
         kernel,
         macros,
+        address,
+        member("autoxide-util", "crates/util", &["autoxide-util", "autoxide-address", "autoxide"]),
         member("autoxide-notes", "modules/notes", &["autoxide-notes", "autoxide"]),
         member("autoxide", "crates/app", &["autoxide"]),
     ]
@@ -150,6 +164,8 @@ fn base() -> BTreeMap<String, String> {
         ),
         ("modules/notes/src/lib.rs", NOTES),
         ("crates/app/src/main.rs", "fn main() {}\n"),
+        ("crates/util/src/lib.rs", "pub fn util() -> u8 {\n    1\n}\n"),
+        ("modules/address/src/lib.rs", "#[cfg(not(feature = \"testing\"))]\npub fn only_release() -> u8 {\n    autoxide_util::util()\n}\n"),
     ]
     .into_iter()
     .map(|(file, text)| (file.to_owned(), text.to_owned()))
@@ -215,8 +231,9 @@ fn comment_hay_than_ham_kernel_khong_cham_vung_feature_thi_bo() {
         reason.contains("crates/kernel/src/tenancy.rs") && reason.contains("feature testing"),
         "{reason}"
     );
+    // Đổi mã kernel (crate có feature khác nhau): lint theo chỗ dùng trong kernel không lần được theo tên — chạy.
     let body = TENANCY.replace("base + limit", "base + limit * 2");
-    skipped(&[("crates/kernel/src/tenancy.rs", &body)]);
+    run(&[("crates/kernel/src/tenancy.rs", &body)], "changes code of autoxide-kernel");
 }
 
 #[test]
@@ -245,7 +262,7 @@ fn bo_cho_dung_cuoi_cung_ma_ma_testing_con_dung_thi_chay() {
     // dựng binary.
     let removed = HELPERS
         .replace("pub fn first() -> u8 {\n    shared()\n}", "pub fn first() -> u8 {\n    1\n}");
-    run(&[("crates/kernel/src/helpers.rs", &removed)], "`shared`");
+    run(&[("crates/kernel/src/helpers.rs", &removed)], "changes code of autoxide-kernel");
 }
 
 #[test]
@@ -308,10 +325,14 @@ fn file_dung_chung_proc_macro_build_script_va_manifest_thi_chay() {
 #[test]
 fn file_moi_cua_ban_binary_duoc_xet_nhu_moi_dong_deu_doi() {
     let added = format!("{KERNEL_LIB}mod extra;\n");
-    skipped(&[
-        ("crates/kernel/src/lib.rs", &added),
-        ("crates/kernel/src/extra.rs", "pub fn extra() -> u8 {\n    2\n}\n"),
-    ]);
+    run(
+        &[
+            ("crates/kernel/src/lib.rs", &added),
+            ("crates/kernel/src/extra.rs", "pub fn extra() -> u8 {\n    2\n}\n"),
+        ],
+        "changes code of autoxide-kernel",
+    );
+    skipped(&[("crates/app/src/extra.rs", "pub fn extra() -> u8 {\n    2\n}\n")]);
     run(
         &[
             ("crates/kernel/src/lib.rs", &added),
@@ -320,7 +341,7 @@ fn file_moi_cua_ban_binary_duoc_xet_nhu_moi_dong_deu_doi() {
                 "pub fn extra() -> u8 {\n    crate::helpers::shared()\n}\n",
             ),
         ],
-        "is also named by code",
+        "changes code of autoxide-kernel",
     );
 }
 
@@ -329,5 +350,62 @@ fn dua_dong_co_san_vao_vung_test_la_dong_doi() {
     // `first` thành mã test: dòng của nó đổi trạng thái nên được xét như dòng xoá ở bản dựng binary — bỏ chỗ dùng
     // cuối của `shared` ngoài `testing`.
     let moved = HELPERS.replace("pub fn first", "#[cfg(test)]\npub fn first");
-    run(&[("crates/kernel/src/helpers.rs", &moved)], "is also named by code");
+    run(&[("crates/kernel/src/helpers.rs", &moved)], "changes code of autoxide-kernel");
+}
+
+#[test]
+fn crate_ma_crate_co_feature_khac_dung_thi_doi_ma_la_chay() {
+    // `address` (feature khác) có mã chỉ bản binary thấy gọi `util`: đổi tên trong `util` làm bản binary đỏ.
+    let renamed = "pub fn util2() -> u8 {\n    1\n}\n";
+    run(&[("crates/util/src/lib.rs", renamed)], "changes code of autoxide-util");
+    skipped(&[("crates/util/src/lib.rs", "// util\npub fn util() -> u8 {\n    1\n}\n")]);
+}
+
+#[test]
+fn impl_trait_generic_sau_feature_va_macro_dat_cfg_thi_chay() {
+    let body = NOTES.replace("items.len() as u8", "items.len() as u8 + 1");
+    // Dấu phẩy trong `<…>` không cắt vùng `cfg`: `impl` trait sau feature vẫn bị thấy.
+    let generic = TENANCY.replace(
+        "pub fn serve",
+        "#[cfg(feature = \"testing\")]\nimpl<A: Into<u8>, B> From<(A, B)> for TenantContext {\n    fn from(p: (A, B)) -> Self {\n        Self(p.0.into())\n    }\n}\n\npub fn serve",
+    );
+    run(
+        &[("crates/kernel/src/tenancy.rs", &generic), ("modules/notes/src/lib.rs", &body)],
+        "an `impl` of a trait",
+    );
+    let wrapper = format!(
+        "{TENANCY}\nmacro_rules! gate {{\n    ($i:item) => {{\n        #[cfg(feature = \"testing\")]\n        $i\n    }};\n}}\n"
+    );
+    run(
+        &[("crates/kernel/src/tenancy.rs", &wrapper), ("modules/notes/src/lib.rs", &body)],
+        "feature condition",
+    );
+}
+
+#[test]
+fn bien_the_sau_feature_lam_ten_enum_thanh_ten_can_tranh() {
+    let variant = TENANCY.replace(
+        "pub fn serve",
+        "pub enum Kind {\n    A,\n    #[cfg(feature = \"testing\")]\n    B,\n}\n\npub fn serve",
+    );
+    let matched = NOTES.replace(
+        "context.id() + items.len() as u8",
+        "let kind = autoxide_kernel::tenancy::Kind::A;\n    let _ = match kind { autoxide_kernel::tenancy::Kind::A => 1, _ => 2 };\n    context.id() + items.len() as u8",
+    );
+    // `match` có `_`: thiếu biến thể `B` ở bản binary thì nhánh `_` thành thừa.
+    run(
+        &[("crates/kernel/src/tenancy.rs", &variant), ("modules/notes/src/lib.rs", &matched)],
+        "changes code",
+    );
+    let mut base_now = base();
+    base_now.insert("crates/kernel/src/tenancy.rs".to_owned(), variant.clone());
+    let mut current = base_now.clone();
+    current.insert("modules/notes/src/lib.rs".to_owned(), matched);
+    let (needed, reason) = needed(
+        &workspace(),
+        &["modules/notes/src/lib.rs".to_owned()],
+        &crates(),
+        &Memory { base: base_now, current },
+    );
+    assert!(needed && reason.contains("`Kind`"), "{reason}");
 }

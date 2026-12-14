@@ -723,10 +723,12 @@ fn default_base(root: &Path) -> String {
 /// File đã đổi kể từ chỗ rẽ nhánh với `base`: đã commit, đã stage, chưa stage và file mới.
 pub fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
     let merge_base = git(root, &["merge-base", "HEAD", base])?;
-    let mut files: Vec<String> = git(root, &["diff", "--name-only", merge_base.trim()])?
-        .lines()
-        .map(str::to_owned)
-        .collect();
+    // `--no-renames`: file đổi tên hiện cả đường cũ (xoá) lẫn mới (thêm), không giấu dòng đã xoá ở đường cũ.
+    let mut files: Vec<String> =
+        git(root, &["diff", "--name-only", "--no-renames", merge_base.trim()])?
+            .lines()
+            .map(str::to_owned)
+            .collect();
     files.extend(
         git(root, &["ls-files", "--others", "--exclude-standard"])?.lines().map(str::to_owned),
     );
