@@ -48,7 +48,8 @@ impl DatabaseRegistry {
         use crate::db::Queries as _;
         use crate::tenancy::admin::{TenantRow, below, path_of, plane};
         let plane = plane(self.control());
-        let read = plane.read();
+        // `read_latest`: bước chuẩn bị gộp dùng kết quả để chặn vòng trước một lần ghi — không đọc bản sao trễ.
+        let read = plane.read_latest();
         let Some(path) = path_of(&read, id.as_uuid()).await? else { return Ok(Vec::new()) };
         let rows =
             read.find::<TenantRow>().filter(below(&path)).order_asc(TenantRow::PATH).all().await?;

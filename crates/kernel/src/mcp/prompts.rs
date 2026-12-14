@@ -151,7 +151,7 @@ impl Prompt {
     pub fn tool_permissions(&self) -> Vec<String> {
         self.tools
             .iter()
-            .filter(|tool| tool.permission().is_some())
+            .filter(|tool| tool.permissions().next().is_some())
             .map(|tool| {
                 tool.permissions()
                     .map(|permission| permission.name())

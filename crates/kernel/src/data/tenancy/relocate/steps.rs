@@ -271,7 +271,17 @@ impl TenantRelocations {
         let tx = plane.begin_write().await?;
         let parent_path = match options.keep_parent {
             false => None,
-            true => crate::tenancy::admin::path_of(&tx, prepared.source.id).await?,
+            true => {
+                crate::tenancy::admin::lock_tree(&tx).await?;
+                let path = crate::tenancy::admin::path_of(&tx, prepared.source.id).await?;
+                // Khách mới giữ cha là khách nguồn: không có đường dẫn của nguồn thì dừng, không ghi dòng lệch cây.
+                Some(path.ok_or_else(|| {
+                    Error::internal(format!(
+                        "relocation: tenant {} has no path",
+                        prepared.source.id
+                    ))
+                })?)
+            }
         };
         tx.insert(TenantRow {
             path: crate::tenancy::admin::tenant_path(parent_path.as_deref(), prepared.target_id),
@@ -734,10 +744,18 @@ async fn adopt_children<A: crate::db::Access>(
     source: Uuid,
     target: Uuid,
 ) -> Result<(), Error> {
-    use crate::tenancy::admin::{below, path_of};
-    let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no row"));
+    use crate::tenancy::admin::{below, lock_tree, path_of};
+    // Khoá cây trước khi đọc đường dẫn nào: tạo khách hay gộp khác chạy cùng lúc chờ tới khi lần gộp này xong.
+    lock_tree(control).await?;
+    let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no path"));
     let from = path_of(control, source).await?.ok_or_else(|| missing(source))?;
     let to = path_of(control, target).await?.ok_or_else(|| missing(target))?;
+    // Kiểm lại vòng dưới khoá (bước chuẩn bị đã kiểm, nhưng trước khoá): đích nằm trong nhánh của nguồn thì dừng.
+    if to.starts_with(from.as_str()) {
+        return Err(Error::internal(format!(
+            "relocation: tenant {target} is inside the branch of {source}"
+        )));
+    }
     let branch = control.find::<TenantRow>().filter(below(&from)).all().await?;
     for row in branch {
         let Some(rest) = row.path.strip_prefix(from.as_str()) else { continue };

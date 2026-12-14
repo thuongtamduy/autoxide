@@ -325,15 +325,11 @@ impl Tool {
     /// People with this `permission` (in place of the permission of [`requires`](Self::requires)) can also
     /// see and call the tool. Call it once per alternative, in the order the REST endpoint lists its
     /// permissions. Use when a narrower permission (e.g. "only my own entries") is enough to call it;
-    /// the service still checks the scope. Without [`requires`](Self::requires), the first call stands for it:
-    /// a tool declared only with `or_requires` still needs one of its permissions.
+    /// the service still checks the scope. A tool declared only with `or_requires` still needs one of its
+    /// permissions; the order of `requires` and `or_requires` does not matter.
     pub fn or_requires(mut self, permission: impl Into<Permission>) -> Self {
         let permission = permission.into();
-        // Chưa có permission chính thì permission này làm permission chính: không có nhánh "không cần permission"
-        // nào vì quên `requires` (tool khi đó mở cho mọi người đã đăng nhập).
-        if self.permission.is_none() {
-            self.permission = Some(permission);
-        } else if self.permission != Some(permission) && !self.alternatives.contains(&permission) {
+        if self.permission != Some(permission) && !self.alternatives.contains(&permission) {
             self.alternatives.push(permission);
         }
         self
@@ -506,8 +502,10 @@ impl Tool {
         if self.session_only_for(principal) {
             return false;
         }
-        self.permission.is_none_or(|permission| principal.has(&permission))
-            || self.alternatives.iter().any(|permission| principal.has(permission))
+        // Không khai permission nào (`for_any_signed_in`): ai đăng nhập cũng được; khai rồi (kể cả chỉ `or_requires`):
+        // phải có ít nhất một.
+        let mut permissions = self.permissions().peekable();
+        permissions.peek().is_none() || permissions.any(|permission| principal.has(&permission))
     }
 
     /// Whether `tools/list` shows the tool to the caller: [`allows`](Self::allows), and for a read-only caller (a

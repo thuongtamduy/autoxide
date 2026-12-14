@@ -194,13 +194,34 @@ pub(crate) fn below(path: &str) -> crate::db::Cond<TenantRow> {
         .with(TenantRow::PATH.starts_with_verbatim(path))
 }
 
-/// The path of tenant `id` as `handle` sees it; `None` when there is no such tenant.
+/// The path of tenant `id` as `handle` sees it; `None` when there is no such tenant, or when its path is not a
+/// well-formed path (never the empty prefix, which [`below`] would read as "every tenant").
 pub(crate) async fn path_of(
     handle: &impl crate::db::Queries,
     id: Uuid,
 ) -> Result<Option<String>, Error> {
     let row = handle.find::<TenantRow>().filter(TenantRow::ID.eq(id)).one().await?;
-    Ok(row.map(|row| row.path))
+    // Đường dẫn rỗng (cột mới có mặc định `''`) hay sai độ dài: coi như không có khách — `below("")` sẽ khớp mọi khách.
+    Ok(row.map(|row| row.path).filter(|path| !path.is_empty() && path.len() % 32 == 0))
+}
+
+/// Locks the tenant tree until the end of `transaction`: every write that reads a tenant's path and then writes
+/// another row's path (a tenant created under a parent, a split that keeps its parent, a merge that moves a branch)
+/// takes it first, so they run one after another. Call it before reading any path. The lock is the row of the
+/// platform tenant, which always exists (Postgres `FOR UPDATE`; on SQLite the write transaction already holds the
+/// whole database).
+// Postgres chạy READ COMMITTED: không khoá thì tạo khách dưới X đọc đường dẫn cũ của X trong lúc một lần gộp đang dời
+// X, rồi ghi đường dẫn cũ — khách mới lạc khỏi cây mãi. Mỗi câu sau khi có khoá đọc bản đã commit mới nhất.
+pub(crate) async fn lock_tree<A: crate::db::Access>(
+    transaction: &crate::db::Tx<A>,
+) -> Result<(), Error> {
+    transaction
+        .find::<TenantRow>()
+        .for_update()
+        .filter(TenantRow::ID.eq(DEFAULT_TENANT.as_uuid()))
+        .one()
+        .await?;
+    Ok(())
 }
 
 /// A row of `kernel_placements` (control plane): where tenants' data is kept.
@@ -457,14 +478,17 @@ impl TenantAdmin {
         let id = Uuid::now_v7();
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
-        // Đường dẫn của cha đọc trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
+        // Đường dẫn của cha đọc sau khoá cây, trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
         let parent_path = match input.parent_id {
             None => None,
-            Some(parent) => Some(
-                path_of(&tx, parent)
-                    .await?
-                    .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?,
-            ),
+            Some(parent) => {
+                lock_tree(&tx).await?;
+                Some(
+                    path_of(&tx, parent)
+                        .await?
+                        .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?,
+                )
+            }
         };
         let row = TenantRow {
             id,

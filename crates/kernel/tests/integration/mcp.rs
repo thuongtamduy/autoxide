@@ -637,6 +637,13 @@ fn permission_thay_the_xac_nhan_lai_va_chi_doc() {
         forgot.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
         ["notes.write_own", "notes.purge"]
     );
+    // `or_requires` trước `requires`: không mất permission nào, thứ tự khai không đổi kết quả.
+    let later = Tool::new("edit", "x", noop).or_requires(own).requires(purge);
+    assert_eq!(
+        later.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
+        ["notes.purge", "notes.write_own"]
+    );
+    assert!(later.allows(&Principal::new(Uuid::nil(), ["notes.write_own".to_owned()])));
     // Khai trùng permission chính: chỉ một lần.
     let twice = Tool::new("edit", "x", noop).requires(own).or_requires(own);
     assert_eq!(twice.permissions().count(), 1);
