@@ -25,7 +25,7 @@
   "field:must be a time `HH:MM`, e.g. `22:00`": "phải là giờ dạng `HH:MM`, vd `22:00`",
   "field:must be an IANA time zone, e.g. `Asia/Ho_Chi_Minh`": "phải là múi giờ IANA, vd `Asia/Ho_Chi_Minh`",
   "field:must be an email address": "phải là địa chỉ email",
-  "field:must be a path starting with `/` (not `//`, no `\\`), or an https URL on the site's host or a host listed in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters": "phải là đường dẫn bắt đầu bằng `/` (không phải `//`, không có `\\`), hoặc URL https tới host của site hay host khai ở AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, dài tối đa 2000 ký tự",
+  "field:must be a path starting with `/`, or an https URL on this site's host or a host in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters": "phải là đường dẫn bắt đầu bằng `/`, hoặc URL https tới host của site hay host trong AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, dài tối đa 2000 ký tự",
   "field:must be an https URL of at most 2000 characters": "phải là URL https dài tối đa 2000 ký tự",
   "field:must be an object": "phải là object",
   "field:must be an object of at most 10000 bytes": "phải là object tối đa 10000 byte",
