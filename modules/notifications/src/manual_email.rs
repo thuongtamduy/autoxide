@@ -24,8 +24,10 @@ use crate::mail_extras::{EmailContent, MailExtras, MailExtrasRequest};
 use crate::permissions::SEND;
 use crate::service::{NotificationsService, notification_problems};
 
-/// `error_code` của tin email gửi tay mà cột `mail_extras` không đọc được (sửa tay): lỗi vĩnh viễn, không thử lại.
+/// `error_code` của tin email gửi tay mang link không còn hợp lệ (lưu từ bản cũ): nội dung đã chụp không bóc link ra được
+/// nên không gửi; lỗi vĩnh viễn.
 const LINK_INVALID: &str = "notifications.link_invalid";
+/// `error_code` của tin email gửi tay mà cột `mail_extras` không đọc được (sửa tay): lỗi vĩnh viễn, không thử lại.
 const EXTRAS_UNREADABLE: &str = "notifications.mail_extras_unreadable";
 
 /// `true` khi tin email gửi tay `row` có bản sao (cc / bcc) đã lưu; cột không đọc được thì coi như có (an toàn).
