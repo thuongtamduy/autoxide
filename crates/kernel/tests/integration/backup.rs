@@ -14,6 +14,7 @@ use autoxide_kernel::host::backup::{
     UnownedTables, new_private_dir, open_sqlite, open_sqlite_where, table_rows, write_backup,
     write_backup_of,
 };
+use autoxide_kernel::host::transfer::Pace;
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
@@ -336,6 +337,65 @@ async fn backup_co_ca_bang_rong() {
         }
         copy.close().await.unwrap();
         let _ = std::fs::remove_file(&file);
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Mọi dòng của `shop_item` trong file `database.sqlite` của một bản backup ở nơi lưu, theo id.
+async fn items_of(storage: &MemoryStorage, prefix: &str, migrator: &Migrator) -> Vec<(Uuid, String)> {
+    let file = std::env::temp_dir().join(format!("autoxide-test-{}.sqlite", Uuid::now_v7()));
+    std::fs::write(&file, read(storage, &format!("{prefix}{DATABASE_FILE}")).await).unwrap();
+    let copy = open_sqlite_where(&file, migrator, &|_, _| false).await.unwrap();
+    let select = Query::select()
+        .columns([Alias::new("id"), Alias::new("name")])
+        .from(Alias::new("shop_item"))
+        .order_by(Alias::new("id"), sea_orm::Order::Asc)
+        .to_owned();
+    let rows = sea_orm::ConnectionTrait::query_all(copy.write(), &select).await.unwrap();
+    let items =
+        rows.iter().map(|row| (row.try_get("", "id").unwrap(), row.try_get("", "name").unwrap()));
+    let items = items.collect();
+    copy.close().await.unwrap();
+    let _ = std::fs::remove_file(&file);
+    items
+}
+
+/// Backup theo lịch chép có nghỉ giữa các lô (`AUTOXIDE_BACKUP_SPEED_PERCENT`): bản backup giống hệt bản chép liền —
+/// cùng `backup.json` (bảng, số dòng) và cùng từng dòng khi mở `database.sqlite` ra đọc. Nhiều lô (hơn 100 dòng mỗi lô)
+/// để đường nghỉ thật sự chạy.
+#[tokio::test]
+async fn backup_cham_cho_ban_giong_het_ban_chep_lien() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        for chunk in 0..25 {
+            let mut insert = Query::insert();
+            insert.into_table(Alias::new("shop_item")).columns([Alias::new("id"), Alias::new("name")]);
+            for index in 0..100 {
+                insert.values_panic([Uuid::now_v7().into(), format!("món {chunk}-{index}").into()]);
+            }
+            sea_orm::ConnectionTrait::execute(database.write(), &insert).await.unwrap();
+        }
+        let storage = Arc::new(MemoryStorage::new());
+        let mut manifests = Vec::new();
+        let mut items = Vec::new();
+        for (name, pace) in [("full", Pace::FULL), ("paced", Pace::percent(50))] {
+            let prefix = format!("{BACKUP_PREFIX}main/{name}/");
+            let sink = StorageSink::new(storage.clone(), prefix.clone());
+            let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+            let of = BackupOf::default().with_pace(pace);
+            let manifest = write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
+                .await
+                .unwrap();
+            manifests.push((manifest.tables, manifest.migrations, manifest.source));
+            items.push(items_of(&storage, &prefix, &migrator).await);
+        }
+        assert_eq!(manifests[0], manifests[1]);
+        assert_eq!(items[0].len(), 2500);
+        assert_eq!(items[0], items[1]);
         database.close().await.unwrap();
     })
     .await

@@ -29,9 +29,12 @@ use crate::database::Database;
 use crate::tenancy::TenantId;
 
 mod filtered;
+mod pace;
 mod unowned;
 
 pub(crate) use filtered::{Row, canonical, foreign_keys, primary_key, tenant_is, unique_indexes};
+use pace::Pacer;
+pub use pace::Pace;
 pub use unowned::unowned_tables;
 
 /// Number of rows per `INSERT` statement (SQLite limits the number of parameters per statement).
@@ -114,6 +117,16 @@ pub async fn copy_modules(
     target: &Database,
     modules: &[&str],
 ) -> Result<Vec<CopiedTable>, TransferError> {
+    copy_modules_paced(source, target, modules, Pace::FULL).await
+}
+
+/// Like [`copy_modules`], resting between batches of rows as `pace` asks (still in one snapshot of `source`).
+pub async fn copy_modules_paced(
+    source: &Database,
+    target: &Database,
+    modules: &[&str],
+    pace: Pace,
+) -> Result<Vec<CopiedTable>, TransferError> {
     // Đọc nguồn trong một snapshot: mọi bảng như ở cùng một thời điểm, dù máy chủ vẫn
     // đang ghi.
     // Snapshot trên database chính (`begin_fresh_snapshot`), không trên pool đọc: bản sao đọc trễ cho bản backup
@@ -143,8 +156,10 @@ pub async fn copy_modules(
         transaction.execute(&delete).await?;
     }
     let mut copied = Vec::with_capacity(tables.len());
+    let mut pacer = Pacer::new(pace);
     for (table, from, to) in plans {
-        let rows = copy_table(&snapshot, &transaction, table, &from, &to, None).await?;
+        let rows =
+            copy_table(&snapshot, &transaction, table, &from, &to, None, &mut pacer).await?;
         // Hàng trăm bảng: từng bảng ở mức debug, kết quả tóm tắt do lệnh gọi in ra.
         tracing::debug!(table, rows, "table copied");
         copied.push(CopiedTable { table: table.clone(), rows });
@@ -284,6 +299,7 @@ async fn copy_table<S: ConnectionTrait + StreamTrait, C: ConnectionTrait>(
     from: &[Column],
     to: &[Column],
     tenant: Option<TenantId>,
+    pacer: &mut Pacer,
 ) -> Result<u64, TransferError> {
     let target_kinds: HashMap<&str, Kind> =
         to.iter().map(|column| (column.name.as_str(), column.kind)).collect();
@@ -319,6 +335,7 @@ async fn copy_table<S: ConnectionTrait + StreamTrait, C: ConnectionTrait>(
         batch.push(values);
         if batch.len() == BATCH_ROWS {
             copied += insert(target, table, from, std::mem::take(&mut batch)).await?;
+            pacer.after_batch().await;
         }
     }
     if !batch.is_empty() {
@@ -569,10 +586,11 @@ impl TenantTables {
         self.delete(target, tenant, |_| true).await?;
         let connection = fresh(source);
         let mut copied = Vec::with_capacity(self.tables.len());
+        let mut pacer = Pacer::new(Pace::FULL);
         for table in &self.tables {
+            let (name, from, to) = (&table.name, &table.from, &table.to);
             let rows =
-                copy_table(connection, target, &table.name, &table.from, &table.to, Some(tenant))
-                    .await?;
+                copy_table(connection, target, name, from, to, Some(tenant), &mut pacer).await?;
             tracing::info!(table = %table.name, rows, tenant_id = %tenant, "tenant rows copied");
             copied.push(CopiedTable { table: table.name.clone(), rows });
         }

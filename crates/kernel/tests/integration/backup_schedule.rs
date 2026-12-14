@@ -265,3 +265,65 @@ async fn backup_theo_lich_bo_bang_khong_chu_thi_ghi_so_va_bao() {
     .await
     .unwrap();
 }
+
+// Chạy worker tới khi job backup đã được nhận (xong, hay hoãn tới tương lai): mỗi lượt worker của test nhận một số
+// job giới hạn của module `kernel`, job định kỳ khác có thể tới lượt trước.
+async fn run_until_backup_taken(app: &TestApp) {
+    for _ in 0..50 {
+        app.run_jobs().await.unwrap();
+        let jobs = backup_job(app).await;
+        if jobs.iter().all(|(completed, run_at)| completed.is_some() || *run_at > Timestamp::now()) {
+            return;
+        }
+    }
+    panic!("the backup job was never taken: {:?}", backup_job(app).await);
+}
+
+// Job `kernel.backup` trong hàng đợi: (đã xong chưa, hẹn chạy lúc nào).
+async fn backup_job(app: &TestApp) -> Vec<(Option<Timestamp>, Timestamp)> {
+    let backend = app.database().write().get_database_backend();
+    let sql = "SELECT completed_at, run_at FROM kernel_jobs WHERE kind = 'kernel.backup'";
+    app.database()
+        .write()
+        .query_all_raw(autoxide_kernel::database::statement(backend, sql, []))
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.try_get("", "completed_at").unwrap(), row.try_get("", "run_at").unwrap()))
+        .collect()
+}
+
+/// Tiến trình vừa khởi động: job backup theo lịch không chạy ngay mà tự hoãn tới hết
+/// `AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES` — không bản backup nào, job vẫn chờ trong hàng đợi (chưa xong), hẹn sau ít nhất
+/// khoảng chờ trừ thời gian test đã chạy (không đo giờ thật: khoảng chờ 30 phút, so với mốc trước 25 phút).
+#[tokio::test]
+async fn backup_dau_sau_khoi_dong_bi_hoan() {
+    TestDatabase::run(async |test| {
+        let (app, storage) = app(test, &[("AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES", "30")]).await;
+        run_until_backup_taken(&app).await;
+        assert!(rows(&app).await.is_empty(), "không lượt backup nào");
+        let keys = storage.keys().await.unwrap();
+        assert!(keys.iter().all(|key| !key.starts_with(BACKUP_PREFIX)), "{keys:?}");
+        let jobs = backup_job(&app).await;
+        assert_eq!(jobs.len(), 1, "{jobs:?}");
+        let (completed, run_at) = jobs[0];
+        assert_eq!(completed, None, "job chưa xong, chỉ hoãn");
+        assert!(run_at > Timestamp::now() + SignedDuration::from_mins(25), "{run_at}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khoảng chờ 0: job backup theo lịch chạy ngay ở lượt worker đầu, như trước khi có khoảng chờ.
+#[tokio::test]
+async fn backup_dau_khong_cho_khi_khoang_cho_bang_0() {
+    TestDatabase::run(async |test| {
+        let (app, _storage) = app(test, &[("AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES", "0")]).await;
+        run_until_backup_taken(&app).await;
+        let done: Vec<String> = rows(&app).await.into_iter().map(|(status, _)| status).collect();
+        assert_eq!(done, ["succeeded"]);
+        assert!(backup_job(&app).await.iter().all(|(completed, _)| completed.is_some()));
+    })
+    .await
+    .unwrap();
+}

@@ -1795,6 +1795,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 ### Backup và khôi phục
 - **Job `kernel.backup`** backup mọi database vào nơi lưu file chung; mặc định không chép file (sao bucket ra nơi khác).
   Không có endpoint HTTP chạy backup.
+- **Backup theo lịch nhường request** (chủ dự án 14/12/2026): tiến trình vừa khởi động hoãn job (`Deferred`, không tính
+  lượt) `AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES` (10) + jitter ≤ 1/4, tối đa nửa chu kỳ; chép theo lô 100 dòng, nghỉ giữa
+  các lô cho đủ `AUTOXIDE_BACKUP_SPEED_PERCENT` (50). `autoxide backup` / `upgrade --backup` chép liền (`Pace::FULL`).
+  Vì: backup đọc cả database chen lưu lượng thật làm giảm thông lượng ghi lúc máy chủ vừa lên (đo trên database lớn).
+  Giới hạn: vẫn một snapshot (nhất quán như cũ), không keyset; snapshot mở lâu hơn ~100/% lần — Postgres giữ `xmin`
+  (vacuum chờ), SQLite giữ WAL không checkpoint hết trong lúc đó.
 - **RPO / RTO** chỉ ghi ở `docs/OPERATIONS.md`; diễn tập khôi phục là test e2e trong gate trên cả hai database.
 
 ### HTTP
