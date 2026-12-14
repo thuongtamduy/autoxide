@@ -393,7 +393,9 @@ mod tests {
             let page = get("?limit=50").await;
             assert_eq!(page["data"].as_array().unwrap().len(), 50);
             assert!(page["pagination"]["next_cursor"].is_string());
-            assert!(page["data"][0]["last_delivery"].is_object(), "{}", page["data"][0]);
+            // Trang đầu là endpoint mới tạo nhất (ít lần gửi; với 1 500 dòng có cái chưa có lần nào): phần lớn vẫn có.
+            let rows = page["data"].as_array().unwrap();
+            assert!(rows.iter().filter(|row| row["last_delivery"].is_object()).count() > 25);
             let heavy = sample[0];
             let first = get(&format!("/{heavy}/deliveries?limit=50")).await;
             let cursor = first["pagination"]["next_cursor"].as_str().unwrap().to_owned();

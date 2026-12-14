@@ -201,7 +201,7 @@ impl Plan {
         let size = i64::try_from(1_024 + random.below(20 * 1024 * 1024)).unwrap_or(1_024);
         let sha256 = (0..4).map(|_| format!("{:016x}", random.next_u64())).collect::<String>();
         let clean = random.below(10) == 0;
-        if !trashed && (index % LINK_EVERY == 31 || index % ADMIN_TRASH_EVERY == 0) {
+        if !trashed && (index % LINK_EVERY == 31 || index.is_multiple_of(ADMIN_TRASH_EVERY)) {
             let link_id = bench_seed::id_at(updated_at, random);
             let raw = format!("{:016x}{:016x}", random.next_u64(), random.next_u64());
             let days = i64::try_from(1 + random.below(29)).unwrap_or(7);

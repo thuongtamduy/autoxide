@@ -19,6 +19,8 @@ mod service;
 mod tools;
 
 #[cfg(test)]
+mod bench_seed_tests;
+#[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
 mod flag_tests;

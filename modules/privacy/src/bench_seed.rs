@@ -531,7 +531,8 @@ mod tests {
         TestDatabase::run(async |test| {
             let app = app(test).await;
             let ids = std::env::temp_dir().join(format!("autoxide-bench-{}.json", Uuid::now_v7()));
-            let (ada, bob, dpo) = (Uuid::from_u128(ADA), Uuid::from_u128(BOB), Uuid::from_u128(DPO));
+            let (ada, bob, dpo) =
+                (Uuid::from_u128(ADA), Uuid::from_u128(BOB), Uuid::from_u128(DPO));
             bench_seed::write_ids(&ids, bench_seed::USERS_KEY, &[ada, bob]).unwrap();
             bench_seed::write_ids(&ids, bench_seed::ADMINS_KEY, &[dpo]).unwrap();
             let task = task(app.registry().clone());
@@ -566,7 +567,12 @@ mod tests {
                 let consent = last[&key];
                 assert_eq!(
                     (state.granted, state.notice_version, state.channel.as_str(), state.updated_at),
-                    (consent.granted, consent.notice_version, consent.channel.as_str(), consent.recorded_at)
+                    (
+                        consent.granted,
+                        consent.notice_version,
+                        consent.channel.as_str(),
+                        consent.recorded_at
+                    )
                 );
                 assert_eq!(state.id, first[&key]);
             }
@@ -583,36 +589,54 @@ mod tests {
                 .count()
                 .await
                 .unwrap();
-            let breaches_due =
-                read.find::<Breach>().filter(Breach::REMIND_AT.is_not_null()).count().await.unwrap();
+            let breaches_due = read
+                .find::<Breach>()
+                .filter(Breach::REMIND_AT.is_not_null())
+                .count()
+                .await
+                .unwrap();
             assert_eq!((due, breaches_due), (0, 0));
 
             // Đọc qua REST: lịch sử đồng ý của admin (mới trước), yêu cầu lọc trạng thái, một yêu cầu, ghi đồng ý.
             let (status, history) =
-                rest(&app, "GET", &format!("/users/{dpo}/consents/history?limit=20"), "dpo", None).await;
+                rest(&app, "GET", &format!("/users/{dpo}/consents/history?limit=20"), "dpo", None)
+                    .await;
             assert_eq!(status, StatusCode::OK, "{history}");
-            let listed: Vec<&str> =
-                history["data"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
+            let listed: Vec<&str> = history["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["id"].as_str().unwrap())
+                .collect();
             assert_eq!(listed.len(), 20);
             assert!(listed.windows(2).all(|pair| pair[0] > pair[1]));
-            let (status, page) = rest(&app, "GET", "/requests?status=completed&limit=10", "dpo", None).await;
+            let (status, page) =
+                rest(&app, "GET", "/requests?status=completed&limit=10", "dpo", None).await;
             assert_eq!(status, StatusCode::OK, "{page}");
             let rows = page["data"].as_array().unwrap();
             assert!(!rows.is_empty());
             assert!(rows.iter().all(|row| row["status"] == "completed"));
             let sample = bench_seed::read_ids(&ids, "privacy.requests").unwrap();
-            let (status, one) = rest(&app, "GET", &format!("/requests/{}", sample[0]), "dpo", None).await;
+            let (status, one) =
+                rest(&app, "GET", &format!("/requests/{}", sample[0]), "dpo", None).await;
             assert_eq!(status, StatusCode::OK, "{one}");
             let (status, mine) = rest(&app, "GET", "/me/consents", "ada", None).await;
             assert_eq!(status, StatusCode::OK, "{mine}");
             let purpose = bench_seed::read_ids(&ids, "privacy.purposes").unwrap()[0];
             let (_, got) = rest(&app, "GET", &format!("/purposes/{purpose}"), "dpo", None).await;
-            let version: Value = got["data"]["version"].clone();
-            let grant = serde_json::json!({"granted": true, "notice_version": version, "channel": "paper"});
+            let version: Value = got["data"]["notice"]["version"].clone();
+            let grant =
+                serde_json::json!({"granted": true, "notice_version": version, "channel": "paper"});
             // Người mới (không có yêu cầu hạn chế nào): đồng ý ghi ngay có hiệu lực.
             let fresh = Uuid::now_v7();
-            let (status, state) =
-                rest(&app, "PUT", &format!("/users/{fresh}/consents/{purpose}"), "dpo", Some(grant)).await;
+            let (status, state) = rest(
+                &app,
+                "PUT",
+                &format!("/users/{fresh}/consents/{purpose}"),
+                "dpo",
+                Some(grant),
+            )
+            .await;
             assert_eq!(status, StatusCode::OK, "{state}");
             assert_eq!(state["data"]["effective"], true, "{state}");
 

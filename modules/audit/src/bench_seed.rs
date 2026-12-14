@@ -342,7 +342,7 @@ impl Generator {
         let linked = chain::link(&self.key, self.tenant, &self.head, &row);
         self.head.sequence = linked.sequence.unwrap_or(self.head.sequence + 1);
         self.head.hash = linked.chain_hash.clone().unwrap_or_default();
-        if index % self.sample_every == 0 {
+        if index.is_multiple_of(self.sample_every) {
             self.samples.push(linked.id);
         }
         linked

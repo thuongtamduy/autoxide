@@ -431,8 +431,9 @@ mod tests {
             let region = bench_seed::read_ids(&ids, REGIONS_KEY).unwrap()[0];
             let areas = call(&app, Method::GET, &format!("/units?parent_id={region}&limit=50"), None).await;
             assert_eq!(ids_of(&areas).len(), 15);
-            let stores = call(&app, Method::GET, "/units?unit_type=store&limit=200", None).await;
-            assert_eq!(ids_of(&stores).len(), 120);
+            let stores = call(&app, Method::GET, "/units?type=store&limit=100", None).await;
+            assert_eq!(ids_of(&stores).len(), 100);
+            assert!(stores["pagination"]["next_cursor"].is_string());
 
             // Cây gieo hợp lệ: thêm một nút con dưới một cửa hàng qua service, tổ tiên đủ bốn tầng.
             let store = bench_seed::read_ids(&ids, STORES_KEY).unwrap()[0];

@@ -27,7 +27,6 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::search::fold;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 use autoxide_testkit::bench_seed::{self, Pseudo, ROWS_PER_TRANSACTION, SeedArgs};
-use uuid::Uuid;
 
 use crate::entity::{Dataset, Unit};
 use crate::import::{self, Row};

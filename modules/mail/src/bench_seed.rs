@@ -187,7 +187,8 @@ fn message(
         _ => Status::Complained,
     };
     let delivered = matches!(status, Status::Sent | Status::Bounced | Status::Complained);
-    let sent_at = delivered.then(|| created + Duration::from_secs(1 + i64::try_from(random.below(30)).unwrap_or(0)));
+    let sent_at = delivered
+        .then(|| created + Duration::from_secs(1 + i64::try_from(random.below(30)).unwrap_or(0)));
     let provider_code = match status {
         Status::Sent | Status::Complained => Some("250 2.0.0"),
         Status::Bounced => Some("550 5.1.1"),
@@ -341,7 +342,7 @@ mod tests {
                 .count()
                 .await
                 .unwrap();
-            assert!(admin >= 1500 / ADMIN_EVERY, "{admin}");
+            assert!(admin >= i64::try_from(1500 / ADMIN_EVERY).unwrap(), "{admin}");
 
             // Đọc qua REST: trang đầu mới nhất trước, lọc trạng thái, tra theo địa chỉ (mã băm khớp khoá của khách).
             let page: Value = app
