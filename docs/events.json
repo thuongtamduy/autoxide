@@ -2863,12 +2863,37 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A used refresh token was sent again; the session was ended in case it was stolen.",
+      "description": "A used refresh token was sent again; the session (`after.session_id`) was ended in case it was stolen.",
       "module": "auth",
       "name": "auth.refresh_token_reused",
       "payload": {
+        "$defs": {
+          "EndedSession": {
+            "description": "A session ended from the session list, or one that reached its lifetime.",
+            "properties": {
+              "session_id": {
+                "description": "The session's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `auth.refresh_token_reused`: empty (`{}`); the subject names the user.",
+        "description": "Payload of `auth.refresh_token_reused`; the subject names the user.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/EndedSession",
+            "description": "The session that was ended because one of its refresh tokens was sent again."
+          }
+        },
+        "required": [
+          "after"
+        ],
         "title": "RefreshTokenReused",
         "type": "object"
       },

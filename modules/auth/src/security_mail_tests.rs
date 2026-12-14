@@ -297,7 +297,7 @@ struct BrokenMailer;
 #[autoxide_kernel::async_trait]
 impl Mailer for BrokenMailer {
     async fn send(&self, _: &TenantContext, _: Mail) -> Result<(), Error> {
-        Err(Error::unavailable("mail_down", "The mail server is down."))
+        Err(Error::internal("the mail server is down"))
     }
 }
 
