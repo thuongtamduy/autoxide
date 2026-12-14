@@ -33244,7 +33244,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the units above an organization unit in your scope, nearest first and ending with the root (`order` desc: from the root down); empty for the root. Follow `pagination.next_cursor`.",
+      "description": "List the path above an organization unit in your scope as `id`, `name` and `unit_type` only (other fields need read access to that unit), nearest first and ending with the root (`order` desc: from the root down); empty for the root. Follow `pagination.next_cursor`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit whose ancestors to list, with paging.",
@@ -33327,77 +33327,31 @@
             ],
             "type": "object"
           },
-          "UnitResponse": {
-            "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
+          "UnitCrumb": {
+            "description": "One step of the path from the root to a unit (for a breadcrumb such as \"Company › Branch › Department\").\n\nOnly identifies the unit. Status, code and the rest need read access to that unit itself\n(`GET /units/{id}`).",
             "properties": {
-              "code": {
-                "description": "Internal code, unique in the tenant when set.",
-                "example": "HCM-001",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
               "id": {
-                "description": "Id of the unit. The root unit has the id of the tenant.",
+                "description": "Id of the unit.",
                 "format": "uuid",
                 "type": "string"
               },
               "name": {
-                "example": "Store District 1",
+                "description": "Name of the unit.",
+                "example": "Region North",
                 "type": "string"
-              },
-              "parent_id": {
-                "description": "The unit above; `null` only for the root.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "$ref": "#/$defs/UnitStatusValue"
-              },
-              "status_reason": {
-                "description": "Why the status was last changed, when given.",
-                "type": [
-                  "string",
-                  "null"
-                ]
               },
               "unit_type": {
-                "description": "Code of the unit type (see `GET /api/v1/organizations/unit-types`); `tenant` for the root.",
-                "example": "store",
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
+                "description": "Code of the unit type.",
+                "example": "region",
                 "type": "string"
               }
             },
             "required": [
               "id",
               "unit_type",
-              "name",
-              "status",
-              "created_at",
-              "updated_at"
+              "name"
             ],
             "type": "object"
-          },
-          "UnitStatusValue": {
-            "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
-            "enum": [
-              "pending",
-              "active",
-              "suspended",
-              "archived"
-            ],
-            "type": "string"
           }
         },
         "description": "One page of a list.",
@@ -33405,7 +33359,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "$ref": "#/$defs/UnitResponse"
+              "$ref": "#/$defs/UnitCrumb"
             },
             "type": "array"
           },

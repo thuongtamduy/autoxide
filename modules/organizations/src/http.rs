@@ -77,6 +77,28 @@ pub(crate) struct UnitResponse {
     updated_at: Timestamp,
 }
 
+/// One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+///
+/// Only identifies the unit. Status, code and the rest need read access to that unit itself
+/// (`GET /units/{id}`).
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct UnitCrumb {
+    /// Id of the unit.
+    id: Uuid,
+    /// Code of the unit type.
+    #[schema(example = "region")]
+    unit_type: String,
+    /// Name of the unit.
+    #[schema(example = "Region North")]
+    name: String,
+}
+
+impl From<UnitRow> for UnitCrumb {
+    fn from(row: UnitRow) -> Self {
+        UnitCrumb { id: row.id, unit_type: row.unit_type, name: row.name }
+    }
+}
+
 impl From<UnitRow> for UnitResponse {
     fn from(row: UnitRow) -> Self {
         UnitResponse {
@@ -369,10 +391,12 @@ async fn update_unit(
     Ok(Tagged { version: row.updated_at, data: row.into() })
 }
 
-/// List the units above an organization unit.
+/// List the path above an organization unit.
 ///
-/// Requires `organizations.units.read` covering the unit. Nearest first, ending with the root
-/// (`order=desc`: from the root down); paged with `limit` / `cursor`.
+/// Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`
+/// of every unit above it, even those you cannot read, so you can show "Company › Branch › Department";
+/// read a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root
+/// down); paged with `limit` / `cursor`.
 #[endpoint(
     get,
     path = "/units/{id}/ancestors",
@@ -380,7 +404,7 @@ async fn update_unit(
     operation_id = "list_unit_ancestors",
     params(("id" = Uuid, Path, description = "Id of the unit."), NaturalOrderPageQuery),
     responses(
-        (status = 200, description = "One page of the units above, nearest first; empty for the root.", body = Page<UnitResponse>),
+        (status = 200, description = "One page of the units above, nearest first; empty for the root.", body = Page<UnitCrumb>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.units.read`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such unit in your scope; code `organizations.unit_not_found`.", body = Problem),
@@ -393,7 +417,7 @@ async fn list_ancestors(
     principal: Principal,
     Path(id): Path<Uuid>,
     Query(page): Query<NaturalOrderPageQuery>,
-) -> Result<Page<UnitResponse>, Error> {
+) -> Result<Page<UnitCrumb>, Error> {
     principal.may_attempt(&UNITS_READ)?;
     unit_ancestors_page(&service, &tenant, &principal, id, &PageRequest::try_from(page)?).await
 }
@@ -405,13 +429,13 @@ pub(crate) async fn unit_ancestors_page(
     principal: &Principal,
     id: Uuid,
     page: &PageRequest,
-) -> Result<Page<UnitResponse>, Error> {
+) -> Result<Page<UnitCrumb>, Error> {
     let rows = service.ancestors(tenant, principal, id).await?;
     // Chuỗi tổ tiên có trần theo độ sâu của cây (không lớn dần theo dữ liệu) và thứ tự là khoảng cách
     // tới nút, không phải cột nào: phân trang trong bộ nhớ, khoá là khoảng cách.
     let rows: Vec<(String, UnitRow)> =
         rows.into_iter().enumerate().map(|(step, row)| (format!("{step:05}"), row)).collect();
-    Ok(page_of(rows, |(step, _)| step.clone(), page)?.map(|(_, row)| UnitResponse::from(row)))
+    Ok(page_of(rows, |(step, _)| step.clone(), page)?.map(|(_, row)| UnitCrumb::from(row)))
 }
 
 /// Move an organization unit, with everything below it, under another parent.

@@ -8668,6 +8668,20 @@ export type Page_TrashedFileResponse = {
 };
 
 /** One page of a list. */
+export type Page_UnitCrumb = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Id of the unit. */
+    id: string;
+    /** Name of the unit. */
+    name: string;
+    /** Code of the unit type. */
+    unit_type: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_UnitResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -10828,6 +10842,21 @@ export type Trashed = {
 export type TrashedFileResponse = {
   file: FileResponse;
   trash: Trashed;
+};
+
+/**
+ * One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+ * 
+ * Only identifies the unit. Status, code and the rest need read access to that unit itself
+ * (`GET /units/{id}`).
+ */
+export type UnitCrumb = {
+  /** Id of the unit. */
+  id: string;
+  /** Name of the unit. */
+  name: string;
+  /** Code of the unit type. */
+  unit_type: string;
 };
 
 /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
@@ -16672,11 +16701,11 @@ export interface paths {
     };
   };
   "/api/v1/organizations/units/{id}/ancestors": {
-    /** List the units above an organization unit. */
+    /** List the path above an organization unit. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
-        200: Page_UnitResponse;
+        200: Page_UnitCrumb;
         401: Problem;
         403: Problem;
         404: Problem;

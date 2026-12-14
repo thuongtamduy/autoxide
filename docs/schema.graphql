@@ -14517,10 +14517,12 @@ type Query {
 		count: Boolean
 	): SettingResponseConnection
 	"""
-	List the units above an organization unit.
+	List the path above an organization unit.
 	
-	Requires `organizations.units.read` covering the unit. Nearest first, ending with the root
-	(`order=desc`: from the root down); paged with `limit` / `cursor`.
+	Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`
+	of every unit above it, even those you cannot read, so you can show "Company › Branch › Department";
+	read a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root
+	down); paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/organizations/units/{id}/ancestors`. Permission: `organizations.units.read`.
 	"""
@@ -14545,7 +14547,7 @@ type Query {
 		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
 		"""
 		count: Boolean
-	): UnitResponseConnection
+	): UnitCrumbConnection
 	"""
 	List the units of a group that are within your scope.
 	
@@ -17970,6 +17972,51 @@ One item of a page, with where to continue after it.
 """
 type TrashedFileResponseEdge {
 	node: TrashedFileResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+
+Only identifies the unit. Status, code and the rest need read access to that unit itself
+(`GET /units/{id}`).
+"""
+type UnitCrumb {
+	"""
+	Id of the unit.
+	"""
+	id: ID
+	"""
+	Name of the unit.
+	"""
+	name: String
+	"""
+	Code of the unit type.
+	"""
+	unit_type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type UnitCrumbConnection {
+	edges: [UnitCrumbEdge!]!
+	nodes: [UnitCrumb]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type UnitCrumbEdge {
+	node: UnitCrumb
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
