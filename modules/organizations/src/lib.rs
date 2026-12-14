@@ -6,6 +6,8 @@
 //! liệu của mình theo nhánh được; module này giữ phần nghĩa của nút và API quản lý cây.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod config;
 mod entity;
 mod events;
@@ -117,6 +119,9 @@ impl Module for OrganizationsModule {
         context.record_labels(unit_resource::UNIT_FIELDS, Arc::new(unit_resource::UnitLabels))?;
         // Khách mới bắt đầu với nút gốc.
         context.contribute::<dyn TenantSeed>(service.clone())?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(context.kernel()?, service.clone(), config.max_depth))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         // Kernel hỏi "nút này có thuộc khách không" (gắn tên miền với một cửa hàng…).

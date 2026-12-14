@@ -6,6 +6,8 @@
 
 pub mod api;
 mod batch;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod cross_tenant;
 mod entity;
 mod migration;
@@ -62,6 +64,10 @@ impl Module for IdempotencyModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.job(JobRegistration::new(store::CLEANUP, Arc::new(store::Cleanup)))?;
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(
+            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+        ))?;
         context.provide::<dyn IdempotencyStore>(Arc::new(store::Store::default()))
     }
 }

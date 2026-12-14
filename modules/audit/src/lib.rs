@@ -10,6 +10,8 @@
 mod activity_tests;
 mod anchor;
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod chain;
 mod cross_tenant;
 mod entity;
@@ -150,6 +152,12 @@ impl Module for AuditModule {
         // Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
         context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed { keys: keys.clone() }))?;
         self.keys.fill(keys.clone());
+        // Lệnh gieo dữ liệu đo: chỉ có khi bật feature `bench-seed` (bản phát hành không có).
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(
+            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            keys.clone(),
+        ))?;
         let tenants: TenantDirectory = context.kernel()?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             anchor::ANCHOR_JOB,

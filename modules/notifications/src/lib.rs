@@ -11,6 +11,8 @@
 //! - Thông báo của nền tảng tới quản trị viên mọi khách.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod branding;
 mod config;
 mod consent;
@@ -178,6 +180,9 @@ impl Module for NotificationsModule {
                 .merge(http_admin::routes(service.clone())),
         )?;
         context.tools(tools::all(&service))?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?))?;
         context.job(JobRegistration::new(
             Deliver::KIND,
             Arc::new(delivery::DeliverJob(service.clone())),

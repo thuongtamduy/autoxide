@@ -6,6 +6,8 @@
 //! nghiệp vụ. Cách tạo module mới từ khuôn này: `docs/MODULE_GUIDE.md`.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod entity;
 mod events;
 mod http;
@@ -153,6 +155,11 @@ impl Module for NotesModule {
         )?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
+        // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(
+            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+        ))?;
         context.provide::<dyn api::Notes>(service)
     }
 

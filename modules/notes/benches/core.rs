@@ -4,7 +4,11 @@
 //! ```text
 //! cargo bench -p autoxide-notes                                   # SQLite
 //! TEST_DATABASE_URL=postgres://… cargo bench -p autoxide-notes    # Postgres
+//! BENCH_NOTES_ROWS=1000000 cargo bench -p autoxide-notes          # trên 1 000 000 ghi chú gieo sẵn
 //! ```
+//!
+//! `BENCH_NOTES_ROWS=<n>`: trước khi đo, gieo `n` ghi chú bằng cùng hàm sinh của `notes.bench_seed` (theo lô; 2 % của
+//! người dùng `bench`, còn lại của 1 000 người khác, 1 % trong thùng rác), để list / đọc / ghi đo trên bảng lớn.
 //!
 //! Đo bốn việc: đọc một ghi chú, list một trang 50 dòng, tạo ghi chú (kèm event trong
 //! cùng transaction), và tạo ghi chú từ 16 task cùng lúc. In số việc mỗi giây và thời
@@ -21,6 +25,15 @@ use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
+
+// Module mẫu không có trong binary nên `autoxide task notes.bench_seed` không chạy được: bộ đo nạp thẳng hàm sinh
+// của task (và kiểu bản ghi nó ghi) từ mã nguồn của module, thay vì mở thêm API công khai cho crate.
+#[allow(dead_code, unreachable_pub)]
+#[path = "../src/entity.rs"]
+mod entity;
+#[allow(dead_code, unreachable_pub)]
+#[path = "../src/bench_seed.rs"]
+mod bench_seed;
 
 /// Số lần đo mỗi việc (sau khi chạy nóng).
 const ITERATIONS: usize = 2000;
@@ -99,6 +112,18 @@ fn main() {
         TestDatabase::run(async |test| {
             let router = std::sync::Arc::new(app(test).await);
             let backend = if test.url().starts_with("postgres") { "PostgreSQL" } else { "SQLite" };
+            if let Some(rows) = std::env::var("BENCH_NOTES_ROWS").ok().and_then(|raw| raw.parse().ok()) {
+                let tenant = router.registry().tenant_by_slug("default").await.unwrap();
+                let users: Vec<Uuid> = (0..1_000).map(|n| Uuid::from_u128(0xbe00_0000 + n)).collect();
+                let started = Instant::now();
+                let seeded =
+                    bench_seed::seed(&tenant, users, vec![Uuid::from_u128(1)], rows).await.unwrap();
+                println!(
+                    "seeded {rows} notes ({} of `bench`) in {:.1} s",
+                    seeded.admin_rows,
+                    started.elapsed().as_secs_f64()
+                );
+            }
             println!("Autoxide core benchmark — {backend}, {ITERATIONS} operations each");
 
             measure("write (create note)", |index| {

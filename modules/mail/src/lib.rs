@@ -6,6 +6,8 @@
 
 pub mod api;
 mod attachments;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod bounces;
 mod client_config;
 mod config;
@@ -187,6 +189,16 @@ impl Module for MailModule {
             Arc::new(messages::Cleanup(config.message_retention_days)),
         ))?;
         context.routes(messages::http::routes(messages.clone()))?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        {
+            let seed = bench_seed::task(
+                context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+                messages.clone(),
+                context.later::<dyn autoxide_auth::api::Users>(),
+            );
+            context.task(seed)?;
+        }
         // Phần của mail trong bản xuất dữ liệu cá nhân: địa chỉ của người dùng hỏi module tài khoản (đăng ký SAU `mail`,
         // nên lấy bằng `later`).
         let users = context.later::<dyn autoxide_auth::api::Users>();

@@ -11,7 +11,13 @@ keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
 
+[features]
+# Lệnh `idempotency.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`. Phần dùng chung của các
+# lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ bật cùng feature này.
+bench-seed = ["dep:autoxide-testkit"]
+
 [dependencies]
+autoxide-testkit = { workspace = true, optional = true }
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 metrics.workspace = true
 serde_json.workspace = true
@@ -20,7 +26,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 serde.workspace = true
 
 [lints]
