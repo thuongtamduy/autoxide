@@ -423,8 +423,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `docs/BENCHMARKS.md`.
 - **Không phân biệt dấu, tính trong Rust**: khoá tìm lưu `search::fold`, khoá chặn trùng `search::normalize`; không
   `LOWER` của SQL — để hai database cho cùng kết quả.
-- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `unstable::search::{starts_with, contains, escape_like}`; lọc phân
-  biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
+- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains` / `Col::starts_with` của `db` (kernel tự thoát `%`,
+  `_`, `\`); lọc phân biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
 - **Chỉ mục "chứa" sau trait `TextIndex`** (SQLite FTS5 `trigram`, Postgres GIN `gin_trgm_ops`), chỉ trên cột `fold`;
   chỉ mục chỉ thu hẹp, `LIKE` vẫn quyết. Vì: giữ "chứa chuỗi con" — `tsvector` / FTS5 `unicode61` chỉ khớp nguyên từ,
   Postgres không có cấu hình tiếng Việt. Bảng module lớn thì mở `TextIndex` cho chính cột đó, không chuyển sang
