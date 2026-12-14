@@ -2,6 +2,7 @@
 //!
 //! Rules: `length(min, max, equal)`, `range(min, max, exclusive_min, exclusive_max)`, `email`, `url`, `nested`; each
 //! (but `nested`) takes `message = "…"` and `code = "…"`. They are the rules modules use; a new rule is added here.
+//! On the struct, `#[validate(max_items = N)]` sets `Validate::MAX_ITEMS` (the cap on every JSON array of the input).
 
 // Mã sinh ra cài thẳng `autoxide_kernel::http::Validate` và gọi hàm kiểm của kernel (`__private::check`), không còn
 // sinh mã của `validator_derive`. Luật giữ như `validator_derive` 0.20 (cùng
@@ -182,14 +183,22 @@ fn some_or_none(bounds: &Bounds, name: &str) -> TokenStream {
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let name = &input.ident;
-    if let Some(attribute) =
-        input.attrs.iter().find(|attribute| attribute.path().is_ident("validate"))
-    {
-        return Err(syn::Error::new_spanned(
-            attribute,
-            "`#[validate(…)]` goes on fields, not on the type",
-        ));
+    // Trên kiểu chỉ nhận `max_items = N` (trần số phần tử của mọi mảng trong thân, `Validate::MAX_ITEMS`); luật
+    // giá trị khác viết trên trường.
+    let mut max_items: Option<Expr> = None;
+    for attribute in input.attrs.iter().filter(|attribute| attribute.path().is_ident("validate")) {
+        attribute.parse_nested_meta(|meta| {
+            if meta.path.is_ident("max_items") && max_items.is_none() {
+                max_items = Some(meta.value()?.parse()?);
+                Ok(())
+            } else {
+                Err(meta.error(
+                    "on the type, `#[validate(…)]` takes only `max_items = N` (once); value rules go on fields",
+                ))
+            }
+        })?;
     }
+    let max_items = max_items.map(|max| quote!(const MAX_ITEMS: usize = #max;));
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new_spanned(name, "`Validate` is derived for structs"));
     };
@@ -271,6 +280,8 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             use ::autoxide_kernel::__private::check;
 
             impl #impl_generics ::autoxide_kernel::http::Validate for #name #type_generics #where_clause {
+                #max_items
+
                 fn check(&self) -> ::std::result::Result<(), ::autoxide_kernel::error::Error> {
                     let mut errors = check::Errors::new();
                     #(#checks)*

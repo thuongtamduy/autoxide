@@ -129,6 +129,7 @@ autoxide_kernel::http::Schema
 autoxide_kernel::http::Params
 autoxide_kernel::http::Validate
 autoxide_kernel::http::ValidJson
+autoxide_kernel::http::DEFAULT_MAX_ITEMS
 autoxide_kernel::http::Path
 autoxide_kernel::http::Query
 autoxide_kernel::http::State

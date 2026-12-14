@@ -17,6 +17,9 @@ use crate::error::{Error, ErrorKind, FieldError};
 /// - missing `content-type: application/json`: 415 `unsupported_media_type`;
 /// - missing field, wrong type or format, unknown field: 422 `invalid_body`, one entry in `errors` for EVERY such
 ///   field (checked against the JSON Schema of `T`, the one OpenAPI publishes);
+/// - an array with more items than `T` accepts ([`Validate::MAX_ITEMS`], default
+///   [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS), checked on every array, nested ones too, before anything
+///   else is read): 422 `too_many_items` naming the array;
 /// - a value that fails validation: 422 `validation_failed` with the error for each field.
 ///
 /// The two lists come in turn: value rules run only once the body has the right shape.
@@ -80,6 +83,17 @@ where
     }
     if contains_nul_escape(&bytes) {
         return Err(nul_refused());
+    }
+    // Trần số phần tử của mọi mảng, đếm trên byte trước khi đọc thành `T` (xem `item_limit`). Thân rõ ràng không
+    // phải JSON (header không nhắc `json`) thì để `Json` của axum trả 415 như trước. Phép thử này rộng hơn của axum
+    // (axum chỉ nhận `application/json` hay `application/*+json`), nên thân nào axum chịu đọc cũng đã được quét.
+    let maybe_json = parts
+        .headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("json"));
+    if maybe_json {
+        super::item_limit::check_bytes(&bytes, T::MAX_ITEMS)?;
     }
     // `Bytes` đếm tham chiếu: giữ một bản (không chép dữ liệu) để chỉ khi serde từ chối mới đọc lại tìm đủ lỗi.
     let request = Request::from_parts(parts, axum::body::Body::from(bytes.clone()));
@@ -390,6 +404,9 @@ mod tests {
         assert_eq!(optional(r#"{"at":""}"#, true).await.unwrap_err().code(), "validation_failed");
         assert_eq!(optional("{", true).await.unwrap_err().code(), "invalid_json");
         assert_eq!(optional("{}", false).await.unwrap_err().code(), "unsupported_media_type");
+        // Thân không phải JSON có mảng dài: vẫn 415, không đếm phần tử.
+        let long = format!("[{}]", vec!["1"; crate::http::DEFAULT_MAX_ITEMS + 1].join(","));
+        assert_eq!(optional(&long, false).await.unwrap_err().code(), "unsupported_media_type");
         assert_eq!(
             optional(r#"{"at":"a\u0000"}"#, true).await.unwrap_err().code(),
             "invalid_character"

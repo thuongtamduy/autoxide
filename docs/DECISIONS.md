@@ -463,6 +463,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Thân request là object đóng** (`#[serde(deny_unknown_fields)]`, gate `api-closed-body`): trường lạ → 422
   `invalid_body` nêu tên trường, vì gõ sai tên mà bị bỏ qua thì agent không thấy. Ngoại lệ: SCIM 2.0, thân dùng
   `#[serde(flatten)]`, JSON Merge Patch. SCIM và endpoint giao thức OAuth cũng là ngoại lệ của ba hình dạng response.
+- **Trần số phần tử mảng của đầu vào.** Mọi mảng JSON (kể cả lồng nhau, kể cả trong giá trị JSON tự do) của thân
+  `ValidJson<T>` và tham số tool MCP kiểu `T` có tối đa `Validate::MAX_ITEMS` phần tử, mặc định `DEFAULT_MAX_ITEMS` =
+  1 000; vượt → 422 `too_many_items` nêu mảng. Đếm trên byte trước khi serde đọc (`kernel/http/item_limit.rs`), không dựng
+  cây giá trị. Ngoại lệ khai trên kiểu: `#[validate(max_items = N)]` kèm comment lý do; `#[endpoint]` thêm
+  `x-max-items` vào operation, mặc định nêu một lần ở phần Conventions của OpenAPI. `DEFAULT_MAX_ITEMS` thuộc bề mặt
+  ổn định (`xtask/stable-surface.txt`). (chủ dự án duyệt, 13/12/2026)
+  Vì: trần byte 1 MiB vẫn chứa hàng chục nghìn phần tử; mặc định an toàn ở kernel để module không phải tự nhớ. 1 000
+  khớp trần lớn nhất đang có (quyền của một role); chưa endpoint nào cần ngoại lệ.
+  Giới hạn: không ghi `maxItems` vào schema (component dùng chung giữa request và response). Thân đọc thô (`Body`,
+  `RawBody`: SCIM, import, webhook nhà cung cấp) tự đặt trần; `variables` GraphQL và phong bì MCP chỉ có trần byte;
+  tool MCP kiểm sau khi message đã thành cây. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
 - **i18n: `en`, `vi`** (chủ dự án). Bản dịch tra theo `code` (khoá i18n), dịch ở lớp HTTP theo `Accept-Language`;
   thiếu giá trị chỗ điền thì rơi về tiếng Anh. `title` và `errors[].detail` luôn tiếng Anh — giao diện tự dịch theo
   cặp `field` + `code`. Module chỉ dịch `code` có tiền tố của mình; file dịch sai là lỗi khởi động.
@@ -1829,6 +1840,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   mọi test kèm doc-test. Danh sách test lạ thì đỏ (fail-closed).
 - **Build một lần, shard chạy:** archive nextest (`--only build`), shard tải về chạy; thư viện ngoài build `opt-level = 0`
   (`GATE_DEPS_OPT_LEVEL`) vì build ngắn bù được test chậm hơn; sccache (fail-open) và mold.
+- **Archive CI không giữ bảng dòng debuginfo** (`GATE_DEBUG`, mặc định `0` trên GitHub Actions): archive nhỏ hơn ~29%
+  (748 → 534 MiB, run 49178441334 so với 49178508479) nên mỗi shard tải nhanh hơn; panic vẫn báo file:dòng, chỉ backtrace
+  mất số dòng. Thời gian bước build chưa chứng minh được là nhanh hơn (nhiễu giữa các run lớn hơn mức chênh).
+- **Chạy tay không huỷ lẫn nhau:** nhóm `concurrency` của lần chạy tay có thêm `run_id`, để đo nhiều cấu hình cùng lúc.
 - **PR không chạm Rust** bỏ clippy, build, test ở mức bước (`scripts/rust-changed.sh`); nghi ngờ thì chạy.
 - **Job `plan`** quyết một lần job nào chạy; bỏ job bằng `if:` để không xin máy; không lọc bằng `paths:` ở trigger vì
   check bị kẹt. Check gộp (`ci-ok`…) chạy `always()`; bị huỷ vì có commit mới thì thoát 0 kèm notice.

@@ -110,6 +110,9 @@
 #   GATE_DEPS_OPT_LEVEL  với --only build: mức tối ưu (0|1|2|3) của THƯ VIỆN NGOÀI trong archive test. Mặc định
 #                        `0` trên GitHub Actions (build một lần, chạy một lần: build từ đầu nhanh hơn ~23%), còn lại để nguyên `opt-level = 1` của Cargo.toml
 #                        (máy dev chạy test nhiều lần). Rỗng: không đổi.
+#   GATE_DEBUG           với --only build: mức debuginfo (0|1|2|line-tables-only…) của code workspace trong archive test.
+#                        Mặc định `0` trên GitHub Actions (nhanh hơn, archive nhỏ hơn), còn lại để nguyên `line-tables-only`
+#                        của Cargo.toml. Rỗng: không đổi.
 #   GATE_LOCAL           `on` (mặc định) | `off` — công tắc của gate nhanh. `off` cùng `--quick`:
 #                        chạy fmt, xtask check, SDK, clippy, api-diff, cargo deny, gitleaks rồi báo xanh (như gate
 #                        nhanh: thay đổi không chạm Rust thì chỉ xtask check, SDK, gitleaks); KHÔNG kiểm file sinh, không test — CI trên pull request kiểm
@@ -565,6 +568,13 @@ if [ "$ONLY" = build ]; then
   PROFILE_ARGS=()
   if [ -n "$deps_opt" ]; then
     PROFILE_ARGS=(--config "profile.dev.package.\"*\".opt-level=$deps_opt")
+  fi
+  # Archive của CI chạy mỗi test đúng một lần và không ai mở debugger: bỏ luôn bảng dòng (`line-tables-only` của
+  # Cargo.toml) cho code của workspace — ít việc cho codegen và linker, archive nhỏ hơn nên mỗi shard tải nhanh hơn.
+  # Panic vẫn báo file:dòng (đọc từ `Location`, không từ debuginfo); chỉ backtrace mất số dòng.
+  debug_level="${GATE_DEBUG-${GITHUB_ACTIONS:+0}}"
+  if [ -n "$debug_level" ]; then
+    PROFILE_ARGS+=(--config "profile.dev.debug=$debug_level")
   fi
   step "build every test program into a nextest archive ($ARCHIVE_DIR)"
   cargo nextest archive --workspace --locked ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} --archive-file "$ARCHIVE_DIR/tests.tar.zst"

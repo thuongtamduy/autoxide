@@ -6,7 +6,9 @@
 //! - `approval = "agent"`: an AI agent's call waits for a person's approval (`x-approval`);
 //! - `operation_id` defaults to the function name;
 //! - `etag` inside a response adds the standard `ETag` header;
-//! - the standard 401 / 403 responses are added when the module does not write its own.
+//! - the standard 401 / 403 responses are added when the module does not write its own;
+//! - a `ValidJson<T>` body whose `T` caps arrays at other than the default (`#[validate(max_items = N)]`) adds
+//!   `x-max-items: N` to the operation.
 
 // Hàm của module giữ nguyên. Macro sinh thêm một struct đánh dấu CÙNG TÊN hàm, cài `autoxide_kernel::http::Endpoint`.
 // Struct có ngoặc nhọn (`struct x {}`) chỉ nằm ở namespace kiểu, hàm ở namespace giá trị — Rust cho hai thứ trùng
@@ -248,6 +250,28 @@ fn approval_of(item: TokenStream) -> syn::Result<syn::LitStr> {
     Ok(value)
 }
 
+// Kiểu `T` của tham số `ValidJson<T>` (hay `Option<ValidJson<T>>`) của handler, nếu có: tài liệu nêu trần số phần
+// tử mảng của `T` (`x-max-items`) khi khác mặc định. Nhận theo tên đoạn cuối của đường kiểu, như utoipa nhận `Json`.
+fn json_body_type(function: &ItemFn) -> Option<syn::Type> {
+    fn inner(ty: &syn::Type, wrapper: &str) -> Option<syn::Type> {
+        let syn::Type::Path(path) = ty else { return None };
+        let segment = path.path.segments.last()?;
+        if segment.ident != wrapper {
+            return None;
+        }
+        let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
+        arguments.args.iter().find_map(|argument| match argument {
+            syn::GenericArgument::Type(ty) => Some(ty.clone()),
+            _ => None,
+        })
+    }
+    function.sig.inputs.iter().find_map(|input| {
+        let syn::FnArg::Typed(typed) = input else { return None };
+        inner(&typed.ty, "ValidJson")
+            .or_else(|| inner(&typed.ty, "Option").and_then(|ty| inner(&ty, "ValidJson")))
+    })
+}
+
 pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenStream> {
     let name = &function.sig.ident;
     let mut access = None;
@@ -359,6 +383,8 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
     let inputs = &function.sig.inputs;
     let output = &function.sig.output;
     let path_struct = format_ident!("__path_{}", name);
+    let max_items = json_body_type(&function)
+        .map(|body| quote!(.__max_items(<#body as ::autoxide_kernel::http::Validate>::MAX_ITEMS)));
     Ok(quote! {
         #function
 
@@ -398,6 +424,7 @@ pub(crate) fn expand(args: TokenStream, function: ItemFn) -> syn::Result<TokenSt
                     operation,
                     schemas,
                 )
+                #max_items
             }
         }
     })
