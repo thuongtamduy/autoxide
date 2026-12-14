@@ -83,7 +83,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xuất macro.
 - **`notes`** không đăng ký trong binary; là khuôn của `cargo xtask new-module` (chép rồi đổi tên, không tự đăng ký).
   Cột `org_id` của `notes` NOT NULL (tạo ghi chú khi người gọi ở nhiều nút mà không nêu → 422 `org_required`); `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
-  (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm).
+  (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm). Mẫu giữ `LIKE` cho dễ chép (chủ dự án, 14/12/2026);
+  `docs/MODULE_GUIDE.md` nói theo đây.
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
   transfer, rollback migration, quản lý placement). Binary chỉ dùng `autoxide_host::…`.
@@ -1293,6 +1294,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: `reserve` idempotent theo mã — một mã cố định cho mỗi nút làm lệnh song song "giữ" chỗ của nhau rồi trả mất.
   Giới hạn: lệnh đang chạy giữ chỗ riêng nên N lệnh bỏ lưu trữ cùng lúc tạm giữ N chỗ; xác nhận gặp
   `limit_hold_missing` (mã đã bị lệnh sau trả, hay quá hạn) không báo lỗi — job đối soát sửa lệch.
+- **Chuỗi nút cha (`ancestors`) cho người xem được một nút** (chủ dự án, 14/12/2026): trả id, tên, loại của mọi nút cha
+  để dựng đường dẫn "Công ty › Chi nhánh › Phòng"; chi tiết khác (cài đặt, địa chỉ, người phụ trách…) chỉ cho nút người
+  gọi được xem.
 - **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
@@ -1440,6 +1444,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Link chia sẻ công khai** cần `files.share` (`SensitiveData`) VÀ được xem file, vì `files.manage` một mình không được
   công khai file của người khác; tổ chức không muốn link công khai thì không cấp `files.share`. Hạn bắt buộc; database
   chỉ giữ SHA-256 của token (256 bit ngẫu nhiên, không cần Argon2). Link sai / khách khác 404 như nhau.
+- **Không có loại "file công khai" riêng** (chủ dự án, 14/12/2026): file cần công khai lâu dài (ảnh đại diện, ảnh sản
+  phẩm) đi qua link chia sẻ; nếu cần link không hạn thì thêm tuỳ chọn đó kèm permission riêng, không mở đường truy cập thứ hai.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
@@ -1585,7 +1591,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ngoài).
 
 ### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố, hồ sơ
+
 Hợp đồng và luồng: `docs/PRIVACY.md`.
+- **Chủ thể không có tài khoản** (khách vãng lai, người nhận tin, khách do nhân viên nhập) phải ghi nhận được đồng ý
+  (chủ dự án, 14/12/2026): làm sau, thiết kế trước vì chạm kernel; hiện sổ đồng ý chỉ gắn `user_id` của `auth`.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
   congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578.htm; NĐ 356/2025/NĐ-CP bản ký số gốc —
