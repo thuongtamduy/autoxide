@@ -39,10 +39,14 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # Cache chỉ để đo nhanh hơn: workflow này không phát hành gì (chỉ tải lên `results.jsonl`), nên cache không đi vào
+      # sản phẩm nào. Lần chạy theo lịch (trên main) và chạy tay ghi; rust-cache cũng giữ `~/.cargo/bin`, nên `oha` đã
+      # cài lần trước thì `cargo install` bỏ qua. Trước đây `save-if: false` khiến không lần nào ghi: build bản phát hành
+      # (9–15 phút) và `cargo install oha` (~2 phút) chạy lại từ đầu mỗi lần.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: load
-          save-if: false
+          save-if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       - run: cargo install oha --version 1.17.0 --locked
       # `bench-seed`: lệnh gieo dữ liệu đo của mọi module (bản phát hành không có).
       - run: cargo build --release --locked -p autoxide --features bench-seed
@@ -105,7 +109,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: false
+          save-if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       - name: Kernel micro benchmarks
         run: |
           cargo bench -p autoxide-kernel --bench hot_paths --locked | tee micro.txt
