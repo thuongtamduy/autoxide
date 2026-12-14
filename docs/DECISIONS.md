@@ -1867,6 +1867,13 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   `unstable.rs`, `host.rs`), file mới / xoá, không phải `.rs`, proc-macro, xtask, thân hàm chứa `impl` / `macro_rules`
   / lời gọi macro ngoài danh sách macro biểu thức (macro sinh được item), `{` trong `<…>` của chữ ký → chạy; lời gọi
   macro cấp item nằm nguyên trong khung. Sót gì thì CI bắt.
+- **Bỏ `cargo clippy -p autoxide`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI job `lint` luôn chạy) khi
+  `cargo xtask release-clippy --needed-since` in `false`: hai lần dựng cùng mã, chỉ khác bộ feature (đọc bằng
+  `cargo tree`), nên chỉ đỏ riêng khi thay đổi chạm vùng `cfg` hai lần dựng thấy khác, item / `impl` / lời gọi macro
+  chứa vùng đó, hay tên mà vùng đó khai / dùng ở đúng vị trí. Lý lẽ đầy đủ ở `xtask/src/release_clippy.rs`.
+  Vì: bước ~105 s mỗi gate nhanh. Giới hạn: bảo thủ — manifest, `Cargo.lock`, `build.rs`, proc-macro, `impl` trait /
+  `cfg_attr(…, derive)` / `use` sau feature → chạy; sửa kernel thường chạy (nhiều tên trùng mã `testing`); giả định mốc
+  xanh ở bước này và feature phía máy dựng (dependency của proc-macro) không đổi mã nó sinh ra. Sót gì thì CI bắt.
 - **Gate chạy `regen --check --test-build`**: binary của bản build test (`cargo test --no-run --workspace`, đúng lệnh
   `test-affected` / `test-all`) nên bước test dùng lại artifact; `regen` và `regen --check` gõ tay vẫn dựng bản phát hành
   `-p autoxide`. Vì: bản riêng khác bộ feature, biên dịch lại gần như cả cây (~230 s mỗi gate nhanh sửa kernel).

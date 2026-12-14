@@ -85,7 +85,9 @@ mod osv_ignores;
 mod permission_first;
 mod publish;
 mod regen;
+mod release_clippy;
 mod rust_free;
+mod rust_tokens;
 mod scaffold;
 mod scoped_check;
 mod sdk;
@@ -114,6 +116,8 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask stable-signatures [--update-baseline]   the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
                                                  autoxide: no public item outside the list, no wrapped library, unstable or module type in it
        cargo xtask stable-signatures --needed-since <ref>   `true` / `false`: whether the quick gate must run it
+       cargo xtask release-clippy --needed-since <ref>   `true` / `false`: whether the quick gate must run
+                                                 `cargo clippy -p autoxide` (kernel `testing` off)
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
@@ -181,6 +185,7 @@ fn main() -> ExitCode {
         ["stable-signatures", "--needed-since", base] => {
             stable_signatures::command::needed_since(base)
         }
+        ["release-clippy", "--needed-since", base] => release_clippy::command::needed_since(base),
         ["sdk"] => sdk(false),
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
