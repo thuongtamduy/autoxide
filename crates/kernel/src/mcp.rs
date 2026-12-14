@@ -240,6 +240,10 @@ impl Tool {
         Fut: Future<Output = Result<O, Error>> + Send + 'static,
     {
         let output_schema = output::envelope_schema::<O::__Described>();
+        // Trần số phần tử / khoá (`Validate::MAX_ITEMS`) hiện trong `inputSchema` để client thấy trước khi gọi.
+        let mut input_schema = serde_json::to_value(<I::__Described as PartialSchema>::schema())
+            .unwrap_or(Value::Null);
+        crate::http::cap_schema(&mut input_schema, I::MAX_ITEMS);
         let untrusted = crate::untrusted::paths(&output_schema, None).into();
         Tool {
             name: name.to_owned(),
@@ -252,8 +256,7 @@ impl Tool {
             idempotent: false,
             open_world: false,
             secret: false,
-            input_schema: serde_json::to_value(<I::__Described as PartialSchema>::schema())
-                .unwrap_or(Value::Null),
+            input_schema,
             output_schema,
             untrusted,
             handler: Arc::new(Typed { handler, input: PhantomData }),
@@ -634,7 +637,7 @@ where
         if crate::http::value_contains_nul(&arguments) {
             return Err(crate::http::nul_refused());
         }
-        // Cùng trần số phần tử mảng như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
+        // Cùng trần số phần tử mảng / khoá object như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
         crate::http::check_items(&arguments, I::MAX_ITEMS)?;
         let input: I = serde_json::from_value(arguments).map_err(|error| {
             Error::validation(vec![
