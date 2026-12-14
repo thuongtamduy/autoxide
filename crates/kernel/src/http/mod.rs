@@ -129,7 +129,7 @@ pub use headers::Headers;
 pub(crate) use inner_call::kept_extensions;
 pub use input::{Body, Path, Query, State, Validate};
 pub use item_limit::DEFAULT_MAX_ITEMS;
-pub(crate) use item_limit::check_value as check_items;
+pub(crate) use item_limit::{cap_schema, check_value as check_items};
 pub(crate) use llms::LLMS_PATH;
 pub(crate) use log::RequestSpan;
 pub(crate) use mcp::MCP_PATH;

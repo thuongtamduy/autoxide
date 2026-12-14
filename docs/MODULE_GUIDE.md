@@ -6,6 +6,7 @@ settings, migrations, permissions, events, jobs, REST routes in the OpenAPI docu
 
 Read in this order: [Getting started](GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new) (generate and run a
 module) → this guide (every part of the contract) → [module recipes](guides/module-recipes.md) (one change at a time).
+The Rust API of the core (kernel, test kit) is browsable as rustdoc: [`autoxide_kernel`](https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/).
 Working examples, built and tested by CI on both databases:
 
 | Example | Shows |
@@ -301,11 +302,11 @@ A request must not cost far more than its size. The kernel caps what it can; per
 
 - [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more declares it in
       `Manifest::body_limits` (`BodyLimit`), e.g. uploads.
-- [ ] **Items**: every JSON array of a `ValidJson<T>` body or tool input holds at most `Validate::MAX_ITEMS` (1000)
-      items, checked before parsing. Raise it only for a bulk endpoint, with `#[validate(max_items = N)]` on `T`
-      (the outermost input type; on a nested struct it has no effect) and a comment saying why; OpenAPI then shows
-      `x-max-items` when the handler names `ValidJson<T>` directly (not through a type alias). Still state the
-      field's real bound (`#[validate(length(max = …))]`) when it is lower.
+- [ ] **Items**: every JSON array (items) and object (keys) of a `ValidJson<T>` body or tool input holds at most
+      `Validate::MAX_ITEMS` (1000), checked before parsing; tools show it in `inputSchema`. Raise it only for a bulk
+      endpoint, with `#[validate(max_items = N)]` on `T` (the outermost input type; on a nested struct it has no
+      effect) and a comment saying why; OpenAPI then shows `x-max-items` when the handler names `ValidJson<T>`
+      directly (not through a type alias). Still state the field's real bound (`#[validate(length(max = …))]`) when it is lower.
 - [ ] **Strings**: every free-text field has `#[validate(length(max = …))]`; a body read as raw bytes (`Body`,
       `RawBody`) gets its own byte and item caps.
 - [ ] **Write transactions**: no network calls, password hashing or heavy computation inside

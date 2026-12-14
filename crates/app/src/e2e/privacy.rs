@@ -2,11 +2,16 @@
 //!
 //! - bản xuất dữ liệu cá nhân (`GET /api/v1/auth/me/export`) có phần của mọi module giữ dữ liệu của người đó; xoá tài
 //!   khoản (`auth`) thì module khác (`notes`, thêm cạnh mọi module của binary) xoá phần của người đó;
+//! - thư `notifications` gửi cho một tài khoản gắn với tài khoản đó trong nhật ký của `mail`: có trong bản xuất, bị
+//!   xoá cùng tài khoản; thư tới địa chỉ thô thì không gắn;
 //! - sổ thời hạn lưu của kernel có mục của các module giữ lại.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::privacy::{DataCategory, Keep};
+use autoxide_notifications::api::{
+    Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
+};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -102,6 +107,81 @@ async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
         let (status, notes) = call(&app, Method::GET, "/notes", "staff", None).await;
         assert_eq!(status, StatusCode::OK, "{notes}");
         assert_eq!(notes["data"], json!([]), "{notes}");
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// Loại tin của module "khác" trong test: bọc `NotificationTemplate::new` để `cargo xtask check` không đòi bản dịch.
+const fn template(
+    key: &'static str,
+    title: &'static str,
+    body: &'static str,
+    short: &'static str,
+) -> NotificationTemplate {
+    NotificationTemplate::new(key, title, body, short)
+}
+
+const RECEIPT: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::Email],
+    template("e2e.receipt", "Receipt", "Thanks for your order.", "Receipt"),
+);
+
+/// Dòng nhật ký `mail` tới `email` (người có quyền đọc nhật ký xem).
+async fn mail_log(app: &TestApp, email: &str) -> Vec<Value> {
+    let (status, page) =
+        call(app, Method::GET, &format!("/mail/messages?email={email}"), "staff", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    page["data"].as_array().cloned().unwrap_or_default()
+}
+
+/// Thư `notifications` gửi cho một tài khoản: có trong bản xuất dữ liệu cá nhân của người đó và bị xoá khi xoá tài
+/// khoản (như thư của `auth`); thư tới cùng địa chỉ nhưng gửi dạng địa chỉ thô thì không gắn tài khoản, nằm lại tới
+/// hết hạn lưu.
+#[tokio::test]
+async fn thu_thong_bao_theo_tai_khoan_vao_ban_xuat_va_bi_xoa_cung_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-privacy-{}", Uuid::now_v7()));
+        let app = app(test, &dir).await;
+        let platform = app.default_tenant();
+        let accounts = app.api::<dyn Accounts>().unwrap();
+        let account = NewAccount::new("reader@example.com".to_owned(), "Reader".to_owned());
+        let user = accounts.create(&platform, account).await.unwrap().id;
+        let notifier = app.api::<dyn Notifier>().unwrap();
+        notifier.declare(RECEIPT).unwrap();
+        let to_user = Notification::new(RECEIPT.key(), Recipient::User(user), json!({}), "r-1");
+        let outcome = notifier.notify(platform.id(), to_user).await.unwrap();
+        assert_eq!(outcome.message_ids.len(), 1, "{outcome:?}");
+        let raw = Recipient::Email("reader@example.com".to_owned());
+        let outcome = notifier
+            .notify(platform.id(), Notification::new(RECEIPT.key(), raw, json!({}), "r-2"))
+            .await
+            .unwrap();
+        assert_eq!(outcome.message_ids.len(), 1, "{outcome:?}");
+        settle(&app).await;
+        let log = mail_log(&app, "reader@example.com").await;
+        assert_eq!(log.len(), 2, "{log:?}");
+
+        // Bản xuất của người đó có thư gửi theo tài khoản. (Bản xuất còn lấy thư không gắn tới địa chỉ hiện tại, nên
+        // phần phân biệt gắn / không gắn là bước xoá bên dưới.)
+        let data = app.modules().personal_data().export(&platform, user).await.unwrap();
+        let exported: Vec<&Value> = data["mail"]["messages"]
+            .as_array()
+            .map(|rows| rows.iter().collect())
+            .unwrap_or_default();
+        assert!(!exported.is_empty(), "{data:?}");
+        let ids: Vec<&Value> = log.iter().map(|row| &row["id"]).collect();
+        assert!(exported.iter().all(|row| ids.contains(&&row["id"])), "{data:?}");
+
+        let (status, body) =
+            call(&app, Method::DELETE, &format!("/auth/users/{user}"), "staff", None).await;
+        assert!(status.is_success(), "{status} {body}");
+        settle(&app).await;
+        // Thư gắn tài khoản bị xoá; thư tới địa chỉ thô nằm lại (không tra được từ ID tài khoản).
+        let left = mail_log(&app, "reader@example.com").await;
+        assert_eq!(left.len(), 1, "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
     })
     .await

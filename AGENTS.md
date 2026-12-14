@@ -81,4 +81,5 @@ confirm.
 
 [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) and `cargo xtask new-module`. Outside this repository:
 [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md#a-module-in-its-own-repository) — `cargo autoxide new <module>` creates it,
-`cargo autoxide check` checks it with the same rules (`crates/cli`, `cargo install`).
+`cargo autoxide check` checks it with the same rules (`crates/cli`, `cargo install`). Rust API reference (rustdoc of the
+kernel, test kit and `autoxide`): <https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/>.

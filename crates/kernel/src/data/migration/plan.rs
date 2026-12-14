@@ -63,7 +63,7 @@ pub trait Migration: Send + Sync {
 }
 
 /// A data step of a migration (`plan.data(…)`): reads and writes rows with hand-written SQL through
-/// [`MigrationDb::sql`](crate::db::Queries::sql), in the migration's transaction. Must run on both databases.
+/// `MigrationDb::sql`, in the migration's transaction. Must run on both databases.
 ///
 /// About the SQL text of `db.sql(…)`:
 ///

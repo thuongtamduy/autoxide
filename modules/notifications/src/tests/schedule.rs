@@ -188,6 +188,7 @@ async fn gom_email_thanh_mot_mail_tong_hop() {
         assert_eq!(mails.len(), 2, "{mails:?}");
         let summary = &mails[1];
         assert_eq!(summary.to, "alice@example.com");
+        assert_eq!(summary.to_user, Some(Uuid::from_u128(2)));
         assert_eq!(summary.subject, "2 new notifications");
         assert!(summary.text.contains("Order DH001 shipped"), "{}", summary.text);
         assert!(summary.text.contains("/orders/DH002"), "{}", summary.text);

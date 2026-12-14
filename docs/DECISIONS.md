@@ -59,6 +59,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đóng góp:** luật đóng góp, đường đề xuất thay đổi có bản tiếng Anh (chủ dự án).
 - **Ngôn ngữ tài liệu** (chủ dự án, 11/12/2026): luật ở `CLAUDE.md`; thêm: `README.vi.md` giữ cùng khung tiêu đề với
   `README.md`, website tài liệu chỉ dựng bản `en`, vì hai bản gấp đôi việc sửa và hay lệch nhau.
+- **Tra cứu API Rust trên website tài liệu.** `scripts/build-docs-site.py --api` dựng rustdoc của `autoxide-kernel`,
+  `autoxide-testkit`, `autoxide` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc); `latest/api/` theo bản mới nhất.
+  Vì: người viết module ở repo riêng chỉ phụ thuộc ba crate này (chưa đăng crates.io nên không có docs.rs).
+  Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, kể cả trên PR chạm các crate đó.
+  Giới hạn: module `unstable` bật bằng feature nên không hiện trong bản dựng mặc định (kernel `//!` nói rõ).
 - **Pháp lý do AI rà** (chủ dự án 03/12/2026): luật ở `CLAUDE.md`; nhãn cũ "cần đối chiếu văn bản gốc / người có
   chuyên môn pháp lý" còn trong tài liệu nghĩa là "do AI rà", không phải việc chờ người.
 - **Chỉ phát hành trên GitHub** (chủ dự án, 09/12/2026): Release kèm tệp, image `ghcr.io`; chưa đăng npm / crates.io /
@@ -463,17 +468,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Thân request là object đóng** (`#[serde(deny_unknown_fields)]`, gate `api-closed-body`): trường lạ → 422
   `invalid_body` nêu tên trường, vì gõ sai tên mà bị bỏ qua thì agent không thấy. Ngoại lệ: SCIM 2.0, thân dùng
   `#[serde(flatten)]`, JSON Merge Patch. SCIM và endpoint giao thức OAuth cũng là ngoại lệ của ba hình dạng response.
-- **Trần số phần tử mảng của đầu vào.** Mọi mảng JSON (kể cả lồng nhau, kể cả trong giá trị JSON tự do) của thân
-  `ValidJson<T>` và tham số tool MCP kiểu `T` có tối đa `Validate::MAX_ITEMS` phần tử, mặc định `DEFAULT_MAX_ITEMS` =
-  1 000; vượt → 422 `too_many_items` nêu mảng. Đếm trên byte trước khi serde đọc (`kernel/http/item_limit.rs`), không dựng
-  cây giá trị. Ngoại lệ khai trên kiểu: `#[validate(max_items = N)]` kèm comment lý do; `#[endpoint]` thêm
-  `x-max-items` vào operation, mặc định nêu một lần ở phần Conventions của OpenAPI. `DEFAULT_MAX_ITEMS` thuộc bề mặt
-  ổn định (`xtask/stable-surface.txt`). (chủ dự án duyệt, 13/12/2026)
+- **Trần số phần tử mảng / khoá object của đầu vào.** Mọi mảng JSON (số phần tử) và object (số khoá), kể cả lồng nhau,
+  trong giá trị JSON tự do và map, của thân `ValidJson<T>` và tham số tool MCP kiểu `T` tối đa `Validate::MAX_ITEMS`,
+  mặc định `DEFAULT_MAX_ITEMS` = 1 000; vượt → 422 `too_many_items` nêu chỗ vượt. Tool MCP ghi trần vào `inputSchema`
+  (`maxItems`, `maxProperties`). Đếm trên byte trước khi serde đọc (`kernel/http/item_limit.rs`), không dựng cây giá
+  trị. Ngoại lệ khai trên kiểu: `#[validate(max_items = N)]` kèm comment lý do; `#[endpoint]` thêm `x-max-items` vào
+  operation, mặc định nêu một lần ở phần Conventions của OpenAPI. `DEFAULT_MAX_ITEMS` thuộc bề mặt ổn định
+  (`xtask/stable-surface.txt`). (chủ dự án duyệt, 13/12/2026)
   Vì: trần byte 1 MiB vẫn chứa hàng chục nghìn phần tử; mặc định an toàn ở kernel để module không phải tự nhớ. 1 000
-  khớp trần lớn nhất đang có (quyền của một role); chưa endpoint nào cần ngoại lệ.
-  Giới hạn: không ghi `maxItems` vào schema (component dùng chung giữa request và response). Thân đọc thô (`Body`,
-  `RawBody`: SCIM, import, webhook nhà cung cấp) tự đặt trần; `variables` GraphQL và phong bì MCP chỉ có trần byte;
-  tool MCP kiểm sau khi message đã thành cây. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
+  khớp trần lớn nhất đang có (quyền của một role; cột import ≤ 1 000); chưa endpoint hay tool nào cần ngoại lệ.
+  Giới hạn: không ghi `maxItems` vào schema OpenAPI (component dùng chung giữa request và response; `inputSchema` của
+  tool là cây inline riêng nên ghi được). Thân đọc thô (`Body`, `RawBody`: SCIM, import, webhook nhà cung cấp) tự đặt
+  trần; `variables` GraphQL và phong bì MCP chỉ có trần byte; tool MCP kiểm sau khi message đã thành cây. Thân lệnh trong `sync/batch` chịu trần của lô (1 000).
 - **i18n: `en`, `vi`** (chủ dự án). Bản dịch tra theo `code` (khoá i18n), dịch ở lớp HTTP theo `Accept-Language`;
   thiếu giá trị chỗ điền thì rơi về tiếng Anh. `title` và `errors[].detail` luôn tiếng Anh — giao diện tự dịch theo
   cặp `field` + `code`. Module chỉ dịch `code` có tiền tố của mình; file dịch sai là lỗi khởi động.
@@ -1200,6 +1206,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   origin cấu hình hay `https://<tên miền verified>`, origin khách A vào khách B → 403 `tenant_origin_mismatch`; lỗi tra
   tên miền → fail-closed.
   Giới hạn: CORS là phòng thủ thêm, không phải ranh giới bảo mật.
+- **Header `Autoxide-Tenant` không cho dò khách**: có credential, khách không có và khách không vào được trả cùng 403
+  `tenant_mismatch` (cùng câu báo); chỉ nhân sự nền tảng có `kernel.tenants.read` (xem sổ khách) nhận 404
+  `tenant_not_found`. Khách không có / không mở được vẫn chạy bước tra ID (đọc database, không cache) và bước
+  `Authenticator::enter` (trên ID mới sinh) như khách có thật; lỗi của `enter` trả ra như nhau ở mọi nhánh.
+  Vì: credential không cho biết thêm gì về khách nào tồn tại so với đường công khai. Slug coi là công khai (như subdomain).
+  Giới hạn: không credential thì header chọn khách cho route công khai (đăng nhập…), khách không có vẫn 404. Dựng ngữ
+  cảnh khách có thật có thể tốn thêm câu khi cache trượt, nên thời gian không giống hệt — chấp nhận vì đường công khai đã
+  cho biết khách có hay không. Lỗi tạm khi mở khách đích cũng trả 403 `tenant_mismatch` (cả với người được vào), không
+  phải lỗi thử lại. Request vào khách khác (uỷ quyền, hỗ trợ) tốn thêm một câu tra ID mỗi lần; header nêu khách của
+  chính mình thì không.
 - **Link trong thư ở `multi`** (`kernel.public_url`, cài đặt khách nhóm `link`, đọc bằng `SiteLinks::link`): host chỉ là
   tên miền đang `verified` của chính khách hay host nền tảng, kiểm lúc đặt và lúc dùng, vì token đặt lại mật khẩu không
   được tới tên miền đã đổi chủ. Gate `site-links` buộc mỗi `AUTOXIDE_…_URL` có link khách tương ứng.
@@ -1396,7 +1412,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trên thư); thư của tài khoản tự đăng ký chưa xác minh dùng ngân sách thường, để kẻ đăng ký hàng loạt không rút ngân
   sách này. Thư mời dùng ngân sách thường của khách (trong hạn mức gói), không phải ngân sách này.
 - **Xoá tài khoản xoá dữ liệu mail của người đó:** thư gửi tới tài khoản mang `Mail::to_user(user_id)` (địa chỉ của chính
-  tài khoản hay địa chỉ đang xác minh: thư đặt lại mật khẩu, xác minh); dòng nhật ký và bản ghi bounce của người nhận `to` gắn
+  tài khoản hay địa chỉ đang xác minh: thư đặt lại mật khẩu, xác minh; thư `notifications` gửi theo `user_id`); dòng nhật ký và bản ghi bounce của người nhận `to` gắn
   với tài khoản, vào bản xuất dữ liệu cá nhân và bị xoá khi xoá tài khoản (`privacy::USER_DELETED`); `cc` / `bcc` không bao
   giờ gắn. Payload event không mang email thô.
 

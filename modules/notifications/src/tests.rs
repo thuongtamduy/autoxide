@@ -274,6 +274,8 @@ async fn email_va_hop_thu_khong_gui_trung() {
         let mails = fx.mails.sent();
         assert_eq!(mails.len(), 1);
         assert_eq!(mails[0].to, "alice@example.com");
+        // Thư gắn tài khoản người nhận: module `mail` xuất và xoá nó theo tài khoản.
+        assert_eq!(mails[0].to_user, Some(Uuid::from_u128(2)));
         assert_eq!(mails[0].subject, "Order DH001 shipped");
         assert!(mails[0].headers.is_empty(), "tin giao dịch không có List-Unsubscribe");
 
@@ -322,6 +324,28 @@ async fn email_va_hop_thu_khong_gui_trung() {
                 .iter()
                 .any(|kind| kind["key"] == "shop.new_sign_in" && kind["locked"] == true)
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Thư tới địa chỉ thô không gắn tài khoản nào: không có tài khoản để xuất hay xoá theo.
+#[tokio::test]
+async fn thu_toi_dia_chi_tho_khong_gan_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let raw = Notification::new(
+            SHIPPED.key(),
+            Recipient::Email("client@example.com".to_owned()),
+            json!({"code": "DH002"}),
+            "raw-1",
+        );
+        fx.notifier.notify(DEFAULT_TENANT, raw).await.unwrap();
+        run_jobs(&fx.app).await;
+        let mails = fx.mails.sent();
+        assert_eq!(mails.len(), 1);
+        assert_eq!(mails[0].to, "client@example.com");
+        assert_eq!(mails[0].to_user, None);
     })
     .await
     .unwrap();

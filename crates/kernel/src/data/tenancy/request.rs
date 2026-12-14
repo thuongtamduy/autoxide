@@ -5,8 +5,10 @@
 //!    authenticator sets [`Principal::in_tenant`]).
 //! 3. Header `Autoxide-Tenant: <slug | id>`: platform-tenant staff with the permission
 //!    `kernel.tenants.operate` can enter that tenant ([`Principal::operator_from`]); a credential of one
-//!    tenant that points at another tenant → `tenant_mismatch`; with no credential → selects the tenant for
-//!    public routes.
+//!    tenant that points at another tenant, or at a tenant that does not exist → `tenant_mismatch` (the same
+//!    answer: a credential tells nothing more about which tenants exist than a public route does; only
+//!    platform staff with `kernel.tenants.read` get `tenant_not_found`);
+//!    with no credential → selects the tenant for public routes (none → `tenant_not_found`).
 //! 4. A verified domain (`Host`) of a tenant → that tenant; different from the credential's tenant →
 //!    `tenant_mismatch`.
 //! 5. Cannot be determined → a handler that needs [`TenantContext`] gets `tenant_required`.
@@ -36,6 +38,10 @@ pub const TENANT_HEADER: &str = "autoxide-tenant";
 
 /// Permission for platform staff to enter another tenant with the header (declared in the `kernel` module).
 pub(crate) const OPERATE: &str = "kernel.tenants.operate";
+
+/// Permission to read the list of tenants (declared in the `kernel` module): its holders may learn that a tenant
+/// named in the header does not exist.
+const READ: &str = "kernel.tenants.read";
 
 /// The tenant the request targets, read from the domain and header, with nothing checked yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -224,11 +230,43 @@ async fn check(
     principal: Principal,
     hint: &TenantHint,
 ) -> Result<Principal, Error> {
-    if let Some(target) = hint.tenant() {
-        let target = lookup(registry, target).await?;
-        if target.id() == principal.tenant_id() {
+    if let Some(raw) = hint.tenant() {
+        let home = registry.tenant(principal.tenant_id()).await?;
+        // Header nêu chính khách của credential (client thường gửi kèm mọi request): không tra thêm.
+        if raw == home.slug() || raw.parse::<Uuid>().ok() == Some(home.id().as_uuid()) {
             return Ok(principal);
         }
+        // Khách không có, khách không mở được và khách người gọi không vào được trả CÙNG lỗi `tenant_mismatch`:
+        // credential không cho biết thêm gì về khách nào tồn tại hay tình trạng của nó. Chỉ nhân sự nền tảng xem được
+        // sổ khách (`kernel.tenants.read`) mới nghe lỗi thật (`tenant_not_found`…).
+        let sees_registry = home.is_platform() && principal.allows(READ);
+        // Tra ID luôn đọc thẳng database (không cache): khách có và khách không có cùng tốn câu này. Dựng ngữ cảnh
+        // khách có thật (`registry.tenant`) có thể tốn thêm câu khi cache trượt — chấp nhận, xem DECISIONS.
+        let found = match target_id(registry, raw).await? {
+            Some(id) => registry.tenant(id).await,
+            None => Err(errors::tenant_not_found(raw)),
+        };
+        let target = match found {
+            Ok(target) => target,
+            Err(error) if sees_registry => return Err(error),
+            Err(_) => {
+                // Vẫn chạy bước tra đường vào (uỷ quyền, hỗ trợ) như với khách có thật, trên một khách không thể tồn
+                // tại (ID mới sinh, nên không có uỷ quyền hay lần cấp nào trỏ tới nó): số lần gọi `enter` như nhau.
+                // Kết quả bỏ đi, nhưng lỗi thì trả ra như nhánh khách có thật: khi người gọi không có lần cấp / uỷ quyền
+                // nào trỏ tới khách đích, lỗi của `enter` chỉ đến từ database nhà / nền tảng (hợp đồng ở doc của
+                // `Authenticator::enter`), nên hai nhánh lỗi giống nhau, không dò được khách.
+                let probe = TenantContext::new(
+                    super::TenantId::from_uuid(Uuid::now_v7()),
+                    "",
+                    "",
+                    super::TenantStatus::Active,
+                    home.placement(),
+                    home.database().clone(),
+                );
+                authenticator.enter(&principal, &probe, hint).await?;
+                return Err(errors::tenant_mismatch());
+            }
+        };
         // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ).
         if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(
@@ -239,7 +277,6 @@ async fn check(
             );
             return Ok(entered);
         }
-        let home = registry.tenant(principal.tenant_id()).await?;
         if !authenticator.decides_entry() && home.is_platform() && principal.allows(OPERATE) {
             tracing::info!(
                 user_id = %principal.user_id(),
@@ -257,6 +294,31 @@ async fn check(
         return Err(errors::tenant_mismatch());
     }
     Ok(principal)
+}
+
+/// Id of the tenant named by header value `raw` (ID or slug), read from the control database every time (never
+/// from the cache): an existing and a missing tenant cost the same one query.
+async fn target_id(
+    registry: &DatabaseRegistry,
+    raw: &str,
+) -> Result<Option<super::TenantId>, Error> {
+    use sea_orm::ConnectionTrait as _;
+    use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+    let column = |name: &str| Expr::col((Alias::new("kernel_tenants"), Alias::new(name)));
+    let condition = match raw.parse::<Uuid>() {
+        Ok(id) => column("id").eq(id),
+        Err(_) => column("slug").eq(raw),
+    };
+    let select = Query::select()
+        .column((Alias::new("kernel_tenants"), Alias::new("id")))
+        .from(Alias::new("kernel_tenants"))
+        .and_where(condition)
+        .to_owned();
+    let row = registry.control().read().query_one(&select).await?;
+    match row {
+        Some(row) => Ok(Some(super::TenantId::from_uuid(row.try_get::<Uuid>("", "id")?))),
+        None => Ok(None),
+    }
 }
 
 /// The tenant by header value: ID (UUID) or slug.
@@ -410,6 +472,7 @@ mod tests {
         let hint = TenantHint::new(Some(" ".to_owned()), Some(" acme ".to_owned()));
         assert_eq!((hint.host(), hint.tenant()), (None, Some("acme")));
         assert_eq!(OPERATE, crate::builtin::TENANTS_OPERATE.name());
+        assert_eq!(READ, crate::tenancy::TENANTS_READ.name());
     }
 
     // Đếm số lần được gọi; luôn từ chối.
