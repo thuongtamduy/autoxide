@@ -89,6 +89,9 @@ export AUTOXIDE_HTTP_ADDRESS="127.0.0.1:${PORT}"
 # Đo máy chủ, không đo bộ giới hạn request: tắt rate limiting (mặc định 600 request mỗi
 # phút mỗi địa chỉ — một máy tạo tải sẽ bị chặn ngay).
 export AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE=0
+# Backup định kỳ chạy ngay lần khởi động đầu (chưa có bản nào) và chép mọi bảng trong lúc đo: trên dữ liệu lớn ghi
+# chậm đi 25–35%. Tắt để đo máy chủ, không đo backup.
+export AUTOXIDE_BACKUP_INTERVAL_HOURS=0
 # 60 thông báo nền tảng tới cùng một admin: bỏ giới hạn 20 tin mỗi giờ cho một người nhận.
 export AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR=10000
 # Cả giới hạn theo API key: không thì bài đo API key chỉ đo câu trả lời 429.
