@@ -84,7 +84,8 @@ is a guess, not measured).
 `MAX(created_at) … GROUP BY endpoint_id` over the endpoints of the page: the index read is covering but it still reads
 *every* delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
 tenant has millions) — and the second query read full delivery rows. Now `Find::newest_per` (kernel) runs one `UNION
-ALL` with `ORDER BY created_at DESC LIMIT 1` per endpoint, one index seek each, and returns the rows: the page costs 2
+ALL` with `ORDER BY created_at DESC LIMIT 1` per endpoint (each branch selects only the delivery id, one index seek each) and
+fetches those rows by primary key: the page costs 2
 statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
 CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). `develop` had also become ~25% slower than `23c437a8` on this path;
 the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
@@ -167,6 +168,7 @@ Old and new binary alternated on the same machine, new database each round; resu
 | --- | --- | ---: | ---: |
 | `audit`: insert `ON CONFLICT DO NOTHING` instead of a lookup; "account deleted?" as `exists()` on new index `(tenant_id, subject, action)` | events/s, `LOADTEST_ONLY=events` | 282–310 → 501–554 | 212–224 → 233–242 |
 | `webhooks`: index `(tenant_id, endpoint_id, created_at)` for each endpoint's latest delivery | `GET /webhooks?limit=50`: req/s · CPU ms | 341–411 → 609–743 · 9.5–8.0 → 4.8–5.6 | 1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 (1 round) |
+| `webhooks`: `Find::newest_per` branches select only the primary key; one outer fetch by primary key (SQL for 50 endpoints 65 KB → 13 KB) | `last_deliveries` for 50 endpoints, 2 000 deliveries, debug build, in-process, ms/call (not HTTP; req/s not re-measured) | 4.5 → 2.3 | 4.3 → 2.0 |
 | Shareable list (`scope_on`): own records by index + shared by primary key, merged (`Cond::either`, `db/split.rs`) | notes list, ~2 000 notes: ops/s · p50 | 346–352 → 996–1 056 · 2.7 → 0.9 ms | 433–883 → 970–1 172 · 1.1–2.2 → 0.8–1.0 ms |
 | `OrgTree::insert` locks root and reads parent in one statement | `POST /organizations/units` statements | — | 16.1 → 15.1 |
 | `require_write_at_unlocked` after `OrgTree::lock` (no shared re-lock) | same, `modules/organizations/src/tests/statements.rs` | 11 → 10 | 11 → 10 |
