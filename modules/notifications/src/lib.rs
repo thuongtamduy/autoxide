@@ -182,7 +182,7 @@ impl Module for NotificationsModule {
         context.tools(tools::all(&service))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
-        context.task(bench_seed::task(context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?))?;
+        context.task(bench_seed::task(context.kernel()?))?;
         context.job(JobRegistration::new(
             Deliver::KIND,
             Arc::new(delivery::DeliverJob(service.clone())),
