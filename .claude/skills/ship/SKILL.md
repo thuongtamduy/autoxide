@@ -60,7 +60,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     (`TEST_DATABASE_URL` Postgres local); vùng file được sửa / không được sửa (nêu phiên song song); việc chạm bảo mật /
     phân quyền / cách ly khách / migration / dữ liệu cá nhân thì phiên con **tự gọi subagent kiểm độc lập trước khi báo
     xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), sửa hết mục chặn / nên sửa; điều phối
-    vẫn kiểm lần cuối. Chạy song song nhiều phiên (3–5) khi vùng file tách được.
+    vẫn kiểm lần cuối. Chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief nêu cách gộp **đúng như mục
+    "Phiên con tự gộp vào `develop`"** ở trên (chủ dự án giữ cách này, 14/12/2026) — không viết "chỉ push nhánh, báo SHA";
+    điều phối đọc lại diff sau khi phiên con gộp, có lỗi thì giao sửa tiếp.
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
   1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`

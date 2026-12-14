@@ -63,6 +63,12 @@ stable `code` field, never on `detail`. Problems with the request's input list e
 the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or \
 `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values \
 (`422 validation_failed`).
+- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 \
+payload_too_large`), and every array in the body of an operation (nested ones too, each counted alone) \
+holds at most 1000 items unless the operation's `x-max-items` gives another number (`422 too_many_items`, \
+the array named in `errors`). \
+GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get \
+the same cap as the matching input.
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \
@@ -588,6 +594,13 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn mo_ta_neu_dung_tran_so_phan_tu_mac_dinh() {
+        // Phần Conventions viết số bằng chữ (hằng `&str`); giữ khớp với hằng thật.
+        let said = format!("holds at most {} items", super::super::DEFAULT_MAX_ITEMS);
+        assert!(DESCRIPTION.contains(&said), "{said}");
+    }
 
     #[test]
     fn api_key_canh_bearer_tru_thao_tac_can_phien() {

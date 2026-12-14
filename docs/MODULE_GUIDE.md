@@ -295,6 +295,29 @@ Everything a module declares is listed at `GET /api/v1/kernel/modules`; GraphQL 
 ([graphql](openapi.json)). After changing the API or settings run `cargo xtask regen` (this repository) —
 `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`.
 
+## Input size and cost
+
+A request must not cost far more than its size. The kernel caps what it can; per-item work is the module's budget.
+
+- [ ] **Bytes**: bodies stop at `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB); a route that needs more declares it in
+      `Manifest::body_limits` (`BodyLimit`), e.g. uploads.
+- [ ] **Items**: every JSON array of a `ValidJson<T>` body or tool input holds at most `Validate::MAX_ITEMS` (1000)
+      items, checked before parsing. Raise it only for a bulk endpoint, with `#[validate(max_items = N)]` on `T`
+      (the outermost input type; on a nested struct it has no effect) and a comment saying why; OpenAPI then shows
+      `x-max-items` when the handler names `ValidJson<T>` directly (not through a type alias). Still state the
+      field's real bound (`#[validate(length(max = …))]`) when it is lower.
+- [ ] **Strings**: every free-text field has `#[validate(length(max = …))]`; a body read as raw bytes (`Body`,
+      `RawBody`) gets its own byte and item caps.
+- [ ] **Write transactions**: no network calls, password hashing or heavy computation inside
+      ([Tables](#tables)); do the work first, then write.
+- [ ] **Lists**: always `Page<T>` with keyset pagination ([REST API](#rest-api)); never return or load an unbounded
+      set.
+- [ ] **Nested loops** over caller data (each item against each other, each item against stored rows) have a
+      budget: a counter of steps checked inside the loop, or a cap low enough that the worst case is cheap. Prefer a
+      set or map lookup over comparing pairs.
+- [ ] **Filters and expressions** sent by callers (search syntax, rules, patches) have caps on length, nesting depth
+      and number of terms, checked before evaluation.
+
 ## Events
 
 Declare in `src/events.rs`, return from `Manifest::events`. The payload type implements `Event` and derives
@@ -556,5 +579,6 @@ library changes the kernel, not your module.
 - [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant
 - [ ] Money as integer minor units + currency; balances with `adjust`, locks in id order
 - [ ] Limits reserved before the write, confirmed or released after
+- [ ] Input size and per-request cost bounded ([Input size and cost](#input-size-and-cost))
 - [ ] Tests on both databases: concurrency, tenant leak, branch leak, table rules
 - [ ] Generated files current (`cargo xtask regen`) and checks green
