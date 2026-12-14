@@ -55,9 +55,13 @@ pub enum Location {
 pub struct Shape {
     /// Dòng (đầu, cuối) của vùng "khác", gồm comment / tài liệu ngay trước nó.
     pub differs_lines: Vec<(usize, usize)>,
-    /// Dòng (đầu, cuối) của vùng "vắng".
+    /// Dòng (đầu, cuối) của vùng "vắng", và vị trí token `[đầu, cuối)` của nó: một dòng chỉ "vắng" khi mọi token trên
+    /// nó vắng (`let a = 1; #[cfg(test)] let b = 2;` trên một dòng).
     pub absent_lines: Vec<(usize, usize)>,
+    pub absent_tokens: Vec<(usize, usize)>,
     pub gated_mods: BTreeSet<GatedMod>,
+    /// `mod x;` ngoài mọi vùng "vắng" (bản binary có): file nó trỏ tới không bao giờ "vắng".
+    pub plain_mods: BTreeSet<(String, Location)>,
 }
 
 /// Phân tích `tokens` của một file. `whole`: cả file là một vùng (file của mô-đun khai trong vùng). `None`: ngoặc không
@@ -101,9 +105,18 @@ pub fn analyze(tokens: &[Token], builds: &Builds, whole: Option<Kind>) -> Option
         let lines = tree.lines(start, end);
         match kind {
             Kind::Differs => shape.differs_lines.push(lines),
-            Kind::Absent => shape.absent_lines.push(lines),
+            Kind::Absent => {
+                shape.absent_lines.push(lines);
+                shape.absent_tokens.push((start, end));
+            }
         }
         region_mods(&tree, start, end, kind, &mut shape);
+    }
+    for i in (0..tokens.len()).filter(|&i| tree.text(i) == "mod" && tree.text(i + 2) == ";") {
+        if !shape.absent_tokens.iter().any(|&(a, b)| a <= i && i < b) {
+            let location = location(&tree, tree.item_start(i), i);
+            shape.plain_mods.insert((tree.text(i + 1).to_owned(), location));
+        }
     }
     Some(shape)
 }
@@ -158,23 +171,12 @@ fn string_value(token: &str) -> Option<&str> {
 /// `mod x;` trong vùng `[start, end)`, ở cấp của vùng và trong `mod y { … }` của nó.
 fn region_mods(tree: &Tree, start: usize, end: usize, kind: Kind, shape: &mut Shape) {
     let Some(depth) = tree.parent.get(start).copied() else { return };
-    let path_of = |from: usize, to: usize| {
-        (from..to)
-            .find(|&i| tree.text(i) == "path" && tree.text(i + 1) == "=")
-            .map(|i| tree.text(i + 2))
-    };
     let mut item = start;
     for i in (start..end).filter(|&i| tree.parent[i] == depth) {
         match tree.text(i) {
             ";" | "}" => item = i + 1,
             "mod" if tree.text(i + 2) == ";" => {
-                let location = match (path_of(item, i), inline_path(tree, i)) {
-                    (None, Some(inline)) => Location::Conventional(inline),
-                    (Some(path), Some(inline)) if inline.is_empty() => {
-                        Location::Path(path.trim_matches('"').to_owned())
-                    }
-                    _ => Location::Unknown,
-                };
+                let location = location(tree, item, i);
                 shape.gated_mods.insert(GatedMod {
                     name: tree.text(i + 1).to_owned(),
                     location,
@@ -188,6 +190,20 @@ fn region_mods(tree: &Tree, start: usize, end: usize, kind: Kind, shape: &mut Sh
             }
             _ => {}
         }
+    }
+}
+
+/// Chỗ file của `mod x;` ở token `at`, thuộc tính của nó bắt đầu từ token `item`.
+fn location(tree: &Tree, item: usize, at: usize) -> Location {
+    let path = (item..at)
+        .find(|&i| tree.text(i) == "path" && tree.text(i + 1) == "=")
+        .map(|i| tree.text(i + 2));
+    match (path, inline_path(tree, at)) {
+        (None, Some(inline)) => Location::Conventional(inline),
+        (Some(path), Some(inline)) if inline.is_empty() => {
+            Location::Path(path.trim_matches('"').to_owned())
+        }
+        _ => Location::Unknown,
     }
 }
 
@@ -228,8 +244,9 @@ mod tests {
              #[cfg(any(test, feature = \"bench\"))]\nfn bench() {}\n\
              #[cfg(feature = \"unstable\")]\nfn u() {}\n",
         );
-        // Dấu phẩy trong generic không cắt vùng; comment tài liệu ngay trước thuộc tính thuộc vùng.
-        assert_eq!(found.absent_lines, [(2, 6), (7, 8), (9, 10)]);
+        // Comment tài liệu ngay trước thuộc tính thuộc vùng. Dấu phẩy trong generic cắt vùng sớm (`fn b<A: Copy,`):
+        // ngắn hơn item thì chỉ làm gate chạy nhiều hơn.
+        assert_eq!(found.absent_lines, [(2, 4), (7, 8), (9, 10)]);
         assert!(found.differs_lines.is_empty());
     }
 

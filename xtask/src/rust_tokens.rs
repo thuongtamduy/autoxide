@@ -18,6 +18,14 @@ pub fn tokens(source: &str) -> Option<Vec<String>> {
 
 /// Như [`tokens`], kèm dòng của mỗi token.
 pub fn spanned(source: &str) -> Option<Vec<Token>> {
+    lex(source).map(|(tokens, _)| tokens)
+}
+
+/// Dòng (đầu, cuối) của một comment khối.
+pub type BlockComment = (usize, usize);
+
+/// Như [`spanned`], cộng dòng (đầu, cuối) của mỗi comment khối (`/* … */`, kể cả `/** … */`).
+pub fn lex(source: &str) -> Option<(Vec<Token>, Vec<BlockComment>)> {
     let chars: Vec<char> = source.chars().collect();
     // Dòng của từng ký tự: tính một lần, tra theo vị trí.
     let mut line_of = Vec::with_capacity(chars.len() + 1);
@@ -30,6 +38,7 @@ pub fn spanned(source: &str) -> Option<Vec<Token>> {
     }
     line_of.push(line);
     let mut tokens = Vec::new();
+    let mut blocks = Vec::new();
     let mut push = |start: usize, end: usize| {
         tokens.push(Token {
             text: chars[start..end].iter().collect(),
@@ -47,7 +56,9 @@ pub fn spanned(source: &str) -> Option<Vec<Token>> {
                 i += 1;
             }
         } else if c == '/' && next == Some('*') {
-            i = block_comment_end(&chars, i)?;
+            let end = block_comment_end(&chars, i)?;
+            blocks.push((line_of[i], line_of[end.saturating_sub(1)]));
+            i = end;
         } else if c == '"' {
             let end = string_end(&chars, i + 1)?;
             push(i, end);
@@ -75,7 +86,7 @@ pub fn spanned(source: &str) -> Option<Vec<Token>> {
             }
         }
     }
-    Some(tokens)
+    Some((tokens, blocks))
 }
 
 /// Vị trí ngay sau comment khối bắt đầu ở `start` (comment khối của Rust lồng được). `None`: chưa đóng.
@@ -184,5 +195,7 @@ mod tests {
         let call = &found[10];
         assert_eq!((call.first_line, call.last_line), (4, 4));
         assert_eq!(found[13].first_line, 5);
+        let (_, blocks) = lex("a\n/** x\n  y */ b\n/* c */\n").unwrap();
+        assert_eq!(blocks, [(2, 3), (4, 4)]);
     }
 }

@@ -2,28 +2,6 @@
 
 use crate::rust_tokens::Token;
 
-/// Token mở đầu một item hay câu lệnh mới: sau nhóm `{…}` mà gặp chúng thì item trước đã hết.
-const ITEM_STARTS: &[&str] = &[
-    "#",
-    "pub",
-    "fn",
-    "impl",
-    "struct",
-    "enum",
-    "trait",
-    "mod",
-    "use",
-    "const",
-    "static",
-    "type",
-    "let",
-    "async",
-    "unsafe",
-    "extern",
-    "macro_rules",
-    "union",
-];
-
 pub struct Tree<'a> {
     pub tokens: &'a [Token],
     /// Vị trí dấu đóng của mỗi dấu mở.
@@ -70,47 +48,20 @@ impl<'a> Tree<'a> {
         self.parent[i].and_then(|open| self.close[open]).unwrap_or(self.tokens.len())
     }
 
-    /// Vùng của item / câu lệnh bắt đầu ở `start` (sau các thuộc tính): tới `;` hay `,` cùng cấp, tới hết nhóm chứa
-    /// nó, hay tới sau nhóm `{…}` cùng cấp mà token kế mở item mới. Thừa thì không sao (chỉ bảo thủ hơn).
-    ///
-    /// `,` chỉ kết thúc item trong thân `struct` / `enum` / `union` (trường, biến thể; không tính `,` trong `<…>`) và
-    /// trong thân hàm / biểu thức; ở cấp item (`mod`, file, `impl`, `trait`) `,` nằm trong generic hay `where`.
+    /// Vùng của item / câu lệnh bắt đầu ở `start` (sau các thuộc tính): tới `;` hay `,` cùng cấp, tới hết nhóm `{…}`
+    /// đầu tiên cùng cấp, hay tới hết nhóm chứa nó. Có thể ngắn hơn thật (`fn f<A, B>`, `if … {} else {}`): vùng
+    /// "vắng" ngắn đi chỉ làm gate chạy nhiều hơn; không bao giờ dài hơn item.
     pub fn item_end(&self, start: usize) -> usize {
         let end = start.checked_sub(1).map_or(self.tokens.len(), |before| self.group_end(before));
-        let parent = start.checked_sub(1).and_then(|before| {
-            // Nhóm chứa `start`: cùng nhóm với token ngay trước, trừ khi token đó là dấu mở của nhóm.
-            if matches!(self.text(before), "(" | "[" | "{") {
-                Some(before)
-            } else {
-                self.parent[before]
-            }
-        });
-        let owner = parent.and_then(|open| self.owner(open));
-        let item_level = parent.is_none() || matches!(owner, Some("mod" | "impl" | "trait"));
-        let fields = matches!(owner, Some("struct" | "enum" | "union"));
-        let mut angle = 0i32;
         let mut i = start;
         while i < end {
             match self.text(i) {
-                "<" if fields => {
-                    angle += 1;
-                    i += 1;
-                }
-                ">" if fields && angle > 0 => {
-                    angle -= 1;
-                    i += 1;
-                }
-                ";" => return i + 1,
-                "," if !item_level && angle == 0 => return i + 1,
-                "(" | "[" | "{" => {
-                    let Some(close) = self.close[i] else { return end };
-                    if self.text(i) == "{"
-                        && (close + 1 >= end || ITEM_STARTS.contains(&self.text(close + 1)))
-                    {
-                        return close + 1;
-                    }
-                    i = close + 1;
-                }
+                ";" | "," => return i + 1,
+                "{" => return self.close[i].map_or(end, |close| close + 1),
+                "(" | "[" => match self.close[i] {
+                    Some(close) => i = close + 1,
+                    None => return end,
+                },
                 _ => i += 1,
             }
         }
@@ -143,17 +94,6 @@ impl<'a> Tree<'a> {
         }
     }
 
-    /// Từ khoá của item sở hữu nhóm mở ở `open` (`struct`, `enum`, `union`, `mod`, `impl`, `trait`), `None` với thân
-    /// hàm, khối lệnh, biểu thức.
-    pub fn owner(&self, open: usize) -> Option<&str> {
-        (self.item_start(open)..open)
-            .map(|i| self.text(i))
-            .find(|text| {
-                matches!(*text, "struct" | "enum" | "union" | "mod" | "impl" | "trait" | "fn")
-            })
-            .filter(|text| *text != "fn")
-    }
-
     /// Dòng (đầu, cuối) của token `[start, end)`, kể cả comment / tài liệu ngay trước token đầu.
     pub fn lines(&self, start: usize, end: usize) -> (usize, usize) {
         let first = match start.checked_sub(1) {
@@ -178,26 +118,18 @@ mod tests {
     use crate::rust_tokens::spanned;
 
     #[test]
-    fn het_item_theo_dau_cham_phay_dau_phay_hay_item_moi() {
+    fn het_item_o_dau_cham_phay_dau_phay_hay_sau_nhom_ngoac_nhon() {
         let tokens = spanned(
-            "fn a() { x } impl S {} struct T { field: u8, b: u8 } let y = if c { 1 } else { 2 };",
+            "fn a() { x } impl S {} struct T { field: u8, b: u8 } let y = if c { 1 } else { 2 }; m! { z } w;",
         )
         .unwrap();
         let tree = Tree::new(&tokens).unwrap();
         let at = |text: &str| tokens.iter().position(|t| t.text == text).unwrap();
-        // `fn a() { x }` hết ngay trước `impl`.
         assert_eq!(tree.text(tree.item_end(at("fn"))), "impl");
-        // Trường `a: u8,` hết ở dấu phẩy.
         assert_eq!(tree.text(tree.item_end(at("field")) - 1), ",");
-        // `let … else { 2 };` đi qua `else`.
-        assert_eq!(tree.item_end(at("let")), tokens.len());
+        // `if … {}` dừng ở `{ 1 }`: ngắn hơn câu lệnh, không bao giờ dài hơn.
+        assert_eq!(tree.text(tree.item_end(at("let"))), "else");
+        assert_eq!(tree.text(tree.item_end(at("m"))), "w");
         assert_eq!(tree.enclosing(at("x")), (0, at("impl")));
-        // Ở cấp item, `,` trong generic không cắt item; trong thân struct, `,` trong `<…>` cũng không.
-        let generic =
-            spanned("fn f<A: Copy, B>() { g() } struct S { m: Map<A, B>, n: u8 }").unwrap();
-        let tree = Tree::new(&generic).unwrap();
-        let at = |text: &str| generic.iter().position(|t| t.text == text).unwrap();
-        assert_eq!(tree.text(tree.item_end(0)), "struct");
-        assert_eq!(tree.text(tree.item_end(at("m"))), "n");
     }
 }

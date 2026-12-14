@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::gated::{self, Builds, GatedMod, Kind, Location, Shape};
 use super::lines;
 use crate::affected::{Affected, touched};
-use crate::rust_tokens::{Token, spanned};
+use crate::rust_tokens::{Token, lex, spanned};
 use crate::workspace::Workspace;
 
 /// Một crate trong workspace thuộc bản dựng binary.
@@ -62,6 +62,10 @@ fn decide(
     crates: &[Crate],
     sources: &dyn Sources,
 ) -> Result<String, String> {
+    // Clippy đọc `clippy.toml` từ thư mục crate trở lên: đổi thì lint của mọi bản dựng có thể đổi.
+    if let Some(file) = changed.iter().find(|f| f.ends_with("clippy.toml")) {
+        return Err(format!("{file}: clippy configuration changed"));
+    }
     if matches!(touched(workspace, changed, false), Affected::All) {
         return Err("shared build files changed (Cargo.toml, Cargo.lock, toolchain, clippy.toml…)"
             .to_owned());
@@ -111,8 +115,8 @@ fn classify(file: &str, owner: &Crate, texts: &Texts) -> Result<bool, String> {
     let rust = file.ends_with(".rs");
     let Some(inner) = file.strip_prefix(&format!("{}/", owner.dir)) else {
         // File ngoài thư mục crate được nhúng bằng `include_str!` / `include_bytes!`.
-        return if rust {
-            Err(format!("{file}: Rust file embedded by {}", owner.name))
+        return if rust || !owner.differing.is_empty() {
+            Err(format!("{file}: embedded by {}", owner.name))
         } else {
             Ok(false)
         };
@@ -139,8 +143,14 @@ fn classify(file: &str, owner: &Crate, texts: &Texts) -> Result<bool, String> {
     if rust {
         return Ok(true);
     }
-    // Dữ liệu (`include_str!`: bản dịch, JSON…) là hằng chuỗi, như nhau ở mốc và bây giờ với mọi đoạn mã — trừ khi
-    // có `include!` (nhúng MÃ Rust từ file).
+    // Dữ liệu (`include_str!`: bản dịch, JSON…): hằng chuỗi, mã dùng nó như nhau ở hai lần dựng — trừ ở crate có feature
+    // khác (mã chỉ bản binary có, vd `const` kiểm cỡ dữ liệu, có thể đỏ riêng) và khi có `include!` (nhúng MÃ Rust).
+    if !owner.differing.is_empty() {
+        return Err(format!(
+            "{file}: data of {}, whose features differ between the two builds",
+            owner.name
+        ));
+    }
     if texts.code_include {
         return Err(format!(
             "{file}: non-Rust file, and the binary build uses `include!` (code from a file)"
@@ -160,54 +170,85 @@ fn check(
     let old = sources.base(file).unwrap_or_default();
     let new = sources.read(file).unwrap_or_default();
     let builds = owner.builds();
-    let side = |text: &str| -> Result<(Vec<Token>, Shape), String> {
-        let tokens = spanned(text).ok_or("cannot split into tokens")?;
+    let side = |text: &str| -> Result<Side, String> {
+        let (tokens, blocks) = lex(text).ok_or("cannot split into tokens")?;
         let shape = gated::analyze(&tokens, &builds, whole).ok_or("unbalanced brackets")?;
-        Ok((tokens, shape))
+        Ok(Side::new(text, &tokens, &blocks, &shape))
     };
-    let (old_tokens, old_shape) = side(&old)?;
-    let (new_tokens, new_shape) = side(&new)?;
-    // Khoá của dòng: chữ cùng trạng thái (trong vùng "vắng" / "khác" hay không). Dòng giữ nguyên chữ mà vào / ra vùng
-    // (thêm / bỏ `#[cfg]`, dời ngoặc) thành dòng đổi ở cả hai bản.
-    let keyed = |text: &str, shape: &Shape| -> Vec<(bool, bool, String)> {
-        text.lines()
-            .enumerate()
-            .map(|(i, line)| {
-                let number = i + 1;
-                (
-                    inside(&shape.absent_lines, number),
-                    inside(&shape.differs_lines, number),
-                    line.to_owned(),
-                )
-            })
-            .collect()
+    let (old_side, new_side) = (side(&old)?, side(&new)?);
+    // Khoá của dòng: chữ cùng trạng thái. Dòng giữ nguyên chữ mà vào / ra vùng (thêm / bỏ `#[cfg]`, dời ngoặc) thành dòng
+    // đổi ở cả hai bản.
+    let keyed = |text: &str, side: &Side| -> Vec<((bool, bool), String)> {
+        text.lines().enumerate().map(|(i, line)| (side.status(i + 1), line.to_owned())).collect()
     };
-    let diff = lines::diff(&keyed(&old, &old_shape), &keyed(&new, &new_shape));
-    for (text, tokens, shape, changed) in [
-        (&old, &old_tokens, &old_shape, &diff.old_changed),
-        (&new, &new_tokens, &new_shape, &diff.new_changed),
-    ] {
-        let raw: Vec<&str> = text.lines().collect();
-        let with_tokens: BTreeSet<usize> =
-            tokens.iter().flat_map(|token| token.first_line..=token.last_line).collect();
-        for &line in changed.iter().filter(|&&line| !inside(&shape.absent_lines, line)) {
-            if inside(&shape.differs_lines, line) {
+    let diff = lines::diff(&keyed(&old, &old_side), &keyed(&new, &new_side));
+    for (side, changed) in [(&old_side, &diff.old_changed), (&new_side, &diff.new_changed)] {
+        for &line in changed {
+            let (absent, differs) = side.status(line);
+            if differs {
                 return Err(format!(
                     "line {line} changes code or docs the two builds see differently"
                 ));
             }
-            // Dòng trống hay comment thường (`//`) không vào bản dựng nào. Comment tài liệu (`///`, `//!`) là thuộc
-            // tính; dòng trong comment khối có thể là tài liệu (`/** … */`): tính là mã.
-            let text = raw.get(line - 1).map_or("", |l| l.trim());
-            let plain_comment =
-                text.starts_with("//") && !text.starts_with("///") && !text.starts_with("//!")
-                    || text.starts_with("////");
-            if with_tokens.contains(&line) || !(text.is_empty() || plain_comment) {
+            if !absent && !side.plain.contains(&line) {
                 return Err(format!("line {line} changes code the binary build compiles"));
             }
         }
     }
     Ok(())
+}
+
+/// Một bản (ở mốc hay hiện tại) của file: dòng nào bản binary không thấy, dòng nào hai lần dựng thấy khác, dòng nào
+/// không vào bản dựng nào.
+struct Side {
+    /// Dòng mà mọi token trên đó nằm trong vùng "vắng" (dòng không token: nằm trong dòng của vùng).
+    absent: BTreeSet<usize>,
+    /// Dòng nằm trong vùng "khác".
+    differs: BTreeSet<usize>,
+    /// Dòng trống hay chỉ có comment thường (`//`, không phải `///` / `//!`, ngoài comment khối).
+    plain: BTreeSet<usize>,
+}
+
+impl Side {
+    fn new(text: &str, tokens: &[Token], blocks: &[(usize, usize)], shape: &Shape) -> Side {
+        let count = text.lines().count();
+        // Theo dòng: có token không, có token ngoài vùng "vắng" không.
+        let mut visible = vec![false; count + 2];
+        let mut any = vec![false; count + 2];
+        for (i, token) in tokens.iter().enumerate() {
+            let hidden = shape.absent_tokens.iter().any(|&(a, b)| a <= i && i < b);
+            for line in token.first_line..=token.last_line.min(count + 1) {
+                any[line] = true;
+                visible[line] |= !hidden;
+            }
+        }
+        let mut side =
+            Side { absent: BTreeSet::new(), differs: BTreeSet::new(), plain: BTreeSet::new() };
+        for (index, raw) in text.lines().enumerate() {
+            let line = index + 1;
+            let absent = if any[line] { !visible[line] } else { inside(&shape.absent_lines, line) };
+            if absent {
+                side.absent.insert(line);
+            }
+            if inside(&shape.differs_lines, line) {
+                side.differs.insert(line);
+            }
+            // Comment tài liệu (`///`, `//!`, `/** … */`) là thuộc tính: tính là mã.
+            let trimmed = raw.trim();
+            let comment = trimmed.starts_with("//")
+                && (!(trimmed.starts_with("///") || trimmed.starts_with("//!"))
+                    || trimmed.starts_with("////"));
+            if !any[line] && !inside(blocks, line) && (trimmed.is_empty() || comment) {
+                side.plain.insert(line);
+            }
+        }
+        side
+    }
+
+    /// (vắng, khác) của dòng `line`.
+    fn status(&self, line: usize) -> (bool, bool) {
+        (self.absent.contains(&line), self.differs.contains(&line))
+    }
 }
 
 fn inside(ranges: &[(usize, usize)], line: usize) -> bool {
@@ -260,6 +301,10 @@ struct Mods {
     /// Tên: mọi file tên `<tên>.rs` hay dưới thư mục `<tên>`, khi không biết chỗ. Luôn coi là vùng "khác" (không bao
     /// giờ bỏ qua file nhờ nó: có thể trùng tên file thường).
     names: BTreeSet<String>,
+    /// Chỗ mà một `mod x;` bản binary có trỏ tới (đường dẫn bỏ `.rs`; hay tên khi không biết chỗ): file ở đó không bao
+    /// giờ "vắng", dù một khai báo trong `cfg` cũng trỏ tới nó.
+    plain: BTreeSet<String>,
+    plain_names: BTreeSet<String>,
 }
 
 impl Mods {
@@ -308,24 +353,22 @@ impl Mods {
             *entry = (*entry).max(kind);
         };
         for (file, shape) in shapes {
-            let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
             for GatedMod { name, location, kind } in &shape.gated_mods {
-                match location {
-                    Location::Conventional(inline) => {
-                        let base = match file.rsplit_once('/') {
-                            Some((dir, "lib.rs" | "main.rs" | "mod.rs")) => dir.to_owned(),
-                            _ => file.strip_suffix(".rs").unwrap_or(file).to_owned(),
-                        };
-                        let mut path = vec![base];
-                        path.extend(inline.iter().cloned());
-                        path.push(name.clone());
-                        add(&mut mods.prefixes, path.join("/"), *kind);
-                    }
-                    Location::Path(path) => {
-                        add(&mut mods.exact, normalize(&format!("{dir}/{path}")), *kind)
-                    }
-                    Location::Unknown => {
+                match target(file, name, location) {
+                    Some(Target::Prefix(path)) => add(&mut mods.prefixes, path, *kind),
+                    Some(Target::Exact(path)) => add(&mut mods.exact, path, *kind),
+                    None => {
                         mods.names.insert(name.clone());
+                    }
+                }
+            }
+            for (name, location) in &shape.plain_mods {
+                match target(file, name, location) {
+                    Some(Target::Prefix(path) | Target::Exact(path)) => {
+                        mods.plain.insert(path);
+                    }
+                    None => {
+                        mods.plain_names.insert(name.clone());
                     }
                 }
             }
@@ -333,20 +376,50 @@ impl Mods {
         mods
     }
 
-    /// Loại vùng của cả file (bảo thủ nhất khi nhiều mẫu khớp); `None`: file thường.
+    /// Loại vùng của cả file (bảo thủ nhất khi nhiều mẫu khớp); `None`: file thường. Không bao giờ "vắng" khi một
+    /// `mod x;` bản binary có cũng có thể trỏ tới nó.
     fn kind_of(&self, file: &str) -> Option<Kind> {
         let stem = file.strip_suffix(".rs").unwrap_or(file);
-        let by_prefix = self
-            .prefixes
-            .iter()
-            .filter(|(prefix, _)| {
-                stem == prefix.as_str() || file.starts_with(&format!("{prefix}/"))
-            })
-            .map(|(_, kind)| *kind);
+        let under =
+            |prefix: &String| stem == prefix.as_str() || file.starts_with(&format!("{prefix}/"));
+        let by_prefix =
+            self.prefixes.iter().filter(|(prefix, _)| under(prefix)).map(|(_, kind)| *kind);
         let by_path = self.exact.get(file).copied();
         let by_name =
             stem.split('/').any(|part| self.names.contains(part)).then_some(Kind::Differs);
-        by_prefix.chain(by_path).chain(by_name).max()
+        let kind = by_prefix.chain(by_path).chain(by_name).max();
+        let reachable = self.plain.iter().any(|path| under(path) || file == path)
+            || stem.split('/').any(|part| self.plain_names.contains(part));
+        if kind == Some(Kind::Absent) && reachable { None } else { kind }
+    }
+}
+
+enum Target {
+    /// File `<p>.rs` và mọi file dưới `<p>/`.
+    Prefix(String),
+    /// Đúng file này (`#[path]`).
+    Exact(String),
+}
+
+/// File của `mod name;` khai ở `file`: `mod x;` ở `a/lib.rs`, `a/main.rs`, `a/mod.rs` là `a/x`; ở `a/b.rs` là `a/b/x`;
+/// `#[path = "p"]` ở `a/b.rs` là `a/p`. `None`: không biết chỗ.
+fn target(file: &str, name: &str, location: &Location) -> Option<Target> {
+    match location {
+        Location::Conventional(inline) => {
+            let base = match file.rsplit_once('/') {
+                Some((dir, "lib.rs" | "main.rs" | "mod.rs")) => dir.to_owned(),
+                _ => file.strip_suffix(".rs").unwrap_or(file).to_owned(),
+            };
+            let mut path = vec![base];
+            path.extend(inline.iter().cloned());
+            path.push(name.to_owned());
+            Some(Target::Prefix(path.join("/")))
+        }
+        Location::Path(path) => {
+            let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+            Some(Target::Exact(normalize(&format!("{dir}/{path}"))))
+        }
+        Location::Unknown => None,
     }
 }
 

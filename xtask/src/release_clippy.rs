@@ -6,14 +6,15 @@
 //! ở bước này — CI chạy nó mỗi lần push `develop`. Nếu bản dựng binary thấy đúng các token như ở mốc thì kết quả của nó
 //! như ở mốc. Vì thế chỉ bỏ khi mọi file đổi:
 //! - không vào bản dựng binary: test / bench / ví dụ, crate ngoài cây của binary (`modules/notes`, xtask…), dữ liệu
-//!   nhúng bằng `include_str!` (là hằng chuỗi), file của mô-đun khai sau `cfg` sai ở bản binary (`#[cfg(test)] mod x;`,
-//!   `#[cfg(feature = "testing")] mod testing;`);
+//!   nhúng bằng `include_str!` của crate có cùng feature ở hai lần dựng (là hằng chuỗi), file của mô-đun khai sau `cfg`
+//!   sai ở bản binary (`#[cfg(test)] mod x;`) mà không `mod` nào bản binary có trỏ tới;
 //! - hay chỉ đổi dòng trống, comment thường (`//`), hay dòng trong vùng `cfg` sai ở bản binary (giá trị `cfg` tính từ bộ
-//!   feature thật của crate; `test` luôn sai; điều kiện khác — `unix`… — là "không biết") ([`gated`]). Dòng cùng chữ mà
+//!   feature thật của crate; `test` luôn sai; điều kiện khác — `unix`… — là "không biết") ([`gated`]); dòng chỉ "vắng"
+//!   khi mọi token trên nó vắng, vùng không bao giờ dài hơn item / câu lệnh mang `cfg`. Dòng cùng chữ mà
 //!   vào / ra vùng là dòng đổi; comment tài liệu (`///`, `//!`, trong comment khối) là mã; mọi dòng trong vùng mà hai lần
 //!   dựng thấy khác (`cfg(not(feature …))`, `cfg_attr`, `unstable_pub(feature = …)`, `cfg!`) là đổi.
 //!
-//! Manifest, `Cargo.lock`, toolchain, `build.rs`, crate proc-macro, `include!`, `#[path = "../…"]`, file không đọc / không
+//! Manifest, `Cargo.lock`, toolchain, `clippy.toml`, `build.rs`, crate proc-macro, `include!`, `#[path = "../…"]`, file không đọc / không
 //! tách được token: chạy. File mới / xoá được so như mọi dòng đều đổi; file đổi tên là xoá + thêm (`changed_files` dùng
 //! `--no-renames`). Gate đầy đủ, `--pr` và CI luôn chạy bước này.
 //!

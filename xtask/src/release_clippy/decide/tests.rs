@@ -208,7 +208,7 @@ fn sua_ma_ban_binary_khong_bien_dich_thi_bo() {
         ("crates/kernel/src/testing.rs", "pub fn all_tenants() -> u8 {\n    2\n}\n"),
         ("crates/kernel/src/lib_tests.rs", "#[test]\nfn b() {}\n"),
         ("modules/auth/tests/integration/main.rs", "fn x() {}\n"),
-        ("crates/kernel/locales/vi.json", "{}\n"),
+        ("modules/auth/locales/vi.json", "{}\n"),
         ("xtask/src/main.rs", "fn main() {}\n"),
     ]);
     assert!(reason.contains("no Rust file of the binary build changed"), "{reason}");
@@ -252,4 +252,70 @@ fn file_dung_chung_proc_macro_build_script_manifest_va_path_ra_ngoai_thi_chay() 
         &[("modules/auth/src/lib.rs", &path_up), ("modules/auth/tests/shared.rs", "fn s() {}\n")],
         "may be pulled into",
     );
+}
+
+#[test]
+fn vung_vang_khong_tran_sang_ma_ke_ben() {
+    // Câu lệnh sau `#[cfg(feature = "testing")] if … {}`, nhánh `match` sau nhánh vắng, mã cùng dòng với câu lệnh vắng.
+    let base_text = "pub fn read(x: u8) -> u8 {\n    #[cfg(feature = \"testing\")]\n    if x > 1 {\n        return 2;\n    }\n    x\n}\n\
+                     pub fn arm(x: u8) -> u8 {\n    match x {\n        #[cfg(feature = \"testing\")]\n        0 => { 7 }\n        n => n + 1,\n    }\n}\n\
+                     pub fn line() -> u8 {\n    let y = 1; #[cfg(test)] let _z = 2;\n    y\n}\n";
+    let file = "crates/kernel/src/extra.rs";
+    let lib = format!("{KERNEL_LIB}pub mod extra;\n");
+    let mut base_map = base();
+    base_map.insert("crates/kernel/src/lib.rs".to_owned(), lib.clone());
+    base_map.insert(file.to_owned(), base_text.to_owned());
+    for (from, to) in
+        [("    x\n}", "    x + 1\n}"), ("n => n + 1", "n => n + 2"), ("let y = 1;", "let y = 2;")]
+    {
+        let mut current = base_map.clone();
+        current.insert(file.to_owned(), base_text.replacen(from, to, 1));
+        let (needed, reason) = needed(
+            &workspace(),
+            &[file.to_owned()],
+            &crates(),
+            &Memory { base: base_map.clone(), current },
+        );
+        assert!(needed && reason.contains("changes code"), "{from}: {reason}");
+    }
+}
+
+#[test]
+fn file_ma_mot_mod_thuong_cung_tro_toi_khong_bao_gio_vang() {
+    let lib =
+        format!("{AUTH}#[cfg(test)]\nmod probe;\n#[path = \"probe.rs\"]\npub mod probe_real;\n");
+    let mut base_map = base();
+    base_map.insert("modules/auth/src/lib.rs".to_owned(), lib);
+    base_map.insert(
+        "modules/auth/src/probe.rs".to_owned(),
+        "pub fn p() -> u8 {\n    1\n}\n".to_owned(),
+    );
+    let mut current = base_map.clone();
+    current.insert(
+        "modules/auth/src/probe.rs".to_owned(),
+        "pub fn p() -> u8 {\n    2\n}\n".to_owned(),
+    );
+    let changed = ["modules/auth/src/probe.rs".to_owned()];
+    let (needed, reason) =
+        needed(&workspace(), &changed, &crates(), &Memory { base: base_map, current });
+    assert!(needed && reason.contains("changes code"), "{reason}");
+}
+
+#[test]
+fn clippy_toml_comment_khoi_va_du_lieu_cua_crate_co_feature_khac_thi_chay() {
+    run(&[("crates/kernel/clippy.toml", "x = 1\n")], "clippy configuration");
+    run(&[("crates/kernel/locales/vi.json", "{}\n")], "data of autoxide-kernel");
+    let block =
+        HELPERS.replace("/// Shared by every caller.", "/**\n// Shared by every caller.\n*/");
+    let mut base_map = base();
+    base_map.insert("crates/kernel/src/helpers.rs".to_owned(), block.clone());
+    let mut current = base_map.clone();
+    current.insert(
+        "crates/kernel/src/helpers.rs".to_owned(),
+        block.replace("// Shared by", "// Used by"),
+    );
+    let changed = ["crates/kernel/src/helpers.rs".to_owned()];
+    let (needed, reason) =
+        needed(&workspace(), &changed, &crates(), &Memory { base: base_map, current });
+    assert!(needed && reason.contains("changes code"), "{reason}");
 }
