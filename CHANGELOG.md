@@ -8,6 +8,126 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-14
+
+### Added
+
+- Benchmark tooling: `scripts/bench-seed.sh large` fills every official module's own tables with millions of rows
+  (`autoxide task <module>.bench_seed`, binary built with `--features bench-seed`; batched, SQLite and PostgreSQL),
+  with neighbour tenants; `scripts/loadtest.sh` gains `LOADTEST_ONLY=modules` (hot paths of every module),
+  `LOADTEST_ONLY=plans` (query plans of the main lists) and `LOADTEST_SEEDED` (measure again on a seeded database).
+  Numbers in `docs/BENCHMARKS.md`.
+- Documentation website: the Rust API reference (rustdoc of `autoxide-kernel`, `autoxide-testkit` and `autoxide`) is
+  published under each version at `/<tag>/api/`; `latest/api/` points to the newest release.
+
+### Changed
+
+- Module `auth`: `PUT /users/{id}/memberships` refuses to add or change a membership at a unit that is not active
+  (archived, suspended) with 403 `org_frozen`; keeping or removing one there still works.
+- Scheduled backups wait `AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES` (default 10, plus up to a quarter of random jitter,
+  never more than half the interval) after a process starts before they run. They can copy rows in batches that rest
+  between them, keeping `AUTOXIDE_BACKUP_SPEED_PERCENT` of the time (default 50 on SQLite, 100 on PostgreSQL); the
+  backup is still read in one snapshot. `autoxide backup` and `autoxide upgrade --backup` keep copying at full speed.
+- Module `notifications`: `GET /me/inbox/unread-count` counts from an index alone (migration
+  `m0005_unread_count_index` replaces `notifications_inbox_unread_idx` with `(tenant_id, user_id, read_at, done, id)`).
+  On 1 000 000 inbox rows the count for a user with 6 000 unread items drops from 11.4 ms to 0.17 ms on SQLite and from
+  1.0 ms to 0.54 ms on PostgreSQL.
+- Module `webhooks`: the event fan-out reads only endpoints that are on or were turned off within
+  `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`; endpoints turned off longer ago are no longer read for each event.
+- `GET /api/v1/auth/memberships/counts` (and MCP `auth.count_memberships`) pages by keyset over the organization
+  units, by unit id: each page counts only its units and their ancestors, instead of reading the whole tree. The
+  root is no longer forced first. Kernel: `OrgTree::units_page` and `OrgTree::ancestors_of`; `OrgTree::pairs` is
+  removed.
+- `GET /api/v1/auth/delegations/tenants` (and MCP `auth.list_child_tenants`) lists the tenants below in tree order
+  (each right after its parent, siblings by id) with a new `depth` field, paged by keyset on a new index; the
+  16-level limit is gone. The tenant register stores each tenant's path in the tenant tree (`kernel_tenants.path`,
+  filled by migration `m0005_tenant_path`). Kernel: `TenantDirectory::tenant_descendants_page` replaces
+  `TenantDirectory::tenant_descendants`. Tenant ancestors (delegation and guardrail checks) are read from the
+  same path, so a chain deeper than 16 levels is no longer cut short.
+- The tenant tree is at most 32 levels deep (the root tenant is level 1). Creating a tenant under a level-32 parent,
+  or a split or merge that would go deeper, fails with 409 `tenant_too_deep`.
+- MCP tools: the step-up check of a tool with several permissions no longer depends on their order, as in REST;
+  a tool declared only with `or_requires` still needs one of its permissions.
+- Kernel MCP: `Tool::or_requires` can be called more than once, so a tool accepts the same list of
+  alternative permissions as its REST endpoint (`Tool::alternatives`, `Tool::permissions`); `tools/list`
+  names every one of them. `notifications.get_notification_branding` now accepts
+  `notifications.templates.manage` too, like `GET /api/v1/notifications/branding`.
+- Kernel MCP: `autoxide_kernel::mcp::language()` is public, so a module's tool answers in the language of
+  the caller (`Accept-Language`), as REST does. The `auth` tools `create_role`, `replace_role` and
+  `list_permissions` use it.
+- Module `auth`: creating or accepting an invitation to a unit that is not active (archived, suspended) answers 403
+  `org_frozen`.
+- Module `auth`: creating a SCIM token, an invitation or a sign-in provider (or changing one), or approving a SCIM
+  group member, after entering the tenant through a delegation or support access answers 403
+  `auth.home_account_required` (a SCIM token was refused with 401 `auth.session_ended`; an invitation was created but
+  could never be accepted).
+- Module `auth`: `MembershipResponse` gains `tenant_wide_permissions`: the permissions its roles grant at scope
+  `tenant`, which apply across the whole tenant even when the membership is at another unit (empty at the root).
+- A key listed twice in `Find::newest_per` now returns its row once (was: twice). The webhook endpoint list builds a much smaller statement for each page's latest deliveries.
+
+### Fixed
+
+- Module `auth`: on SQLite, `GET /api/v1/auth/me`, the MCP tool `auth.whoami` and sign-in no longer read every
+  membership of the tenant to work out whether the caller's roles require two-step sign-in; the check now reads only
+  the caller's own memberships and second factors.
+- Module `webhooks`: `GET /api/v1/webhooks` (and the MCP list tool) no longer reads the whole delivery history of the
+  endpoints on the page to find each one's latest delivery; the cost now follows the page size (about 30% more
+  requests per second at 7 600 deliveries, more with a longer history).
+- Module `webhooks`: a delivery whose host name resolves only to private or loopback addresses now fails at once with
+  that reason in `last_error` instead of being retried for about a day and a half. Such failures, and those of a URL
+  that is itself a private address, now count as final failures for the endpoint pause rule. The address is still
+  checked at every connection; resend with `redeliver` or `recover` once it is fixed.
+- Module `auth`: the OpenAPI description of `GET /api/v1/auth/oauth/authorize` now matches the server: every invalid
+  request answers 400 (codes `auth.oauth_client_invalid`, `auth.oauth_redirect_invalid`, `auth.oauth_request_invalid`)
+  and is never redirected back to the client.
+- Module `files`: multipart uploads to S3-compatible stores that write XML character references (MinIO writes the
+  ETag quotes as `&#34;`) now complete; `ListParts` answers and S3 error messages decode named, decimal and
+  hexadecimal entities.
+
+### Security
+
+- HTTP server: at most `AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP` (default `256`, `0` = off) open connections from one
+  IPv4 address or IPv6 /56 block, counted by the connection's own address; a connection over it is closed at once and
+  counted in `http_connections_refused_total`. Connections from `AUTOXIDE_HTTP_TRUSTED_PROXIES` are not counted. One
+  client can no longer hold every slot of `AUTOXIDE_HTTP_MAX_CONNECTIONS` with idle connections. Behind a reverse
+  proxy that is not listed in `AUTOXIDE_HTTP_TRUSTED_PROXIES`, raise the limit or set `0`.
+- HTTP server: a new connection must send its first byte within `AUTOXIDE_HTTP_FIRST_BYTE_SECONDS` (default `10`),
+  separate from the 30 seconds allowed to finish the request headers.
+- Module `webhooks`: the delivery client also checks the address each connection actually reached and drops it
+  before sending when it is not public (unless `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`), as the kernel's
+  client for tenant-chosen addresses does.
+- Files sent as a stream (`/files/{id}/content`, `/download`, shared links) always carry `X-Content-Type-Options:
+  nosniff` and the sandboxing `Content-Security-Policy`, even with `AUTOXIDE_HTTP_SECURITY_HEADERS=false`.
+- SQLite: the migration lock file (`<database>.migrate-lock`) is created readable by its owner only (`0600`), like the
+  database file; an existing one is tightened.
+- Docs: `DEPLOY.md` explains when to set `AUTOXIDE_HTTP_TRUSTED_PROXIES` with `AUTOXIDE_HTTP_CLIENT_IP_HEADER`, and when
+  to turn off `h2c` with `AUTOXIDE_HTTP_HTTP2=false`.
+- Module `auth`: a SCIM token, a sign-in provider's account linking and an invitation's acceptance now act within the
+  guardrails the parent tenant sets, re-checked on every use (a guardrail set after the token was created applies
+  from the next request; other servers see it within 30 seconds); `GET /scim/tokens` reports
+  `creator_status: missing_permission` when a guardrail removes `auth.scim.manage`.
+- Module `auth`: SCIM `PATCH` checks its body before reading the resource, applies its operations outside the write
+  transaction (the last of three tries under the lock, so concurrent writes never fail it), matches entries in linear
+  time and limits entries per request (`members` ≤ 1000, `emails` and other list values ≤ 100) and in the result
+  (`members` ≤ 10 000, `emails` ≤ 100), and the work of an operation on a large list (entries walked times filter
+  clauses, and bytes copied into entries by a sub-attribute or filtered write); beyond is `400 invalidValue`.
+- Module `auth`: in a guardrailed tenant, a permission the guardrail cuts from a person counts as theirs, when
+  checking who may give, delegate or edit a role or act on another account, only if their own lasting roles hold it:
+  an administrator can again manage other administrators (session or SCIM token), while someone whose role holds
+  everything inside a narrow guardrail cannot act on administrators nor give permissions outside the guardrail (a
+  delegation counted those as held). Approving a role activation follows the same rule; delegating the `admin` role
+  needs all permissions, not only every permission known today.
+- Multi-tenant: with a credential, an `Autoxide-Tenant` header naming a tenant that does not exist answers `403`
+  with code `tenant_mismatch`, like a tenant the caller cannot enter; only platform staff with
+  `kernel.tenants.read` still get `404` `tenant_not_found`.
+- Module `notifications`: email sent to a user account is linked to that account in the `mail` log
+  (`Mail::to_user`), so it is part of the person's data export and is deleted with the account.
+- Every JSON array (items) and object (keys) in a request body read by the kernel (`ValidJson`) and in MCP tool
+  arguments now holds at most 1000, nested ones counted one by one; over it the answer is `422` with code
+  `too_many_items`, naming the array or object in `errors`. An input type that needs more declares
+  `#[validate(max_items = N)]`; its OpenAPI operation shows `x-max-items: N`, and each MCP tool's `inputSchema`
+  shows the cap as `maxItems` / `maxProperties`.
+
 ## [0.0.5] - 2026-12-13
 
 ### Added
@@ -883,7 +1003,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/thuongtamduy/autoxide/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/thuongtamduy/autoxide/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/thuongtamduy/autoxide/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/thuongtamduy/autoxide/compare/v0.0.2...v0.0.3
