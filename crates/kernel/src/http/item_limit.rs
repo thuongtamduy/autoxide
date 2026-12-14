@@ -285,7 +285,8 @@ pub(crate) fn cap_schema(schema: &mut Value, max: usize) {
                 match keyword.as_str() {
                     // Map tên → schema: mỗi giá trị là một schema (tên trường do module đặt, có thể trùng từ khoá
                     // như `default`, nên không lọc theo tên ở tầng này).
-                    "properties" | "patternProperties" | "$defs" | "definitions" | "dependentSchemas" => {
+                    "properties" | "patternProperties" | "$defs" | "definitions"
+                    | "dependentSchemas" => {
                         if let Value::Object(schemas) = value {
                             schemas.values_mut().for_each(|schema| cap_schema(schema, max));
                         }
@@ -485,7 +486,10 @@ mod tests {
         // Giá trị tự do (không `type`) mang cả hai trần; `not` không bị đụng.
         assert_eq!(schema["properties"]["free"]["maxItems"], 100);
         assert_eq!(schema["properties"]["free"]["maxProperties"], 100);
-        assert_eq!(schema["properties"]["odd"]["not"], serde_json::json!({"type": "array", "maxItems": 2}));
+        assert_eq!(
+            schema["properties"]["odd"]["not"],
+            serde_json::json!({"type": "array", "maxItems": 2})
+        );
     }
 
     #[test]
