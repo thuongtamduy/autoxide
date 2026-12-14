@@ -208,11 +208,13 @@ impl Model {
                 let tokens =
                     spanned(text).ok_or_else(|| format!("{file}: cannot split into tokens"))?;
                 for (i, token) in tokens.iter().enumerate() {
-                    if token.text == "as" && i > 0 && types.contains(&tokens[i - 1].text) {
-                        if let Some(alias) = tokens.get(i + 1) {
-                            let entry = aliases.entry(tokens[i - 1].text.clone()).or_default();
-                            entry.insert(alias.text.clone());
-                        }
+                    if token.text == "as"
+                        && i > 0
+                        && types.contains(&tokens[i - 1].text)
+                        && let Some(alias) = tokens.get(i + 1)
+                    {
+                        let entry = aliases.entry(tokens[i - 1].text.clone()).or_default();
+                        entry.insert(alias.text.clone());
                     }
                     if token.text == "type" {
                         let Some(alias) = tokens.get(i + 1) else { continue };

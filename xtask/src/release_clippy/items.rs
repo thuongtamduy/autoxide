@@ -280,10 +280,11 @@ pub fn impl_items(tree: &Tree, blocks: &[ImplBlock]) -> Vec<ImplItem> {
 pub fn macro_bodies(tree: &Tree) -> Vec<(String, Vec<Token>)> {
     let mut found = Vec::new();
     for i in 0..tree.tokens.len() {
-        if tree.text(i) == "macro_rules" && tree.text(i + 1) == "!" {
-            if let Some(close) = tree.close.get(i + 3).copied().flatten() {
-                found.push((tree.text(i + 2).to_owned(), tree.tokens[i + 3..=close].to_vec()));
-            }
+        if tree.text(i) == "macro_rules"
+            && tree.text(i + 1) == "!"
+            && let Some(close) = tree.close.get(i + 3).copied().flatten()
+        {
+            found.push((tree.text(i + 2).to_owned(), tree.tokens[i + 3..=close].to_vec()));
         }
     }
     found
@@ -295,10 +296,12 @@ pub fn invocations(tree: &Tree, macros: &BTreeSet<String>) -> Vec<(usize, usize)
     let tokens = tree.tokens;
     let mut found = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
-        if token.text == "!" && i > 0 && macros.contains(&tokens[i - 1].text) {
-            if let Some(close) = (i + 1..tokens.len().min(i + 3)).find_map(|j| tree.close[j]) {
-                found.push((tokens[i - 1].first_line, tokens[close].last_line));
-            }
+        if token.text == "!"
+            && i > 0
+            && macros.contains(&tokens[i - 1].text)
+            && let Some(close) = (i + 1..tokens.len().min(i + 3)).find_map(|j| tree.close[j])
+        {
+            found.push((tokens[i - 1].first_line, tokens[close].last_line));
         }
         if token.text == "#" {
             let open = if tree.text(i + 1) == "!" { i + 2 } else { i + 1 };
@@ -414,7 +417,7 @@ mod tests {
         let found = with_tree(
             "impl<T> Store<T> {\n    pub fn peek(&self) {}\n    fn make(x: u8, s: Self) -> Self { s }\n    const N: u8 = 1;\n}\n\
              impl Tr for Store<u8> { fn provided(&self) {} }\n",
-            |tree| items_of(tree),
+            items_of,
         );
         let summary: Vec<(&str, bool)> =
             found.iter().map(|item| (item.name.as_str(), item.has_self)).collect();
