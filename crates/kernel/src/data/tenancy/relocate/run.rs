@@ -59,7 +59,7 @@ pub struct RelocationInput {
 
 impl RelocationInput {
     /// A split or merge of `tenant` with the reason (required); the target is set with the `with_*` methods. The new
-    /// tenant of a split is a child of the source tenant unless [`with_keep_parent`](Self::with_keep_parent) says
+    /// tenant of a split is a child of the source tenant unless [`keep_parent`](Self::keep_parent) says
     /// otherwise.
     pub fn new(kind: RelocationKind, tenant: impl Into<String>, reason: impl Into<String>) -> Self {
         Self {

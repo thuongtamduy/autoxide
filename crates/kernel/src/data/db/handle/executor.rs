@@ -6,7 +6,7 @@ use sea_orm::{ConnectionTrait, DbBackend, DbErr, ExecResult, QueryResult, Statem
 use super::{Access, Connection, Handle as _, Inner, Latest, Read, Tx};
 
 /// What a kernel function that reads or writes alongside a module accepts (`Outbox::record`, `SyncLog`,
-/// `Principal::require_at`, `OneTimeTokens`…): a handle of `db` ([`TenantTx`], [`TenantRead`]…), so the kernel's
+/// `Principal::require_at`, `OneTimeTokens`…): a handle of `db` ([`TenantTx`](crate::db::TenantTx), [`TenantRead`](crate::db::TenantRead)…), so the kernel's
 /// own statements join the module's transaction. These functions build their statements themselves and filter
 /// by tenant themselves: through `Executor`, a handle only runs the kernel's own statements. Pass a write
 /// transaction to a function that writes; a read handle refuses writes when the statement runs.

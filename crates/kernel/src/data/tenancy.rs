@@ -249,7 +249,7 @@ impl TenantContext {
     }
 
     /// The placement with its own store that the tenant uses; `None`: the tenant uses the shared store. The
-    /// job that cleans up orphan files compares against [`FileStore::placement`] so it only considers
+    /// job that cleans up orphan files compares against `FileStore::placement` so it only considers
     /// tenants of the store being scanned.
     #[autoxide_macros::unstable_pub]
     pub fn storage_placement(&self) -> Option<PlacementId> {

@@ -59,7 +59,7 @@ impl TestRequest<'_> {
     }
 
     /// `Host: <host>` — a request to a tenant's custom domain (declared with
-    /// [`TestAppBuilder::domain`]).
+    /// [`TestAppBuilder::domain`](crate::TestAppBuilder::domain)).
     pub fn host(self, host: &str) -> Self {
         self.header(header::HOST.as_str(), host)
     }

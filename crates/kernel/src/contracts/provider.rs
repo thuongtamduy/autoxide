@@ -5,7 +5,7 @@
 //!   per-tenant setting in the `connection` group (`<module>.connection.<kind>.<field>`, secret fields
 //!   with `.secret()` — see [`crate::tenancy::settings`]). A tenant sets / clears them with
 //!   `PUT` / `DELETE /api/v1/kernel/settings/{name}` and tests them with `POST …/settings/{name}/test`
-//!   ([`ConnectionProbe`](crate::connections::ConnectionProbe)). No environment variable exists for
+//!   (`ConnectionProbe`). No environment variable exists for
 //!   anything that belongs to a tenant.
 //! - **Read the account at runtime** with [`ProviderAccounts`] (`context.require::<ProviderAccounts>()`):
 //!   a required field the tenant has not set → [`not_configured`] (`provider.not_configured`); it never

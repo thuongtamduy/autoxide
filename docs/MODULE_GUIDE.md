@@ -6,6 +6,7 @@ settings, migrations, permissions, events, jobs, REST routes in the OpenAPI docu
 
 Read in this order: [Getting started](GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new) (generate and run a
 module) → this guide (every part of the contract) → [module recipes](guides/module-recipes.md) (one change at a time).
+The Rust API of the core (kernel, test kit) is browsable as rustdoc: [`autoxide_kernel`](https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/).
 Working examples, built and tested by CI on both databases:
 
 | Example | Shows |

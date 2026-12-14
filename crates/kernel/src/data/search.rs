@@ -7,7 +7,7 @@
 //!    same time as the source column. This is done in Rust rather than with the database `LOWER()` /
 //!    `unaccent()`: SQLite's `LOWER()` only knows ASCII, Postgres's follows the locale; `unaccent` exists
 //!    only on Postgres, so the two databases would give two different results.
-//! 2. Filter with [`contains`] on that column: `LIKE '%…%' ESCAPE '\'`, so a `%` or `_` typed by the user is
+//! 2. Filter with `contains` on that column: `LIKE '%…%' ESCAPE '\'`, so a `%` or `_` typed by the user is
 //!    an ordinary character, not a wildcard.
 //!
 //! [`normalize`] (lowercase only) is the key for name uniqueness and sorting: `Anh` and `Ảnh` are two

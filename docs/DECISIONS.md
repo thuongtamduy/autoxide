@@ -59,6 +59,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đóng góp:** luật đóng góp, đường đề xuất thay đổi có bản tiếng Anh (chủ dự án).
 - **Ngôn ngữ tài liệu** (chủ dự án, 11/12/2026): luật ở `CLAUDE.md`; thêm: `README.vi.md` giữ cùng khung tiêu đề với
   `README.md`, website tài liệu chỉ dựng bản `en`, vì hai bản gấp đôi việc sửa và hay lệch nhau.
+- **Tra cứu API Rust trên website tài liệu.** `scripts/build-docs-site.py --api` dựng rustdoc của `autoxide-kernel`,
+  `autoxide-testkit`, `autoxide` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc); `latest/api/` theo bản mới nhất.
+  Vì: người viết module ở repo riêng chỉ phụ thuộc ba crate này (chưa đăng crates.io nên không có docs.rs).
+  Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, kể cả trên PR chạm các crate đó.
+  Giới hạn: module `unstable` bật bằng feature nên không hiện trong bản dựng mặc định (kernel `//!` nói rõ).
 - **Pháp lý do AI rà** (chủ dự án 03/12/2026): luật ở `CLAUDE.md`; nhãn cũ "cần đối chiếu văn bản gốc / người có
   chuyên môn pháp lý" còn trong tài liệu nghĩa là "do AI rà", không phải việc chờ người.
 - **Chỉ phát hành trên GitHub** (chủ dự án, 09/12/2026): Release kèm tệp, image `ghcr.io`; chưa đăng npm / crates.io /

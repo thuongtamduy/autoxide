@@ -50,7 +50,7 @@ pub mod migration {
 
 /// Operating the databases of a multi-tenant installation: building the registry from the configuration, adding
 /// placements and running their migrations and upgrades, closing the placement pools. Modules reach tenants and
-/// placements through [`DatabaseRegistry`] (`unstable::tenancy`).
+/// placements through `DatabaseRegistry` (`unstable::tenancy`).
 pub mod tenancy {
     use std::sync::Arc;
 

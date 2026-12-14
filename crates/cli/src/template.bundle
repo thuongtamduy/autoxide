@@ -197,7 +197,7 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-file: README.md 2088
+file: README.md 2209
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
@@ -210,6 +210,8 @@ server `acme` that runs it next to the official modules.
 | `check.sh` | format, lints, a build of the server, and every test on SQLite and PostgreSQL |
 | `.github/workflows/ci.yml` | CI that runs `check.sh` on both databases |
 | `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it; a short version for Cursor in `.cursor/rules/`) |
+
+The Rust API of the core: [`autoxide_kernel` reference](https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/).
 
 ## Run it
 

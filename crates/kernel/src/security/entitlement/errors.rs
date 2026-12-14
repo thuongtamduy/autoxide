@@ -32,7 +32,7 @@ pub fn limit_exceeded(limit: &str, used: i64, max: i64) -> Error {
     .with_param("max", max)
 }
 
-/// `limit_hold_missing` (409): [`Entitlements::confirm`] found no hold for `reference` — it expired, a
+/// `limit_hold_missing` (409): `Entitlements::confirm` found no hold for `reference` — it expired, a
 /// concurrent call released it, or `reserve` was not called.
 pub fn hold_missing(limit: &str, reference: &str) -> Error {
     Error::conflict(

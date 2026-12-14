@@ -506,7 +506,7 @@ impl RelocationContext {
         &self.target
     }
 
-    /// A read-only [`Snapshot`](crate::db::Snapshot) of the source database across every tenant that sees every
+    /// A read-only `Snapshot` of the source database across every tenant that sees every
     /// committed change (never a lagging read replica), the way the kernel reads the source when it copies the
     /// tables it handles. It can be open while the target transaction is, even when source and target are the
     /// same database. The source tenant takes no writes from the moment it is frozen, before the copy step.

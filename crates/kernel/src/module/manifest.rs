@@ -224,7 +224,7 @@ impl Manifest {
     /// Declares that this module publishes trait `T` in `start` (`context.provide::<T>(…)`), so modules that use
     /// `T` "if present" ([`optional`](Self::optional)) start after it, whatever the registration order.
     /// Starting without publishing a declared trait is an error. Not needed for traits only reached through
-    /// [`StartContext::require`] or [`StartContext::later`].
+    /// [`StartContext::require`](crate::module::StartContext::require) or [`StartContext::later`](crate::module::StartContext::later).
     ///
     /// ```
     /// # use autoxide_kernel::module::Manifest;
@@ -242,7 +242,7 @@ impl Manifest {
     }
 
     /// Declares that this module uses trait `T` if an enabled module publishes it, and runs without it otherwise:
-    /// read it in `start` with [`StartContext::optional`]. The kernel starts every module that declares
+    /// read it in `start` with [`StartContext::optional`](crate::module::StartContext::optional). The kernel starts every module that declares
     /// [`provides::<T>`](Self::provides) before this one; the provider is neither enabled with this module nor named
     /// in [`depends_on`](Self::depends_on).
     ///
