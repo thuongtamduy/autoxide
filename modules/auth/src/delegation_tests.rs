@@ -57,7 +57,8 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     let mailer: Arc<dyn Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
         .tenant("parent")
-        .tenant("child")
+        // `child` là con của `parent` (sổ khách của kernel ở database điều khiển, cả `parent_id` lẫn đường dẫn cây).
+        .child_tenant("child", "parent", false)
         .tenant("stranger")
         .provide::<dyn Mailer>(mailer)
         .module(crate::module())
@@ -66,16 +67,6 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
         .unwrap();
     let parent = app.tenant("parent").await.unwrap();
     let child = app.tenant("child").await.unwrap();
-    // `child` là con của `parent` (bảng khách của kernel ở database điều khiển).
-    let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-    control
-        .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
-        .bind("parent", parent.id().as_uuid())
-        .bind("child", child.id().as_uuid())
-        .execute()
-        .await
-        .unwrap();
-    control.commit().await.unwrap();
     let admin_id = person(&services, &parent, "boss@parent.example").await;
     let write = parent.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, &parent, admin_id).await.unwrap();
@@ -495,8 +486,10 @@ async fn khach_nen_tang_khong_dung_duong_uy_quyen() {
         // `shop` là con của khách nền tảng.
         let control = autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", platform.id().as_uuid())
+            .bind("parent_path", platform.id().as_uuid())
+            .bind("own", setup.shop.id().as_uuid().simple().to_string())
             .bind("child", setup.shop.id().as_uuid())
             .execute()
             .await
@@ -601,8 +594,10 @@ async fn khach_giua_khong_thu_hoi_uy_quyen_cap_cho_chau() {
         let grandchild = chain.app.tenant("stranger").await.unwrap();
         let control = autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", chain.child.id().as_uuid())
+            .bind("parent_path", chain.child.id().as_uuid())
+            .bind("own", grandchild.id().as_uuid().simple().to_string())
             .bind("child", grandchild.id().as_uuid())
             .execute()
             .await
@@ -691,6 +686,142 @@ async fn tra_uy_quyen_theo_role_di_theo_index() {
             "{message}"
         );
         assert!(plan.iter().any(|line| line.contains("auth_delegation_role_live_idx")), "{message}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người vào khách con bằng uỷ quyền không tạo được token SCIM ở đó (token sống bằng quyền của một tài khoản của chính
+/// khách): 403 `auth.home_account_required`, không phải "phiên đã kết thúc".
+#[tokio::test]
+async fn vao_bang_uy_quyen_khong_tao_duoc_token_scim() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let role = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "scim-operator".to_owned(),
+            description: String::new(),
+            permissions: vec![
+                "auth.scim.read".to_owned(),
+                "auth.scim.manage".to_owned(),
+                "auth.invitations.manage".to_owned(),
+            ],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&chain.parent, Actor::system(), role).await.unwrap();
+        let operator = person(&services, &chain.parent, "ops@parent.example").await;
+        services.roles.set_user_roles(&chain.parent, Actor::system(), operator, vec![role.id]).await.unwrap();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": role.id, "reason": "Run the shop's sync"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let ops = sign_in(&chain.app, "parent", "ops@parent.example").await;
+        let (status, listed) = call(&chain, "GET", "/scim/tokens", &ops, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK, "uỷ quyền có hiệu lực: {listed}");
+        let body = json!({"name": "Entra ID"});
+        let (status, refused) = call(&chain, "POST", "/scim/tokens", &ops, Some("child"), Some(body)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.home_account_required")),
+            "{refused}"
+        );
+        // Lời mời cũng vậy: lúc nhận, quyền người mời được đọc lại ở khách con — nơi họ không có tài khoản.
+        let body = json!({"email": "new@child.example", "role_ids": []});
+        let (status, refused) = call(&chain, "POST", "/invitations", &ops, Some("child"), Some(body)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.home_account_required")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Uỷ quyền role `admin` phủ cả permission thêm sau: người giữ role có từng permission của danh mục hôm nay (không phải
+/// `admin`) không uỷ quyền được nó; quản trị viên thì được.
+#[tokio::test]
+async fn uy_quyen_admin_doi_nguoi_cap_toan_quyen() {
+    TestDatabase::run(async |test| {
+        let (chain, services) = chain(test).await;
+        let every: Vec<String> =
+            services.roles.catalog().iter().map(|permission| permission.name().to_owned()).collect();
+        let role = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "everything".to_owned(),
+            description: String::new(),
+            permissions: every,
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&chain.parent, Actor::system(), role).await.unwrap();
+        let holder = person(&services, &chain.parent, "all@parent.example").await;
+        services.roles.set_user_roles(&chain.parent, Actor::system(), holder, vec![role.id]).await.unwrap();
+        let all = sign_in(&chain.app, "parent", "all@parent.example").await;
+        let admin_role = crate::role::role_by_name(&chain.parent, "admin").await.unwrap().unwrap();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": admin_role, "reason": "Run the shop"});
+        let (status, refused) = call(&chain, "POST", "/delegations", &all, None, Some(body.clone())).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.role_beyond_you")),
+            "{refused}"
+        );
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Danh sách khách bên dưới đi theo trang keyset: cháu nằm ngay sau cha, `depth` đúng tầng, đi hết các trang không
+/// trùng không sót; khách ngoài cây không lộ.
+#[tokio::test]
+async fn khach_cha_xem_khach_con_chau_theo_trang() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("top")
+            .child_tenant("left", "top", false)
+            .child_tenant("right", "top", false)
+            .child_tenant("leaf", "left", false)
+            .tenant("outside")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let top = app.tenant("top").await.unwrap();
+        let left = app.tenant("left").await.unwrap();
+        let directory = app.tenant_directory(&crate::testing::manifest());
+        let mut seen = Vec::new();
+        let mut cursor = None;
+        loop {
+            let query = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
+                Some("1".into()),
+                cursor,
+                None,
+            );
+            let page = autoxide_kernel::pagination::PageRequest::try_from(query).unwrap();
+            let found = directory.tenant_descendants_page(top.id(), &page).await.unwrap();
+            assert!(found.data.len() <= 1);
+            seen.extend(
+                found.data.into_iter().map(|child| (child.slug, child.depth, child.parent_id)),
+            );
+            cursor = found.pagination.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        // Thứ tự cây: mỗi khách ngay sau cha, anh em theo id (left tạo trước right nên id nhỏ hơn).
+        assert_eq!(
+            seen,
+            [
+                ("left".to_owned(), 1, top.id()),
+                ("leaf".to_owned(), 2, left.id()),
+                ("right".to_owned(), 1, top.id()),
+            ]
+        );
     })
     .await
     .unwrap();

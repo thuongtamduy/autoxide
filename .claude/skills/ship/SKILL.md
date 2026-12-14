@@ -18,8 +18,15 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     chạy `xtask check`, SDK, gitleaks (`on`: thêm test-affected, không crate đổi thì không build) và in bước đã bỏ.
     Commit chỉ sửa tài liệu vì thế mất vài phút. File Rust đọc lúc chạy thì khai ở `xtask/src/affected/readers.rs`
     (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách.
-  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask: gate nhanh
-    bỏ `stable-signatures` (in lý do). Clippy, clippy `-p autoxide`, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
+  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask, hay chỉ đổi
+    thân hàm / comment trong file `.rs` thường (không phải `lib.rs`, `mod.rs`, `main.rs`, `build.rs`) của kernel /
+    testkit / `autoxide` / host: gate nhanh bỏ `stable-signatures` (in lý do; không chắc thì chạy; CI luôn chạy).
+    Gate gọi `regen --check --test-build` (binary của bản build test cả workspace, bước test sau đó không biên dịch
+    lại); `regen --check` gõ tay vẫn dựng bản phát hành.
+  - Gate nhanh bỏ `cargo clippy -p autoxide` khi `cargo xtask release-clippy --needed-since` in `false`: bản dựng binary
+    không thấy token nào đổi (chỉ comment / khoảng trắng, mã test hay mã sau `feature = "testing"`, file ngoài bản binary;
+    in lý do; không chắc thì chạy; CI luôn chạy). Đổi mã thật thì vẫn chạy.
+    Clippy, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
     đủ trên cả workspace: module đổi được OpenAPI / MCP, và clippy thu hẹp theo crate dựng bộ feature khác. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.
@@ -45,8 +52,24 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   4. Báo phiên điều phối một tin ngắn: commit trên `develop`, đã đổi gì, kết quả kiểm độc lập (nếu có), điều chưa chắc.
   Không gate đầy đủ trên máy: CI của PR là chỗ kiểm. Không mở PR.
 - **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR lô vào `main`, sửa khi CI đỏ, lưu trữ phiên
-  con đã xong, xoá nhánh con đã gộp (proxy cloud chặn thì liệt kê để chủ dự án chạy
-  `git push origin --delete <nhánh…>`).
+  con đã xong. Nhánh `claude/*` đã gộp hết vào `develop` do workflow `prune-branches.yml` tự xoá; chỉ nhánh lô
+  `claude/batch-*` và nhánh phát hành còn lại thì liệt kê để chủ dự án xoá.
+  - **Nhịp gộp vào `develop`** (chủ dự án, 13/12/2026): nhánh con xanh `./gate.sh --quick` + test vừa viết (chạm
+    database thì chạy thêm trên Postgres local) là gộp; **không** dispatch CI `databases=all` cho nhánh con trước khi
+    gộp — CI đầy đủ chạy ở PR lô / `main`. Kiểm độc lập (bước 1 ở trên) vẫn bắt buộc với việc chạm bảo mật / phân quyền,
+    tiền, thuế, chứng từ, cách ly khách, migration.
+  - **Báo chủ dự án bằng số đã tra:** thời gian CI, tốc độ, số test… lấy từ nguồn thật (`gh api …/actions/runs`,
+    `docs/BENCHMARKS.md`, kết quả lệnh) và ghi nguồn; không tra được thì nói "chưa biết", không ước theo cảm giác. Tách
+    "đã kiểm" (tự xem diff / chạy / đọc CI) với "phiên con báo".
+  - **Brief giao việc chép kèm các luật hay làm phiên con bị trả về** (chủ dự án, 13/12/2026 — giảm vòng trả về): không
+    thêm dòng vào baseline `xtask/` (thiếu khả năng thì thêm API kernel); test không assert giờ thật (`elapsed()`), đo bằng
+    bộ đếm cố định; số liệu báo cáo lấy từ lệnh đã chạy, không tra được thì "chưa biết"; chạy test cả hai database
+    (`TEST_DATABASE_URL` Postgres local); vùng file được sửa / không được sửa (nêu phiên song song); việc chạm bảo mật /
+    phân quyền / cách ly khách / migration / dữ liệu cá nhân thì phiên con **tự gọi subagent kiểm độc lập trước khi báo
+    xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), sửa hết mục chặn / nên sửa; điều phối
+    vẫn kiểm lần cuối. Chạy song song nhiều phiên (3–5) khi vùng file tách được. Brief nêu cách gộp **đúng như mục
+    "Phiên con tự gộp vào `develop`"** ở trên (chủ dự án giữ cách này, 14/12/2026) — không viết "chỉ push nhánh, báo SHA";
+    điều phối đọc lại diff sau khi phiên con gộp, có lỗi thì giao sửa tiếp.
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
   1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`

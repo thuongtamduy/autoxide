@@ -18,6 +18,7 @@ pub(crate) fn invitations(services: &Services) -> Invitations {
         links: Default::default(),
         users: services.users.clone(),
         roles: services.roles.clone(),
+        guardrails: crate::testing::guardrails(services),
         sessions: services.sessions.clone(),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
         mailer: services.mails.clone(),
@@ -634,6 +635,78 @@ async fn thu_moi_di_ngan_sach_thu_thuong() {
         let sent = services.mails.sent();
         let mail = sent.last().unwrap();
         assert_eq!(mail.priority, autoxide_kernel::unstable::mail::MailPriority::Normal);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nút không còn hoạt động (lưu trữ, tạm dừng): không mời người vào đó được (`org_frozen`); mở lại thì mời được.
+#[tokio::test]
+async fn khong_moi_duoc_vao_nut_khong_con_hoat_dong() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, branch, false).await.unwrap();
+        write.commit().await.unwrap();
+        let role = role(&services, &["auth.users.read"]).await;
+        let boss = admin(&services).await;
+        let invitations = invitations(&services);
+        let at_branch =
+            || NewInvitation { org_id: Some(branch.as_uuid()), ..invite("new@example.com", role) };
+        let refused =
+            invitations.create(tenant, Some(&boss), at_branch(), Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "org_frozen");
+
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, branch, true).await.unwrap();
+        write.commit().await.unwrap();
+        invitations.create(tenant, Some(&boss), at_branch(), Language::En).await.unwrap();
+        let token = deliver(&services, &invitations).await;
+
+        // Bản đọc trễ còn thấy nút hoạt động: lần kiểm trong transaction ghi vẫn chặn, cả lúc mời lẫn lúc nhận lời mời
+        // gửi trước khi nút ngừng hoạt động.
+        test.freeze_reads(&services.database).await.unwrap();
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        OrgTree::set_writable(&write, DEFAULT_TENANT, branch, false).await.unwrap();
+        write.commit().await.unwrap();
+        let other = NewInvitation { email: "other@example.com".to_owned(), ..at_branch() };
+        let refused =
+            invitations.create(tenant, Some(&boss), other, Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "org_frozen");
+        let refused = invitations
+            .accept(Some(tenant), &token, None, None, Accepter::default())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(refused.code(), "org_frozen");
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm cấp role khi mời đọc bản vừa commit: role bị xoá sau khi bản đọc ngừng cập nhật (bản sao trễ vẫn thấy nó) thì
+/// lời mời kèm role đó bị từ chối.
+#[tokio::test]
+async fn moi_doc_ban_vua_commit() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let role = role(&services, &["auth.users.read"]).await;
+        let boss = admin(&services).await;
+        test.freeze_reads(&services.database).await.unwrap();
+        services.roles.delete(tenant, Actor::system(), role).await.unwrap();
+        let invitations = invitations(&services);
+        let refused = invitations
+            .create(tenant, Some(&boss), invite("late@example.com", role), Language::En)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.fields()[0].code, "unknown", "{refused:?}");
     })
     .await
     .unwrap();

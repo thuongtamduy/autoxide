@@ -30,8 +30,11 @@
 # của các đường nóng bằng `scripts/load-queries.py` — đăng nhập, refresh, xác thực, danh sách, tạo có idempotency,
 # ghi có event, MCP, GraphQL — trên máy chủ chạy lại ở AUTOXIDE_PROCESS_ROLE=api (không worker làm lẫn số).
 #
-# Bộ dữ liệu cỡ thật: LOADTEST_DATASET=small|full sinh người dùng bằng `scripts/bench-seed.sh`
-# (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật.
+# Bộ dữ liệu cỡ thật: LOADTEST_DATASET=small|full|large sinh dữ liệu của mọi module bằng `scripts/bench-seed.sh`
+# (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật
+# (BENCH_SCALE, BENCH_NEIGHBOURS chuyển thẳng cho script đó). LOADTEST_ONLY=modules đo đường nóng của mọi module
+# (list có lọc / trang sau, đọc một bản ghi, ghi, MCP, GraphQL); LOADTEST_ONLY=plans in kế hoạch truy vấn (EXPLAIN) của
+# các list chính trên database đo.
 #
 # Đo hằng tuần trên CI (`.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
 # list có pagination, tạo bản ghi, MCP tools/call, đọc có xác thực) và LOADTEST_JSON_OUT=<file> ghi thêm mỗi bài
@@ -68,11 +71,15 @@ else
   BINARY="$PWD/target/release/autoxide"
 fi
 REPO="$PWD"
-WORK="$(mktemp -d)"
+# LOADTEST_SEEDED=<thư mục>: đo lại trên database đã gieo sẵn (một lần gieo `large` mất hàng chục phút) — thư mục
+# làm việc của lần gieo trước (có `bench-ids.json`, file SQLite nếu có); cần cùng LOADTEST_DATABASE_URL và
+# AUTOXIDE_SECRET_KEY như lúc gieo (mã băm người nhận thư dùng khoá đó). Không migrate, không tạo lại dữ liệu, không xoá.
+SEEDED="${LOADTEST_SEEDED:-}"
+WORK="${SEEDED:-$(mktemp -d)}"
 SERVER=""
 cleanup() {
   [ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null && wait "$SERVER" 2>/dev/null
-  rm -rf "$WORK"
+  [ -n "$SEEDED" ] || rm -rf "$WORK"
 }
 trap cleanup EXIT
 cd "$WORK"
@@ -82,10 +89,16 @@ export AUTOXIDE_HTTP_ADDRESS="127.0.0.1:${PORT}"
 # Đo máy chủ, không đo bộ giới hạn request: tắt rate limiting (mặc định 600 request mỗi
 # phút mỗi địa chỉ — một máy tạo tải sẽ bị chặn ngay).
 export AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE=0
+# Backup định kỳ chạy ngay lần khởi động đầu (chưa có bản nào) và chép mọi bảng trong lúc đo: trên dữ liệu lớn ghi
+# chậm đi 25–35%. Tắt để đo máy chủ, không đo backup.
+export AUTOXIDE_BACKUP_INTERVAL_HOURS=0
 # 60 thông báo nền tảng tới cùng một admin: bỏ giới hạn 20 tin mỗi giờ cho một người nhận.
 export AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR=10000
 # Cả giới hạn theo API key: không thì bài đo API key chỉ đo câu trả lời 429.
 export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=0
+# Một máy tạo tải = một địa chỉ: giới hạn 256 kết nối mỗi địa chỉ làm bậc 1024 kết nối của bài tăng dần chỉ đo
+# việc từ chối kết nối. Tắt để đo máy chủ.
+export AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP=0
 if [ -n "${LOADTEST_RATE_LIMIT_STORE:-}" ]; then
   export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE=1000000
   export AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST="${LOADTEST_RATE_LIMIT_BURST:-30}"
@@ -96,14 +109,18 @@ export AUTOXIDE_AUTH_TOKEN_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
 export AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS=86400
 export AUTOXIDE_FILES_MAX_BYTES=1048576
 TENANCY="${LOADTEST_TENANCY:-single}"
-if [ "$TENANCY" = multi ]; then
+# Bộ `large` có khách hàng xóm (mỗi khách 1/4 dữ liệu của khách đo): cần chế độ nhiều khách để tạo chúng, và để mọi
+# list thật sự phải lọc theo khách trên bảng chung.
+if [ "$TENANCY" = multi ] || [ "${LOADTEST_DATASET:-}" = large ]; then
   export AUTOXIDE_TENANCY_MODE=multi
-  export AUTOXIDE_SECRET_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  export AUTOXIDE_SECRET_KEY="${AUTOXIDE_SECRET_KEY:-$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')}"
 fi
 
+if [ -z "$SEEDED" ]; then
 "$BINARY" migrate up >/dev/null
 printf '%s' "$PASSWORD" | "$BINARY" user create --email admin@example.com --name Admin \
   --admin --password-stdin >/dev/null
+fi
 if [ "$TENANCY" = multi ]; then
   # Khách chung: dữ liệu nằm cùng database chính. Khách riêng: mỗi khách một file SQLite.
   # Lệnh CLI in cảnh báo cấu hình (chưa đặt SMTP…) ra stderr: bỏ đi cho bảng kết quả gọn.
@@ -124,7 +141,7 @@ if [ "$TENANCY" = multi ]; then
       --name Admin --admin --password-stdin >/dev/null 2>&1
   done
 fi
-if [ -n "${LOADTEST_DATASET:-}" ]; then
+if [ -n "${LOADTEST_DATASET:-}" ] && [ -z "$SEEDED" ]; then
   echo "Sinh bộ dữ liệu '$LOADTEST_DATASET'…"
   BENCH_BINARY="$BINARY" "$REPO/scripts/bench-seed.sh" "$LOADTEST_DATASET"
 fi
@@ -145,10 +162,15 @@ TOKEN="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' 
 API_KEY="$(post /api/v1/auth/api-keys "{\"name\":\"loadtest\",\"permissions\":[\"auth.users.read\"],\"current_password\":\"$PASSWORD\"}" \
   | json '["data"]["key"]')"
 # Dữ liệu cho list: 120 người dùng (mỗi người tạo một event → audit log có dữ liệu).
+# Trên database đã gieo sẵn: người dùng đã có, lấy một người trong bộ gieo.
+if [ -z "$SEEDED" ]; then
 for i in $(seq 1 120); do
   post /api/v1/auth/users "{\"email\":\"user$i@example.com\",\"name\":\"User $i\"}" >/dev/null
 done
 BOB="$(post /api/v1/auth/users '{"email":"bob@example.com","name":"Bob"}' | json '["data"]["id"]')"
+else
+BOB="$(python3 -c "import json; print(json.load(open('bench-ids.json'))['users'][3])")"
+fi
 head -c 16384 /dev/urandom >file.bin
 # Tải file lên qua đường chung: bắt đầu lượt, PUT nội dung tới đích được cấp (link tương đối về chính máy chủ khi lưu
 # trên ổ đĩa), hoàn tất. In id của file.
@@ -360,6 +382,95 @@ if [ "${LOADTEST_ONLY:-}" = hot ]; then
   run "list (page of 50)" "$CONNECTIONS" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50"
   run "start upload (4 KiB)" "$CONNECTIONS" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
   run "mcp tools/call" "$CONNECTIONS" -m POST -H "$AUTH" -H 'accept: application/json, text/event-stream' -T application/json -d "$MCP_BODY" "$BASE/mcp"
+  curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
+  exit 0
+fi
+if [ "${LOADTEST_ONLY:-}" = modules ] || [ "${LOADTEST_ONLY:-}" = plans ]; then
+  # Đường nóng của mọi module trên bộ dữ liệu của `scripts/bench-seed.sh` (LOADTEST_DATASET): list trang đầu, list có
+  # lọc, trang sau (cursor của trang đầu), đọc một bản ghi, ghi, MCP tools/call, GraphQL. ID mẫu lấy từ `bench-ids.json`
+  # mà lệnh gieo ghi. Tên bài đo là khoá của `docs/quality/load-baseline.json`.
+  [ -f bench-ids.json ] || { echo "loadtest: LOADTEST_ONLY=$LOADTEST_ONLY needs LOADTEST_DATASET" >&2; exit 1; }
+  ids() { python3 -c "import json,sys; d=json.load(open('bench-ids.json')); print(d$1)"; }
+  ADMIN="$(ids '["admins"][0]')"
+  USER_ID="$(ids '["users"][7]')"
+  AUDIT_ID="$(ids '["audit.entries"][100]')"
+  ENDPOINT="$(ids '["webhooks.endpoints"][0]')"
+  REGION="$(ids '["organizations.regions"][0]')"
+  GROUP="$(ids '["organizations.groups"][0]')"
+  REQUEST="$(ids '["privacy.requests"][0]')"
+  ADMIN_FILE="$(ids '["files.admin_files"][0]')"
+  # URL của trang thứ hai: cursor của trang đầu (`pagination.next_cursor`), mã hoá cho query string.
+  next_page() {
+    local cursor
+    cursor="$(curl -sf "$BASE$1" -H "$AUTH" | python3 -c 'import json,sys,urllib.parse; print(urllib.parse.quote(json.load(sys.stdin)["pagination"]["next_cursor"], safe=""))')"
+    echo "$BASE$1&cursor=$cursor"
+  }
+  if [ "$LOADTEST_ONLY" = plans ]; then
+    [[ "$DATABASE_URL" == postgres* ]] || { echo "loadtest: LOADTEST_ONLY=plans needs PostgreSQL" >&2; exit 1; }
+    python3 "$REPO/scripts/load-plans.py" capture "$BASE" "$TOKEN" "$DATABASE_URL" "$PWD/bench-ids.json" \
+      "${LOADTEST_PLANS_OUT:-$REPO/target/plans-statements.json}"
+    exit 0
+  fi
+  mcp() { echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"; }
+  MCP_ACCEPT='accept: application/json, text/event-stream'
+  STORE="$(ids '["organizations.stores"][0]')"
+  C="$CONNECTIONS"
+  # Kernel và auth (bảng người dùng cỡ thật).
+  run "login"                          8 -q 20 -m POST -H 'autoxide-tenant: default' -T application/json -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" "$BASE/api/v1/auth/login"
+  run "read (auth/me)"                 "$C" -H "$AUTH" "$BASE/api/v1/auth/me"
+  run "list (page of 50)"              "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50"
+  run "auth: users next page"          "$C" -H "$AUTH" "$(next_page '/api/v1/auth/users?limit=50')"
+  run "auth: users search=garden"      "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50&search=garden"
+  run "auth: user by id"               "$C" -H "$AUTH" "$BASE/api/v1/auth/users/$USER_ID"
+  run "start upload (4 KiB)"           "$C" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
+  run "mcp tools/call"                 "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$MCP_BODY" "$BASE/mcp"
+  run "mcp: auth.list_users (50)"      "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$(mcp auth.list_users '{"limit":50}')" "$BASE/mcp"
+  run "graphql: auth_list_users (50)"  "$C" -m POST -H "$AUTH" -T application/json -d "$GRAPHQL_BODY" "$BASE/api/v1/graphql"
+  run "auth: PATCH user (write + event)" "$C" -m PATCH -H "$AUTH" -T application/json -d '{"name":"Robert"}' "$BASE/api/v1/auth/users/$USER_ID"
+  # organizations
+  run "organizations: units"           "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50"
+  run "organizations: units next page" "$C" -H "$AUTH" "$(next_page '/api/v1/organizations/units?limit=50')"
+  run "organizations: units of a region" "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50&parent_id=$REGION"
+  run "organizations: units type=store" "$C" -H "$AUTH" "$BASE/api/v1/organizations/units?limit=50&type=store"
+  run "organizations: group members"   "$C" -H "$AUTH" "$BASE/api/v1/organizations/groups/$GROUP/members?limit=50"
+  run "organizations: create unit (key)" "$C" --unique-key -m POST -H "$AUTH" -T application/json -d "{\"parent_id\":\"$STORE\",\"unit_type\":\"team\",\"name\":\"Load\"}" "$BASE/api/v1/organizations/units"
+  # audit
+  run "audit: entries"                 "$C" -H "$AUTH" "$BASE/api/v1/audit?limit=50"
+  run "audit: entries next page"       "$C" -H "$AUTH" "$(next_page '/api/v1/audit?limit=50')"
+  run "audit: action filter"           "$C" -H "$AUTH" "$BASE/api/v1/audit?limit=50&action=notes.note_updated"
+  run "audit: actor = admin"           "$C" -H "$AUTH" "$BASE/api/v1/audit?limit=50&actor_user_id=$ADMIN"
+  run "audit: entry by id"             "$C" -H "$AUTH" "$BASE/api/v1/audit/$AUDIT_ID"
+  run "mcp: audit.list_entries (50)"   "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$(mcp audit.list_entries '{"limit":50}')" "$BASE/mcp"
+  # notifications
+  run "notifications: inbox"           "$C" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox?limit=50"
+  run "notifications: inbox unread"    "$C" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox?limit=50&unread=true"
+  run "notifications: inbox next page" "$C" -H "$AUTH" "$(next_page '/api/v1/notifications/me/inbox?limit=50')"
+  run "notifications: unread count"    "$C" -H "$AUTH" "$BASE/api/v1/notifications/me/inbox/unread-count"
+  # webhooks
+  run "webhooks: endpoints"            "$C" -H "$AUTH" "$BASE/api/v1/webhooks?limit=50"
+  run "webhooks: deliveries of endpoint" "$C" -H "$AUTH" "$BASE/api/v1/webhooks/$ENDPOINT/deliveries?limit=50"
+  run "webhooks: deliveries next page" "$C" -H "$AUTH" "$(next_page "/api/v1/webhooks/$ENDPOINT/deliveries?limit=50")"
+  run "webhooks: all deliveries"       "$C" -H "$AUTH" "$BASE/api/v1/webhooks/deliveries?limit=50"
+  run "webhooks: failed deliveries"    "$C" -H "$AUTH" "$BASE/api/v1/webhooks/deliveries?limit=50&status=failed"
+  # files
+  run "files: list"                    "$C" -H "$AUTH" "$BASE/api/v1/files?limit=50"
+  run "files: list next page"          "$C" -H "$AUTH" "$(next_page '/api/v1/files?limit=50')"
+  run "files: content_type=image/"     "$C" -H "$AUTH" "$BASE/api/v1/files?limit=50&content_type=image/"
+  run "files: file by id"              "$C" -H "$AUTH" "$BASE/api/v1/files/$ADMIN_FILE"
+  # mail
+  run "mail: messages"                 "$C" -H "$AUTH" "$BASE/api/v1/mail/messages?limit=50"
+  run "mail: messages next page"       "$C" -H "$AUTH" "$(next_page '/api/v1/mail/messages?limit=50')"
+  run "mail: messages status=bounced"  "$C" -H "$AUTH" "$BASE/api/v1/mail/messages?limit=50&status=bounced"
+  run "mail: bounces"                  "$C" -H "$AUTH" "$BASE/api/v1/mail/bounces?limit=50"
+  # privacy
+  run "privacy: requests"              "$C" -H "$AUTH" "$BASE/api/v1/privacy/requests?limit=50"
+  run "privacy: requests status=completed" "$C" -H "$AUTH" "$BASE/api/v1/privacy/requests?limit=50&status=completed"
+  run "privacy: request by id"         "$C" -H "$AUTH" "$BASE/api/v1/privacy/requests/$REQUEST"
+  run "privacy: consent history of a user" "$C" -H "$AUTH" "$BASE/api/v1/privacy/users/$ADMIN/consents/history?limit=50"
+  run "privacy: consents of a user"    "$C" -H "$AUTH" "$BASE/api/v1/privacy/users/$ADMIN/consents"
+  # address (bảng dùng chung, lịch sử nhiều phiên bản)
+  run "address: communes of a province" "$C" -H "$AUTH" "$BASE/api/v1/address/provinces/01/communes?limit=50"
+  run "address: search units"          "$C" -H "$AUTH" "$BASE/api/v1/address/units?q=ha%20noi"
   curl -sf "$BASE/health/ready" >/dev/null || { echo "Máy chủ không còn sẵn sàng sau tải" >&2; exit 1; }
   exit 0
 fi

@@ -63,6 +63,12 @@ stable `code` field, never on `detail`. Problems with the request's input list e
 the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or \
 `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values \
 (`422 validation_failed`).
+- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 \
+payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, \
+each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 \
+too_many_items`, the array or object named in `errors`). \
+GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get \
+the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
 next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; \
@@ -106,10 +112,12 @@ or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.
 credential (the token or API key); without one, for the tenant named in the header \
 `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind \
 a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers \
-`400` with code `tenant_required` (for example a domain not bound to any tenant); a header naming \
-no tenant answers `404` with code `tenant_not_found`; a header or domain of another tenant than \
-the credential's answers `403` with code `tenant_mismatch`. A server with one tenant ignores \
-both.
+`400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header \
+or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and \
+so does a header naming no tenant: the answer does not tell whether that tenant exists (platform \
+staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a \
+credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with \
+one tenant ignores both.
 - **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the \
 tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the \
 tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other \
@@ -586,6 +594,13 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn mo_ta_neu_dung_tran_so_phan_tu_mac_dinh() {
+        // Phần Conventions viết số bằng chữ (hằng `&str`); giữ khớp với hằng thật.
+        let said = format!("holds at most {} items", super::super::DEFAULT_MAX_ITEMS);
+        assert!(DESCRIPTION.contains(&said), "{said}");
+    }
 
     #[test]
     fn api_key_canh_bearer_tru_thao_tac_can_phien() {

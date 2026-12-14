@@ -41,7 +41,9 @@ pub(crate) fn tenant_maintenance(seconds: u64) -> Error {
 pub(crate) fn tenant_mismatch() -> Error {
     Error::forbidden(
         "tenant_mismatch",
-        "The credentials belong to another tenant than the one this request is for.",
+        "These credentials cannot act in the tenant this request names (header `Autoxide-Tenant` or \
+         the domain): it is not their tenant, or there is no such tenant. Name your own tenant, or \
+         drop the header.",
     )
 }
 
@@ -80,6 +82,16 @@ pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
          first.",
     )
     .with_param("placement", placement)
+}
+
+/// `tenant_too_deep` (409): the change would put a tenant below the deepest level of the tenant tree.
+pub(crate) fn tenant_too_deep(max: usize) -> Error {
+    Error::conflict(
+        "tenant_too_deep",
+        "The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant \
+         higher up the tree.",
+    )
+    .with_param("max", max)
 }
 
 pub fn tenant_slug_taken(slug: &str) -> Error {

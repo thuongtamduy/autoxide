@@ -19,7 +19,7 @@ use crate::error::Error;
 use crate::event::{Actor, Event};
 use crate::secret::{Sealer, is_sealed};
 use crate::sync::relocation as sync;
-use crate::tenancy::admin::{TenantRow, plane};
+use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
 
@@ -269,7 +269,27 @@ impl TenantRelocations {
         }
         let at = now();
         let tx = plane.begin_write().await?;
+        let parent_path = match options.keep_parent {
+            false => None,
+            true => {
+                crate::tenancy::admin::lock_tree(&tx).await?;
+                let path = crate::tenancy::admin::path_of(&tx, prepared.source.id).await?;
+                // Khách mới giữ cha là khách nguồn: không có đường dẫn của nguồn thì dừng, không ghi dòng lệch cây.
+                let path = path.ok_or_else(|| {
+                    Error::internal(format!(
+                        "relocation: tenant {} has no path",
+                        prepared.source.id
+                    ))
+                })?;
+                // Bước chuẩn bị đã kiểm, nhưng trước khoá: kiểm lại trần độ sâu dưới khoá cây.
+                if crate::tenancy::admin::path_depth(&path) >= MAX_TENANT_DEPTH {
+                    return Err(crate::tenancy::errors::tenant_too_deep(MAX_TENANT_DEPTH));
+                }
+                Some(path)
+            }
+        };
         tx.insert(TenantRow {
+            path: crate::tenancy::admin::tenant_path(parent_path.as_deref(), prepared.target_id),
             id: prepared.target_id,
             slug: options.slug.clone().unwrap_or_default(),
             name: options.name.clone().unwrap_or_default(),
@@ -387,13 +407,7 @@ impl TenantRelocations {
                 options.from_root = Some(self.root(source).await?);
                 options.to_root = Some(self.root(target).await?);
                 domains = self.move_domains(&control, source, target, None).await?;
-                control
-                    .update::<TenantRow>()
-                    .set(TenantRow::PARENT_ID, Some(target))
-                    .set(TenantRow::UPDATED_AT, now())
-                    .filter(TenantRow::PARENT_ID.eq(Some(source)))
-                    .exec()
-                    .await?;
+                adopt_children(&control, source, target).await?;
                 self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Merged)
                     .await?;
                 self.set_status(&control, &[target], &[TenantStatus::Moving], TenantStatus::Active)
@@ -725,4 +739,53 @@ impl Entity {
             .await?;
         Ok(())
     }
+}
+
+// Gộp khách: con của `source` thành con của `target`, và cả nhánh dưới chúng đổi đường dẫn (phần đầu là đường dẫn của
+// `source` thành của `target`), trong transaction của bước chuyển. Nhánh của một khách nhỏ (khách con của một khách),
+// nên đổi từng dòng; điều kiện chặn vòng (`target` nằm dưới `source`) đã kiểm ở bước chuẩn bị.
+async fn adopt_children<A: crate::db::Access>(
+    control: &crate::db::Tx<A>,
+    source: Uuid,
+    target: Uuid,
+) -> Result<(), Error> {
+    use crate::tenancy::admin::{below, lock_tree, path_depth, path_of};
+    // Khoá cây trước khi đọc đường dẫn nào: tạo khách hay gộp khác chạy cùng lúc chờ tới khi lần gộp này xong.
+    lock_tree(control).await?;
+    let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no path"));
+    let from = path_of(control, source).await?.ok_or_else(|| missing(source))?;
+    let to = path_of(control, target).await?.ok_or_else(|| missing(target))?;
+    // Kiểm lại vòng dưới khoá (bước chuẩn bị đã kiểm, nhưng trước khoá): đích nằm trong nhánh của nguồn thì dừng.
+    if to.starts_with(from.as_str()) {
+        return Err(Error::internal(format!(
+            "relocation: tenant {target} is inside the branch of {source}"
+        )));
+    }
+    let branch = control.find::<TenantRow>().filter(below(&from)).all().await?;
+    // Trần độ sâu, cũng kiểm lại dưới khoá: nhánh dời xuống dưới `target` không được vượt trần.
+    let deepest = branch.iter().map(|row| row.path.len()).max().unwrap_or(from.len());
+    if path_depth(&to) + (deepest - from.len()) / 32 > MAX_TENANT_DEPTH {
+        return Err(crate::tenancy::errors::tenant_too_deep(MAX_TENANT_DEPTH));
+    }
+    for row in branch {
+        let Some(rest) = row.path.strip_prefix(from.as_str()) else { continue };
+        let mut update = control.update::<TenantRow>().set(TenantRow::PATH, format!("{to}{rest}"));
+        if row.parent_id == Some(source) {
+            update =
+                update.set(TenantRow::PARENT_ID, Some(target)).set(TenantRow::UPDATED_AT, now());
+        }
+        update.filter(TenantRow::ID.eq(row.id)).exec().await?;
+    }
+    // Con của `source` mà đường dẫn không nằm dưới nó (dữ liệu cũ có vòng, hay khúc bị migration cắt ở 32 tầng): vẫn
+    // sang cha `target`, không để con của một khách đã gộp; đường dẫn của nó giữ nguyên (lệch `parent_id`, chấp nhận
+    // với dữ liệu hỏng sẵn). Không bao giờ để `target` tự làm cha mình.
+    control
+        .update::<TenantRow>()
+        .set(TenantRow::PARENT_ID, Some(target))
+        .set(TenantRow::UPDATED_AT, now())
+        .filter(TenantRow::PARENT_ID.eq(Some(source)))
+        .filter(TenantRow::ID.ne(target))
+        .exec()
+        .await?;
+    Ok(())
 }

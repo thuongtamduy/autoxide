@@ -192,16 +192,10 @@ async fn authenticate(
 /// title, the result schema and the behaviour hints.
 fn describe(tool: &Tool) -> Value {
     let mut description = tool.description().to_owned();
-    match (tool.permission(), tool.alternative()) {
-        (Some(permission), Some(alternative)) => description.push_str(&format!(
-            " Requires permission `{}` or `{}`.",
-            permission.name(),
-            alternative.name()
-        )),
-        (Some(permission), None) => {
-            description.push_str(&format!(" Requires permission `{}`.", permission.name()));
-        }
-        _ => {}
+    let permissions: Vec<String> =
+        tool.permissions().map(|permission| format!("`{}`", permission.name())).collect();
+    if !permissions.is_empty() {
+        description.push_str(&format!(" Requires permission {}.", permissions.join(" or ")));
     }
     if tool.is_experimental() {
         description.push(' ');

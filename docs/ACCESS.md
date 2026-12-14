@@ -10,7 +10,9 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
   future ones too; not editable or deletable; assigned only at the root unit).
 - **Membership**: roles for a user at a node of the organization tree. A *scoped* permission takes a depth: `own`
   (records you own; read anywhere, but create / move / change / delete only at this node and below), `unit`,
-  `subtree`, `tenant`. Unscoped permissions are granted only at `tenant`.
+  `subtree`, `tenant`. Unscoped permissions are granted only at `tenant`. A kind of record with no owner acts at
+  `own` as at `unit`: webhook endpoints are a unit's configuration, so `webhooks.manage` at `own` manages every
+  endpoint of that unit (the person an endpoint answers to is not its owner in this sense).
 - The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
   to the next request.
 - Every endpoint declares `x-permissions` or `x-public` in OpenAPI; a gate test checks it (no token → 401, no
@@ -59,10 +61,20 @@ memberships cannot give themselves roles or change their conditions (403 `auth.o
 
 A parent with `auth.guardrails.manage` sets a child's `max_permissions`: `PUT` / `DELETE
 /api/v1/auth/guardrails/{tenant_id}`, `GET /guardrails`, `GET /guardrails/applied` (what applies to you). The
-effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
-`admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, delegation, support access and a
-view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
-give its role (403 `auth.role_beyond_you`). The platform tenant never delegates (422, field code
+effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
+`admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, OAuth clients, delegation, support
+access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current permissions: a
+SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
+configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
+checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
+first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
+their own lasting roles (eligible roles left out) hold it that widely: a real administrator of a guardrailed tenant
+still manages other administrators, but a role that holds everything inside a narrow guardrail is not an
+administrator, and nobody gives a permission they do not hold to have it wake up when the guardrail is lifted. Callers
+with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
+through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
+needs the right to give its role (403 `auth.role_beyond_you`); delegating `admin` needs all permissions (it also
+covers permissions added later). The platform tenant never delegates (422, field code
 `auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
 the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.
 

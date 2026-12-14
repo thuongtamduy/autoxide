@@ -129,6 +129,7 @@ autoxide_kernel::http::Schema
 autoxide_kernel::http::Params
 autoxide_kernel::http::Validate
 autoxide_kernel::http::ValidJson
+autoxide_kernel::http::DEFAULT_MAX_ITEMS
 autoxide_kernel::http::Path
 autoxide_kernel::http::Query
 autoxide_kernel::http::State
@@ -170,6 +171,7 @@ autoxide_kernel::mcp::McpResource
 autoxide_kernel::mcp::NoInput
 autoxide_kernel::mcp::PageInput
 autoxide_kernel::mcp::Deleted
+autoxide_kernel::mcp::language
 
 # ---- cấu hình, bản dịch ----
 autoxide_kernel::config::Setting

@@ -2,6 +2,7 @@
 //! `PUT /users/{id}/roles` cũ vẫn chạy: nó là membership ở nút gốc.
 
 use autoxide_kernel::time::Timestamp;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -9,7 +10,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
     Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
@@ -52,10 +53,28 @@ pub(crate) struct MembershipResponse {
     conditions: Option<Conditions>,
     /// Roles here the user is only eligible for: in effect only while activated.
     eligible_role_ids: Vec<Uuid>,
+    /// A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not
+    /// unit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still
+    /// apply across the whole tenant. Always empty at the root.
+    #[schema(example = json!(["auth.users.read"]))]
+    tenant_wide_permissions: Vec<String>,
 }
 
-impl From<Membership> for MembershipResponse {
-    fn from(membership: Membership) -> Self {
+impl MembershipResponse {
+    /// `root`: nút gốc của khách. Role ở nhánh có permission độ sâu `tenant` (mọi permission không theo nút chỉ có độ
+    /// sâu này) vẫn có hiệu lực cho cả khách: báo ra để người gán không tưởng nó chỉ ở nhánh đó.
+    fn new(membership: Membership, root: Uuid) -> Self {
+        let tenant_wide: BTreeSet<String> = if membership.org_id == root {
+            BTreeSet::new()
+        } else {
+            membership
+                .roles
+                .iter()
+                .flat_map(|role| role.grants.iter())
+                .filter(|(_, scope)| *scope == autoxide_kernel::access::Scope::Tenant)
+                .map(|(permission, _)| permission.clone())
+                .collect()
+        };
         MembershipResponse {
             org_id: membership.org_id,
             org_name: None,
@@ -63,6 +82,7 @@ impl From<Membership> for MembershipResponse {
             roles: membership.roles.into_iter().map(RoleResponse::from).collect(),
             conditions: membership.conditions,
             eligible_role_ids: membership.eligible_role_ids,
+            tenant_wide_permissions: tenant_wide.into_iter().collect(),
         }
     }
 }
@@ -159,8 +179,9 @@ pub(crate) async fn memberships(
     tenant: &TenantContext,
     list: Vec<Membership>,
 ) -> Result<Data<Vec<MembershipResponse>>, Error> {
+    let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
     let mut data: Vec<MembershipResponse> =
-        list.into_iter().map(MembershipResponse::from).collect();
+        list.into_iter().map(|membership| MembershipResponse::new(membership, root)).collect();
     if let Some(orgs) = &state.orgs {
         let ids: Vec<_> = data
             .iter()
@@ -213,7 +234,8 @@ async fn get_user_memberships(
 /// Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have
 /// yourself (and, to take one away, every permission it bans), in units you work in; the
 /// built-in `admin` role only at the root unit. Takes effect on the
-/// user's next request. The last user with the `admin` role cannot lose it.
+/// user's next request. The last user with the `admin` role cannot lose it. A role's permissions at scope `tenant`
+/// apply across the whole tenant even at another unit; the answer lists them in `tenant_wide_permissions`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
@@ -226,7 +248,7 @@ async fn get_user_memberships(
     responses(
         (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The change would leave no active admin; code `auth.last_admin`.", body = Problem),
         (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
@@ -304,9 +326,9 @@ pub(crate) struct MemberCountResponse {
 
 /// Count the people of every organization unit.
 ///
-/// Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
-/// (`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
-/// for showing a number next to each unit without reading every membership.
+/// Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
+/// it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
+/// to each unit without reading every membership. A tenant without a tree has one unit, its root.
 #[endpoint(
     get,
     path = "/memberships/counts",
@@ -314,7 +336,7 @@ pub(crate) struct MemberCountResponse {
     operation_id = "count_memberships",
     params(NaturalOrderPageQuery),
     responses(
-        (status = 200, description = "One page of counts, one entry per unit, the root first.", body = Page<MemberCountResponse>),
+        (status = 200, description = "One page of counts, one entry per unit, by unit id.", body = Page<MemberCountResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
@@ -331,24 +353,14 @@ async fn count_memberships(
     member_count_page(&state, &tenant, &page).await
 }
 
-/// One page of the per-unit counts, the root first then by unit id.
-// Số người của mỗi nút tính trên cả cây trong một lượt (`total` của một nút cần người của mọi nút trên nó),
-// như giá trị tồn của `inventory`: phân trang trên kết quả trong bộ nhớ. Khoá:
-// `0` cho nút gốc, `1` + id cho nút khác — mỗi nút một dòng.
+/// One page of the per-unit counts, by unit id.
+// Trang keyset theo id nút (`OrgTree::units_page`); số người chỉ tính cho các nút của trang và tổ tiên của chúng.
 pub(crate) async fn member_count_page(
     state: &HttpState,
     tenant: &TenantContext,
     page: &PageRequest,
 ) -> Result<Page<MemberCountResponse>, Error> {
-    let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-    let counts = state.roles.member_counts(tenant).await?;
-    let counts: Vec<MemberCountResponse> =
-        counts.into_iter().map(MemberCountResponse::from).collect();
-    page_of(
-        counts,
-        |count| if count.org_id == root { "0".to_owned() } else { format!("1{}", count.org_id) },
-        page,
-    )
+    Ok(state.roles.member_counts_page(tenant, page).await?.map(MemberCountResponse::from))
 }
 
 impl From<crate::role::MemberCount> for MemberCountResponse {
@@ -395,4 +407,151 @@ async fn get_my_memberships(
     }
     let list = state.roles.memberships_page(&tenant, principal.user_id(), &page).await?;
     membership_page(&state, &tenant, list).await
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::event::Actor;
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+    use autoxide_testkit::TestDatabase;
+    use autoxide_testkit::http::StatusCode;
+    use serde_json::json;
+
+    use crate::http::test_support::{PASSWORD, app, bearer, call};
+    use crate::user::NewUser;
+
+    /// Role có permission độ sâu `tenant` gán ở một nhánh: câu trả lời nêu các permission đó trong
+    /// `tenant_wide_permissions` (chúng có hiệu lực cho cả khách); ở gốc thì rỗng. Cả SQLite và Postgres.
+    #[tokio::test]
+    async fn gan_o_nhanh_bao_permission_ca_khach() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app(test).await;
+            let tenant = &services.tenant;
+            let input = NewUser {
+                email: "boss@example.com".to_owned(),
+                name: "Boss".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            services.users.create_with_roles(tenant, Actor::system(), input, true).await.unwrap();
+            let admin = bearer(&app, "boss@example.com", PASSWORD).await;
+            let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+            let write =
+                autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+            let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+            write.commit().await.unwrap();
+            let role = json!({
+                "name": "branch-lead",
+                "permissions": ["notes.read"],
+                "grants": [{"permission": "auth.invitations.manage", "scope": "subtree"}],
+            });
+            let (status, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(role)).await;
+            assert_eq!(status, StatusCode::CREATED, "{role}");
+            let role = role["data"]["id"].clone();
+            let (_, _, me) = call(&app, "GET", "/users?limit=100", Some(&admin), None).await;
+            let ada = me["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|user| user["email"] == "ada@example.com")
+                .map(|user| user["id"].as_str().unwrap().to_owned())
+                .unwrap();
+            let path = format!("/users/{ada}/memberships");
+            let body = json!({"memberships": [
+                {"org_id": branch.as_uuid(), "role_ids": [role]},
+                {"org_id": root.as_uuid(), "role_ids": [role]},
+            ]});
+            let (status, _, set) = call(&app, "PUT", &path, Some(&admin), Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{set}");
+            let warning = |org: OrgId| {
+                set["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|entry| entry["org_id"] == json!(org.as_uuid()))
+                    .map(|entry| entry["tenant_wide_permissions"].clone())
+            };
+            assert_eq!(warning(branch), Some(json!(["notes.read"])), "{set}");
+            assert_eq!(warning(root), Some(json!([])), "{set}");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Nút ngừng hoạt động: không thêm hay đổi membership ở đó (`org_frozen`), nhưng giữ nguyên hay gỡ membership có
+    /// sẵn ở đó thì được. Cả SQLite và Postgres.
+    #[tokio::test]
+    async fn membership_o_nut_ngung_hoat_dong() {
+        TestDatabase::run(async |test| {
+            let (app, services) = app(test).await;
+            let tenant = &services.tenant;
+            let input = NewUser {
+                email: "boss@example.com".to_owned(),
+                name: "Boss".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            services.users.create_with_roles(tenant, Actor::system(), input, true).await.unwrap();
+            let admin = bearer(&app, "boss@example.com", PASSWORD).await;
+            let (branch, other) =
+                (OrgId::from_uuid(uuid::Uuid::now_v7()), OrgId::from_uuid(uuid::Uuid::now_v7()));
+            let write =
+                autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+            let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, other, root, 8).await.unwrap();
+            write.commit().await.unwrap();
+            let (_, _, role) = call(
+                &app,
+                "POST",
+                "/roles",
+                Some(&admin),
+                Some(json!({"name": "reader", "permissions": ["notes.read"]})),
+            )
+            .await;
+            let role = role["data"]["id"].clone();
+            let (_, _, users) = call(&app, "GET", "/users?limit=100", Some(&admin), None).await;
+            let ada = users["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|user| user["email"] == "ada@example.com")
+                .map(|user| user["id"].as_str().unwrap().to_owned())
+                .unwrap();
+            let path = format!("/users/{ada}/memberships");
+            let at = |orgs: &[OrgId]| {
+                let list: Vec<_> = orgs
+                    .iter()
+                    .map(|org| json!({"org_id": org.as_uuid(), "role_ids": [role.clone()]}))
+                    .collect();
+                json!({"memberships": list})
+            };
+            let (status, _, set) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[branch]))).await;
+            assert_eq!(status, StatusCode::OK, "{set}");
+            let write =
+                autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+            OrgTree::set_writable(&write, DEFAULT_TENANT, branch, false).await.unwrap();
+            OrgTree::set_writable(&write, DEFAULT_TENANT, other, false).await.unwrap();
+            write.commit().await.unwrap();
+            // Thêm ở nút đã khoá: từ chối, không đổi gì.
+            let (status, _, refused) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[branch, other]))).await;
+            assert_eq!(
+                (status, refused["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("org_frozen")),
+                "{refused}"
+            );
+            // Giữ nguyên membership ở nút đã khoá và thêm ở gốc: được; gỡ nó: được.
+            let root_org = OrgId::from_uuid(DEFAULT_TENANT.as_uuid());
+            let (status, _, kept) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[branch, root_org]))).await;
+            assert_eq!(status, StatusCode::OK, "{kept}");
+            let (status, _, removed) =
+                call(&app, "PUT", &path, Some(&admin), Some(at(&[root_org]))).await;
+            assert_eq!(status, StatusCode::OK, "{removed}");
+        })
+        .await
+        .unwrap();
+    }
 }

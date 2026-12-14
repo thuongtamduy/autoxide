@@ -434,7 +434,7 @@ async fn start_oidc(
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
         (status = 202, description = "A code is needed; continue with `POST /api/v1/auth/login/mfa`.", body = Data<MfaChallengeResponse>),
         (status = 400, description = "The `state` is unknown, used or expired, or `browser_secret` does not match (`reason` `browser`); code `auth.oidc_state_invalid`. Start again.", body = Problem),
-        (status = 401, description = "The provider's answer is not valid (signature, issuer, audience, expiry, nonce); code `auth.oidc_token_invalid`, `reason` says which.", body = Problem),
+        (status = 401, description = "The provider's answer is not valid (signature, issuer, audience, expiry, nonce, a `sub` longer than 255 or an email longer than 254 bytes); code `auth.oidc_token_invalid`, `reason` says which.", body = Problem),
         (status = 403, description = "The provider has not verified the email (code `auth.oidc_email_unverified`), its domain is not allowed (code `auth.oidc_email_domain_not_allowed`), nobody may create an account this way (code `auth.oidc_signup_closed`), the tenant is read-only and a new account would be created or an existing account linked (code `tenant_read_only`), the provider gives new accounts a role that the person who configured it cannot give now (code `auth.oidc_default_role_unavailable`; an administrator saves the provider again), the account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`).", body = Problem),
         (status = 404, description = "Outside sign-in is off (code `auth.oidc_disabled`), or no enabled provider has this slug (code `auth.oidc_provider_not_found`).", body = Problem),
         (status = 409, description = "An account has this email but one side has not verified it; code `auth.oidc_link_required`. Sign in the usual way and link the provider in the account.", body = Problem),
@@ -650,7 +650,7 @@ async fn list_oidc_providers(
     responses(
         (status = 201, description = "The provider was added.", body = Data<ProviderResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`).", body = Problem),
         (status = 409, description = "Another provider has this slug; code `auth.oidc_slug_taken`.", body = Problem),
         (status = 422, description = "A value is invalid, e.g. an issuer on a private network; see `errors`.", body = Problem),
     )
@@ -709,7 +709,7 @@ async fn get_oidc_provider(
     responses(
         (status = 200, description = "The changed provider.", body = Data<ProviderResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`).", body = Problem),
         (status = 404, description = "No provider has this id; code `auth.oidc_provider_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )

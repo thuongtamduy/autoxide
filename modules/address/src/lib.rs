@@ -4,6 +4,8 @@
 //! kiểm địa chỉ cho module khác qua [`api::AdministrativeUnits`].
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod cross_tenant;
 mod entity;
 mod events;
@@ -58,6 +60,9 @@ impl Module for AddressModule {
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.task(import::task(service.clone()))?;
+        // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(context.kernel()?))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
             "administrative_units",
             "An official list of administrative units (Vietnam) is imported, for checking addresses.",

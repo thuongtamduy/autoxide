@@ -29,7 +29,7 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::migration::Migrator;
 use crate::storage::{ByteStream, Storage};
-use crate::transfer::{copy_modules, unowned_tables};
+use crate::transfer::{Pace, copy_modules_paced, unowned_tables};
 
 /// Name of the description file.
 pub const MANIFEST: &str = "backup.json";
@@ -112,26 +112,30 @@ pub struct BackupOf {
     pub placements: Vec<String>,
     /// What to do with tables no module owns.
     pub unowned: UnownedTables,
+    /// How fast the rows are copied (still one snapshot); [`Pace::FULL`] unless set.
+    pub pace: Pace,
 }
 
 impl BackupOf {
     /// The main database.
     pub fn main(placements: Vec<String>) -> Self {
-        BackupOf { placement: None, placements, unowned: UnownedTables::default() }
+        BackupOf { placement: None, placements, ..BackupOf::default() }
     }
 
     /// A placement.
     pub fn placement(placement: BackupPlacement) -> Self {
-        BackupOf {
-            placement: Some(placement),
-            placements: Vec::new(),
-            unowned: UnownedTables::default(),
-        }
+        BackupOf { placement: Some(placement), ..BackupOf::default() }
     }
 
     /// The same, with `unowned` deciding what happens to tables no module owns.
     pub fn with_unowned(mut self, unowned: UnownedTables) -> Self {
         self.unowned = unowned;
+        self
+    }
+
+    /// The same, copying the rows at `pace` (the scheduled backup rests between batches).
+    pub fn with_pace(mut self, pace: Pace) -> Self {
+        self.pace = pace;
         self
     }
 }
@@ -303,7 +307,7 @@ pub async fn write_backup_of(
         // `backup.json` ghi đúng những gì bản sao có (không phải mọi thứ của nguồn): migration của module mà bản
         // sao bỏ qua (module đang tắt) không được liệt kê như thể có.
         let held = migrator.status(&copy).await;
-        let tables = copy_modules(database, &copy, modules).await;
+        let tables = copy_modules_paced(database, &copy, modules, of.pace).await;
         // Đóng trước khi đọc file: mọi trang đã nằm trong file chính, không còn file `-wal`.
         copy.close().await?;
         let tables = tables.map_err(|error| Error::internal(error.to_string()))?;

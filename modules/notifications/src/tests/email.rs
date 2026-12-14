@@ -130,6 +130,7 @@ async fn email_co_ban_sao_va_dinh_kem_bcc_khong_lo() {
         let mails = fx.mails.sent();
         assert_eq!(mails.len(), 1);
         assert_eq!(mails[0].to, "alice@example.com");
+        assert_eq!(mails[0].to_user, Some(Uuid::from_u128(2)));
         assert_eq!(mails[0].cc, ["boss@example.com"]);
         assert_eq!(mails[0].bcc, ["secret@example.com"]);
         assert_eq!(mails[0].attachments, [MINE]);
@@ -400,7 +401,10 @@ async fn tuy_chon_tat_thi_khong_ai_nhan_va_don_theo_han() {
         let (status, _) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
         assert_eq!(status, StatusCode::OK);
         run_jobs(&fx.app).await;
-        assert_eq!(fx.mails.sent().len(), 1);
+        let sent = fx.mails.sent();
+        assert_eq!(sent.len(), 1);
+        // Địa chỉ thô không gắn tài khoản nào (cc / bcc không bao giờ gắn).
+        assert_eq!((sent[0].to.as_str(), sent[0].to_user), ("client@example.com", None));
         let service = fx.app.api::<crate::service::NotificationsService>().unwrap();
         let later = Timestamp::now() + Span::from_days(service.config.retention_days + 1);
         service.purge(all_tenants(fx.app.database()), later).await.unwrap();

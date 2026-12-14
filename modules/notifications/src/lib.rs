@@ -11,6 +11,8 @@
 //! - Thông báo của nền tảng tới quản trị viên mọi khách.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod branding;
 mod config;
 mod consent;
@@ -72,6 +74,14 @@ use crate::service::{Deliver, NotificationsService};
 /// Số lần gửi thử mẫu mỗi người mỗi giờ.
 const TEST_SENDS_PER_HOUR: u32 = 10;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "notifications.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up inbox notifications.",
+    );
+
 /// Module `notifications`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     NotificationsModule { config: NotificationsConfig::default(), configured: false }
@@ -108,7 +118,7 @@ impl Module for NotificationsModule {
         .permissions(permissions::all())
         .events(events::all())
         .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
-        .cross_tenant(cross_tenant::ALL)
+        .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
     }
 
@@ -178,6 +188,9 @@ impl Module for NotificationsModule {
                 .merge(http_admin::routes(service.clone())),
         )?;
         context.tools(tools::all(&service))?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(context.kernel()?))?;
         context.job(JobRegistration::new(
             Deliver::KIND,
             Arc::new(delivery::DeliverJob(service.clone())),

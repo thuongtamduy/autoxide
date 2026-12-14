@@ -311,3 +311,27 @@
     index notifications_messages_status_page_idx (tenant_id, status, id)
     index notifications_messages_user_idx (tenant_id, user_id, id)
     index notifications_messages_user_status_idx (tenant_id, user_id, status)
+
+## m0005_unread_count_index
+~ table notifications_inbox
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column kind character varying(100) NOT NULL
+    column category character varying(16) NOT NULL
+    column title character varying(300) NOT NULL
+    column body text NOT NULL
+    column link character varying(2000) NULL
+    column read_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column reason character varying(32) NOT NULL DEFAULT 'activity'::character varying
+    column done boolean NOT NULL DEFAULT false
+    column done_at timestamp with time zone NULL
+    column saved boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (id)
+    index notifications_inbox_done_page_idx (tenant_id, user_id, done, id)
+    index notifications_inbox_done_sweep_idx (done_at)
+    index notifications_inbox_retention_sweep_idx (created_at)
+    index notifications_inbox_saved_page_idx (tenant_id, user_id, saved, id)
+    index notifications_inbox_unread_page_idx (tenant_id, user_id, read_at, done, id)
+    index notifications_inbox_user_idx (tenant_id, user_id, id)

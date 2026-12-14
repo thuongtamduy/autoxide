@@ -77,6 +77,25 @@ pub const MAX_CONNECTIONS: Setting = Setting::new(
 )
 .with_default("4096");
 
+pub const MAX_CONNECTIONS_PER_IP: Setting = Setting::new(
+    "AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP",
+    "Most connections one client network keeps open at once on the API port: one IPv4 address or one \
+     IPv6 /56 block, taken from the connection itself (never from a forwarding header). A connection \
+     over it is closed at once, so one client cannot take every slot of AUTOXIDE_HTTP_MAX_CONNECTIONS. \
+     Connections from AUTOXIDE_HTTP_TRUSTED_PROXIES are not counted. Behind a reverse proxy, every \
+     connection comes from the proxy: list it in AUTOXIDE_HTTP_TRUSTED_PROXIES, or set this above the \
+     number of connections the proxy opens to Autoxide, or `0`. `0`: no limit.",
+)
+.with_default("256");
+
+pub const FIRST_BYTE_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_HTTP_FIRST_BYTE_SECONDS",
+    "How long a new connection may stay silent before its first byte, in seconds (1 to 30). A \
+     connection that sends nothing in that time is closed. Separate from the 30 seconds a client has \
+     to finish sending a request's headers.",
+)
+.with_default("10");
+
 pub const API_DOCS: Setting = Setting::new(
     "AUTOXIDE_HTTP_API_DOCS",
     "Serve an interactive API reference at `/api/docs` (`true` or `false`). The page loads its \
@@ -204,8 +223,10 @@ pub const CLIENT_IP_HEADER: Setting = Setting::new(
     "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
     "Behind a reverse proxy, the header in which the proxy passes the client's address, \
      usually `X-Forwarded-For`. Set it only when every request goes through your proxies: \
-     clients can forge the header otherwise. When unset, the address of the connection is \
-     used.",
+     clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address \
+     is found by counting proxies, so a client that reaches this port directly chooses its own \
+     address (the server warns at startup): list your proxies there, or open the port only to \
+     them. When unset, the address of the connection is used.",
 )
 // Ổn định như hai biến dựa vào nó (`TRUSTED_PROXY_COUNT`, `TRUSTED_PROXIES`): ba biến nằm cạnh nhau trong
 // `.env.example` và cùng cam kết ổn định.
@@ -378,6 +399,11 @@ pub struct HttpConfig {
     /// Most open connections on the API port; `0`: no limit. Caps the memory and file descriptors a
     /// flood of idle connections can hold.
     pub max_connections: usize,
+    /// Most open connections from one IPv4 address or IPv6 /56 block (by the connection's address; trusted
+    /// proxies not counted); `0`: no limit.
+    pub max_connections_per_ip: usize,
+    /// How long a new connection may wait before sending its first byte.
+    pub first_byte_timeout: Duration,
     pub api_docs: bool,
     pub metrics: bool,
     /// Dedicated port for `/metrics`; `None`: served on the API port.
@@ -469,6 +495,10 @@ impl HttpConfig {
         let drain = reader.get_with(&DRAIN_SECONDS, |raw| parse_in_range(raw, 0u64, 600));
         let max_connections =
             reader.get_with(&MAX_CONNECTIONS, |raw| parse_in_range(raw, 0usize, 1_000_000));
+        let max_connections_per_ip =
+            reader.get_with(&MAX_CONNECTIONS_PER_IP, |raw| parse_in_range(raw, 0usize, 1_000_000));
+        let first_byte_seconds =
+            reader.get_with(&FIRST_BYTE_SECONDS, |raw| parse_in_range(raw, 1u64, 30));
         let api_docs = reader.get_with(&API_DOCS, parse_bool);
         let metrics = reader.get_with(&METRICS, parse_bool);
         let mut metrics_address = reader.optional_with(&METRICS_ADDRESS, |raw| {
@@ -567,6 +597,8 @@ impl HttpConfig {
             shutdown_grace: Duration::from_secs(shutdown_grace?),
             drain: Duration::from_secs(drain?),
             max_connections: max_connections?,
+            max_connections_per_ip: max_connections_per_ip?,
+            first_byte_timeout: Duration::from_secs(first_byte_seconds?),
             api_docs: api_docs?,
             metrics: metrics?,
             metrics_address: metrics_address?,
@@ -619,6 +651,8 @@ mod tests {
         assert_eq!(config.cors_origins, CorsOrigins::None);
         assert_eq!(config.shutdown_grace, Duration::from_secs(30));
         assert_eq!(config.max_connections, 4096);
+        assert_eq!(config.max_connections_per_ip, 256);
+        assert_eq!(config.first_byte_timeout, Duration::from_secs(10));
         assert_eq!(config.drain, Duration::ZERO);
         assert!(!config.api_docs);
         assert!(!config.metrics);

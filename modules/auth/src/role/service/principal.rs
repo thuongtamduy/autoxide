@@ -323,7 +323,7 @@ impl RoleService {
             return Err(crate::user::user_not_found(target));
         }
         let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(&read, tenant, actor, &target).await? {
+        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target).await? {
             return Ok(());
         }
         Err(target_has_more_permissions())
@@ -639,7 +639,7 @@ pub(crate) async fn passkey_required_on<H: Handle<Access = InTenant>>(
     let holder = read
         .find::<UserRow>()
         .filter(UserRow::ID.eq(user_id))
-        .filter(holds_mfa_role(read))
+        .filter(holds_mfa_role(read, user_id))
         .exists()
         .await?;
     if !holder {
@@ -685,23 +685,40 @@ pub(crate) async fn has_second_factor<H: Handle<Access = InTenant>>(
     read.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).exists().await
 }
 
-/// Điều kiện đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc giữ ít nhất một role bắt buộc MFA ở khách
-/// của `handle` (dùng cho cờ `mfa_required` của `GET /me`, không tốn câu riêng). Subquery dựng từ `handle`: chỉ dùng
-/// trong câu của chính handle đó.
-pub(crate) fn holds_mfa_role<H: Handle<Access = InTenant>>(handle: &H) -> Cond<UserRow> {
+/// Điều kiện đặt trong câu đọc dòng `auth_user` của người dùng `user_id`: người đó giữ ít nhất một role bắt buộc MFA
+/// ở khách của `handle` (dùng cho cờ `mfa_required` của `GET /me`, không tốn câu riêng). Subquery dựng từ `handle`:
+/// chỉ dùng trong câu của chính handle đó, và câu đó phải lọc `UserRow::ID.eq(user_id)` — điều kiện chỉ đúng cho
+/// dòng của `user_id`.
+// Vì sao lọc `user_id` trong subquery: không lọc thì SQLite dựng danh sách MỌI membership của khách (`id IN (SELECT
+// user_id FROM auth_user_role WHERE tenant_id = ? AND role_id IN (…))`) ở mỗi request — 100 000 membership tốn
+// ~8 ms CPU. Lọc thêm `user_id` thì câu con chỉ đi index `(tenant_id, user_id, …)` qua vài dòng của người gọi;
+// ngữ nghĩa không đổi vì dòng ngoài cũng là `user_id`.
+pub(crate) fn holds_mfa_role<H: Handle<Access = InTenant>>(
+    handle: &H,
+    user_id: Uuid,
+) -> Cond<UserRow> {
     let strict = handle.sub(RoleRow::ID).filter(RoleRow::REQUIRES_MFA.eq(true));
-    UserRow::ID.in_sub(handle.sub(UserRoleRow::USER_ID).filter(UserRoleRow::ROLE_ID.in_sub(strict)))
+    let held = handle
+        .sub(UserRoleRow::USER_ID)
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ROLE_ID.in_sub(strict));
+    UserRow::ID.in_sub(held)
 }
 
-/// Điều kiện đặt trong câu đọc `auth_user`: người dùng của dòng đang đọc đã bật MFA (TOTP đã xác nhận, hay có
-/// passkey) — cùng nghĩa với [`has_second_factor`].
+/// Điều kiện đặt trong câu đọc dòng `auth_user` của người dùng `user_id`: người đó đã bật MFA (TOTP đã xác nhận, hay
+/// có passkey) — cùng nghĩa với [`has_second_factor`]. Như [`holds_mfa_role`], câu ngoài phải lọc
+/// `UserRow::ID.eq(user_id)`.
 pub(crate) fn has_second_factor_condition<H: Handle<Access = InTenant>>(
     handle: &H,
+    user_id: Uuid,
 ) -> Cond<UserRow> {
     use crate::mfa::entity::TotpRow;
     use crate::passkey::entity::PasskeyRow;
-    let totp = handle.sub(TotpRow::USER_ID).filter(TotpRow::CONFIRMED_AT.is_not_null());
-    Cond::any()
-        .with(UserRow::ID.in_sub(totp))
-        .with(UserRow::ID.in_sub(handle.sub(PasskeyRow::USER_ID)))
+    // Lọc `user_id` trong câu con vì cùng lý do với `holds_mfa_role`: không dựng danh sách của cả khách.
+    let totp = handle
+        .sub(TotpRow::USER_ID)
+        .filter(TotpRow::USER_ID.eq(user_id))
+        .filter(TotpRow::CONFIRMED_AT.is_not_null());
+    let passkey = handle.sub(PasskeyRow::USER_ID).filter(PasskeyRow::USER_ID.eq(user_id));
+    Cond::any().with(UserRow::ID.in_sub(totp)).with(UserRow::ID.in_sub(passkey))
 }

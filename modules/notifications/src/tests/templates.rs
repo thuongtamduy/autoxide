@@ -224,6 +224,7 @@ async fn xem_truoc_gui_thu_chi_toi_nguoi_goi_va_gioi_han_chay() {
         assert_eq!(status, StatusCode::OK, "{sent}");
         let mail = fx.mails.sent().pop().unwrap();
         assert_eq!(mail.to, "admin@example.com");
+        assert_eq!(mail.to_user, Some(Uuid::from_u128(1)));
         assert_eq!(mail.subject, "[Test] Hi An");
         assert!(mail.html.is_some());
         let (status, _) = call(&fx.app, "POST", "/templates/shop.promo/sms/en/test-send", "admin", Some(json!({}))).await;

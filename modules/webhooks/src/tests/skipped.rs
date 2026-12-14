@@ -343,6 +343,50 @@ async fn endpoint_tat_lau_hay_dong_hong_khong_ghi_skipped() {
     .unwrap();
 }
 
+/// Câu đọc endpoint của bộ nhận event chỉ lấy endpoint đang bật hay tắt trong hạn giữ thân: endpoint tắt 6 ngày
+/// (hạn 7) vẫn ghi `skipped`, tắt 8 ngày thì không ghi gì, đang bật thì `pending` — giao lại cũng không tạo trùng.
+#[tokio::test]
+async fn chi_doc_endpoint_bat_hay_tat_trong_han() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let on = endpoint(&setup, "https://example.com/on".to_owned()).await;
+        let recent = endpoint(&setup, "https://example.com/recent".to_owned()).await;
+        let old = endpoint(&setup, "https://example.com/old".to_owned()).await;
+        turn(&setup, recent, true).await;
+        turn(&setup, old, true).await;
+        let write = setup.tenant.db().begin_write().await.unwrap();
+        for (id, days) in [(recent, 6), (old, 8)] {
+            write
+                .update::<EndpointRow>()
+                .set(EndpointRow::DISABLED_AT, Some(Timestamp::now() - Duration::from_days(days)))
+                .filter(EndpointRow::ID.eq(id))
+                .exec()
+                .await
+                .unwrap();
+        }
+        write.commit().await.unwrap();
+
+        let happened = event(&setup.database, DEMO_EVENT);
+        setup.fanout.handle(&happened).await.unwrap();
+        setup.fanout.handle(&happened).await.unwrap();
+        let mut got: Vec<(Uuid, String)> = deliveries(&setup.database)
+            .await
+            .into_iter()
+            .map(|row| (row.endpoint_id, row.status))
+            .collect();
+        got.sort();
+        let mut want = vec![
+            (on, crate::delivery::STATUS_PENDING.to_owned()),
+            (recent, STATUS_SKIPPED.to_owned()),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+        assert_eq!(jobs(&setup.database).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
 /// Lọc `from` / `to` thêm cận `id` (UUIDv7) để index `(…, id)` chỉ đọc khoảng thời gian đó; kết quả đúng theo
 /// `created_at`. Kế hoạch đọc trên cả SQLite và Postgres.
 #[tokio::test]

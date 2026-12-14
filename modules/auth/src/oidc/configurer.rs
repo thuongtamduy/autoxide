@@ -45,7 +45,7 @@ impl OidcService {
         // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
-        if !crate::role::covers_all(&latest, tenant, &actor, &target).await? {
+        if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target).await? {
             return Ok(false);
         }
         use crate::role::entity::UserRoleRow;
@@ -60,8 +60,16 @@ impl OidcService {
             .collect();
         for (org_id, role_id) in held {
             let roles = std::collections::BTreeSet::from([role_id]);
-            let problems =
-                crate::role::grant_problems(&latest, tenant, &actor, "", org_id, &roles).await?;
+            let problems = crate::role::grant_problems(
+                &latest,
+                tenant,
+                self.roles.catalog(),
+                &actor,
+                "",
+                org_id,
+                &roles,
+            )
+            .await?;
             // Membership ở nút / role không còn (`unknown`) không cho quyền gì: không cản việc gộp.
             if problems.iter().any(|problem| problem.code != "unknown") {
                 return Ok(false);
@@ -85,6 +93,9 @@ impl OidcService {
         };
         let latest = tenant.db().read_latest();
         let principal = self.roles.lasting_principal_on(&latest, tenant, user_id).await?;
+        // Rào quyền của khách cấp trên áp ở mỗi lần dùng, như với phiên của người cấu hình: rào đặt sau khi cấu hình nhà
+        // cung cấp vẫn cắt quyền nó trao.
+        let principal = self.guardrails.apply(principal).await?;
         Ok(Some((user, principal)))
     }
 
@@ -120,8 +131,16 @@ impl OidcService {
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = std::collections::BTreeSet::from([role]);
         let latest = tenant.db().read_latest();
-        let problems =
-            crate::role::grant_problems(&latest, tenant, &actor, "", org, &roles).await?;
+        let problems = crate::role::grant_problems(
+            &latest,
+            tenant,
+            self.roles.catalog(),
+            &actor,
+            "",
+            org,
+            &roles,
+        )
+        .await?;
         if !problems.is_empty() {
             tracing::info!(provider_id = %provider.id, "sign-up refused: configurer cannot give the default role");
             return Err(refused());

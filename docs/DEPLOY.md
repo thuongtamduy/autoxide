@@ -102,12 +102,22 @@ echo 'AUTOXIDE_HTTP_CLIENT_IP_HEADER=X-Forwarded-For' >> .env
 docker compose up -d
 ```
 
-The server speaks HTTP/1.1 and HTTP/2 (`h2c`, without TLS) to the proxy. A connection where no request is running
+With only the header set (no `AUTOXIDE_HTTP_TRUSTED_PROXIES`), the address is taken from the header by counting
+proxies, so a client that reaches port 8080 directly writes its own address and dodges per-address limits; the server
+logs a warning at startup. Either keep port 8080 reachable only from the proxy, or list the proxy addresses in
+`AUTOXIDE_HTTP_TRUSTED_PROXIES` ([OPERATIONS.md](OPERATIONS.md#reverse-proxy-and-client-addresses)).
+
+The server speaks HTTP/1.1 and HTTP/2 (`h2c`, without TLS, on by default) to the proxy. When the proxy talks
+HTTP/1.1 to Autoxide or does not understand `h2c` (nginx, most load balancers), set `AUTOXIDE_HTTP_HTTP2=false` so
+the port serves HTTP/1.1 only and refuses HTTP/2 connections. A connection where no request is running
 and no response is sending data (HTTP/1 between requests, HTTP/2 with no open stream, a client that stopped reading)
 is asked to close after 30 seconds and dropped after 30 more. Request headers must fit in 32 KiB, over HTTP/1 (`431`
 otherwise) and HTTP/2. Keep the proxy's idle timeout towards Autoxide below 30 seconds so it does not reuse a closed
 connection: `keepalive 20s` in Caddy's `transport http` block as above; with nginx, `keepalive_timeout 20s;` in the
-`upstream` block (its default is 60 seconds). `AUTOXIDE_HTTP_MAX_CONNECTIONS` caps open connections.
+`upstream` block (its default is 60 seconds). `AUTOXIDE_HTTP_MAX_CONNECTIONS` caps open connections, and
+`AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP` (default `256`) those from one address, counted by the connection itself, not the
+header. Behind the proxy every connection comes from the proxy: list its address in `AUTOXIDE_HTTP_TRUSTED_PROXIES`
+(not counted then), or set the per-address limit above the connections the proxy opens, or `0`.
 
 Several proxies, a CDN, forged forwarding headers: [OPERATIONS.md](OPERATIONS.md#reverse-proxy-and-client-addresses).
 Other settings: [`.env.example`](../.env.example); settings `compose.yml` does not pass on go under `environment:`

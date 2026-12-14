@@ -48,7 +48,8 @@ permissions:
 # ghép, sinh lại file tự động, chạy `cargo xtask check` + `cargo xtask sdk --check`, push PR lô rồi chờ CI
 # xanh mới merge (thay phần "kiểm trên máy").
 concurrency:
-  group: ci-${{ github.ref }}
+  # Chạy tay: mỗi lần một nhóm riêng (run_id), để nhiều lần chạy đo cùng lúc trên một nhánh không huỷ / thay nhau.
+  group: ci-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
   # `develop` (mức 1) cũng huỷ lần cũ: chỉ commit mới nhất cần kết quả, và `develop` không ghi cache.
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
 

@@ -166,7 +166,7 @@ pub(crate) fn render(account: &UserRow, link: &ScimUserRow, groups: &[Value]) ->
 }
 
 /// Lỗi "không có User này".
-fn user_not_found(id: &str) -> ScimError {
+pub(super) fn user_not_found(id: &str) -> ScimError {
     ScimError::not_found("User", id)
 }
 
@@ -288,74 +288,9 @@ impl ScimService {
         tracing::info!(user_id = %account.id, "SCIM user provisioned");
         Ok(render(&account, &link, &[]))
     }
+}
 
-    /// `PUT /Users/{id}`: thay toàn bộ thuộc tính.
-    pub(crate) async fn replace_user(
-        &self,
-        caller: &ScimCaller,
-        id: &str,
-        body: &Value,
-    ) -> Result<Value, ScimError> {
-        let body = patch::lowercase_keys(body.clone());
-        self.update_user(caller, id, |_| parse_user(&body)).await
-    }
-
-    /// `PATCH /Users/{id}` (RFC 7644 §3.5.2).
-    pub(crate) async fn patch_user(
-        &self,
-        caller: &ScimCaller,
-        id: &str,
-        body: &Value,
-    ) -> Result<Value, ScimError> {
-        self.update_user(caller, id, |current| {
-            let mut resource = patch::lowercase_keys(current);
-            patch::apply(&mut resource, body, &["id"])?;
-            parse_user(&resource)
-        })
-        .await
-    }
-
-    /// Khoá dòng tài khoản, dựng thân mới từ bản hiện tại bằng `change`, rồi ghi — một
-    /// transaction (đọc → so → ghi không chen được).
-    async fn update_user(
-        &self,
-        caller: &ScimCaller,
-        id: &str,
-        change: impl FnOnce(Value) -> Result<UserInput, ScimError>,
-    ) -> Result<Value, ScimError> {
-        let tenant = &caller.tenant;
-        let user_id = Uuid::try_parse(id).map_err(|_| user_not_found(id))?;
-        let transaction = tenant.db().begin_write().await?;
-        let result = async {
-            let account = transaction
-                .find::<UserRow>()
-                .filter(UserRow::ID.eq(user_id))
-                .for_update()
-                .one()
-                .await?
-                .ok_or_else(|| user_not_found(id))?;
-            let link = transaction
-                .find::<ScimUserRow>()
-                .filter(ScimUserRow::ID.eq(user_id))
-                .one()
-                .await?
-                .ok_or_else(|| user_not_found(id))?;
-            let input = change(render(&account, &link, &[]))?;
-            self.save(&transaction, caller, Some((account, link)), &input).await
-        }
-        .await;
-        let (account, link) = match result {
-            Ok(saved) => saved,
-            Err(error) => {
-                transaction.rollback().await?;
-                return Err(error);
-            }
-        };
-        transaction.commit().await?;
-        let groups = self.groups_of(tenant, &[user_id]).await?;
-        Ok(render(&account, &link, groups.get(&user_id).map(Vec::as_slice).unwrap_or_default()))
-    }
-
+impl ScimService {
     /// `DELETE /Users/{id}`: quy trình xoá tài khoản sẵn có (event `auth.user_deleted` để module
     /// khác xoá phần của họ; không xoá được admin cuối cùng). Người tạo token phải bao trùm quyền
     /// của tài khoản (như khi khoá — xoá còn nặng hơn khoá).
@@ -401,13 +336,21 @@ impl ScimService {
             .into_iter()
             .map(|row| (row.org_id.unwrap_or(root), row.role_id))
             .collect();
-        crate::role::require_grantable(connection, tenant, &creator, &held, &[]).await?;
+        crate::role::require_grantable(
+            connection,
+            tenant,
+            self.roles.catalog(),
+            &creator,
+            &held,
+            &[],
+        )
+        .await?;
         Ok(())
     }
 
     /// Ghi `input` cho tài khoản `existing` (đã khoá dòng; `None`: tạo / nhận tài khoản) trong
     /// `transaction`.
-    async fn save(
+    pub(super) async fn save(
         &self,
         transaction: &TenantTx,
         caller: &ScimCaller,

@@ -1,5 +1,6 @@
-# Đo tải hằng tuần: chạy `autoxide serve` thật (binary release, TCP thật) và đo p95
-# của các đường nóng — đăng nhập, đọc, list có pagination, tạo bản ghi, MCP tools/call — trên SQLite và PostgreSQL, rồi
+# Đo tải hằng tuần: chạy `autoxide serve` thật (binary release, TCP thật) trên bộ dữ liệu lớn của `scripts/bench-seed.sh`
+# (`large` thu nhỏ, có khách hàng xóm) và đo p95 đường nóng của mọi module — đăng nhập, đọc, list có lọc / trang sau,
+# ghi, MCP tools/call, GraphQL — trên SQLite và PostgreSQL, rồi
 # so với số đo gốc `docs/quality/load-baseline.json`. Đỏ khi p95 tệ hơn gốc × 1.5 (+ 2 ms sàn) sau khi đã đo lại một
 # lần (runner dùng chung nhiễu), hoặc khi đo ra lỗi. Công cụ: `oha` + `scripts/loadtest.sh` (docs/BENCHMARKS.md).
 # Job `micro` chạy benchmark vi mô của kernel (divan) và chỉ báo số, chưa chặn: số đo ns trên runner chung quá nhiễu để
@@ -19,7 +20,7 @@ jobs:
     if: ${{ !github.event.repository.private }}
     name: load (${{ matrix.backend }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -38,33 +39,58 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # Cache chỉ để đo nhanh hơn: workflow này không phát hành gì (chỉ tải lên `results.jsonl`), nên cache không đi vào
+      # sản phẩm nào. Lần chạy theo lịch (trên main) và chạy tay ghi; rust-cache cũng giữ `~/.cargo/bin`, nên `oha` đã
+      # cài lần trước thì `cargo install` bỏ qua. Trước đây `save-if: false` khiến không lần nào ghi: build bản phát hành
+      # (9–15 phút) và `cargo install oha` (~2 phút) chạy lại từ đầu mỗi lần.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: load
-          save-if: false
+          save-if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       - run: cargo install oha --version 1.17.0 --locked
-      - run: cargo build --release --locked -p autoxide
-      # Mỗi lần đo một database Postgres trống riêng (loadtest.sh đòi database trống). Đo xong so với số gốc; vượt
-      # thì đo lại đúng một lần — chỉ khi cả hai lần đều vượt mới đỏ.
-      - name: Measure and compare
+      # `bench-seed`: lệnh gieo dữ liệu đo của mọi module (bản phát hành không có).
+      - run: cargo build --release --locked -p autoxide --features bench-seed
+      # Bộ dữ liệu `large` (docs/BENCHMARKS.md, mục Datasets) ở BENCH_SCALE phần trăm: cỡ đầy đủ (~15 triệu dòng, 11 GB
+      # SQLite, ~37 phút gieo) không vừa đĩa và thời gian của runner. Gieo MỘT lần; lần đo lại dùng cùng database.
+      - name: Seed the large dataset
         env:
           BACKEND: ${{ matrix.backend }}
           PGPASSWORD: postgres
+          BENCH_SCALE: "10"
+        run: |
+          work="$RUNNER_TEMP/bench" && mkdir -p "$work" && cd "$work"
+          if [ "$BACKEND" = postgres ]; then
+            psql -h 127.0.0.1 -U postgres -c "create database load_large" >/dev/null
+            url="postgres://postgres:postgres@127.0.0.1:5432/load_large"
+          else
+            url="sqlite://$work/data/autoxide.sqlite"
+          fi
+          secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "::add-mask::$secret"
+          { echo "LOADTEST_DATABASE_URL=$url"; echo "AUTOXIDE_SECRET_KEY=$secret"; echo "LOADTEST_SEEDED=$work"; } >> "$GITHUB_ENV"
+          export DATABASE_URL="$url" AUTOXIDE_SECRET_KEY="$secret" AUTOXIDE_TENANCY_MODE=multi
+          export AUTOXIDE_AUTH_TOKEN_SECRET="$secret"
+          binary="$GITHUB_WORKSPACE/target/release/autoxide"
+          "$binary" migrate up >/dev/null
+          printf '%s' 'correct horse battery staple' | "$binary" user create --email admin@example.com --name Admin \
+            --admin --password-stdin >/dev/null
+          BENCH_BINARY="$binary" "$GITHUB_WORKSPACE/scripts/bench-seed.sh" large | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h "$work" | tail -1
+      # Đo xong so với số gốc; vượt thì đo lại đúng một lần trên cùng database — chỉ khi cả hai lần đều vượt mới đỏ.
+      - name: Measure and compare
+        env:
+          BACKEND: ${{ matrix.backend }}
           LOADTEST_BINARY: ${{ github.workspace }}/target/release/autoxide
-          LOADTEST_ONLY: hot
-          LOADTEST_DURATION: 15s
+          LOADTEST_DATASET: large
+          LOADTEST_ONLY: modules
+          LOADTEST_DURATION: 10s
         run: |
           attempt() {
             rm -f results.jsonl
-            if [ "$BACKEND" = postgres ]; then
-              name="load_$1"
-              psql -h 127.0.0.1 -U postgres -c "create database $name" >/dev/null
-              export LOADTEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/$name"
-            fi
             LOADTEST_JSON_OUT="$PWD/results.jsonl" scripts/loadtest.sh
             scripts/load-compare.py results.jsonl "$BACKEND"
           }
-          attempt 1 || { echo "::warning::p95 over the limit; measuring once more"; attempt 2; }
+          attempt || { echo "::warning::p95 over the limit; measuring once more"; attempt; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
@@ -83,7 +109,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: false
+          save-if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       - name: Kernel micro benchmarks
         run: |
           cargo bench -p autoxide-kernel --bench hot_paths --locked | tee micro.txt

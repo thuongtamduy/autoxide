@@ -14,8 +14,22 @@
 //! - `sdk/typescript/src/schema.ts`, `sdk/python/src/autoxide_sdk/{schema,operations}.py` ← `cargo xtask sdk` (đọc
 //!   `docs/openapi.json` vừa sinh, nên đứng sau nó)
 //!
-//! `--check`: chỉ so bảy file đầu (cần dựng binary `autoxide`, cùng bản dựng mà bước test sau đó dùng) và in ĐÚNG
-//! lệnh phải chạy khi lệch, không ghi gì. SDK đã có `cargo xtask sdk --check` riêng, rẻ hơn.
+//! `--check`: chỉ so bảy file đầu và in ĐÚNG lệnh phải chạy khi lệch, không ghi gì. SDK đã có `cargo xtask sdk
+//! --check` riêng, rẻ hơn.
+//!
+//! Hai bản binary:
+//! - Mặc định (`regen`, `regen --check`): `cargo build -p autoxide --bin autoxide` — đúng bộ feature của bản phát hành
+//!   (kernel không bật `testing`). File trong repo luôn sinh từ bản này.
+//! - `regen --check --test-build` (chỉ `./gate.sh` dùng, ngay trước bước test): binary `autoxide` mà `cargo test
+//!   --no-run --workspace` dựng cho test tích hợp — ĐÚNG lệnh build của bước test (`test-affected` qua nextest,
+//!   `test-all`), nên bước test dùng lại artifact, không biên dịch lại. Đo (máy 4 nhân, sửa một dòng kernel): dựng
+//!   riêng bản phát hành tốn ~230 s vì bộ feature khác bản test làm gần như cả cây biên dịch lại. Gõ tay (GATE_LOCAL
+//!   =off, không có bước test) thì dùng mặc định: build bộ test cả workspace chỉ để lấy một binary là phí.
+//!   Bản test bật thêm feature của dev-dependency (`testing` của kernel…). Feature đó THÊM route / setting / tool vào
+//!   output thì `--check` đỏ (so với file sinh từ bản phát hành). Ngược lại — thứ chỉ bản phát hành có
+//!   (`cfg(not(feature = "testing"))` sinh ra output) — thì `--check --test-build` không thấy, cũng như các bài test so
+//!   file sinh (`crates/app/src/commands/*.rs`) vốn chạy với bộ feature này. Hiện không có chỗ nào như vậy: so trực
+//!   tiếp bảy output của hai bản, giống từng byte (14/12/2026). `regen --check` gõ tay vẫn so bằng bản phát hành.
 //!
 //! Binary chạy CÔ LẬP: thư mục tạm rỗng làm thư mục hiện tại và môi trường trống. Lý do: `autoxide` đọc `.env` ở thư
 //! mục hiện tại và `DATABASE_URL`, và các lệnh này vẫn mở (tạo) database đó — đo: `.env` có `DATABASE_URL` làm lệnh tạo
@@ -48,8 +62,9 @@ pub fn stale_message(file: &str) -> String {
 }
 
 /// Sinh (hay so) bảy file từ binary `autoxide`. Trả danh sách file lệch (rỗng: khớp hết); không `check` thì đã ghi.
-pub fn outputs(root: &Path, check: bool) -> Result<Vec<&'static str>, String> {
-    let binary = build_binary(root)?;
+/// `test_build`: lấy binary từ bản build test (xem đầu file); chỉ dùng khi `check`.
+pub fn outputs(root: &Path, check: bool, test_build: bool) -> Result<Vec<&'static str>, String> {
+    let binary = if check && test_build { test_build_binary(root)? } else { build_binary(root)? };
     let sandbox = Sandbox::new()?;
     let mut generated = Vec::new();
     for (file, args) in OUTPUTS {
@@ -95,6 +110,12 @@ struct Message {
     reason: String,
     executable: Option<PathBuf>,
     target: Option<Target>,
+    profile: Option<Profile>,
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    test: bool,
 }
 
 #[derive(Deserialize)]
@@ -103,31 +124,51 @@ struct Target {
     kind: Vec<String>,
 }
 
-/// Dựng binary `autoxide` (cargo chạy ở gốc repo để theo `rust-toolchain.toml`) và trả đường dẫn của nó.
+/// Dựng binary `autoxide` với bộ feature của bản phát hành (cargo chạy ở gốc repo để theo `rust-toolchain.toml`) và
+/// trả đường dẫn của nó.
 fn build_binary(root: &Path) -> Result<PathBuf, String> {
+    cargo_binary(root, &["build", "--locked", "-p", "autoxide", "--bin", "autoxide"])
+}
+
+/// Binary `autoxide` của bản build test cả workspace: đúng tham số `build_tests` (`affected.rs`) và nextest
+/// (`cargo nextest run --workspace --locked` gọi `cargo test --no-run` với chúng) dùng, để bước test dùng lại.
+fn test_build_binary(root: &Path) -> Result<PathBuf, String> {
+    cargo_binary(root, &["test", "--workspace", "--locked", "--no-run"])
+}
+
+/// Chạy `cargo <args>` và trả đường dẫn binary `autoxide` thường (không phải chương trình unit test của nó) mà cargo
+/// báo đã dựng.
+fn cargo_binary(root: &Path, args: &[&str]) -> Result<PathBuf, String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let output = Command::new(&cargo)
-        .args(["build", "--locked", "-p", "autoxide", "--bin", "autoxide"])
+    // Bỏ biến `cargo run` đặt cho xtask, như `build_tests`: cùng môi trường thì cùng artifact.
+    let output = crate::affected::without_cargo_run_env(&mut Command::new(&cargo))
+        .args(args)
         .arg("--message-format=json-render-diagnostics")
         .current_dir(root)
         .stdin(Stdio::null())
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|error| format!("cannot run `{cargo} build`: {error}"))?;
+        .map_err(|error| format!("cannot run `{cargo} {}`: {error}", args[0]))?;
     if !output.status.success() {
         return Err("building `autoxide` failed (see the errors above)".to_owned());
     }
-    String::from_utf8_lossy(&output.stdout)
+    autoxide_binary(&String::from_utf8_lossy(&output.stdout))
+        .ok_or_else(|| "cargo did not report the `autoxide` binary".to_owned())
+}
+
+/// Đường dẫn binary `autoxide` (target `bin`, không phải bản unit test `profile.test`) trong JSON của cargo.
+fn autoxide_binary(stdout: &str) -> Option<PathBuf> {
+    stdout
         .lines()
         .filter_map(|line| serde_json::from_str::<Message>(line).ok())
         .filter(|message| message.reason == "compiler-artifact")
+        .filter(|message| !message.profile.as_ref().is_some_and(|profile| profile.test))
         .filter(|message| {
             message.target.as_ref().is_some_and(|target| {
                 target.name == "autoxide" && target.kind.contains(&"bin".to_owned())
             })
         })
         .find_map(|message| message.executable)
-        .ok_or_else(|| "cargo did not report the `autoxide` binary".to_owned())
 }
 
 /// Thư mục tạm rỗng, xoá khi hết dùng.
@@ -220,6 +261,29 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("docs/openapi.json")).unwrap(), "new");
         assert!(apply(&root, &sample(), true).unwrap().is_empty(), "ghi xong thì khớp");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lay_binary_thuong_khong_lay_ban_unit_test() {
+        let line = |name: &str, kind: &str, test: bool, exe: &str| {
+            serde_json::json!({
+                "reason": "compiler-artifact",
+                "target": {"name": name, "kind": [kind]},
+                "profile": {"test": test},
+                "executable": exe,
+            })
+            .to_string()
+        };
+        let stdout = [
+            r#"{"reason":"build-script-executed"}"#.to_owned(),
+            line("autoxide", "bin", true, "/t/deps/autoxide-abc"),
+            line("autoxide", "test", true, "/t/deps/integration-abc"),
+            line("autoxide-kernel", "lib", false, "/t/x"),
+            line("autoxide", "bin", false, "/t/debug/autoxide"),
+        ]
+        .join("\n");
+        assert_eq!(autoxide_binary(&stdout), Some(PathBuf::from("/t/debug/autoxide")));
+        assert_eq!(autoxide_binary(&line("autoxide", "bin", true, "/t/deps/autoxide-abc")), None);
     }
 
     #[test]

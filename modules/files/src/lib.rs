@@ -9,6 +9,8 @@
 //! giới hạn kích thước và loại (loại thật đọc từ nội dung, `sniff.rs`).
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod cleanup;
 mod config;
 mod doctor;
@@ -59,6 +61,14 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
         "files.purge_trash",
         "The trash purge (one job per database) finds the files of every tenant kept in the trash past the \
          retention period, then deletes each one for good, with its content, in the tenant it belongs to.",
+    );
+
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "files.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up file records and share links.",
     );
 
 /// Module `files`, để binary đăng ký trong `crates/app/src/modules.rs` — TRƯỚC các
@@ -127,6 +137,7 @@ impl Module for FilesModule {
             uploads::LINK_REASON,
             downloads::DOWNLOAD_LINK_REASON,
             share::SHARE_LINK_REASON,
+            BENCH_SEED,
         ])
     }
 
@@ -198,6 +209,9 @@ impl Module for FilesModule {
         let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         context.routes(http::routes(service.clone(), tenants))?;
         context.tools(tools::all(&service))?;
+        // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(context.kernel()?))?;
         context.job(JobRegistration::new(
             cleanup::CLEAN_ORPHANS,
             Arc::new(cleanup::CleanOrphans {

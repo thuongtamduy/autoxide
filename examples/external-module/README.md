@@ -11,6 +11,8 @@ server `acme` that runs it next to the official modules.
 | `.github/workflows/ci.yml` | CI that runs `check.sh` on both databases |
 | `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it; a short version for Cursor in `.cursor/rules/`) |
 
+The Rust API of the core: [`autoxide_kernel` reference](https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/).
+
 ## Run it
 
 `curl` 7.82+ for `--json`; `jq` only picks the token out.

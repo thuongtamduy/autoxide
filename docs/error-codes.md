@@ -226,7 +226,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenant_erase_moving"></a>`tenant_erase_moving` | [409](#status-409) | The tenant has an unfinished move or split / merge (`{run}`): its data may be on two placements. Finish it (run it again) or abort it, then delete the tenant. |
 | <a id="tenant_erase_provisioning"></a>`tenant_erase_provisioning` | [409](#status-409) | The tenant is still being set up ({by}). Delete it again once that is over: a sandbox setup job stops as soon as it sees the tenant set aside; a provisioning that stopped half-way counts as over 10 minutes after it last made progress. |
 | <a id="tenant_maintenance"></a>`tenant_maintenance` | [503](#status-503) | The data of this tenant is under maintenance. Retry in {seconds} seconds. |
-| <a id="tenant_mismatch"></a>`tenant_mismatch` | [403](#status-403) | The credentials belong to another tenant than the one this request is for. |
+| <a id="tenant_mismatch"></a>`tenant_mismatch` | [403](#status-403) | These credentials cannot act in the tenant this request names (header `Autoxide-Tenant` or the domain): it is not their tenant, or there is no such tenant. Name your own tenant, or drop the header. |
 | <a id="tenant_move_busy"></a>`tenant_move_busy` | [503](#status-503) | {jobs} job(s) or event(s) of the tenant are still being run at the old placement. The move is paused; run it again in a few minutes. |
 | <a id="tenant_move_count_mismatch"></a>`tenant_move_count_mismatch` | [409](#status-409) | After copying, `{table}` has {target} row(s) of the tenant at the new placement and {source} at the old one; the tenant keeps its old placement. Run the move again to copy once more. |
 | <a id="tenant_move_not_abortable"></a>`tenant_move_not_abortable` | [409](#status-409) | The tenant already uses its new placement; the move only has to clean the old one. Resume it instead of aborting: move the tenant to the same placement again. |
@@ -261,6 +261,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenant_status_final"></a>`tenant_status_final` | [409](#status-409) | The tenant is `{status}`: that status is final (its data is deleted, now belongs to another tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put on a plan. Create a new tenant instead. |
 | <a id="tenant_status_locked"></a>`tenant_status_locked` | [409](#status-409) | The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes active only once provisioned (`autoxide tenant provision <tenant>`), or can be deleted as it is; a tenant in maintenance returns to `active` when its split / merge finishes or fails. |
 | <a id="tenant_suspended"></a>`tenant_suspended` | [403](#status-403) | This tenant is suspended. Contact the service provider. |
+| <a id="tenant_too_deep"></a>`tenant_too_deep` | [409](#status-409) | The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant higher up the tree. |
+| <a id="too_many_items"></a>`too_many_items` | [422](#status-422) | `{field}` has more than {max} items (array elements or object keys), the most this endpoint accepts in one request. Send fewer items (split the work over several requests). |
 | <a id="too_many_requests"></a>`too_many_requests` | [429](#status-429) | _Varies with the cause._ Too many calls, or a quota is used up. |
 | <a id="unauthenticated"></a>`unauthenticated` | [401](#status-401) | _Varies with the cause._ Sign in again or refresh the access token (`WWW-Authenticate` says how), then retry. |
 | <a id="unavailable"></a>`unavailable` | [503](#status-503) | _Varies with the cause._ Temporarily unavailable. |
@@ -313,6 +315,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.form_token_used"></a>`auth.form_token_used` | [400](#status-400) | This form token was already used. Get a new one from `GET /api/v1/antispam/token?scope={scope}` and send the form again. |
 | <a id="auth.guardrail_not_a_child"></a>`auth.guardrail_not_a_child` | [403](#status-403) | Only a tenant above `{tenant}` in the tenant tree can set its guardrail, from its own account (not while working in another tenant). |
 | <a id="auth.guardrail_not_found"></a>`auth.guardrail_not_found` | [404](#status-404) | This tenant has set no guardrail for the tenant `{tenant}`. |
+| <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
 | <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
 | <a id="auth.identity_taken"></a>`auth.identity_taken` | [409](#status-409) | This sign-in is already linked to another account. Remove it there first. |

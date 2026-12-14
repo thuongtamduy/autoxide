@@ -25,6 +25,10 @@ use url::Url;
 
 use crate::config::S3Config;
 
+mod xml;
+
+use xml::{parse_list_parts, s3_error};
+
 /// Ghi theo từng phần (multipart) chừng này byte; file nhỏ hơn ghi một lần. S3 đòi mỗi phần (trừ phần cuối)
 /// ít nhất 5 MiB.
 const PART_SIZE: usize = 8 * 1024 * 1024;
@@ -397,61 +401,6 @@ impl S3Store {
     }
 }
 
-/// Đọc trả lời `ListParts`: các phần (số, cỡ, ETag) và số phần để đọc trang sau (`None`: trang cuối). Tự đọc thay
-/// `ListParts::parse_response` của `rusty-s3`: nó đòi phần tử gốc `ListPartsResult` và từ chối mọi biến thể, trong khi
-/// dịch vụ tương thích S3 trả khác nhau (moto: `ListPartsResponse`). Chỉ cần ba trường của mỗi `<Part>` và hai trường
-/// phân trang, nên tìm thẳng theo tên thẻ, bỏ qua phần còn lại.
-fn parse_list_parts(body: &str) -> Result<(Vec<UploadedPart>, Option<u16>), Error> {
-    let invalid = || storage_error("ListParts: unexpected answer");
-    let mut parts = Vec::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("<Part>") {
-        let after = &rest[start + "<Part>".len()..];
-        let end = after.find("</Part>").ok_or_else(invalid)?;
-        let part = &after[..end];
-        let number = xml_text(part, "PartNumber").and_then(|text| text.parse().ok());
-        let size = xml_text(part, "Size").and_then(|text| text.parse().ok());
-        let etag = xml_text(part, "ETag").map(unescape_xml);
-        let (Some(number), Some(size), Some(etag)) = (number, size, etag) else {
-            return Err(invalid());
-        };
-        parts.push(UploadedPart::new(number, size, etag));
-        rest = &after[end + "</Part>".len()..];
-    }
-    // Trường phân trang nằm ngoài các `<Part>`: đọc trên thân đã bỏ chúng đi cho chắc.
-    let outside = body
-        .split("<Part>")
-        .map(|piece| piece.split_once("</Part>").map_or(piece, |(_, tail)| tail));
-    let outside: String = outside.collect();
-    let truncated = xml_text(&outside, "IsTruncated").is_some_and(|text| text.trim() == "true");
-    let next = match truncated {
-        true => Some(
-            xml_text(&outside, "NextPartNumberMarker")
-                .and_then(|text| text.trim().parse().ok())
-                .ok_or_else(invalid)?,
-        ),
-        false => None,
-    };
-    Ok((parts, next))
-}
-
-/// Chữ trong thẻ `<tag>…</tag>` đầu tiên của `xml`.
-fn xml_text<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
-    let open = format!("<{tag}>");
-    let start = xml.find(&open)? + open.len();
-    let end = xml[start..].find(&format!("</{tag}>"))?;
-    Some(&xml[start..start + end])
-}
-
-/// Bỏ mã thực thể XML (`&quot;` trong ETag…).
-fn unescape_xml(text: &str) -> String {
-    text.replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-}
-
 /// Lúc link ký lúc `issued` với hạn `ttl` hết hạn.
 fn expires_after(issued: Timestamp, ttl: Duration) -> Result<Timestamp, Error> {
     issued
@@ -638,20 +587,6 @@ async fn check(response: reqwest::Response, operation: &str) -> Result<reqwest::
     Err(storage_error(format!("S3 {operation} answered {status}: {}", s3_error(&body))))
 }
 
-/// `Code: Message` trong thân lỗi XML của S3 (rỗng: thân trống, vd lỗi của `HEAD`).
-fn s3_error(body: &str) -> String {
-    let field = |name: &str| {
-        let open = format!("<{name}>");
-        let close = format!("</{name}>");
-        body.split_once(&open).and_then(|(_, rest)| rest.split_once(&close)).map(|(value, _)| value)
-    };
-    match (field("Code"), field("Message")) {
-        (Some(code), Some(message)) => format!("{code}: {message}"),
-        (Some(code), None) => code.to_owned(),
-        _ => body.chars().take(200).collect(),
-    }
-}
-
 fn content_length(response: &reqwest::Response) -> Result<u64, Error> {
     response
         .headers()
@@ -764,21 +699,6 @@ impl InstanceCredentials {
 mod tests {
     use super::*;
 
-    /// `ListParts` như S3 trả (kèm `Initiator`, `Owner`, `StorageClass`, checksum): đọc được phần, cỡ, ETag, trang sau.
-    #[test]
-    fn doc_list_parts_cua_s3() {
-        let body = r#"<?xml version="1.0" encoding="utf-8"?>
-<ListPartsResponse xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>b</Bucket><Key>k</Key><UploadId>u</UploadId><PartNumberMarker>0</PartNumberMarker><NextPartNumberMarker>2</NextPartNumberMarker><MaxParts>2</MaxParts><IsTruncated>true</IsTruncated><Part><PartNumber>1</PartNumber><LastModified>2026-12-10T05:12:52.000Z</LastModified><ETag>"aa"</ETag><Size>10</Size></Part><Part><PartNumber>2</PartNumber><LastModified>2026-12-10T05:12:52.000Z</LastModified><ETag>&quot;bb&quot;</ETag><ChecksumCRC32>x</ChecksumCRC32><Size>3</Size></Part><Initiator><ID>i</ID><DisplayName>d</DisplayName></Initiator><Owner><DisplayName>d</DisplayName><ID>i</ID></Owner><StorageClass>STANDARD</StorageClass></ListPartsResponse>"#;
-        let (parts, next) = parse_list_parts(body).unwrap();
-        let parts: Vec<(u32, u64, &str)> =
-            parts.iter().map(|part| (part.number, part.size, part.etag.as_str())).collect();
-        assert_eq!(parts, [(1, 10, "\"aa\""), (2, 3, "\"bb\"")]);
-        assert_eq!(next, Some(2));
-        let last =
-            body.replace("<IsTruncated>true</IsTruncated>", "<IsTruncated>false</IsTruncated>");
-        assert_eq!(parse_list_parts(&last).unwrap().1, None);
-    }
-
     /// Link ký sẵn ký cả `content-length`: S3 / R2 từ chối thân khác cỡ đã khai (không vượt hạn mức trên nơi lưu).
     #[tokio::test]
     async fn link_ky_san_ky_ca_co_noi_dung() {
@@ -807,14 +727,6 @@ mod tests {
         let part = store.presign_upload_part("o", "up", 2, 5, ttl).await.unwrap();
         assert_eq!(signed(&part.url), "content-length;host");
         assert!(part.headers.contains(&("content-length".to_owned(), "5".to_owned())));
-    }
-
-    #[test]
-    fn doc_loi_xml_cua_s3() {
-        let body = "<?xml version=\"1.0\"?><Error><Code>NoSuchBucket</Code><Message>The bucket does not \
-                    exist</Message></Error>";
-        assert_eq!(s3_error(body), "NoSuchBucket: The bucket does not exist");
-        assert_eq!(s3_error(""), "");
     }
 
     /// Dịch vụ metadata giả (IMDSv2) trên cổng cục bộ: trả token phiên, một role và credential của nó.

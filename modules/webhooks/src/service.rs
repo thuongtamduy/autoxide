@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey, max};
+use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -298,42 +298,22 @@ impl WebhookService {
         Ok(CreatedEndpoint { endpoint, secret })
     }
 
-    /// Lần gửi mới nhất của từng endpoint trong `ids` — hai câu truy vấn cho cả trang (đề bài
-    /// giao diện B3): thời điểm tạo mới nhất theo endpoint, rồi các dòng đúng thời điểm đó.
+    /// Lần gửi mới nhất của từng endpoint trong `ids` — một câu truy vấn (`Find::newest_per` của kernel: mỗi endpoint
+    /// một lần tra index `(tenant_id, endpoint_id, created_at)` đọc đúng một dòng). Chi phí theo cỡ trang, không theo
+    /// số lần gửi đã tích tụ của các endpoint (câu `MAX … GROUP BY` cũ đọc cả index của chúng: 7 600 dòng → ~1,6 ms /
+    /// request, tăng tuyến tính).
     pub(crate) async fn last_deliveries(
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DeliveryRow>, Error> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let read = tenant.db().read();
-        let latest: Vec<(Uuid, Option<Timestamp>)> = read
+        let rows = tenant
+            .db()
+            .read()
             .find::<DeliveryRow>()
-            .filter(DeliveryRow::ENDPOINT_ID.is_in(ids.iter().copied()))
-            .select((DeliveryRow::ENDPOINT_ID, max(DeliveryRow::CREATED_AT)))
-            .group_by(DeliveryRow::ENDPOINT_ID)
-            .all()
+            .newest_per(DeliveryRow::ENDPOINT_ID, ids.iter().copied(), DeliveryRow::CREATED_AT)
             .await?;
-        let wanted: HashMap<Uuid, Timestamp> =
-            latest.into_iter().filter_map(|(id, at)| at.map(|at| (id, at))).collect();
-        if wanted.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let rows = read
-            .find::<DeliveryRow>()
-            .filter(DeliveryRow::ENDPOINT_ID.is_in(wanted.keys().copied()))
-            .filter(DeliveryRow::CREATED_AT.is_in(wanted.values().copied()))
-            .all()
-            .await?;
-        let mut found = HashMap::new();
-        for row in rows {
-            if wanted.get(&row.endpoint_id) == Some(&row.created_at) {
-                found.entry(row.endpoint_id).or_insert(row);
-            }
-        }
-        Ok(found)
+        Ok(rows.into_iter().map(|row| (row.endpoint_id, row)).collect())
     }
 
     /// Một trang endpoint trong phạm vi `webhooks.manage` của người gọi, mới tạo trước (mặc định); `status`: chỉ

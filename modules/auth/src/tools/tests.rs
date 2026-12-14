@@ -7,12 +7,7 @@ use serde_json::{Value, json};
 use crate::user::NewUser;
 
 fn state(services: &crate::testing::Services) -> Arc<HttpState> {
-    let guardrails = Arc::new(crate::guardrail::GuardrailService::new(
-        autoxide_testkit::tenant_directory(&services.database, &crate::testing::manifest()),
-        autoxide_testkit::control_plane(&services.database, "auth"),
-        services.roles.catalog().clone(),
-        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-    ));
+    let guardrails = crate::testing::guardrails(services);
     Arc::new(HttpState {
         oauth: None,
         oidc: Arc::new(crate::oidc::OidcService {
@@ -20,10 +15,12 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             providers: crate::oidc::ProviderService {
                 secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+                catalog: services.roles.catalog().clone(),
             },
             client: crate::oidc::OidcClient::new(false).unwrap(),
             users: services.users.clone(),
             roles: services.roles.clone(),
+            guardrails: guardrails.clone(),
             sessions: services.sessions.clone(),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
@@ -44,6 +41,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             entitlements: Default::default(),
             users: services.users.clone(),
             roles: services.roles.clone(),
+            guardrails: guardrails.clone(),
         }),
         sessions: services.sessions.clone(),
         users: services.users.clone(),
@@ -84,6 +82,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
         invitations: Arc::new(crate::invitation::Invitations {
             users: services.users.clone(),
             roles: services.roles.clone(),
+            guardrails: guardrails.clone(),
             sessions: services.sessions.clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
             mailer: services.mails.clone(),
@@ -295,6 +294,47 @@ async fn tool_tao_api_key_chan_tai_khoan_chua_xac_minh() {
         let input = json!({"name": "agent", "permissions": ["auth.users.read"], "current_password": password});
         let refused = call(&tools, &tenant, "create_api_key", admin, input).await.unwrap_err();
         assert_eq!(refused.code(), "auth.email_verification_required");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool `auth` trả câu chữ theo `Accept-Language` của lời gọi MCP, như REST cùng việc: client nói `vi` thì mô tả
+/// permission là tiếng Việt, không nói thì tiếng Anh.
+#[tokio::test]
+async fn tool_tra_loi_theo_ngon_ngu_nguoi_goi() {
+    TestDatabase::run(async |test| {
+        use crate::api::{Accounts, NewAccount};
+        use crate::http::test_support::{PASSWORD, app, bearer};
+        let (app, services) = app(test).await;
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        Accounts::create(services.users.as_ref(), &services.tenant, root).await.unwrap();
+        let token = bearer(&app, "root@example.com", PASSWORD).await;
+        let token = token.trim_start_matches("Bearer ");
+        let describe = async |client: &autoxide_testkit::mcp::McpClient| {
+            let input = json!({"limit": 200});
+            let answer = client
+                .call_tool(autoxide_testkit::tool("auth.list_permissions", input))
+                .await
+                .unwrap();
+            let page = answer.structured_content.unwrap();
+            let item = page["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["name"] == "auth.roles.read")
+                .cloned();
+            item.unwrap()["description"].as_str().unwrap().to_owned()
+        };
+        let english = app.mcp(token).await.unwrap();
+        assert!(describe(&english).await.starts_with("See roles"));
+        let vietnamese = app.mcp(token).await.unwrap().with_header("accept-language", "vi");
+        assert!(describe(&vietnamese).await.starts_with("Xem role"));
     })
     .await
     .unwrap();

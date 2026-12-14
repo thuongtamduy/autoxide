@@ -275,7 +275,7 @@ impl NotificationsService {
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
         // Module `mail` kiểm giới hạn của nó và đọc file bằng quyền người gọi gốc (lỗi kiểm tra là lỗi vĩnh viễn).
-        mailer.send(tenant, extras.apply(mail)).await?;
+        mailer.send(tenant, crate::delivery::recipient_account(extras.apply(mail), row)).await?;
         Ok(Sent::Done(None))
     }
 }

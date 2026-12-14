@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 
 use crate::user::NewUser;
 
-const PASSWORD: &str = "correct horse battery staple";
+pub(crate) const PASSWORD: &str = "correct horse battery staple";
 
-async fn admin_of(
+pub(crate) async fn admin_of(
     services: &crate::testing::Services,
     app: &TestApp,
     tenant: &TenantContext,
@@ -39,7 +39,7 @@ async fn admin_of(
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 
-async fn call(
+pub(crate) async fn call(
     app: &TestApp,
     method: &str,
     path: &str,
@@ -77,8 +77,10 @@ async fn rao_khach_con_chan_ca_admin_va_khach_chau() {
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
             control
-                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
                 .bind("up", up.id().as_uuid())
+                .bind("up_path", up.id().as_uuid())
+                .bind("own", down.id().as_uuid().simple().to_string())
                 .bind("down", down.id().as_uuid())
                 .execute()
                 .await
@@ -176,8 +178,10 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         let spinoff = app.tenant("spinoff").await.unwrap();
         let control = app.database();
         let tree = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
-        tree.sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+        tree.sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", parent.id().as_uuid())
+            .bind("parent_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("child", child.id().as_uuid())
             .execute()
             .await
@@ -247,9 +251,10 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
     .unwrap();
 }
 
-/// Duyệt kích hoạt role xét theo quyền SAU RÀO của người duyệt: khách cha rào khách con bỏ `auth.users.read` thì admin
-/// khách con (vẫn còn `auth.roles.manage` nên kernel cho bấm duyệt) không mở được role mang `auth.users.read` cho người
-/// khác — lần kích hoạt bị từ chối, người xin không có quyền đó.
+/// Duyệt kích hoạt role theo cùng luật với gán role: khách cha rào khách con bỏ `auth.users.read`; admin thật của khách
+/// con (quyền lâu dài toàn quyền, vẫn còn `auth.roles.manage`) duyệt được role mang `auth.users.read` — như gán thẳng
+/// role đó — nhưng rào vẫn cắt quyền đó của người xin; người duyệt chỉ có quản lý role (không giữ `auth.users.read`
+/// lâu dài) thì lần kích hoạt bị từ chối.
 #[tokio::test]
 async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
     TestDatabase::run(async |test| {
@@ -267,8 +272,10 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await
@@ -314,8 +321,45 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
             "reason": "Check who signed up this week",
             "minutes": 30,
         });
-        let (status, pending) = call(&app, "POST", "/me/role-activations", &ada, Some(body)).await;
+        let (status, pending) =
+            call(&app, "POST", "/me/role-activations", &ada, Some(body.clone())).await;
         assert_eq!(status, StatusCode::CREATED, "{pending}");
+        // Người duyệt thứ hai không phải admin: role chỉ có quản lý role (nằm trong rào sắp đặt).
+        let manager_role =
+            json!({"name": "manager", "permissions": ["auth.roles.read", "auth.roles.manage"]});
+        let (_, manager_role) = call(&app, "POST", "/roles", &young, Some(manager_role)).await;
+        for (who, roles) in
+            [("bob", json!([role_id])), ("max", json!([manager_role["data"]["id"]]))]
+        {
+            let input = NewUser {
+                email: format!("{who}@child.example"),
+                name: who.to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            let id = services.users.create(&child, Actor::system(), input).await.unwrap().id;
+            let eligible = if who == "bob" { roles.clone() } else { json!([]) };
+            let memberships = json!({"memberships": [{
+                "org_id": child.id().as_uuid(), "role_ids": roles, "eligible_role_ids": eligible,
+            }]});
+            let path = format!("/users/{id}/memberships");
+            let (status, saved) = call(&app, "PUT", &path, &young, Some(memberships)).await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+        }
+        let sign_in = async |email: &str| {
+            let login = app
+                .post("/api/v1/auth/login")
+                .header("autoxide-tenant", "child")
+                .json(json!({"email": email, "password": PASSWORD}))
+                .send()
+                .await
+                .unwrap();
+            login.json()["data"]["access_token"].as_str().unwrap().to_owned()
+        };
+        let bob_token = sign_in("bob@child.example").await;
+        let max = sign_in("max@child.example").await;
+        let (status, bob_pending) =
+            call(&app, "POST", "/me/role-activations", &bob_token, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{bob_pending}");
 
         // Khách cha rào khách con: còn quản lý role, không còn xem người dùng.
         let rail = json!({"max_permissions": ["auth.roles.read", "auth.roles.manage"]});
@@ -323,14 +367,16 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         let (status, set) = call(&app, "PUT", &path, &boss, Some(rail)).await;
         assert_eq!(status, StatusCode::OK, "{set}");
 
-        let approval = pending["data"]["approval_id"].as_str().unwrap();
-        let answer = app
-            .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
-            .token(&young)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        for (pending, approver) in [(&pending, &young), (&bob_pending, &max)] {
+            let approval = pending["data"]["approval_id"].as_str().unwrap();
+            let answer = app
+                .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
+                .token(approver)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        }
         let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
         let dispatcher = app.modules().dispatcher().unwrap();
         for _ in 0..10 {
@@ -340,12 +386,33 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         }
         let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
         let (_, seen) = call(&app, "GET", &path, &ada, None).await;
+        assert_eq!(seen["data"]["status"], "active", "admin thật duyệt được: {seen}");
+        let (status, refused) = call(&app, "GET", "/users", &ada, None).await;
         assert_eq!(
-            seen["data"]["status"], "rejected",
-            "người duyệt bị rào không mở được role: {seen}"
+            (status, refused["reason"].as_str()),
+            (StatusCode::FORBIDDEN, Some("outside_guardrail")),
+            "rào vẫn cắt quyền của người xin: {refused}"
         );
-        let (status, _) = call(&app, "GET", "/users", &ada, None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
+        // Người duyệt không phải admin không mở được permission ngoài rào mà chính họ không giữ lâu dài.
+        let path = format!("/me/role-activations/{}", bob_pending["data"]["id"].as_str().unwrap());
+        let (_, seen) = call(&app, "GET", &path, &bob_token, None).await;
+        assert_eq!(seen["data"]["status"], "rejected", "{seen}");
+        // Lý do ghi trong event kết thúc lần kích hoạt (audit): người duyệt không có quyền đó, không phải bị từ chối tay.
+        let rows: Vec<(String,)> = child
+            .db()
+            .read()
+            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.role_activation_ended'")
+            .all()
+            .await
+            .unwrap();
+        let bob_id = bob_pending["data"]["id"].as_str().unwrap();
+        let reasons: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(raw,)| serde_json::from_str::<Value>(raw).unwrap()["after"].clone())
+            .filter(|after| after["activation_id"] == bob_id)
+            .map(|after| after["reason"].clone())
+            .collect();
+        assert_eq!(reasons, [json!("approver_out_of_scope")], "{rows:?}");
     })
     .await
     .unwrap();
@@ -370,8 +437,10 @@ async fn rao_bo_quyen_xem_nhu_thi_phien_dang_mo_dung() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await
@@ -427,8 +496,10 @@ async fn admin_khach_co_rao_uy_quyen_duoc_xuong_khach_con() {
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
             control
-                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
                 .bind("up", up.id().as_uuid())
+                .bind("up_path", up.id().as_uuid())
+                .bind("own", down.id().as_uuid().simple().to_string())
                 .bind("down", down.id().as_uuid())
                 .execute()
                 .await
@@ -471,8 +542,10 @@ async fn tool_mcp_rao_quyen() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await
@@ -527,7 +600,7 @@ async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
         let mailer: Arc<dyn Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
             .tenant("parent")
-            .tenant("child")
+            .child_tenant("child", "parent", false)
             .tenant("other")
             .provide::<dyn Mailer>(mailer)
             .module(crate::module())
@@ -537,15 +610,6 @@ async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
         let parent = app.tenant("parent").await.unwrap();
         let child = app.tenant("child").await.unwrap();
         let other = app.tenant("other").await.unwrap();
-        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
-            .bind("up", parent.id().as_uuid())
-            .bind("down", child.id().as_uuid())
-            .execute()
-            .await
-            .unwrap();
-        control.commit().await.unwrap();
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let outsider = admin_of(&services, &app, &other, "other").await;
         let boss = app.mcp(&mid).await.unwrap();

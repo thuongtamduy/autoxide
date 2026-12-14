@@ -153,6 +153,13 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
                 "notifications_inbox",
                 "notifications_inbox_",
             ),
+            (
+                "alice",
+                // SQLite đi `unread_page_idx`, Postgres đi `done_page_idx` rồi lọc `read_at`: chỉ kiểm có index, không sắp.
+                "/me/inbox?limit=20&unread=true".to_owned(),
+                "notifications_inbox",
+                "notifications_inbox_",
+            ),
         ] {
             let url = format!("/api/v1/notifications{uri}");
             let (answer, statements) = app.statements(app.get(&url).token(who).send()).await;
@@ -182,6 +189,24 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
                 "{message}"
             );
         }
+
+        // Số tin chưa đọc: đếm thẳng trên index chứa đủ cột lọc (`read_at`, `done`), không tra từng dòng của bảng
+        // (SQLite `COVERING INDEX`, Postgres `Index Only Scan`).
+        let url = "/api/v1/notifications/me/inbox/unread-count";
+        let (answer, statements) = app.statements(app.get(url).token("alice").send()).await;
+        let answer = answer.unwrap();
+        assert_eq!(answer.status_code().as_u16(), 200, "{}", answer.json());
+        let count = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"notifications_inbox\"") && sql.contains("COUNT"))
+            .unwrap_or_else(|| panic!("{statements:#?}"));
+        let plan = plan(&database, test.backend(), tenant.id().as_uuid(), count).await;
+        let message = format!("{:?} unread-count: {count}\n{plan:#?}", test.backend());
+        assert!(
+            plan.iter().any(|line| line.contains("notifications_inbox_unread_page_idx")
+                && (line.contains("COVERING INDEX") || line.contains("Index Only Scan"))),
+            "{message}"
+        );
     })
     .await
     .unwrap();
@@ -214,6 +239,8 @@ async fn plan(
         let before = &inlined[inlined.len().saturating_sub(30)..];
         let value = if before.ends_with("LIMIT ") {
             "21".to_owned()
+        } else if before.ends_with("COUNT(*), ") {
+            "0".to_owned()
         } else if before.contains("tenant_id\" = ") {
             format!("'{tenant}'::uuid")
         } else if before.contains("_id\" = ") || before.contains("\"id\" = ") {

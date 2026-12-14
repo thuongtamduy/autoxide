@@ -926,6 +926,9 @@ class ChangePasswordRequest(TypedDict):
 class ChildTenantResponse(TypedDict):
     """A tenant below this one (a child, or a child of a child…)."""
 
+    #: Levels below this tenant: 1 for a child, 2 for a grandchild…
+    depth: int
+
     id: str
 
     name: str
@@ -4046,6 +4049,11 @@ class MembershipResponse(TypedDict):
     #: The roles there, sorted by name. A role grants each permission at its scope from this
     #: unit (`unit`: this unit, `subtree`: this unit and the units below it).
     roles: list[RoleResponse]
+
+    #: A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not
+    #: unit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still
+    #: apply across the whole tenant. Always empty at the root.
+    tenant_wide_permissions: list[str]
 
 
 class MembershipRowResponse(TypedDict):

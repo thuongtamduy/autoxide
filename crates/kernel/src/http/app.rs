@@ -440,6 +440,15 @@ pub fn build(
              reach this server directly chooses its own address. List your proxies in \
              AUTOXIDE_HTTP_TRUSTED_PROXIES, or make sure only they can reach this port."
         );
+        // Giới hạn kết nối theo IP đếm theo địa chỉ TCP: sau proxy (không liệt kê) mọi kết nối là của proxy.
+        if config.max_connections_per_ip > 0 {
+            tracing::warn!(
+                limit = config.max_connections_per_ip,
+                "AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP counts connections by the address that connected, so behind a \
+                 proxy that is not in AUTOXIDE_HTTP_TRUSTED_PROXIES every connection counts against the proxy. List \
+                 the proxy there, or set the limit above the connections it opens, or `0`."
+            );
+        }
     }
     let client_address = Arc::new(client::ClientAddress::new(
         config.client_ip_header.as_deref(),

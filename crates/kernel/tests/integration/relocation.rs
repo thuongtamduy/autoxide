@@ -20,6 +20,7 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod depth;
 mod late_work;
 mod provision_target;
 mod sealed;
@@ -333,9 +334,39 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         };
         let refused = from_shared().await;
         assert_eq!(refused.json()["code"], "tenant_origin_mismatch", "{}", refused.json());
+        // Một khách con của `a-north` (đường dẫn cây = đường dẫn của `a-north` + id của nó): gộp xong thì thành con
+        // của `a`, đường dẫn đổi theo.
+        let north_path: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql("SELECT path FROM kernel_tenants WHERE id = :id")
+            .bind("id", north.id().as_uuid())
+            .all()
+            .await
+            .unwrap();
+        let kid = Uuid::now_v7();
+        let now = autoxide_kernel::time::Timestamp::now();
+        let columns = ["id", "slug", "name", "status", "parent_id", "placement_id", "created_at", "updated_at", "path"];
+        let values = vec![
+            kid.into(),
+            "north-kid".into(),
+            "North kid".into(),
+            "active".into(),
+            north.id().as_uuid().into(),
+            north.placement().as_uuid().into(),
+            now.into(),
+            now.into(),
+            format!("{}{}", north_path[0].0, kid.simple()).into(),
+        ];
+        insert(app.database(), "kernel_tenants", &columns, values).await;
+        let below_north = app.registry().tenant_descendants(north.id()).await.unwrap();
+        assert_eq!(below_north.iter().map(|child| child.id.as_uuid()).collect::<Vec<_>>(), [kid]);
         let started = service.start(Actor::system(), &merge(root), None, false).await.unwrap();
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
+        let below_a = app.registry().tenant_descendants(a.id()).await.unwrap();
+        let adopted = below_a.iter().find(|child| child.id.as_uuid() == kid).unwrap();
+        assert_eq!((adopted.parent_id, adopted.depth), (a.id(), 1), "{below_a:?}");
+        assert!(app.registry().tenant_descendants(north.id()).await.unwrap().is_empty());
         let allowed = from_shared().await;
         assert_eq!(
             allowed.status_code(),

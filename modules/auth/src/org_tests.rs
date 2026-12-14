@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::pagination::PageRequest;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
@@ -366,7 +367,7 @@ async fn api_key_ngoai_nhanh_bi_tu_choi() {
 }
 
 /// Số người ở mỗi nút: `direct` ở chính nút, `total` gồm người ở nút trên; mỗi người một lần dù
-/// nhiều role; nút không ai cũng có dòng; gốc đứng đầu.
+/// nhiều role; nút không ai cũng có dòng; trang keyset theo id nút.
 #[tokio::test]
 async fn dem_so_nguoi_moi_nut() {
     TestDatabase::run(async |test| {
@@ -390,9 +391,29 @@ async fn dem_so_nguoi_moi_nut() {
             .await
             .unwrap();
 
-        let counts = services.roles.member_counts(tenant).await.unwrap();
+        // Đi hết các trang, mỗi trang hai nút: không trùng, không sót, theo id nút.
+        let mut counts = Vec::new();
+        let mut cursor = None;
+        loop {
+            let query = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
+                Some("2".into()),
+                cursor,
+                None,
+            );
+            let page = PageRequest::try_from(query).unwrap();
+            let found = services.roles.member_counts_page(tenant, &page).await.unwrap();
+            assert!(found.data.len() <= 2);
+            counts.extend(found.data);
+            cursor = found.pagination.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
         assert_eq!(counts.len(), 4, "{counts:?}");
-        assert_eq!(counts[0].org_id, tree.root.as_uuid(), "gốc đứng đầu");
+        let ids: Vec<Uuid> = counts.iter().map(|count| count.org_id).collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(ids, sorted, "theo id nút");
         let of = |org: OrgId| {
             let found = counts.iter().find(|count| count.org_id == org.as_uuid()).unwrap();
             (found.direct, found.total)
@@ -401,6 +422,33 @@ async fn dem_so_nguoi_moi_nut() {
         assert_eq!(of(tree.a), (1, 1), "Ann ở A và ở gốc: một người");
         assert_eq!(of(tree.a1), (1, 2), "Bob trực tiếp, Ann từ trên");
         assert_eq!(of(tree.b), (0, 1), "chỉ Ann từ gốc");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách chưa dựng cây tổ chức: trang đếm có đúng một nút là gốc, tính cả membership ở gốc.
+#[tokio::test]
+async fn dem_so_nguoi_khi_chua_co_cay() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let ann = user(&services, "ann@example.com").await;
+        let viewer = role(&services, "viewer", &["auth.users.read"], &[]).await;
+        let admin = Principal::with_all_permissions(Uuid::now_v7());
+        let root = root_of(tenant.id()).as_uuid();
+        services
+            .roles
+            .set_memberships(tenant, &admin, ann, vec![(root, vec![viewer.id])])
+            .await
+            .unwrap();
+        let page =
+            PageRequest::try_from(autoxide_kernel::pagination::NaturalOrderPageQuery::default())
+                .unwrap();
+        let counts = services.roles.member_counts_page(tenant, &page).await.unwrap();
+        let counts: Vec<_> =
+            counts.data.iter().map(|count| (count.org_id, count.direct, count.total)).collect();
+        assert_eq!(counts, [(root, 1, 1)]);
     })
     .await
     .unwrap();

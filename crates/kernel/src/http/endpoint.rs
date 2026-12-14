@@ -53,6 +53,20 @@ impl EndpointDoc {
         EndpointDoc { path, methods, operation, schemas }
     }
 
+    // Macro `#[endpoint]` gọi với `Validate::MAX_ITEMS` của kiểu thân `ValidJson<T>`: trần khác mặc định thì
+    // operation mang `x-max-items` (mặc định nêu một lần ở phần Conventions của tài liệu OpenAPI).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn __max_items(mut self, max_items: usize) -> Self {
+        if max_items != super::DEFAULT_MAX_ITEMS {
+            self.operation
+                .extensions
+                .get_or_insert_with(Default::default)
+                .insert("x-max-items".to_owned(), max_items.into());
+        }
+        self
+    }
+
     #[doc(hidden)]
     pub fn __filters(&self) -> Vec<MethodFilter> {
         self.methods.iter().map(filter).collect()

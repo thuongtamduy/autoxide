@@ -2,7 +2,9 @@
 # đúng tag đó bằng mdBook (EN + VI) và đăng vào nhánh `gh-pages`; bản cũ giữ nguyên, `latest` trỏ bản chính thức cao nhất.
 # Hai job: `build` (chỉ quyền đọc; cài và chạy công cụ bên thứ ba) → artifact → `publish` (quyền ghi; chỉ chạy script của repo,
 # không cài gì). Bật GitHub Pages (Settings → Pages → nguồn: nhánh gh-pages) là việc của chủ dự án. Chạy tay
-# (workflow_dispatch) với `tag` để đăng lại một tag; không `tag` thì chỉ dựng thử.
+# (workflow_dispatch) với `tag` để đăng lại một tag; không `tag` thì chỉ dựng thử (không đăng gì lên gh-pages).
+# Bộ dựng gồm cả rustdoc của kernel / testkit / `autoxide` vào /<tag>/api/ (link doc hỏng làm đỏ); pull request chạm các crate
+# đó hay chính bộ dựng cũng chạy lần dựng thử này, nên link hỏng lộ ra trước khi phát hành.
 name: Docs site
 
 on:
@@ -13,6 +15,14 @@ on:
       tag:
         description: Release tag to publish (e.g. v0.20.0); empty = build only
         default: ""
+  pull_request:
+    paths:
+      - ".github/workflows/docs-site.yml"
+      - "scripts/build-docs-site.py"
+      - "crates/kernel/**"
+      - "crates/testkit/**"
+      - "crates/app/src/lib.rs"
+      - "crates/macros/**"
 
 permissions: {}
 
@@ -25,7 +35,7 @@ jobs:
   build:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -42,8 +52,9 @@ jobs:
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: mdbook@0.5.4
-      - name: Build the books
-        run: python3 -I scripts/build-docs-site.py "${TAG:-main}" "$RUNNER_TEMP/site" --repo "$GITHUB_REPOSITORY"
+      - run: rustup toolchain install
+      - name: Build the books and the Rust API reference
+        run: python3 -I scripts/build-docs-site.py "${TAG:-main}" "$RUNNER_TEMP/site" --repo "$GITHUB_REPOSITORY" --api
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-site

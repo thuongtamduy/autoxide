@@ -551,9 +551,9 @@ class Operations:
     ) -> Page_MemberCountResponse:
         """`GET /api/v1/auth/memberships/counts`: Count the people of every organization unit.
 
-        Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
-        (`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
-        for showing a number next to each unit without reading every membership.
+        Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
+        it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
+        to each unit without reading every membership. A tenant without a tree has one unit, its root.
         """
         return cast(
             'Page_MemberCountResponse',
@@ -1012,7 +1012,8 @@ class Operations:
 
         Requires `auth.users.manage`, and every permission the user has. Ends all their
         sessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them
-        are refused at once. API keys stay. To keep them out for good, disable the account instead.
+        are refused at once. Their API keys and the SCIM tokens they created stay, like other credentials meant to outlive
+        a session; to cut those too, disable the account (or revoke them one by one).
         """
         return cast(
             'EndedSessionsResponse',
@@ -1386,9 +1387,10 @@ class Operations:
     ) -> Page_ChildTenantResponse:
         """`GET /api/v1/auth/delegations/tenants`: List the tenants below this one, to choose where a delegation goes.
 
-        Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
-        children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
-        list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
+        Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right
+        after its parent, the children of one parent by tenant id; `depth` says how far below
+        (`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —
+        nothing of their data.
         """
         return cast(
             'Page_ChildTenantResponse',
@@ -2020,10 +2022,11 @@ class Operations:
         """`GET /api/v1/auth/oauth/authorize`: Start connecting an MCP / OAuth client (OAuth 2.1 authorization endpoint).
 
         Opened in the browser by the client. Needs no sign-in. Checks the client (a client metadata document URL or a
-        registered `client_id`) and `redirect_uri` first: when either is wrong the answer is a 400 here, never a
-        redirect. Then checks the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`): when wrong, redirects
-        back to the client with `error`, `state` and `iss`. When valid, redirects to the interface's consent page
-        (`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token.
+        registered `client_id`), `redirect_uri`, then the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`).
+        Any failed check answers 400 here and never redirects back to the client, because a self-registered client
+        chooses its own `redirect_uri`. When valid, redirects to the interface's consent page
+        (`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token; only approving or declining the request later sends
+        the browser back to the client.
         """
         return cast(
             'None',
@@ -2274,7 +2277,8 @@ class Operations:
         Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have
         yourself (and, to take one away, every permission it bans), in units you work in; the
         built-in `admin` role only at the root unit. Takes effect on the
-        user's next request. The last user with the `admin` role cannot lose it.
+        user's next request. The last user with the `admin` role cannot lose it. A role's permissions at scope `tenant`
+        apply across the whole tenant even at another unit; the answer lists them in `tenant_wide_permissions`.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
         """

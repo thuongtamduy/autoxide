@@ -207,7 +207,7 @@ impl NotificationsService {
         let mail = Mail::new(address.clone(), content.subject, content.text)
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
-        mailer.send(tenant, mail).await?;
+        mailer.send(tenant, recipient_account(mail, row)).await?;
         Ok(Sent::Done(None))
     }
 
@@ -501,5 +501,14 @@ impl JobHandler for DeliverJob {
         if let Err(error) = self.0.give_up(tenant, id, ATTEMPTS_EXHAUSTED).await {
             tracing::error!(message_id = %id, %error, "could not mark an undelivered notification failed");
         }
+    }
+}
+
+/// Tin gửi cho một tài khoản (`user_id`) có địa chỉ lấy từ chính tài khoản đó (`service::resolve`): gắn `Mail::to_user`
+/// để module `mail` đưa thư vào bản xuất dữ liệu cá nhân và xoá nó khi tài khoản bị xoá. Tin gửi tới email thô thì không.
+pub(crate) fn recipient_account(mail: Mail, row: &Message) -> Mail {
+    match row.user_id {
+        Some(user) => mail.to_user(user),
+        None => mail,
     }
 }

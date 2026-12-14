@@ -290,7 +290,28 @@ mod request {
                 .cloned()
                 .ok_or_else(|| Error::unauthenticated("auth.missing_token", "Sign in."))
         }
+
+        // Không có đường vào khách khác. Bên gọi `FLAKY` thì bước tra đường vào lỗi hạ tầng (như database nhà chập
+        // chờn) và được đếm.
+        async fn enter(
+            &self,
+            principal: &Principal,
+            _: &TenantContext,
+            _: &TenantHint,
+        ) -> Result<Option<Principal>, Error> {
+            if principal.user_id() == FLAKY {
+                FAILED_ENTERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return Err(Error::unavailable("test.home_down", "Home database is down."));
+            }
+            Ok(None)
+        }
     }
+
+    /// Bên gọi có bước tra đường vào luôn lỗi.
+    const FLAKY: Uuid = Uuid::from_u128(0xF1A);
+
+    /// Số lần bước tra đường vào của bên gọi `FLAKY` chạy.
+    static FAILED_ENTERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// Khách của request và (nếu đăng nhập) bên gọi.
     #[utoipa::path(get, path = "/", responses((status = 200, description = "Who and where.")))]
@@ -377,6 +398,8 @@ mod request {
                 ("a", user(a, &[])),
                 ("staff", user(platform, &["kernel.tenants.operate"])),
                 ("plain-staff", user(platform, &[])),
+                ("reader", user(platform, &["kernel.tenants.read"])),
+                ("flaky", Principal::new(FLAKY, []).in_tenant(a)),
                 ("admin-a", Principal::with_all_permissions(Uuid::now_v7()).in_tenant(a)),
             ]);
             let config = TenancyConfig::with_mode(TenancyMode::Multi);
@@ -451,6 +474,66 @@ mod request {
                 tenant_of(&[("autoxide-tenant", "ghost")]).await.1.as_deref(),
                 Some("tenant_not_found")
             );
+            // Có credential: khách không có và khách của người khác trả CÙNG một phản hồi (status, code, câu
+            // báo), theo slug hay ID — không dò được khách nào tồn tại. Khách của mình vẫn vào được.
+            let problem = async |token: &str, target: &str| {
+                let bearer = format!("Bearer {token}");
+                let (status, body) =
+                    call(&app, &[("authorization", &bearer), ("autoxide-tenant", target)]).await;
+                (status, body["code"].clone(), body["title"].clone(), body["detail"].clone())
+            };
+            let ghost_id = Uuid::now_v7().to_string();
+            for token in ["a", "admin-a", "plain-staff"] {
+                let theirs = problem(token, "b").await;
+                assert_eq!(theirs.0, StatusCode::FORBIDDEN, "{token}: {theirs:?}");
+                assert_eq!(theirs.1, "tenant_mismatch", "{token}");
+                assert_eq!(problem(token, &b.to_string()).await, theirs, "{token}");
+                assert_eq!(problem(token, "ghost").await, theirs, "{token}");
+                assert_eq!(problem(token, &ghost_id).await, theirs, "{token}");
+                assert_eq!(problem(token, "locked").await, theirs, "{token}");
+            }
+            assert_eq!(
+                tenant_of(&[("authorization", "Bearer a"), ("autoxide-tenant", "a")]).await,
+                (StatusCode::OK, Some("a".to_owned()))
+            );
+            assert_eq!(
+                tenant_of(&[("authorization", "Bearer a"), ("autoxide-tenant", &a.to_string())])
+                    .await,
+                (StatusCode::OK, Some("a".to_owned()))
+            );
+            // Chỉ nhân sự nền tảng xem được sổ khách (`kernel.tenants.read`) nghe rõ khách không có; quyền vào khách
+            // khác (`kernel.tenants.operate`) không đủ.
+            let missing = problem("reader", "ghost").await;
+            assert_eq!((missing.0, missing.1), (StatusCode::NOT_FOUND, json!("tenant_not_found")));
+            // Người được vào khách khác vẫn vào được theo ID như theo slug.
+            let (status, body) = call(
+                &app,
+                &[("authorization", "Bearer staff"), ("autoxide-tenant", &b.to_string())],
+            )
+            .await;
+            assert_eq!(
+                (status, body["data"]["tenant"].as_str()),
+                (StatusCode::OK, Some("b")),
+                "{body}"
+            );
+            let operator = problem("staff", "ghost").await;
+            assert_eq!((operator.0, operator.1), (StatusCode::FORBIDDEN, json!("tenant_mismatch")));
+            // Bước tra đường vào lỗi (database nhà): khách có, khách không có, khách bị khoá trả cùng lỗi, mỗi lần
+            // đúng một lần tra — lỗi hạ tầng không cho dò khách nào tồn tại, và không cho vào.
+            let before = FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed);
+            let down = problem("flaky", "b").await;
+            assert_eq!(down.1, "test.home_down", "{down:?}");
+            for target in [b.to_string(), "ghost".to_owned(), ghost_id.clone(), "locked".to_owned()]
+            {
+                assert_eq!(problem("flaky", &target).await, down, "{target}");
+            }
+            assert_eq!(FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed) - before, 5);
+            // Header nêu chính khách của mình: không tra đường vào.
+            assert_eq!(
+                tenant_of(&[("authorization", "Bearer flaky"), ("autoxide-tenant", "a")]).await,
+                (StatusCode::OK, Some("a".to_owned()))
+            );
+            assert_eq!(FAILED_ENTERS.load(std::sync::atomic::Ordering::Relaxed) - before, 5);
         })
         .await
         .unwrap();

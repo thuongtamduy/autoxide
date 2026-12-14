@@ -85,7 +85,9 @@ mod osv_ignores;
 mod permission_first;
 mod publish;
 mod regen;
+mod release_clippy;
 mod rust_free;
+mod rust_tokens;
 mod scaffold;
 mod scoped_check;
 mod sdk;
@@ -105,7 +107,7 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cargo xtask check
        cargo xtask doctor                        is this machine ready to work on Autoxide? (read-only)
        cargo xtask coverage-api [--run] [--check]   endpoints and MCP tools no test calls successfully (--check: fail if any)
-       cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
+       cargo xtask regen [--check [--test-build]]   regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
@@ -114,6 +116,8 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask stable-signatures [--update-baseline]   the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
                                                  autoxide: no public item outside the list, no wrapped library, unstable or module type in it
        cargo xtask stable-signatures --needed-since <ref>   `true` / `false`: whether the quick gate must run it
+       cargo xtask release-clippy --needed-since <ref>   `true` / `false`: whether the quick gate must run
+                                                 `cargo clippy -p autoxide` (kernel `testing` off)
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
@@ -162,8 +166,9 @@ fn main() -> ExitCode {
         ["coverage-api", "--run", "--check"] | ["coverage-api", "--check", "--run"] => {
             coverage_api(true, true)
         }
-        ["regen"] => regen(false),
-        ["regen", "--check"] => regen(true),
+        ["regen"] => regen(false, false),
+        ["regen", "--check"] => regen(true, false),
+        ["regen", "--check", "--test-build"] => regen(true, true),
         ["changelog"] => changelog(),
         ["migration-releases", "record", version] => migration_releases(version, None),
         ["migration-releases", "record", version, "--from", file] => {
@@ -175,9 +180,12 @@ fn main() -> ExitCode {
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
         ["publish-check", rest @ ..] => publish_check(rest),
-        ["stable-signatures"] => stable_signatures(false),
-        ["stable-signatures", "--update-baseline"] => stable_signatures(true),
-        ["stable-signatures", "--needed-since", base] => stable_signatures_needed(base),
+        ["stable-signatures"] => stable_signatures::command::run(false),
+        ["stable-signatures", "--update-baseline"] => stable_signatures::command::run(true),
+        ["stable-signatures", "--needed-since", base] => {
+            stable_signatures::command::needed_since(base)
+        }
+        ["release-clippy", "--needed-since", base] => release_clippy::command::needed_since(base),
         ["sdk"] => sdk(false),
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
@@ -289,10 +297,10 @@ fn publish_check(args: &[&str]) -> ExitCode {
     }
 }
 
-/// `cargo xtask regen [--check]` (xem `regen.rs`).
-fn regen(check: bool) -> ExitCode {
+/// `cargo xtask regen [--check [--test-build]]` (xem `regen.rs`).
+fn regen(check: bool, test_build: bool) -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let mut stale = regen::outputs(&workspace.root, check)?;
+        let mut stale = regen::outputs(&workspace.root, check, test_build)?;
         // Danh mục mã lỗi đọc thẳng mã nguồn, không cần binary.
         if error_catalog::apply(&workspace, check)? {
             stale.push(error_catalog::FILE);
@@ -525,77 +533,6 @@ fn check() -> ExitCode {
     }
     eprintln!("xtask check: {} violation(s)", violations.len());
     ExitCode::FAILURE
-}
-
-/// Chữ ký và phạm vi của phần ổn định: rustdoc JSON của kernel, testkit và `autoxide` với feature mặc định.
-/// `update_baseline`: hạ số ở `stable-surface-baseline.txt` theo hiện trạng (chỉ giảm).
-/// In `true` / `false`: gate nhanh có cần chạy `stable-signatures` cho thay đổi kể từ chỗ rẽ nhánh với `base` (cộng
-/// thay đổi chưa commit) không; lý do ra stderr.
-fn stable_signatures_needed(base: &str) -> ExitCode {
-    let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let changed = affected::changed_files(&workspace.root, base)?;
-        Ok(stable_signatures::modules::needed(&workspace, &changed))
-    });
-    match result {
-        Ok((needed, reason)) => {
-            eprintln!("stable-signatures: {reason}");
-            println!("{needed}");
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            // Không biết chắc thì chạy.
-            eprintln!("stable-signatures: {error}; running it");
-            println!("true");
-            ExitCode::SUCCESS
-        }
-    }
-}
-
-fn stable_signatures(update_baseline: bool) -> ExitCode {
-    let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let found = stable_signatures::run(&workspace)?;
-        if update_baseline {
-            let path = workspace.root.join(stable_surface::BASELINE);
-            let existing = std::fs::read_to_string(&path).unwrap_or_default();
-            std::fs::write(&path, stable_surface::render_baseline(&found, &existing)?)
-                .map_err(|error| format!("{}: {error}", stable_surface::BASELINE))?;
-            println!("xtask stable-signatures: {} updated", stable_surface::BASELINE);
-        }
-        // Hai chỗ cũ riêng: chữ ký (kiểu thư viện / thử nghiệm) và phạm vi (mục `pub` ngoài danh sách).
-        let (surface, signatures): (Vec<_>, Vec<_>) =
-            found.into_iter().partition(|violation| violation.rule == "stable-surface");
-        let mut filtered =
-            baseline::apply_file(&workspace.root, stable_signatures::BASELINE, signatures)?;
-        let scope = baseline::apply_file(&workspace.root, stable_surface::BASELINE, surface)?;
-        filtered.violations.extend(scope.violations);
-        filtered.warnings.extend(scope.warnings);
-        Ok(filtered)
-    });
-    match result {
-        Ok(filtered) => {
-            for warning in &filtered.warnings {
-                eprintln!("{warning}");
-            }
-            if filtered.violations.is_empty() {
-                println!(
-                    "xtask stable-signatures: the stable Rust surface ({}) has no wrapped library or unstable type in its signatures, \
-                     and no public item outside it beyond {}",
-                    stable_surface::LIST,
-                    stable_surface::BASELINE
-                );
-                return ExitCode::SUCCESS;
-            }
-            for violation in &filtered.violations {
-                eprintln!("{violation}");
-            }
-            eprintln!("xtask stable-signatures: {} violation(s)", filtered.violations.len());
-            ExitCode::FAILURE
-        }
-        Err(error) => {
-            eprintln!("xtask stable-signatures: {error}");
-            ExitCode::FAILURE
-        }
-    }
 }
 
 fn migration_releases(version: &str, from: Option<&str>) -> ExitCode {

@@ -2074,6 +2074,13 @@
       "ChildTenantResponse": {
         "description": "A tenant below this one (a child, or a child of a child…).",
         "properties": {
+          "depth": {
+            "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
+            "example": 1,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -2102,6 +2109,7 @@
         "required": [
           "id",
           "parent_id",
+          "depth",
           "slug",
           "name",
           "status"
@@ -11395,12 +11403,24 @@
                     "$ref": "#/components/schemas/RoleResponse"
                   },
                   "type": "array"
+                },
+                "tenant_wide_permissions": {
+                  "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+                  "example": [
+                    "auth.users.read"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
                 }
               },
               "required": [
                 "org_id",
                 "roles",
-                "eligible_role_ids"
+                "eligible_role_ids",
+                "tenant_wide_permissions"
               ],
               "type": "object"
             },
@@ -14815,12 +14835,24 @@
               "$ref": "#/components/schemas/RoleResponse"
             },
             "type": "array"
+          },
+          "tenant_wide_permissions": {
+            "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+            "example": [
+              "auth.users.read"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
           }
         },
         "required": [
           "org_id",
           "roles",
-          "eligible_role_ids"
+          "eligible_role_ids",
+          "tenant_wide_permissions"
         ],
         "type": "object"
       },
@@ -19182,6 +19214,13 @@
             "items": {
               "description": "A tenant below this one (a child, or a child of a child…).",
               "properties": {
+                "depth": {
+                  "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
+                  "example": 1,
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -19210,6 +19249,7 @@
               "required": [
                 "id",
                 "parent_id",
+                "depth",
                 "slug",
                 "name",
                 "status"
@@ -21373,12 +21413,24 @@
                     "$ref": "#/components/schemas/RoleResponse"
                   },
                   "type": "array"
+                },
+                "tenant_wide_permissions": {
+                  "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+                  "example": [
+                    "auth.users.read"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
                 }
               },
               "required": [
                 "org_id",
                 "roles",
-                "eligible_role_ids"
+                "eligible_role_ids",
+                "tenant_wide_permissions"
               ],
               "type": "object"
             },
@@ -32196,7 +32248,7 @@
     }
   },
   "info": {
-    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant); a header naming no tenant answers `404` with code `tenant_not_found`; a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other changes are refused; MCP tools that are not read-only too) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
+    "description": "REST API of Autoxide.\n\n## Conventions\n\nEvery endpoint follows the same rules, so learning one endpoint teaches all of them.\n\n- **Success**: a single result is `{\"data\": …}`; a list is `{\"data\": […], \"pagination\": {\"limit\", \"next_cursor\"}}`. Creating a record answers `201` with a `Location` header pointing to it.\n- **Errors**: always RFC 9457 Problem Details (`application/problem+json`). Branch on the stable `code` field, never on `detail`. Problems with the request's input list every wrong field in `errors`, all at once, in two rounds: first the body's shape (`422 invalid_body`: each missing field, field of the wrong type or format such as a malformed UUID, and the unknown fields of each object, `code` `required` or `invalid`; at most 50 entries, then one `more_errors` entry), then, once the shape is right, the values (`422 validation_failed`).\n- **Input size**: a JSON body is at most `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` (1 MiB by default; `413 payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 too_many_items`, the array or object named in `errors`). GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).\n- **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the next page, pass `pagination.next_cursor` as `cursor` with the same `order`, `sort` and filters; `null` means last page. A cursor remembers the `order` (and `sort`) it was issued for: sending it with another `order` answers `422` (`validation_failed`, `errors[].code` `order_mismatch` on `cursor`) instead of skipping rows.\n- **Authentication**: endpoints that need it list the `bearer` security scheme (an access token from sign-in) and, when a machine may call them, the `apiKey` scheme (an API key, `axk1_…`). Both are sent as `Authorization: Bearer <token or key>`. A `401` response carries `WWW-Authenticate: Bearer`; its `code` says whether the token is missing, invalid or expired. Public endpoints list an empty requirement next to `bearer`: they work without a token, and a sent token must still be valid.\n- **Retries**: send `Idempotency-Key: <a random UUID>` with `POST`, `PUT`, `PATCH` and `DELETE` — a signed-in `POST` without it is refused with `400` (code `idempotency_key_required`). Use a new key for each new request. Repeating the same request with the same key within 24 hours returns the first result (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept and replayed like a success for the same 24 hours: after fixing the cause, send the request again with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI agent sent that waits for a person to approve it: resend it with the same key.\n- **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back in `If-Match` when changing the record: if someone changed it in between, the answer is `412` (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` the change is made anyway, except on endpoints that say `If-Match` is required: those answer `428` (code `precondition_required`). `If-Match` takes a list of `ETag`s; a compressed answer's `ETag` names its encoding (`\"…-gzip\"`) and means the same version.\n- **Caching**: send the `ETag` you have in `If-None-Match` when reading again; if nothing changed the answer is `304 Not Modified` with no body.\n- **Deprecation**: an endpoint being retired is marked `deprecated` here and answers with `Deprecation` (RFC 9745), `Sunset` (RFC 8594, the removal date) and `Link: <…>; rel=\"successor-version\"` headers. Move to the successor before the sunset date.\n- **Language**: send `Accept-Language` (e.g. `vi`) to get the `detail` of errors in that language; English (`en`) by default and for unsupported languages. Responses carry `Content-Language`. Codes never change with the language.\n- **Rate limits**: requests are limited per client address, per API key and per tenant. When limits are on, responses carry `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12): how many requests are left now (`a`) and when the quota is back (`w` seconds), so a client can slow down before it is refused. Too many requests are answered with `429` (code `rate_limited` or `tenant_rate_limited`) and a `Retry-After` header giving the seconds to wait.\n- **Which tenant**: on a server with many tenants, a request is served for the tenant of its credential (the token or API key); without one, for the tenant named in the header `Autoxide-Tenant: <slug or id>`, else for the tenant whose verified domain is in `Host` (behind a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cannot tell answers `400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and so does a header naming no tenant: the answer does not tell whether that tenant exists (platform staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with one tenant ignores both.\n- **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the tenant is suspended: nothing works, reads included), `403` with code `tenant_read_only` (the tenant can only read for now: `GET` works, as do sign-in, exports and links from mails; other changes are refused; MCP tools that are not read-only too) or `503` with code `tenant_maintenance` and a `Retry-After` header.\n- **Webhooks**: events sent to your webhook endpoints are described under `webhooks`: a signed `POST` (Standard Webhooks) that you acknowledge with any `2xx`.\n- **Request id**: every response carries `x-request-id`. Send your own to correlate calls; quote it when reporting a problem.\n- **IDs** are UUIDv7 strings; **timestamps** are UTC in RFC 3339; **money** is an integer amount in the smallest currency unit plus a currency code.",
     "license": {
       "identifier": "MIT OR Apache-2.0",
       "name": "MIT OR Apache-2.0"
@@ -35057,7 +35109,7 @@
     },
     "/api/v1/auth/delegations/tenants": {
       "get": {
-        "description": "Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their\nchildren, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole\nlist); paged with `limit` / `cursor`. Only names and states — nothing of their data.",
+        "description": "Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right\nafter its parent, the children of one parent by tenant id; `depth` says how far below\n(`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —\nnothing of their data.",
         "operationId": "auth_list_child_tenants",
         "parameters": [
           {
@@ -35128,7 +35180,7 @@
                 }
               }
             },
-            "description": "One page of the tenants below this one, level by level."
+            "description": "One page of the tenants below this one, in tree order."
           },
           "401": {
             "content": {
@@ -36697,7 +36749,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role)."
+            "description": "Missing permission (`permission_denied`), the unit is outside your scope (`org_out_of_scope`), the unit or a unit above it is not active (`org_frozen`), you entered this tenant through a delegation or support access (`auth.home_account_required`), or a role you would give has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names the role)."
           },
           "409": {
             "content": {
@@ -36824,7 +36876,7 @@
                 }
               }
             },
-            "description": "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`)."
+            "description": "You are signed in with another account than the invited email (code `auth.invitation_email_mismatch`), the tenant is read-only (code `tenant_read_only`), the invitation's unit is no longer active (code `org_frozen`), or you accept an invitation you sent yourself and a role it gives is beyond your lasting permissions (code `auth.role_beyond_you`)."
           },
           "409": {
             "content": {
@@ -41735,7 +41787,7 @@
     },
     "/api/v1/auth/memberships/counts": {
       "get": {
-        "description": "Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id\n(`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —\nfor showing a number next to each unit without reading every membership.",
+        "description": "Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses\nit; paged with `limit` / `cursor`), including units nobody works in — for showing a number next\nto each unit without reading every membership. A tenant without a tree has one unit, its root.",
         "operationId": "auth_count_memberships",
         "parameters": [
           {
@@ -41806,7 +41858,7 @@
                 }
               }
             },
-            "description": "One page of counts, one entry per unit, the root first."
+            "description": "One page of counts, one entry per unit, by unit id."
           },
           "401": {
             "content": {
@@ -42107,7 +42159,7 @@
     },
     "/api/v1/auth/oauth/authorize": {
       "get": {
-        "description": "Opened in the browser by the client. Needs no sign-in. Checks the client (a client metadata document URL or a\nregistered `client_id`) and `redirect_uri` first: when either is wrong the answer is a 400 here, never a\nredirect. Then checks the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`): when wrong, redirects\nback to the client with `error`, `state` and `iss`. When valid, redirects to the interface's consent page\n(`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token.",
+        "description": "Opened in the browser by the client. Needs no sign-in. Checks the client (a client metadata document URL or a\nregistered `client_id`), `redirect_uri`, then the rest (`response_type=code`, PKCE `S256`, `resource`, `scope`).\nAny failed check answers 400 here and never redirects back to the client, because a self-registered client\nchooses its own `redirect_uri`. When valid, redirects to the interface's consent page\n(`AUTOXIDE_AUTH_OAUTH_CONSENT_URL`) with the request token; only approving or declining the request later sends\nthe browser back to the client.",
         "operationId": "auth_oauth_authorize",
         "parameters": [
           {
@@ -42197,7 +42249,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Redirect to the consent page, or back to the client with `error`, `state` and `iss`."
+            "description": "The request is valid: redirect to the consent page with the request token."
           },
           "400": {
             "content": {
@@ -42207,7 +42259,7 @@
                 }
               }
             },
-            "description": "The client is unknown or invalid (code `auth.oauth_client_invalid`), or `redirect_uri` is not one it registered (code `auth.oauth_redirect_invalid`)."
+            "description": "The request is not valid; nothing is redirected. Codes: `auth.oauth_client_invalid` (client unknown or invalid), `auth.oauth_redirect_invalid` (`redirect_uri` not one the client registered), `auth.oauth_request_invalid` (`detail` names the RFC 6749 error: `unsupported_response_type` when `response_type` is not `code`, `invalid_request` when PKCE `S256` is missing or `code_challenge` is not a 43-character base64url value, `invalid_target` for a wrong `resource`, `invalid_scope` for an unknown `scope`)."
           },
           "404": {
             "content": {
@@ -42991,7 +43043,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
           },
           "409": {
             "content": {
@@ -43343,7 +43395,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
+            "description": "Missing permission `auth.oidc.manage` (code `permission_denied`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the default role has permissions you do not have as widely as it would cover (code `auth.role_beyond_you`; `errors` names `default_role_id`)."
           },
           "404": {
             "content": {
@@ -43571,7 +43623,7 @@
                 }
               }
             },
-            "description": "The provider's answer is not valid (signature, issuer, audience, expiry, nonce); code `auth.oidc_token_invalid`, `reason` says which."
+            "description": "The provider's answer is not valid (signature, issuer, audience, expiry, nonce, a `sub` longer than 255 or an email longer than 254 bytes); code `auth.oidc_token_invalid`, `reason` says which."
           },
           "403": {
             "content": {
@@ -46174,7 +46226,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`), or you entered this tenant through a delegation or support access (code `auth.home_account_required`)."
           },
           "404": {
             "content": {
@@ -46447,7 +46499,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
           },
           "409": {
             "content": {
@@ -51906,7 +51958,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have\nyourself (and, to take one away, every permission it bans), in units you work in; the\nbuilt-in `admin` role only at the root unit. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.roles.manage`. You can only give or take away roles whose permissions you have\nyourself (and, to take one away, every permission it bans), in units you work in; the\nbuilt-in `admin` role only at the root unit. Takes effect on the\nuser's next request. The last user with the `admin` role cannot lose it. A role's permissions at scope `tenant`\napply across the whole tenant even at another unit; the answer lists them in `tenant_wide_permissions`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_replace_user_memberships",
         "parameters": [
           {
@@ -51994,7 +52046,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`)."
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine)."
           },
           "404": {
             "content": {
@@ -53095,7 +53147,7 @@
     },
     "/api/v1/auth/users/{id}/sessions": {
       "delete": {
-        "description": "Requires `auth.users.manage`, and every permission the user has. Ends all their\nsessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them\nare refused at once. API keys stay. To keep them out for good, disable the account instead.",
+        "description": "Requires `auth.users.manage`, and every permission the user has. Ends all their\nsessions and their approvals of apps (MCP / OAuth clients); access tokens issued for them\nare refused at once. Their API keys and the SCIM tokens they created stay, like other credentials meant to outlive\na session; to cut those too, disable the account (or revoke them one by one).",
         "operationId": "auth_end_user_sessions",
         "parameters": [
           {
@@ -62792,7 +62844,7 @@
                 }
               }
             },
-            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken` or `tenant_placement_behind`. A dry run lists every reason."
+            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind` or `tenant_too_deep` (the tenant tree would go past its deepest level). A dry run lists every reason."
           },
           "422": {
             "content": {
@@ -65124,7 +65176,7 @@
                 }
               }
             },
-            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), or the placement has migrations to apply (`tenant_placement_behind`)."
+            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
           },
           "422": {
             "content": {
@@ -69805,7 +69857,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.templates.read`; code `permission_denied`."
+            "description": "Missing all of `notifications.templates.read`, `notifications.templates.manage` and `notifications.branding.manage`; code `permission_denied`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

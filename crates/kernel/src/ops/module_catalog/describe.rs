@@ -130,9 +130,7 @@ impl ModuleInfo {
                         name: tool.name().to_owned(),
                         description: tool.description().to_owned(),
                         permissions: tool
-                            .permission()
-                            .into_iter()
-                            .chain(tool.alternative())
+                            .permissions()
                             .map(|permission| permission.name().to_owned())
                             .collect(),
                         read_only: tool.is_read_only(),

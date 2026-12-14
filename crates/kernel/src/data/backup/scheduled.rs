@@ -21,10 +21,9 @@ use sea_orm::{ConnectionTrait, SqlErr};
 use uuid::Uuid;
 
 use super::{BACKUP_PREFIX, BackupOf, BackupSink, StorageSink, UnownedTables, write_backup_of};
-use crate::config::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 use crate::database::Database;
 use crate::error::Error;
-use crate::job::{JobContext, JobHandler, Schedule};
+use crate::job::{JobContext, JobHandler};
 use crate::storage::{ByteStream, Storage};
 use crate::tenancy::DatabaseRegistry;
 
@@ -40,67 +39,11 @@ const HEARTBEAT_EVERY: Duration = Duration::from_secs(60);
 const MAX_ERROR_LENGTH: usize = 2000;
 const TABLE: &str = "kernel_backups";
 
-pub const INTERVAL_HOURS: Setting = Setting::new(
-    "AUTOXIDE_BACKUP_INTERVAL_HOURS",
-    "Back up every database automatically every this many hours (1 to 720) into the file storage \
-     (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups \
-     off. `autoxide doctor` warns when the newest backup is older than twice this.",
-)
-.stable()
-.with_default("24");
+mod config;
 
-pub const KEEP: Setting = Setting::new(
-    "AUTOXIDE_BACKUP_KEEP",
-    "Scheduled backups kept per database (1 to 365); older ones are deleted. Data erased on \
-     request stays in a backup until that backup is deleted.",
-)
-.stable()
-.with_default("7");
-
-pub const INCLUDE_FILES: Setting = Setting::new(
-    "AUTOXIDE_BACKUP_INCLUDE_FILES",
-    "Also copy the stored files (uploads) into each scheduled backup (`true` or `false`). Off by \
-     default: the backup goes to that same storage, so copying the files there doubles the space \
-     without protecting them — copy the bucket or directory somewhere else instead.",
-)
-.stable()
-.with_default("false");
-
-/// Scheduled backup configuration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct BackupConfig {
-    /// Hours between two runs; 0: disabled.
-    pub interval_hours: u64,
-    pub keep: u64,
-    pub include_files: bool,
-}
-
-impl Default for BackupConfig {
-    fn default() -> Self {
-        BackupConfig { interval_hours: 24, keep: 7, include_files: false }
-    }
-}
-
-impl BackupConfig {
-    pub fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
-        let interval = reader.get_with(&INTERVAL_HOURS, |raw| {
-            let hours: u64 = raw.trim().parse().map_err(|_| "must be a whole number".to_owned())?;
-            if hours == 0 { Ok(0) } else { parse_in_range(raw, 1u64, 720) }
-        });
-        let keep = reader.get_with(&KEEP, |raw| parse_in_range(raw, 1u64, 365));
-        let include_files = reader.get_with(&INCLUDE_FILES, parse_bool);
-        Ok(BackupConfig { interval_hours: interval?, keep: keep?, include_files: include_files? })
-    }
-
-    /// Schedule of the job, when enabled.
-    pub fn schedule(&self) -> Option<Schedule> {
-        (self.interval_hours > 0).then(|| {
-            Schedule::new(BACKUP_JOB, BACKUP_JOB, Duration::from_secs(self.interval_hours * 3600))
-                .on_control_only()
-        })
-    }
-}
+pub use config::{
+    BackupConfig, FIRST_DELAY_MINUTES, INCLUDE_FILES, INTERVAL_HOURS, KEEP, SPEED_PERCENT,
+};
 
 /// Result of one run for one database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +67,8 @@ pub struct ScheduledBackups {
     /// Names of all modules and migrators, available once every module has started.
     setup: crate::tenancy::moves::MoveSetup,
     config: BackupConfig,
+    /// Before this moment the job puts itself off (first run after the process started).
+    not_before: Instant,
 }
 
 impl std::fmt::Debug for ScheduledBackups {
@@ -138,7 +83,20 @@ impl ScheduledBackups {
         setup: crate::tenancy::moves::MoveSetup,
         config: BackupConfig,
     ) -> Self {
-        ScheduledBackups { registry, setup, config }
+        // Đo từ lúc kernel dựng (≈ lúc tiến trình khởi động): lần backup đầu không chen vào lúc máy chủ vừa lên.
+        let not_before = Instant::now() + config.first_wait(random_u16());
+        ScheduledBackups { registry, setup, config, not_before }
+    }
+
+    /// The run time limit of the `kernel.backup` job: [`BACKUP_TIMEOUT`] stretched by the rests of the pace, so a
+    /// backup that copied in time at full speed still finishes when it rests between batches.
+    pub fn timeout(&self) -> Duration {
+        BACKUP_TIMEOUT * 100 / u32::from(self.config.slowest_pace().as_percent())
+    }
+
+    /// How long the job still puts itself off after this process started; `None`: it may run now.
+    fn first_wait_left(&self) -> Option<Duration> {
+        self.not_before.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
     }
 
     /// One round: backs up every database, one ledger row per database. Returns the result by database name.
@@ -205,7 +163,11 @@ impl ScheduledBackups {
         // Bảng không thuộc module nào: job theo lịch không có người để hỏi, và dừng thì mất cả bản backup của mọi
         // dữ liệu khác. Nên vẫn backup phần còn lại, ghi bảng bị bỏ vào `backup.json` và log cảnh báo (lệnh
         // `autoxide backup` thì mặc định từ chối).
-        let of = BackupOf::default().with_unowned(UnownedTables::LeaveOut);
+        // Chép có nghỉ giữa các lô (`AUTOXIDE_BACKUP_SPEED_PERCENT`): vẫn trong một snapshot nên bản backup nhất quán như
+        // khi chép liền; chỉ nhường CPU và database cho request.
+        let of = BackupOf::default()
+            .with_unowned(UnownedTables::LeaveOut)
+            .with_pace(self.config.pace_for(database.backend()));
         let work = write_backup_of(database, migrator, modules, files, &sink, &scratch, of);
         // Nhịp `heartbeat_at` chạy song song: lượt còn sống thì không bị coi là chết.
         let result = tokio::select! {
@@ -355,6 +317,15 @@ async fn last_attempts(control: &Database) -> Result<Vec<(String, Timestamp)>, E
         attempts.push((row.try_get("", "database_key")?, row.try_get("", "started_at")?));
     }
     Ok(attempts)
+}
+
+// Số ngẫu nhiên cho jitter; không lấy được thì không jitter (vẫn chờ đủ độ trễ).
+fn random_u16() -> u16 {
+    let mut bytes = [0u8; 2];
+    match getrandom::fill(&mut bytes) {
+        Ok(()) => u16::from_le_bytes(bytes),
+        Err(_) => 0,
+    }
 }
 
 /// Storage prefix of one backup.
@@ -507,12 +478,59 @@ impl<S: BackupSink> BackupSink for CountingSink<S> {
     }
 }
 
+// Lúc job được xếp vào hàng đợi (`created_at` của `kernel_jobs`); không còn dòng thì `None`.
+async fn queued_at(database: &Database, id: Uuid) -> Result<Option<Timestamp>, Error> {
+    let select = Query::select()
+        .column(Alias::new("created_at"))
+        .from(Alias::new(crate::job::table_name(crate::builtin::NAME)))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    match database.fresh_connection().query_one(&select).await? {
+        Some(row) => Ok(Some(row.try_get("", "created_at")?)),
+        None => Ok(None),
+    }
+}
+
+// Còn hoãn bao lâu: phần chờ còn lại của tiến trình này, nhưng không quá `longest` tính từ lúc job được xếp. `None`:
+// chạy ngay.
+fn put_off_for(
+    left: Duration,
+    queued: Option<Timestamp>,
+    now: Timestamp,
+    longest: Duration,
+) -> Option<Duration> {
+    let left = match queued {
+        Some(queued) => {
+            let longest = SignedDuration::try_from(longest).unwrap_or(SignedDuration::MAX);
+            let until = Duration::try_from(queued + longest - now).unwrap_or(Duration::ZERO);
+            left.min(until)
+        }
+        None => left,
+    };
+    (!left.is_zero()).then_some(left)
+}
+
 /// Runner of the `kernel.backup` job.
 pub(crate) struct BackupRunner(pub Arc<ScheduledBackups>);
 
 #[async_trait::async_trait]
 impl JobHandler for BackupRunner {
-    async fn run(&self, _job: &JobContext) -> Result<(), Error> {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        // Tiến trình vừa khởi động (`AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES`): hoãn job tới hết khoảng chờ, không tính lượt.
+        // Job của khung giờ này vẫn còn trong hàng đợi nên vẫn chạy trong chu kỳ đầu (khoảng chờ ≤ nửa chu kỳ).
+        if let Some(left) = self.0.first_wait_left() {
+            // Tính cả từ lúc job được xếp: tiến trình khởi động lại liên tục (crash-loop, deploy dồn dập) thì mỗi tiến
+            // trình mới lại muốn chờ — job đã chờ đủ khoảng chờ dài nhất thì chạy, không hoãn mãi.
+            let queued = queued_at(&job.database, job.id).await?;
+            let longest = self.0.config.first_wait(u16::MAX);
+            if let Some(left) = put_off_for(left, queued, Timestamp::now(), longest) {
+                tracing::info!(
+                    seconds = left.as_secs(),
+                    "first scheduled backup after start put off"
+                );
+                return Err(crate::job::defer::Deferred::by(left).into());
+            }
+        }
         let outcomes = self.0.run().await?;
         // Một database hỏng: job vẫn xong (lượt sau thử lại theo lịch); lỗi nằm ở sổ, log, số đo.
         // Không thử lại ngay: một lỗi kéo dài (đầy đĩa) sẽ lặp lại mỗi lần thử.
@@ -728,5 +746,17 @@ mod tests {
         let order: Vec<String> =
             oldest_first(databases, &attempts).into_iter().map(|(_, name, _)| name).collect();
         assert_eq!(order, ["new", "eu", "us", "main"]);
+    }
+
+    // Hoãn theo tiến trình, nhưng không quá khoảng chờ dài nhất tính từ lúc job được xếp (chống khởi động lại liên tục).
+    #[test]
+    fn khong_hoan_qua_khoang_cho_dai_nhat_tu_luc_xep_job() {
+        let now = Timestamp::now();
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        let ago = |n: i64| Some(now - SignedDuration::from_mins(n));
+        assert_eq!(put_off_for(minutes(10), ago(0), now, minutes(12)), Some(minutes(10)));
+        assert_eq!(put_off_for(minutes(10), ago(5), now, minutes(12)), Some(minutes(7)));
+        assert_eq!(put_off_for(minutes(10), ago(60), now, minutes(12)), None);
+        assert_eq!(put_off_for(minutes(10), None, now, minutes(12)), Some(minutes(10)));
     }
 }

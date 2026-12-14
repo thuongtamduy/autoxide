@@ -84,9 +84,10 @@ pub(crate) async fn with_language<F: Future>(
 }
 
 /// The language the client of the running MCP call prefers (its `Accept-Language`, as REST negotiates it); English
-/// outside an MCP call. Tools that answer with readable text (titles, sentences) translate it into this language, as
-/// the REST endpoint they share does.
-pub(crate) fn language() -> crate::i18n::Language {
+/// outside an MCP call. A tool that answers with readable text (titles, sentences) passes it to the service, so the
+/// answer is in the same language as from the REST endpoint they share.
+// Mở cho module (trước chỉ kernel dùng): tool của module cũng trả câu chữ theo ngôn ngữ người gọi như REST.
+pub fn language() -> crate::i18n::Language {
     LANGUAGE.try_with(|language| *language).unwrap_or(crate::i18n::Language::En)
 }
 
@@ -190,7 +191,8 @@ pub struct Tool {
     permission: Option<Permission>,
     /// Alternative permission: having either one is enough (e.g. `content.write` or
     /// `content.write_own` - the service checks the detailed scope).
-    alternative: Option<Permission>,
+    // Danh sách: một tool có thể nhận nhiều permission thay thế, như endpoint REST khai `permission = [a, b, c]`.
+    alternatives: Vec<Permission>,
     /// Short human-readable name for UIs (MCP `title`); derived from the name when not declared.
     title: Option<&'static str>,
     read_only: bool,
@@ -240,20 +242,23 @@ impl Tool {
         Fut: Future<Output = Result<O, Error>> + Send + 'static,
     {
         let output_schema = output::envelope_schema::<O::__Described>();
+        // Trần số phần tử / khoá (`Validate::MAX_ITEMS`) hiện trong `inputSchema` để client thấy trước khi gọi.
+        let mut input_schema = serde_json::to_value(<I::__Described as PartialSchema>::schema())
+            .unwrap_or(Value::Null);
+        crate::http::cap_schema(&mut input_schema, I::MAX_ITEMS);
         let untrusted = crate::untrusted::paths(&output_schema, None).into();
         Tool {
             name: name.to_owned(),
             description,
             permission: None,
-            alternative: None,
+            alternatives: Vec::new(),
             title: None,
             read_only: false,
             destructive: false,
             idempotent: false,
             open_world: false,
             secret: false,
-            input_schema: serde_json::to_value(<I::__Described as PartialSchema>::schema())
-                .unwrap_or(Value::Null),
+            input_schema,
             output_schema,
             untrusted,
             handler: Arc::new(Typed { handler, input: PhantomData }),
@@ -314,15 +319,22 @@ impl Tool {
     /// Only people with `permission` can see and call the tool (a [`ScopedPermission`](crate::access::ScopedPermission)
     /// too: the service still checks the record's unit).
     pub fn requires(mut self, permission: impl Into<Permission>) -> Self {
-        self.permission = Some(permission.into());
+        let permission = permission.into();
+        self.alternatives.retain(|alternative| *alternative != permission);
+        self.permission = Some(permission);
         self
     }
 
     /// People with this `permission` (in place of the permission of [`requires`](Self::requires)) can also
-    /// see and call the tool. Use when a narrower permission (e.g. "only my own entries") is enough to call it;
-    /// the service still checks the scope.
+    /// see and call the tool. Call it once per alternative, in the order the REST endpoint lists its
+    /// permissions. Use when a narrower permission (e.g. "only my own entries") is enough to call it;
+    /// the service still checks the scope. A tool declared only with `or_requires` still needs one of its
+    /// permissions; the order of `requires` and `or_requires` does not matter.
     pub fn or_requires(mut self, permission: impl Into<Permission>) -> Self {
-        self.alternative = Some(permission.into());
+        let permission = permission.into();
+        if self.permission != Some(permission) && !self.alternatives.contains(&permission) {
+            self.alternatives.push(permission);
+        }
         self
     }
 
@@ -407,9 +419,15 @@ impl Tool {
         self.permission
     }
 
-    /// The alternative permission (see [`or_requires`](Self::or_requires)).
-    pub fn alternative(&self) -> Option<Permission> {
-        self.alternative
+    /// The alternative permissions, in declaration order (see [`or_requires`](Self::or_requires)).
+    pub fn alternatives(&self) -> &[Permission] {
+        &self.alternatives
+    }
+
+    /// Every permission that opens the tool: [`permission`](Self::permission) then the
+    /// [`alternatives`](Self::alternatives). Empty for a tool any signed-in caller may use.
+    pub fn permissions(&self) -> impl Iterator<Item = Permission> + '_ {
+        self.permission.into_iter().chain(self.alternatives.iter().copied())
     }
 
     pub fn is_read_only(&self) -> bool {
@@ -487,8 +505,10 @@ impl Tool {
         if self.session_only_for(principal) {
             return false;
         }
-        self.permission.is_none_or(|permission| principal.has(&permission))
-            || self.alternative.is_some_and(|permission| principal.has(&permission))
+        // Không khai permission nào (`for_any_signed_in`): ai đăng nhập cũng được; khai rồi (kể cả chỉ `or_requires`):
+        // phải có ít nhất một.
+        let mut permissions = self.permissions().peekable();
+        permissions.peek().is_none() || permissions.any(|permission| principal.has(&permission))
     }
 
     /// Whether `tools/list` shows the tool to the caller: [`allows`](Self::allows), and for a read-only caller (a
@@ -513,20 +533,18 @@ impl Tool {
         if principal.is_read_only() && !self.is_read_only() {
             return Err(crate::access::read_only_access());
         }
-        let Some(permission) = self.permission else { return Ok(()) };
-        if principal.has(&permission) {
-            return principal.require(&permission);
+        let permissions: Vec<Permission> = self.permissions().collect();
+        if permissions.is_empty() {
+            return Ok(());
         }
-        if let Some(alternative) = self.alternative
-            && principal.has(&alternative)
-        {
-            return principal.require(&alternative);
+        // Có permission nào thì `require_any` trên MỌI permission đang có, như lớp kiểm của REST: chỉ đòi xác nhận lại
+        // khi mọi permission đang có đều cần, không phụ thuộc thứ tự khai.
+        if permissions.iter().any(|permission| principal.has(permission)) {
+            return principal.require_any(&permissions.iter().collect::<Vec<_>>());
         }
-        // Thiếu cả hai: cùng lỗi như lớp kiểm của REST (một trong hai chỉ chờ bật MFA thì nói thẳng điều đó).
-        let names = [permission.name().to_owned()]
-            .into_iter()
-            .chain(self.alternative.map(|alternative| alternative.name().to_owned()))
-            .collect::<Vec<_>>();
+        // Thiếu hết: cùng lỗi như lớp kiểm của REST (một permission chỉ chờ bật MFA thì nói thẳng điều đó).
+        let names =
+            permissions.iter().map(|permission| permission.name().to_owned()).collect::<Vec<_>>();
         principal.require_any_named(&names)
     }
 
@@ -634,6 +652,8 @@ where
         if crate::http::value_contains_nul(&arguments) {
             return Err(crate::http::nul_refused());
         }
+        // Cùng trần số phần tử mảng / khoá object như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
+        crate::http::check_items(&arguments, I::MAX_ITEMS)?;
         let input: I = serde_json::from_value(arguments).map_err(|error| {
             Error::validation(vec![
                 FieldError::new("arguments", "invalid", "is not valid: {reason}")

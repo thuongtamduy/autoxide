@@ -100,8 +100,8 @@ pub(crate) fn reply(
         .with_param("size", size);
         return Ok(StreamedDownload::range_not_satisfiable(error, size));
     }
-    // `nosniff` và CSP có `sandbox` do lớp header bảo mật chung của kernel đặt: trình duyệt không đoán loại khác loại
-    // đã khai, file HTML tải lên không chạy được script. Không có nội dung (`HEAD`): chỉ header.
+    // `nosniff` và CSP có `sandbox` do chính `StreamedDownload` gắn (kể cả khi tắt lớp header bảo mật chung): trình
+    // duyệt không đoán loại khác loại đã khai, file HTML tải lên không chạy được script. Không có nội dung (`HEAD`): chỉ header.
     let reply = match download.content {
         Some(content) => StreamedDownload::new(content, served.content_type, served.name),
         None => StreamedDownload::headers_only(served.content_type, served.name),

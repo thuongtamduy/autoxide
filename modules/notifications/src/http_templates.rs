@@ -681,7 +681,7 @@ impl BrandingRequest {
     responses(
         (status = 200, description = "The branding (defaults when never set).", body = Data<BrandingResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.templates.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing all of `notifications.templates.read`, `notifications.templates.manage` and `notifications.branding.manage`; code `permission_denied`.", body = Problem),
     )
 )]
 async fn get_branding(

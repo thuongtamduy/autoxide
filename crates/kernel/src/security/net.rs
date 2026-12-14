@@ -216,7 +216,7 @@ impl Resolve for PublicOnly {
 /// literal (`http://127.0.0.1/`, `http://[::ffff:127.0.0.1]/`, `http://2130706433/`), so [`PublicOnly`] alone
 /// lets those through; this layer applies the same policy ([`is_public`]) to every connection, name or IP.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct PublicPeer;
+pub struct PublicPeer;
 
 impl<S> tower::Layer<S> for PublicPeer {
     type Service = PublicPeerService<S>;
@@ -228,7 +228,7 @@ impl<S> tower::Layer<S> for PublicPeer {
 
 /// The service [`PublicPeer`] wraps around reqwest's connector.
 #[derive(Debug, Clone)]
-pub(crate) struct PublicPeerService<S> {
+pub struct PublicPeerService<S> {
     inner: S,
 }
 
