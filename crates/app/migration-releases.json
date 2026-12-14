@@ -4,7 +4,8 @@
     "0.0.2",
     "0.0.3",
     "0.0.4",
-    "0.0.5"
+    "0.0.5",
+    "0.0.6"
   ],
   "introduced": {
     "address/m0001_create_address": "0.0.1",
@@ -32,6 +33,7 @@
     "kernel/m0002_tenant_lease": "0.0.2",
     "kernel/m0003_approval_pending_unique": "0.0.4",
     "kernel/m0004_dead_deliveries_page": "0.0.5",
+    "kernel/m0005_tenant_path": "0.0.6",
     "mail/h0001_jobs_dead_letter_idx": "0.0.5",
     "mail/m0001_create_mail": "0.0.1",
     "mail/m0002_message_copies": "0.0.4",
@@ -42,6 +44,7 @@
     "notifications/m0002_mail_extras": "0.0.4",
     "notifications/m0003_dedupe_per_kind": "0.0.4",
     "notifications/m0004_message_list_indexes": "0.0.5",
+    "notifications/m0005_unread_count_index": "0.0.6",
     "organizations/m0001_create_organizations": "0.0.1",
     "organizations/m0002_unit_quota_slots": "0.0.4",
     "privacy/h0001_jobs_dead_letter_idx": "0.0.5",
