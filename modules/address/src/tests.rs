@@ -186,14 +186,14 @@ async fn etag_tra_304() {
     .unwrap();
 }
 
-/// Bộ đóng gói: đủ 34 tỉnh / thành (28 tỉnh, 6 thành phố) và 3.321 đơn vị cấp xã (2.621 xã,
-/// 687 phường, 13 đặc khu) theo QĐ 19/2025/QĐ-TTg; nhập được, xã nào cũng thuộc một tỉnh có thật.
+/// Bộ đóng gói mới nhất (hiệu lực 20/9/2026): đủ 34 tỉnh / thành (25 tỉnh, 9 thành phố trực thuộc trung ương)
+/// và 3.321 đơn vị cấp xã (2.599 xã, 709 phường, 13 đặc khu); nhập được, xã nào cũng thuộc một tỉnh có thật.
 #[tokio::test]
 async fn du_lieu_goc_du_34_tinh_3321_xa() {
     let rows = parse(crate::import::BUNDLED_UNITS).unwrap();
     let count = |kind: &str| rows.iter().filter(|row| row.kind == kind).count();
-    assert_eq!((count("province"), count("city")), (28, 6));
-    assert_eq!((count("commune"), count("ward"), count("special_zone")), (2621, 687, 13));
+    assert_eq!((count("province"), count("city")), (25, 9));
+    assert_eq!((count("commune"), count("ward"), count("special_zone")), (2599, 709, 13));
     TestDatabase::run(async |test| {
         let (_, service) = app(test).await;
         let (manifest, sha) = crate::import::bundled().unwrap();
@@ -202,6 +202,52 @@ async fn du_lieu_goc_du_34_tinh_3321_xa() {
         assert_eq!(service.provinces("VN", None, &all()).await.unwrap().data.len(), 34);
         let hanoi = service.communes("VN", "01", None, &all()).await.unwrap();
         assert!(hanoi.data.iter().any(|unit| unit.name == "Phường Ba Đình"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi bộ đóng gói nhập theo thứ tự ngày: mỗi lần đổi chỉ đổi tên và loại của đúng đơn vị bị nghị quyết nêu (mã giữ
+/// nguyên), tên cũ còn nguyên trước ngày hiệu lực (`as_of`); nhập lại không đổi gì.
+#[tokio::test]
+async fn cac_bo_dong_goi_giu_lich_su_dung_ngay_hieu_luc() {
+    TestDatabase::run(async |test| {
+        let (_, service) = app(test).await;
+        let sets = crate::import::bundled_sets().unwrap();
+        let dates: Vec<&str> = sets.iter().map(|(m, _, _)| m.effective_from.as_str()).collect();
+        assert_eq!(dates, ["2025-07-01", "2026-04-30", "2026-09-01", "2026-09-20"]);
+        for (manifest, sha, units) in &sets {
+            let imported = service.import(manifest, &parse(units).unwrap(), sha).await.unwrap();
+            assert_eq!((imported.provinces, imported.communes), (34, 3321));
+        }
+        let province = async |code: &str, as_of: &str| {
+            let page = service.provinces("VN", Some(as_of), &all()).await.unwrap();
+            page.data.into_iter().find(|unit| unit.code == code).map(|unit| unit.name).unwrap()
+        };
+        let commune = async |province: &str, code: &str, as_of: &str| {
+            let page = service.communes("VN", province, Some(as_of), &all()).await.unwrap();
+            page.data.into_iter().find(|unit| unit.code == code).map(|unit| unit.name).unwrap()
+        };
+        // NQ 237/NQ-UBTVQH16 và NQ 30/2026/QH16: hiệu lực 30/4/2026.
+        assert_eq!(province("75", "2026-04-29").await, "Tỉnh Đồng Nai");
+        assert_eq!(province("75", "2026-04-30").await, "Thành phố Đồng Nai");
+        assert_eq!(commune("75", "26248", "2026-04-29").await, "Xã Trảng Bom");
+        assert_eq!(commune("75", "26248", "2026-04-30").await, "Phường Trảng Bom");
+        // NQ 36/2026/QH16: hiệu lực 1/9/2026, không đổi cấp xã.
+        assert_eq!(province("22", "2026-08-31").await, "Tỉnh Quảng Ninh");
+        assert_eq!(province("22", "2026-09-01").await, "Thành phố Quảng Ninh");
+        // NQ 388/NQ-UBTVQH16 và NQ 39/2026/QH16: hiệu lực 20/9/2026.
+        assert_eq!(province("24", "2026-09-19").await, "Tỉnh Bắc Ninh");
+        assert_eq!(province("24", "2026-09-20").await, "Thành phố Bắc Ninh");
+        assert_eq!(commune("24", "09193", "2026-09-19").await, "Xã Yên Phong");
+        assert_eq!(commune("24", "09193", "2026-09-20").await, "Phường Yên Phong");
+        // Trước 30/4/2026 vẫn là danh mục 2025.
+        assert_eq!(province("75", "2025-07-01").await, "Tỉnh Đồng Nai");
+        // Nhập lại cả bốn bộ: không đổi gì.
+        for (manifest, sha, units) in &sets {
+            let again = service.import(manifest, &parse(units).unwrap(), sha).await.unwrap();
+            assert!(!again.changed);
+        }
     })
     .await
     .unwrap();
