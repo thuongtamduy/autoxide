@@ -18,7 +18,7 @@ publish.workspace = true
 bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
-autoxide-testkit = { workspace = true, optional = true }
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 argon2.workspace = true
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 autoxide-organizations.workspace = true

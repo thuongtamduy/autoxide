@@ -17,7 +17,7 @@ publish.workspace = true
 bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
-autoxide-testkit = { workspace = true, optional = true }
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 base64.workspace = true
 getrandom.workspace = true

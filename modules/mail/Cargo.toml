@@ -18,7 +18,7 @@ publish.workspace = true
 bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
-autoxide-testkit = { workspace = true, optional = true }
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 # Chỉ `autoxide_auth::api::Users`: địa chỉ hiện tại của người dùng cho bản xuất dữ liệu cá nhân (`src/personal.rs`).
 autoxide-auth.workspace = true
 autoxide-files.workspace = true

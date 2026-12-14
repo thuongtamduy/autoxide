@@ -18,7 +18,7 @@ testing = []
 bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
-autoxide-testkit = { workspace = true, optional = true }
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-auth.workspace = true
 autoxide-files.workspace = true
 autoxide-mail.workspace = true
