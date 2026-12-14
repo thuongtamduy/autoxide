@@ -24,7 +24,7 @@ import urllib.request
 # (tên, đường dẫn, bảng của module mà list đọc). `{khoá}` thay bằng ID mẫu trong bench-ids.json.
 LISTS = [
     ("auth: users", "/api/v1/auth/users?limit=50", "auth_user"),
-    ("auth: users q=garden", "/api/v1/auth/users?limit=50&q=garden", "auth_user"),
+    ("auth: users search=garden", "/api/v1/auth/users?limit=50&search=garden", "auth_user"),
     ("organizations: units", "/api/v1/organizations/units?limit=50", "organizations_unit"),
     ("organizations: units of a region", "/api/v1/organizations/units?limit=50&parent_id={organizations.regions}",
      "organizations_unit"),

@@ -417,7 +417,7 @@ if [ "${LOADTEST_ONLY:-}" = modules ] || [ "${LOADTEST_ONLY:-}" = plans ]; then
   run "read (auth/me)"                 "$C" -H "$AUTH" "$BASE/api/v1/auth/me"
   run "list (page of 50)"              "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50"
   run "auth: users next page"          "$C" -H "$AUTH" "$(next_page '/api/v1/auth/users?limit=50')"
-  run "auth: users q=garden"           "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50&q=garden"
+  run "auth: users search=garden"      "$C" -H "$AUTH" "$BASE/api/v1/auth/users?limit=50&search=garden"
   run "auth: user by id"               "$C" -H "$AUTH" "$BASE/api/v1/auth/users/$USER_ID"
   run "start upload (4 KiB)"           "$C" --unique-key -m POST -H "$AUTH" -T application/json -d "$UPLOAD_BODY" "$BASE/api/v1/files/uploads"
   run "mcp tools/call"                 "$C" -m POST -H "$AUTH" -H "$MCP_ACCEPT" -T application/json -d "$MCP_BODY" "$BASE/mcp"
