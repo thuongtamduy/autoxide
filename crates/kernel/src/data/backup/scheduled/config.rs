@@ -39,9 +39,9 @@ pub const FIRST_DELAY_MINUTES: Setting = Setting::new(
     "AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES",
     "Minutes a process waits after it starts before it runs a scheduled backup (0 to 720), plus a \
      random extra of up to a quarter of it; never more than half of \
-     AUTOXIDE_BACKUP_INTERVAL_HOURS, and a backup already waiting that long runs even if processes \
-     keep restarting. A fresh start (new installation, upgrade) serves its first traffic before the \
-     backup reads the whole database. `0`: no wait.",
+     AUTOXIDE_BACKUP_INTERVAL_HOURS. A backup job queued longer ago than that (processes keep \
+     restarting, a restart cut a run short) runs right away. A fresh start (new installation, \
+     upgrade) serves its first traffic before the backup reads the whole database. `0`: no wait.",
 )
 .with_default("10");
 

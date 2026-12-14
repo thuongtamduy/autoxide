@@ -469,6 +469,19 @@ async fn backup_cham_van_nhat_quan_khi_dang_ghi() {
             manifest.tables
         );
         assert!(rows("shop_item") >= 2000);
+        // Có dòng được ghi SAU khi snapshot mở (nguồn giờ nhiều hơn bản backup): test thật sự thử ghi đồng thời.
+        let select = Query::select()
+            .expr_as(sea_orm::sea_query::Expr::cust("COUNT(*)"), Alias::new("rows"))
+            .from(Alias::new("shop_item"))
+            .to_owned();
+        let row = sea_orm::ConnectionTrait::query_one(database.write(), &select).await.unwrap();
+        let source: i64 = row.unwrap().try_get("", "rows").unwrap();
+        assert!(written > 0);
+        assert!(
+            source as u64 > rows("shop_item"),
+            "{source} rows now, backup has {:?}",
+            manifest.tables
+        );
         assert_eq!(items_of(&storage, &prefix, &migrator).await.len() as u64, rows("shop_item"));
         database.close().await.unwrap();
     })
