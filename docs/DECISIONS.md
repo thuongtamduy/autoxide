@@ -1859,8 +1859,20 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Bỏ bước khi chỉ sửa tài liệu** (`scripts/rust-free-paths.txt`), vì commit chỉ-tài-liệu từng mất ~20 phút clippy.
   Đúng nhờ luật `rust-free-paths`: danh sách không chứa đầu vào của fmt / api-diff / deny (`SKIPPED_STEP_INPUTS`), file
   Rust đọc lúc chạy khai ở `READERS` (`xtask/src/affected/readers.rs`).
-- **Bỏ `stable-signatures`** khi chỉ chạm crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask; đúng vì
-  phần ổn định không được nhắc kiểu của module.
+- **Bỏ `stable-signatures`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI luôn chạy) khi chỉ chạm crate ngoài cây phụ thuộc
+  của kernel / testkit / `autoxide` / xtask (phần ổn định không được nhắc kiểu của module), hay khi file `.rs` thường
+  của kernel / testkit / `autoxide` / host chỉ đổi thân hàm / comment: "khung" (token trừ comment, thân `fn`) ở mốc và
+  hiện tại bằng nhau (`xtask/src/stable_signatures/skeleton.rs`) (chủ dự án chấp nhận, 14/12/2026).
+  Vì: bước 231 s mỗi gate nhanh sửa kernel. Giới hạn: bảo thủ — file gốc (`lib.rs`, `mod.rs`, `main.rs`, `build.rs`,
+  `unstable.rs`, `host.rs`), file mới / xoá, không phải `.rs`, proc-macro, xtask, thân hàm chứa `impl` / `macro_rules`
+  / lời gọi macro ngoài danh sách macro biểu thức (macro sinh được item), `{` trong `<…>` của chữ ký → chạy; lời gọi
+  macro cấp item nằm nguyên trong khung. Sót gì thì CI bắt.
+- **Gate chạy `regen --check --test-build`**: binary của bản build test (`cargo test --no-run --workspace`, đúng lệnh
+  `test-affected` / `test-all`) nên bước test dùng lại artifact; `regen` và `regen --check` gõ tay vẫn dựng bản phát hành
+  `-p autoxide`. Vì: bản riêng khác bộ feature, biên dịch lại gần như cả cây (~230 s mỗi gate nhanh sửa kernel).
+  Giới hạn: feature dev THÊM vào output thì đỏ; output chỉ bản phát hành có (`cfg(not(feature = "testing"))`) thì gate
+  không thấy, như các bài test so file sinh — hiện không có (so bảy output hai bản giống từng byte, 14/12/2026). Chỉ
+  xtask / cli đổi trên `target/` lạnh thì bước này dựng cả bộ test workspace.
   Không thu hẹp clippy theo crate: đo 4 nhân, `-p autoxide-notes -p autoxide` 234 s so với cả workspace 278 s, nhưng dựng
   bộ feature khác (lượt workspace sau đó thêm 150 s) và có thể sót lỗi chỉ lộ khi gộp feature.
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).

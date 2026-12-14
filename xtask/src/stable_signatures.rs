@@ -37,7 +37,9 @@ use crate::boundaries::Violation;
 use crate::stable_surface::{self, Surface};
 use crate::workspace::Workspace;
 
+pub mod command;
 pub mod modules;
+mod skeleton;
 
 /// Chỗ cũ của `stable-signatures` (cùng định dạng `security-baseline.txt`).
 pub const BASELINE: &str = "xtask/stable-signatures-baseline.txt";

@@ -111,18 +111,58 @@ pub fn inputs(workspace: &Workspace) -> BTreeSet<String> {
     }
 }
 
-/// Gate nhanh có cần chạy `stable-signatures` cho các file `changed` không, kèm lý do cho người đọc.
-pub fn needed(workspace: &Workspace, changed: &[String]) -> (bool, String) {
+/// Crate mà gate nhanh chấp nhận "chỉ đổi thân hàm" (xem [`super::skeleton`]): crate có phần ổn định và binary.
+/// Crate khác trong [`inputs`] luôn chạy: proc-macro (`autoxide-macros` — đổi thân hàm là đổi code nó sinh ra), xtask
+/// và crate nó dùng (chính bộ kiểm và danh sách của nó), crate mới chưa ai xét.
+const BODY_ONLY_CRATES: [&str; 4] =
+    ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-host"];
+
+/// File gốc của crate hay mô-đun: chứa `mod`, `pub use`, thuộc tính cấp crate — luôn chạy, không xét khung.
+const ROOT_FILES: [&str; 4] = ["lib.rs", "mod.rs", "main.rs", "build.rs"];
+
+/// Gate nhanh có cần chạy `stable-signatures` cho các file `changed` không, kèm lý do cho người đọc. `sources(file)`
+/// trả (bản ở mốc, bản hiện tại) của file; `None` khi một bên không có (file mới, bị xoá) — khi đó chạy.
+///
+/// Bỏ khi mọi file đổi hoặc nằm ngoài [`inputs`] (module, crate ngoài cây phụ thuộc — xem đầu file), hoặc là file
+/// `.rs` thường của [`BODY_ONLY_CRATES`] mà chỉ đổi thân hàm / comment ([`super::skeleton::same_skeleton`]). Mọi
+/// trường hợp khác chạy: thà chạy thừa còn hơn bỏ sót (CI vẫn luôn chạy bước này).
+pub fn needed(
+    workspace: &Workspace,
+    changed: &[String],
+    sources: &dyn Fn(&str) -> Option<(String, String)>,
+) -> (bool, String) {
     // Chỉ thứ được biên dịch vào crate (mã, `include_str!`); test đọc file lúc chạy không đổi rustdoc.
     let crates = match touched(workspace, changed, false) {
         Affected::All => return (true, "shared build files changed".to_owned()),
         Affected::Crates(crates) => crates,
     };
     let inputs = inputs(workspace);
-    let hits: Vec<&String> = crates.iter().filter(|name| inputs.contains(*name)).collect();
-    if !hits.is_empty() {
-        let hits: Vec<&str> = hits.iter().map(|name| name.as_str()).collect();
-        return (true, format!("{} changed", hits.join(", ")));
+    if crates.iter().any(|name| inputs.contains(name)) {
+        let mut body_only = Vec::new();
+        for file in changed {
+            let hits: BTreeSet<String> = match touched(workspace, std::slice::from_ref(file), false)
+            {
+                Affected::All => return (true, format!("{file}: shared build file changed")),
+                Affected::Crates(hit) => {
+                    hit.into_iter().filter(|name| inputs.contains(name)).collect()
+                }
+            };
+            if hits.is_empty() {
+                continue;
+            }
+            if let Err(why) = only_bodies(workspace, file, &hits, sources) {
+                return (true, format!("{file}: {why}"));
+            }
+            body_only.push(file.as_str());
+        }
+        return (
+            false,
+            format!(
+                "only function bodies or comments changed in {} (the stable surface reads signatures only; \
+                 CI still runs this step)",
+                body_only.join(", ")
+            ),
+        );
     }
     let changed: Vec<&str> = crates.iter().map(String::as_str).collect();
     (
@@ -137,6 +177,42 @@ pub fn needed(workspace: &Workspace, changed: &[String]) -> (bool, String) {
             }
         ),
     )
+}
+
+/// `Ok` khi `file` (chạm các crate đầu vào `hits`) chỉ đổi thân hàm hay comment; `Err(lý do phải chạy)`.
+fn only_bodies(
+    workspace: &Workspace,
+    file: &str,
+    hits: &BTreeSet<String>,
+    sources: &dyn Fn(&str) -> Option<(String, String)>,
+) -> Result<(), String> {
+    let [owner] = hits.iter().collect::<Vec<_>>()[..] else {
+        return Err(format!("compiled into several crates ({})", join(hits)));
+    };
+    let package = workspace.packages.iter().find(|package| &package.name == owner);
+    let inside = package.is_some_and(|package| file.starts_with(&format!("{}/", package.dir)));
+    if !inside {
+        return Err(format!("embedded by {owner}"));
+    }
+    if !BODY_ONLY_CRATES.contains(&owner.as_str()) {
+        return Err(format!("{owner} changed"));
+    }
+    let name = file.rsplit('/').next().unwrap_or(file);
+    if !name.ends_with(".rs") {
+        return Err("not a Rust source file".to_owned());
+    }
+    if ROOT_FILES.contains(&name) || [super::UNSTABLE_FILE, super::HOST_FILE].contains(&file) {
+        return Err("crate or module root (declares modules and re-exports)".to_owned());
+    }
+    let (old, new) = sources(file).ok_or("new, deleted or unreadable file")?;
+    if !super::skeleton::same_skeleton(&old, &new) {
+        return Err("more than function bodies or comments changed".to_owned());
+    }
+    Ok(())
+}
+
+fn join(names: &BTreeSet<String>) -> String {
+    names.iter().map(String::as_str).collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]
@@ -189,9 +265,72 @@ mod tests {
         }
     }
 
+    /// Không đọc được nội dung file nào (như file mới): chỉ phần chọn crate quyết định.
     fn needed_for(files: &[&str]) -> bool {
+        needed_with(files, None).0
+    }
+
+    /// Mọi file có cùng cặp (bản ở mốc, bản hiện tại) `sources`.
+    fn needed_with(files: &[&str], sources: Option<(&str, &str)>) -> (bool, String) {
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
-        needed(&workspace(), &files).0
+        let read = |_: &str| sources.map(|(old, new)| (old.to_owned(), new.to_owned()));
+        needed(&workspace(), &files, &read)
+    }
+
+    const OLD: &str = "pub fn f(x: u32) -> u32 {\n    x + 1\n}\n";
+    const BODY: &str = "pub fn f(x: u32) -> u32 {\n    // sửa lỗi\n    x + 2\n}\n";
+    const SIGNATURE: &str = "pub fn f(x: u64) -> u32 {\n    x + 1\n}\n";
+
+    #[test]
+    fn chi_doi_than_ham_trong_kernel_testkit_autoxide_host_thi_bo() {
+        for file in [
+            "crates/kernel/src/http/server.rs",
+            "crates/kernel/src/db/find/page.rs",
+            "crates/testkit/src/app.rs",
+            "crates/app/src/commands/serve.rs",
+            "crates/host/src/telemetry.rs",
+        ] {
+            let (needed, reason) =
+                needed_with(&[file, "modules/notes/src/lib.rs", "docs/X.md"], Some((OLD, BODY)));
+            assert!(!needed, "{file}: {reason}");
+            assert!(reason.contains(file) && reason.contains("function bodies"), "{reason}");
+        }
+    }
+
+    /// (file, nội dung ở mốc và hiện tại, mảnh lý do phải có).
+    type Case = (&'static str, Option<(&'static str, &'static str)>, &'static str);
+
+    #[test]
+    fn doi_chu_ky_file_goc_crate_khac_hay_file_khong_phai_rust_thi_chay() {
+        let cases: &[Case] = &[
+            (
+                "crates/kernel/src/http/server.rs",
+                Some((OLD, SIGNATURE)),
+                "more than function bodies",
+            ),
+            ("crates/kernel/src/http/server.rs", None, "new, deleted"),
+            ("crates/kernel/src/lib.rs", Some((OLD, BODY)), "root"),
+            ("crates/kernel/src/http/mod.rs", Some((OLD, BODY)), "root"),
+            ("crates/app/src/main.rs", Some((OLD, BODY)), "root"),
+            ("crates/kernel/build.rs", Some((OLD, BODY)), "root"),
+            ("crates/kernel/src/unstable.rs", Some((OLD, BODY)), "root"),
+            ("crates/kernel/src/host.rs", Some((OLD, BODY)), "root"),
+            ("crates/kernel/Cargo.toml", Some((OLD, BODY)), "not a Rust source file"),
+            ("crates/kernel/locales/vi.json", Some((OLD, BODY)), "not a Rust source file"),
+            ("crates/macros/src/endpoint.rs", Some((OLD, BODY)), "autoxide-macros changed"),
+            ("crates/cli/src/hints.rs", Some((OLD, BODY)), "autoxide-cli changed"),
+            ("xtask/src/regen.rs", Some((OLD, BODY)), "xtask changed"),
+            ("Cargo.lock", Some((OLD, BODY)), "shared build files"),
+        ];
+        for (file, sources, why) in cases {
+            let (needed, reason) = needed_with(&["modules/notes/src/lib.rs", file], *sources);
+            assert!(needed, "{file}: {reason}");
+            assert!(reason.contains(why), "{file}: {reason}");
+        }
+        // Một file phải chạy là đủ, dù file khác chỉ đổi thân hàm.
+        let (needed, _) =
+            needed_with(&["crates/kernel/src/a.rs", "crates/kernel/src/lib.rs"], Some((OLD, BODY)));
+        assert!(needed);
     }
 
     #[test]

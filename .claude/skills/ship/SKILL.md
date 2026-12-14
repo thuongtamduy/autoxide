@@ -18,8 +18,12 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     chạy `xtask check`, SDK, gitleaks (`on`: thêm test-affected, không crate đổi thì không build) và in bước đã bỏ.
     Commit chỉ sửa tài liệu vì thế mất vài phút. File Rust đọc lúc chạy thì khai ở `xtask/src/affected/readers.rs`
     (`xtask check` đỏ nếu thiếu), và không bao giờ được vào danh sách.
-  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask: gate nhanh
-    bỏ `stable-signatures` (in lý do). Clippy, clippy `-p autoxide`, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
+  - Chỉ sửa module (`modules/…`) hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask, hay chỉ đổi
+    thân hàm / comment trong file `.rs` thường (không phải `lib.rs`, `mod.rs`, `main.rs`, `build.rs`) của kernel /
+    testkit / `autoxide` / host: gate nhanh bỏ `stable-signatures` (in lý do; không chắc thì chạy; CI luôn chạy).
+    Gate gọi `regen --check --test-build` (binary của bản build test cả workspace, bước test sau đó không biên dịch
+    lại); `regen --check` gõ tay vẫn dựng bản phát hành.
+    Clippy, clippy `-p autoxide`, `regen --check` (khi `on`), SDK, api-diff vẫn chạy
     đủ trên cả workspace: module đổi được OpenAPI / MCP, và clippy thu hẹp theo crate dựng bộ feature khác. Agent chạy thêm
     `cargo xtask regen --check` khi đổi API hay cấu hình, và chỉ các bài test vừa viết hay sửa (SQLite). Không chạy bộ
     test tổng (`cargo test -p autoxide`, toàn workspace) trên máy — CI chạy. **CI xanh thay "gate nhanh xanh"**.

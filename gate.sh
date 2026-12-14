@@ -68,8 +68,9 @@
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
 #                           `autoxide` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện bọc, và không có mục
 #                           `pub` mới ngoài danh sách, không nhắc tới module; chạy sau clippy, khi có Rust đổi
-#                           (gate nhanh: bỏ khi chỉ module đổi — `cargo xtask stable-signatures --needed-since`);
-#                           CI: job riêng
+#                           (gate nhanh: bỏ khi chỉ module đổi, hay khi file `.rs` thường của kernel / testkit /
+#                           `autoxide` / host chỉ đổi thân hàm hay comment — `cargo xtask stable-signatures
+#                           --needed-since`); CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
 #                           từ 1.x tự chặn;
 #                           cargo xtask sdk --check: SDK TypeScript và Python khớp docs/openapi.json;
@@ -477,13 +478,17 @@ fi
 # Chữ ký và phạm vi của phần ổn định trong kernel, testkit và `autoxide`: dựng rustdoc JSON với feature mặc
 # định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
 # `stable-signatures` (ci.yml), không nằm trong job lint.
-# Gate nhanh: thay đổi chỉ chạm module (hay crate ngoài cây phụ thuộc của kernel / testkit / `autoxide` / xtask) không
-# thể đổi kết quả — phần ổn định không bao giờ nhắc tới module (luật trong chính bước này) — nên bỏ; xtask quyết và in
-# lý do (`--needed-since`, xtask/src/stable_signatures/modules.rs). Gate đầy đủ, `--pr` và CI vẫn luôn chạy.
+# Gate nhanh: bỏ khi thay đổi không thể đổi kết quả, xtask quyết và in lý do (`--needed-since`,
+# xtask/src/stable_signatures/modules.rs): chỉ chạm module (hay crate ngoài cây phụ thuộc của kernel / testkit /
+# `autoxide` / xtask) — phần ổn định không bao giờ nhắc tới module (luật trong chính bước này); hay file `.rs` thường
+# (không phải lib.rs / mod.rs / main.rs / build.rs) của kernel / testkit / `autoxide` / host chỉ đổi thân hàm hay
+# comment — so "khung" (mọi token trừ comment và thân hàm) ở mốc và hiện tại, xtask/src/stable_signatures/skeleton.rs.
+# Không chắc (file mới / xoá, Cargo.toml, proc-macro, xtask, `impl` trong thân hàm…) thì chạy. Gate đầy đủ, `--pr` và
+# CI vẫn luôn chạy.
 if [ "$RUST_CHANGED" = true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
   if [ "$QUICK" = 1 ] && [ "$(cargo xtask stable-signatures --needed-since "$BASE_REF")" = false ]; then
-    step "stable API signatures (cargo xtask stable-signatures): skipped, only modules changed since $BASE_REF (reason above)"
-    SKIPPED+=("stable API signatures (cargo xtask stable-signatures): only modules changed")
+    step "stable API signatures (cargo xtask stable-signatures): skipped, its result cannot differ from $BASE_REF (reason above)"
+    SKIPPED+=("stable API signatures (cargo xtask stable-signatures): no change to what it reads (reason above)")
   else
     step "stable API signatures (cargo xtask stable-signatures)"
     cargo xtask stable-signatures
@@ -491,13 +496,14 @@ if [ "$RUST_CHANGED" = true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
 fi
 
 # File sinh tự động khớp code (openapi.json, mcp-tools.json, .env.example): trước đây chỉ lộ ra ở bài test, sau cả
-# vòng gate. Cần dựng binary `autoxide`, cùng bản dựng mà bước test dùng sau đó, nên chỉ chạy khi có Rust đổi, và đứng
-# sau clippy để lỗi biên dịch hiện ra bằng thông báo của clippy trước. Lệch thì thông báo ghi `cargo xtask regen`.
+# vòng gate. `--test-build`: dùng binary `autoxide` của bản build test cả workspace (`cargo test --no-run
+# --workspace`, đúng lệnh bước test sau đó chạy — bước test dùng lại, không biên dịch lại; xem xtask/src/regen.rs),
+# nên chỉ chạy khi có Rust đổi, và đứng sau clippy để lỗi biên dịch hiện ra bằng thông báo của clippy trước. Lệch thì thông báo ghi `cargo xtask regen`.
 # Trên CI bỏ qua: job lint chỉ có cache của clippy, nên bước này dựng thêm cả workspace (~8 phút trên máy 4 nhân) vào
 # job dài nhất; các bài test giữ tài liệu khớp code vẫn chạy ở các shard test và in cùng lệnh `cargo xtask regen`.
 if [ "$RUST_CHANGED" = true ] && [ "$LIGHT" = 0 ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
-  step "generated files match the code (cargo xtask regen --check)"
-  cargo xtask regen --check
+  step "generated files match the code (cargo xtask regen --check --test-build)"
+  cargo xtask regen --check --test-build
 fi
 
 if [ "$DOCS_ONLY" = 1 ]; then
