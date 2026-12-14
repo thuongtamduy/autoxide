@@ -451,7 +451,7 @@ impl NotificationsService {
             reason: row.reason.clone(),
             title: rendered.title.chars().take(300).collect(),
             body: rendered.body.clone(),
-            link: row.link.clone(),
+            link: row.link.clone().filter(|link| self.links.valid(link)),
             read_at: None,
             done: false,
             done_at: None,

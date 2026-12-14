@@ -212,7 +212,8 @@ impl NotificationsService {
         if let Some(reason) = view.reason {
             select = select.filter(Inbox::REASON.eq(reason.as_str().to_owned()));
         }
-        select.page(Inbox::ID, page).await
+        let found = select.page(Inbox::ID, page).await?;
+        Ok(found.map(|row| self.with_safe_link(row)))
     }
 
     /// Số tin chưa đọc và chưa xong. Đếm thẳng trên index (`tenant_id`, `user_id`, `read_at`, `done`, `id`), không tra
@@ -262,7 +263,7 @@ impl NotificationsService {
             self.record_updated(&transaction, tenant, principal, &row).await?;
         }
         transaction.commit().await?;
-        Ok(row)
+        Ok(self.with_safe_link(row))
     }
 
     pub(crate) async fn mark_all_read(
@@ -408,6 +409,15 @@ impl NotificationsService {
             self.record_updated(&transaction, tenant, principal, &row).await?;
         }
         transaction.commit().await?;
-        Ok(row)
+        Ok(self.with_safe_link(row))
+    }
+
+    /// Tin lưu trước khi luật link siết có thể mang link không còn hợp lệ (vd `/\evil.com`): bỏ link đó khi trả ra, để
+    /// giao diện không điều hướng theo.
+    fn with_safe_link(&self, mut row: Inbox) -> Inbox {
+        if row.link.as_deref().is_some_and(|link| !self.links.valid(link)) {
+            row.link = None;
+        }
+        row
     }
 }

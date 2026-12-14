@@ -43,7 +43,19 @@ impl Links {
         if link.contains('\\') || link.chars().any(char::is_whitespace) {
             return false;
         }
+        // Dạng chuẩn: chỉ ASCII và đúng `<scheme>://<host[:port]>`; parser kiểu RFC 3986 (app di động, trình mail) có thể
+        // hiểu `https:host`, host full-width hay `%61pp` khác trình duyệt.
+        if !link.is_ascii() {
+            return false;
+        }
         let Some((scheme, authority)) = origin_of(link) else { return false };
+        let raw_authority = link
+            .split_once("://")
+            .filter(|(raw_scheme, _)| raw_scheme.eq_ignore_ascii_case(&scheme))
+            .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(""));
+        if raw_authority.map(str::to_ascii_lowercase).as_deref() != Some(authority.as_str()) {
+            return false;
+        }
         self.allowed.iter().any(|(allowed_scheme, allowed)| {
             *allowed_scheme == scheme && *allowed == authority
         })
@@ -57,11 +69,15 @@ impl Links {
         link: Option<&str>,
     ) -> Result<Option<String>, Error> {
         let Some(link) = link else { return Ok(None) };
+        // Link đã lưu trước khi luật này có (bản cũ nhận mọi host): không gửi ra ngoài nếu không còn hợp lệ.
+        if !self.valid(link) {
+            tracing::warn!("stored notification link is no longer valid: link left out");
+            return Ok(None);
+        }
         if !link.starts_with('/') {
             return Ok(Some(link.to_owned()));
         }
-        // Link đã lưu trước khi luật này có thể không sạch: không ghép, để không dựng ra link sang host khác.
-        let Some(base) = self.public_url.as_deref().filter(|_| clean_path(link)) else {
+        let Some(base) = self.public_url.as_deref() else {
             tracing::warn!("relative notification link has no site address to join: link left out");
             return Ok(None);
         };
@@ -74,7 +90,10 @@ impl Links {
 /// điều khiển. Dạng mã hoá `%2f` / `%5c` ở đầu cũng bị từ chối: nơi nào giải mã trước khi chuyển hướng sẽ thấy `//`.
 fn clean_path(link: &str) -> bool {
     let bytes = link.as_bytes();
-    if bytes.first() != Some(&b'/') || link.contains('\\') || link.chars().any(char::is_control) {
+    if bytes.first() != Some(&b'/')
+        || link.contains('\\')
+        || link.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\u{feff}')
+    {
         return false;
     }
     match bytes.get(1) {
@@ -174,6 +193,14 @@ mod tests {
             "https://user:pw@app.example.com/x",
             "https://app.example.com:8443/x",
             "https://app.example.com /x",
+            "/ https://evil.com",
+            "/\u{2028}https://evil.com",
+            "https:app.example.com/x",
+            "https:/app.example.com/x",
+            "https://ａｐｐ.example.com/x",
+            "https://%61pp.example.com/x",
+            "https://@app.example.com/x",
+            "https://app.example.com:0443/x",
         ] {
             assert!(!links.valid(bad), "{bad:?}");
         }

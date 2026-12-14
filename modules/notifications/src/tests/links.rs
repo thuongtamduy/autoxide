@@ -2,6 +2,7 @@
 //! đối đổi thành link đầy đủ trong email và mail tổng hợp, còn hộp thư trong ứng dụng giữ nguyên link tương đối.
 
 use super::*;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 fn with_link(link: &str, key: &str) -> Notification {
     to_alice(&SHIPPED, key).link(link)
@@ -121,6 +122,50 @@ async fn mail_tong_hop_co_link_day_du() {
         run_jobs(&fx.app).await;
         let summary = fx.mails.sent().pop().unwrap();
         assert!(summary.text.contains("http://app.example.test/orders/DH002"), "{}", summary.text);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chạy `UPDATE` thẳng lên bảng (mô phỏng dòng lưu bởi bản cũ, lúc luật link còn lỏng).
+async fn raw_update(app: &TestApp, statement: &str, link: &str) {
+    let transaction = all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.sql(statement).bind("link", link.to_owned()).execute().await.unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn link_luu_tu_ban_cu_khong_ra_ngoai_va_khong_vao_hop_thu() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let digest = json!({"digest": "hourly"});
+        call(&fx.app, "PUT", "/me/delivery-settings", "alice", Some(digest)).await;
+        // Tin hợp lệ, rồi đổi link trong database thành link bản cũ từng nhận.
+        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/DH001", "old-1")).await.unwrap();
+        raw_update(
+            &fx.app,
+            "UPDATE notifications_messages SET link = :link WHERE dedupe_key = 'old-1'",
+            "https://evil.com/phish",
+        )
+        .await;
+        run_jobs(&fx.app).await;
+        super::schedule::make_due(&fx.app, "notifications.digest").await;
+        run_jobs(&fx.app).await;
+        for mail in fx.mails.sent() {
+            assert!(!mail.text.contains("evil.com"), "{}", mail.text);
+            assert!(!mail.html.unwrap_or_default().contains("evil.com"));
+        }
+        let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
+        assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
+        // Dòng hộp thư cũ mang `/\evil.com`: đọc ra không còn link.
+        raw_update(
+            &fx.app,
+            "UPDATE notifications_inbox SET link = :link",
+            "/\\evil.com",
+        )
+        .await;
+        let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
+        assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
     })
     .await
     .unwrap();

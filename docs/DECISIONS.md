@@ -1512,7 +1512,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đúng host và cổng, không user-info); `http` chỉ nhận đúng địa chỉ site khi site chạy `http` (máy phát triển). Host riêng
   của từng khách không có trong danh sách: khách dùng link tương đối. Email, mail tổng hợp, SMS và push ghép link tương
   đối với địa chỉ site (`kernel.public_url` của khách, không có thì `AUTOXIDE_HTTP_PUBLIC_URL`); chưa biết địa chỉ site
-  thì bỏ link (cảnh báo log) thay vì gửi link cụt. Hộp thư trong ứng dụng giữ link tương đối.
+  thì bỏ link (cảnh báo log) thay vì gửi link cụt. Hộp thư trong ứng dụng giữ link tương đối. Link đã lưu từ bản
+  cũ (luật lỏng hơn) được kiểm lại lúc gửi ra và lúc đọc hộp thư: không còn hợp lệ thì bỏ link. Link tuyệt đối chỉ nhận dạng
+  chuẩn ASCII `<scheme>://<host[:port]>`.
 - **Loại máy chủ tự gửi không gửi tay được**, vì câu chữ nói như hệ thống: gửi tay được thì người giữ
   `notifications.send` giả được tin bảo mật kèm link lừa đảo.
 - **Loại tin cần đồng ý** (`NotificationKind::requires_consent(<mục đích privacy>)`, chỉ cho loại `transactional`): gửi
