@@ -17,9 +17,9 @@ use crate::error::{Error, ErrorKind, FieldError};
 /// - missing `content-type: application/json`: 415 `unsupported_media_type`;
 /// - missing field, wrong type or format, unknown field: 422 `invalid_body`, one entry in `errors` for EVERY such
 ///   field (checked against the JSON Schema of `T`, the one OpenAPI publishes);
-/// - an array with more items than `T` accepts ([`Validate::MAX_ITEMS`], default
-///   [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS), checked on every array, nested ones too, before anything
-///   else is read): 422 `too_many_items` naming the array;
+/// - an array with more items, or an object with more keys, than `T` accepts ([`Validate::MAX_ITEMS`], default
+///   [`DEFAULT_MAX_ITEMS`](super::DEFAULT_MAX_ITEMS), checked on every container, nested ones too, before anything
+///   else is read): 422 `too_many_items` naming it;
 /// - a value that fails validation: 422 `validation_failed` with the error for each field.
 ///
 /// The two lists come in turn: value rules run only once the body has the right shape.
@@ -84,7 +84,7 @@ where
     if contains_nul_escape(&bytes) {
         return Err(nul_refused());
     }
-    // Trần số phần tử của mọi mảng, đếm trên byte trước khi đọc thành `T` (xem `item_limit`). Thân rõ ràng không
+    // Trần số phần tử của mọi mảng / số khoá của mọi object, đếm trên byte trước khi đọc thành `T` (xem `item_limit`). Thân rõ ràng không
     // phải JSON (header không nhắc `json`) thì để `Json` của axum trả 415 như trước. Phép thử này rộng hơn của axum
     // (axum chỉ nhận `application/json` hay `application/*+json`), nên thân nào axum chịu đọc cũng đã được quét.
     let maybe_json = parts

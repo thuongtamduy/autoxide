@@ -380,7 +380,7 @@
   "text:An export of all the data of the tenant was requested (`export_id`, `reason`).": "Đã có yêu cầu xuất toàn bộ dữ liệu của khách hàng (`export_id`, `reason`).",
   "text:The tenant's data was moved to another placement (database).": "Dữ liệu của khách đã được dời sang vị trí dữ liệu (database) khác.",
   "text:Work and activity": "Việc và hoạt động",
-  "too_many_items": "Mảng `{field}` có hơn {max} phần tử, mức tối đa endpoint này nhận trong một request. Hãy gửi ít phần tử hơn (chia việc ra nhiều request).",
+  "too_many_items": "`{field}` có hơn {max} phần tử (phần tử mảng hay khoá của object), mức tối đa endpoint này nhận trong một request. Hãy gửi ít hơn (chia việc ra nhiều request).",
   "too_many_requests": "Quá nhiều request. Hãy chờ rồi thử lại.",
   "unauthenticated": "Bạn cần đăng nhập để làm việc này.",
   "unavailable": "Máy chủ tạm thời không xử lý được request. Hãy thử lại sau.",
