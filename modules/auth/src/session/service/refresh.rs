@@ -197,7 +197,7 @@ impl SessionService {
         let ended = async {
             let transaction = tenant.db().begin_write().await?;
             revoke_family_locked(&transaction, row.user_id, row.family_id).await?;
-            // Mang ID phiên: thư cảnh báo gửi chủ tài khoản một lần cho mỗi phiên, dù token bị gửi lại bao nhiêu lần.
+            // Mang ID phiên: thư cảnh báo tới chủ tài khoản nêu quốc gia lúc mở phiên đó.
             let event = events::RefreshTokenReused {
                 after: events::EndedSession { session_id: row.family_id },
             };

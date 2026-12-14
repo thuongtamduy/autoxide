@@ -1813,24 +1813,11 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "Two-step sign-in was turned off, by the user or by an administrator.",
+      "description": "Two-step sign-in was turned off, by the user or by an administrator, or removed while the account was locked out (`after.locked_out`).",
       "module": "auth",
       "name": "auth.mfa_disabled",
       "payload": {
         "$defs": {
-          "ByAdministrator": {
-            "description": "Who turned something off.",
-            "properties": {
-              "by_administrator": {
-                "description": "`true` when an administrator (or the server operator) did it, `false` when the user did.",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "by_administrator"
-            ],
-            "type": "object"
-          },
           "MfaMethod": {
             "description": "A two-step sign-in method.",
             "properties": {
@@ -1844,14 +1831,32 @@
               "method"
             ],
             "type": "object"
+          },
+          "MfaTurnedOff": {
+            "description": "Who turned two-step sign-in off, and whether it went with locking the account out.",
+            "properties": {
+              "by_administrator": {
+                "description": "`true` when an administrator (or the server operator) did it, `false` otherwise.",
+                "type": "boolean"
+              },
+              "locked_out": {
+                "description": "`true` when it was removed while every way into the account was cut (the address owner claimed the account,\nSCIM took it over, an email change was reported); the owner gets the mail of that flow instead.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "by_administrator",
+              "locked_out"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `auth.mfa_disabled`.",
         "properties": {
           "after": {
-            "$ref": "#/$defs/ByAdministrator",
-            "description": "Who turned it off."
+            "$ref": "#/$defs/MfaTurnedOff",
+            "description": "Who turned it off, and why."
           },
           "before": {
             "$ref": "#/$defs/MfaMethod",

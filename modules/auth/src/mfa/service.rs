@@ -415,11 +415,10 @@ impl MfaService {
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         // Chỉ TOTP đã xác nhận mới là "đã bật": gỡ bản đang bật dở không ghi event (không sinh thư cảnh báo).
-        let enabled = super::cascade::totp_enabled_in(&transaction, user_id).await?;
-        transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+        let enabled = super::cascade::delete_all(&transaction, user_id).await?;
         recovery::remove(&transaction, user_id).await?;
         if enabled {
-            let event = super::cascade::disabled(by_admin);
+            let event = super::cascade::disabled(by_admin, false);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }

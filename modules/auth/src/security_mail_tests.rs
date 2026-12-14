@@ -212,7 +212,8 @@ async fn dung_lai_refresh_token_mot_thu_moi_phien_du_phat_lai_nhieu_lan() {
             settle(&app).await;
         }
         let mail = one(&take(&services), "A session of your account was ended for safety");
-        assert!(mail.text.contains("\"Firefox on Linux\" (country: VN)"), "{}", mail.text);
+        assert!(mail.text.contains("Country where the session was opened: VN."), "{}", mail.text);
+        assert!(!mail.text.contains("Firefox"), "không đưa User-Agent do client tự khai vào thư");
         assert!(!mail.text.contains(&first), "không lộ refresh token");
         let newest = rotated["data"]["refresh_token"].as_str().unwrap();
         assert!(!mail.text.contains(newest));
@@ -448,6 +449,30 @@ async fn go_totp_dang_bat_do_khong_gui_thu() {
         settle(&app).await;
         services.mails.clear();
         services.mfa.reset(tenant, Actor::system(), user).await.unwrap();
+        settle(&app).await;
+        assert!(take(&services).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khoa_moi_cua_vao_khong_gui_thu_tat_mfa() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = &services.tenant;
+        let user = ada(&services).await;
+        enable_totp(&services, user).await;
+        settle(&app).await;
+        services.mails.clear();
+        // Như khi chủ hộp thư nhận lại tài khoản: gỡ cả TOTP; luồng đó có thư riêng.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        services
+            .users
+            .lock_out_keeping_in(tenant, &transaction, Actor::system(), user, false)
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
         settle(&app).await;
         assert!(take(&services).is_empty());
     })

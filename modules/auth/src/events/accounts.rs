@@ -243,8 +243,18 @@ pub(crate) struct MfaEnabled {
 pub(crate) struct MfaDisabled {
     /// The method turned off.
     pub before: MfaMethod,
-    /// Who turned it off.
-    pub after: ByAdministrator,
+    /// Who turned it off, and why.
+    pub after: MfaTurnedOff,
+}
+
+/// Who turned two-step sign-in off, and whether it went with locking the account out.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct MfaTurnedOff {
+    /// `true` when an administrator (or the server operator) did it, `false` otherwise.
+    pub by_administrator: bool,
+    /// `true` when it was removed while every way into the account was cut (the address owner claimed the account,
+    /// SCIM took it over, an email change was reported); the owner gets the mail of that flow instead.
+    pub locked_out: bool,
 }
 
 /// Second-factor checks of an account, paused after too many wrong codes in a row.

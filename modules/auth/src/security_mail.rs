@@ -104,7 +104,7 @@ const API_KEY_CREATED: MailTemplate = MailTemplate::new(
     "An API key was created for your account",
     concat!(
         "An API key named \"{name}\" was created for your account {email} at {at} UTC. It acts for you until \
-         {expires} UTC, or until it is revoked.",
+         {expires} UTC, or until it is revoked; a key that waits for approval works only once approved.",
         sessions_hint!(),
         not_you!()
     ),
@@ -115,7 +115,8 @@ const SERVICE_API_KEY_CREATED: MailTemplate = MailTemplate::new(
     "You created an API key for a service account",
     concat!(
         "Your account {email} created an API key named \"{name}\" for the service account \"{account}\" at {at} \
-         UTC. It acts for that service account until {expires} UTC, or until it is revoked.",
+         UTC. It acts for that service account until {expires} UTC, or until it is revoked; a key that waits \
+         for approval works only once approved.",
         sessions_hint!(),
         not_you!()
     ),
@@ -138,8 +139,7 @@ const REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
     concat!(
         "At {at} UTC a sign-in token of your account {email} was used a second time. This can mean that the token \
          was stolen, or that an app refreshed the same session twice. The session was ended for safety, so that \
-         device must sign in again.\n\nThe session was opened on the device \"{device}\" (country: {country}), as that \
-         device described itself.",
+         device must sign in again.\n\nCountry where the session was opened: {country}.",
         not_you!()
     ),
 );
@@ -200,6 +200,11 @@ impl SecurityMail {
                 (subject_user(event), MFA_ENABLED, default_dedupe)
             }
             name if name == <events::MfaDisabled as Event>::NAME => {
+                // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận lại tài khoản, SCIM, báo đổi email): luồng đó có
+                // thư riêng; thư "đã tắt MFA" ở đây chỉ làm chủ hoảng.
+                if payload["after"]["locked_out"].as_bool() == Some(true) {
+                    return Ok(None);
+                }
                 let by_admin = payload["after"]["by_administrator"].as_bool().unwrap_or(false);
                 let template = if by_admin { MFA_DISABLED_BY_ADMIN } else { MFA_DISABLED };
                 (subject_user(event), template, default_dedupe)
@@ -226,14 +231,18 @@ impl SecurityMail {
                 let session =
                     payload["after"]["session_id"].as_str().and_then(|id| id.parse().ok());
                 let user = subject_user(event);
-                let (device, country) = match (user, session) {
+                let country = match (user, session) {
                     (Some(user), Some(session)) => {
                         self.session_origin(&event.tenant, user, session).await?
                     }
-                    _ => (None, None),
+                    _ => None,
                 };
-                params.push(("device", device.map_or_else(|| "-".to_owned(), |d| clip(&d, 120))));
-                params.push(("country", country.map_or_else(|| "-".to_owned(), |c| clip(&c, 8))));
+                // Chỉ quốc gia (mã hai chữ từ header của proxy tin cậy). `User-Agent` là chữ client tự khai: đưa vào
+                // thư bảo mật thật thì kẻ biết mật khẩu chèn được câu lừa đảo kèm link.
+                let country = country
+                    .filter(|c| c.len() == 2 && c.chars().all(|c| c.is_ascii_alphabetic()))
+                    .unwrap_or_else(|| "-".to_owned());
+                params.push(("country", country));
                 // Tối đa một thư mỗi người mỗi giờ: kẻ phát lại token nhiều lần, hay mở nhiều phiên rồi phát lại
                 // từng phiên, không làm ngập hộp thư của chủ.
                 let dedupe = user.map_or(default_dedupe, |user: Uuid| {
@@ -273,13 +282,13 @@ impl SecurityMail {
         Ok(Some(Alert { user_id: creator, template: SERVICE_API_KEY_CREATED, params, dedupe }))
     }
 
-    /// Thiết bị (`User-Agent`) và quốc gia lúc mở phiên `session`, nếu còn ghi.
+    /// Quốc gia lúc mở phiên `session`, nếu có ghi.
     async fn session_origin(
         &self,
         tenant: &TenantContext,
         user: Uuid,
         session: Uuid,
-    ) -> Result<(Option<String>, Option<String>), Error> {
+    ) -> Result<Option<String>, Error> {
         // Lọc cả người dùng: khớp index (`tenant_id`, `user_id`, `family_id`) của danh sách phiên.
         let row = tenant
             .db()
@@ -290,7 +299,7 @@ impl SecurityMail {
             .order_asc(RefreshTokenRow::ID)
             .one()
             .await?;
-        Ok(row.map_or((None, None), |row| (row.user_agent, row.country)))
+        Ok(row.and_then(|row| row.country))
     }
 
     async fn send(
@@ -339,12 +348,15 @@ fn one_line(value: &Value) -> String {
     clip(value.as_str().unwrap_or_default(), NAME_MAX)
 }
 
+/// Một dòng, tối đa `max` ký tự, và không còn dạng đường link (`://`, `www.`): tên do người đã chiếm phiên tự đặt
+/// không biến thành link lừa đảo bấm được trong thư bảo mật thật.
 fn clip(raw: &str, max: usize) -> String {
     let words: Vec<&str> = raw
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect();
-    words.join(" ").chars().take(max).collect()
+    let line: String = words.join(" ").chars().take(max).collect();
+    line.replace("://", " ").replace("www.", "www ")
 }
 
 /// Mốc RFC 3339 trong payload viết cho người đọc (`2026-12-10 08:00`); đọc không được thì để nguyên.
@@ -358,8 +370,8 @@ fn readable(value: &Value) -> String {
 mod tests {
     #[test]
     fn chu_tu_dat_tren_mot_dong_va_cat_ngan() {
-        let value = serde_json::json!("Laptop\n\nClick https://evil.example\tnow");
-        assert_eq!(super::one_line(&value), "Laptop Click https://evil.example now");
+        let value = serde_json::json!("Laptop\n\nClick https://evil.example\tnow www.evil.example");
+        assert_eq!(super::one_line(&value), "Laptop Click https evil.example now www evil.example");
         let long = serde_json::json!("x".repeat(500));
         assert_eq!(super::one_line(&long).chars().count(), super::NAME_MAX);
     }
