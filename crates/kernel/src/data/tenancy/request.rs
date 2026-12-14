@@ -236,17 +236,34 @@ async fn check(
         if raw == home.slug() || raw.parse::<Uuid>().ok() == Some(home.id().as_uuid()) {
             return Ok(principal);
         }
-        // Khách không có và khách người gọi không vào được trả CÙNG lỗi `tenant_mismatch`: credential không cho biết
-        // thêm gì về khách nào tồn tại. Tra ID luôn đọc thẳng database (không cache) nên hai trường hợp tốn như nhau.
-        // Chỉ nhân sự nền tảng xem được sổ khách (`kernel.tenants.read`) mới nghe rõ `tenant_not_found`.
-        let Some(id) = target_id(registry, raw).await? else {
-            return Err(if home.is_platform() && principal.allows(READ) {
-                errors::tenant_not_found(raw)
-            } else {
-                errors::tenant_mismatch()
-            });
+        // Khách không có, khách không mở được và khách người gọi không vào được trả CÙNG lỗi `tenant_mismatch`:
+        // credential không cho biết thêm gì về khách nào tồn tại hay tình trạng của nó. Chỉ nhân sự nền tảng xem được
+        // sổ khách (`kernel.tenants.read`) mới nghe lỗi thật (`tenant_not_found`…).
+        let sees_registry = home.is_platform() && principal.allows(READ);
+        // Tra ID luôn đọc thẳng database (không cache): khách có và khách không có cùng tốn một câu.
+        let found = match target_id(registry, raw).await? {
+            Some(id) => registry.tenant(id).await,
+            None => Err(errors::tenant_not_found(raw)),
         };
-        let target = registry.tenant(id).await?;
+        let target = match found {
+            Ok(target) => target,
+            Err(error) if sees_registry => return Err(error),
+            Err(_) => {
+                // Vẫn chạy bước tra đường vào (uỷ quyền, hỗ trợ) như với khách có thật, trên một khách không thể tồn
+                // tại (ID mới sinh, nên không có uỷ quyền hay lần cấp nào trỏ tới nó): thời gian hai trường hợp không
+                // chênh theo số câu truy vấn. Kết quả bỏ đi.
+                let probe = TenantContext::new(
+                    super::TenantId::from_uuid(Uuid::now_v7()),
+                    "",
+                    "",
+                    super::TenantStatus::Active,
+                    home.placement(),
+                    home.database().clone(),
+                );
+                let _ = authenticator.enter(&principal, &probe, hint).await;
+                return Err(errors::tenant_mismatch());
+            }
+        };
         // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ).
         if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(

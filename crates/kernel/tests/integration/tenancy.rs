@@ -483,6 +483,17 @@ mod request {
             // khác (`kernel.tenants.operate`) không đủ.
             let missing = problem("reader", "ghost").await;
             assert_eq!((missing.0, missing.1), (StatusCode::NOT_FOUND, json!("tenant_not_found")));
+            // Người được vào khách khác vẫn vào được theo ID như theo slug.
+            let (status, body) = call(
+                &app,
+                &[("authorization", "Bearer staff"), ("autoxide-tenant", &b.to_string())],
+            )
+            .await;
+            assert_eq!(
+                (status, body["data"]["tenant"].as_str()),
+                (StatusCode::OK, Some("b")),
+                "{body}"
+            );
             let operator = problem("staff", "ghost").await;
             assert_eq!((operator.0, operator.1), (StatusCode::FORBIDDEN, json!("tenant_mismatch")));
         })
