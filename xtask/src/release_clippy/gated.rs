@@ -90,6 +90,10 @@ pub fn analyze(tokens: &[Token], builds: &Builds, whole: Option<Kind>) -> Option
             attribute_kind(group, builds)
         };
         let Some(kind) = kind else { continue };
+        // Trong lời gọi macro hay thân `macro_rules!`, thuộc tính chỉ là dữ liệu: macro có thể bỏ hay đặt nó chỗ khác.
+        if kind == Kind::Absent && in_macro(&tree, i) {
+            continue;
+        }
         let (start, end) = if inner { tree.enclosing(i) } else { (i, tree.item_end(close + 1)) };
         regions.push((start, end, kind));
     }
@@ -142,6 +146,19 @@ fn attribute_kind(group: &[Token], builds: &Builds) -> Option<Kind> {
         return None;
     }
     mentions(group, builds.differing).then_some(Kind::Differs)
+}
+
+/// Token `i` nằm trong nhóm ngoặc của một lời gọi macro (`tên!(…)`, `tên! { … }`) hay thân `macro_rules!`.
+fn in_macro(tree: &Tree, i: usize) -> bool {
+    let mut parent = tree.parent[i];
+    while let Some(open) = parent {
+        let before = |back: usize| open.checked_sub(back).map_or("", |j| tree.text(j));
+        if before(1) == "!" || (before(2) == "!" && before(3) == "macro_rules") {
+            return true;
+        }
+        parent = tree.parent[open];
+    }
+    false
 }
 
 /// Feature `f` bật ở mọi bản dựng trong `sets`, ở không bản nào, hay chỉ vài bản.
@@ -266,6 +283,15 @@ mod tests {
         );
         assert_eq!(found.differs_lines, [(2, 3), (6, 7), (10, 11), (14, 16), (18, 18)]);
         assert!(found.absent_lines.is_empty());
+    }
+
+    #[test]
+    fn cfg_trong_loi_goi_macro_khong_la_vung_vang() {
+        let found = shape(
+            "const X: u8 = ignore!(#[cfg(feature = \"testing\")] {\n    5\n});\n\
+             macro_rules! m { ($i:item $j:item) => { #[cfg(test)] $i $j }; }\n",
+        );
+        assert!(found.absent_lines.is_empty(), "{:?}", found.absent_lines);
     }
 
     #[test]

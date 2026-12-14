@@ -57,6 +57,9 @@ impl<'a> Tree<'a> {
         while i < end {
             match self.text(i) {
                 ";" | "," => return i + 1,
+                // Tham số generic / closure mang `cfg` (`<U, #[cfg(…)] T>`, `|a, #[cfg(…)] b|`): `<>` / `||` không là
+                // nhóm ngoặc, nên dừng ở dấu đóng của chúng.
+                ">" | "|" => return i,
                 "{" => return self.close[i].map_or(end, |close| close + 1),
                 "(" | "[" => match self.close[i] {
                     Some(close) => i = close + 1,
@@ -131,5 +134,9 @@ mod tests {
         assert_eq!(tree.text(tree.item_end(at("let"))), "else");
         assert_eq!(tree.text(tree.item_end(at("m"))), "w");
         assert_eq!(tree.enclosing(at("x")), (0, at("impl")));
+        let generic = spanned("fn f<U, #[cfg(test)] T>(u: U) { body() }").unwrap();
+        let tree = Tree::new(&generic).unwrap();
+        let t = generic.iter().position(|t| t.text == "T").unwrap();
+        assert_eq!(tree.text(tree.item_end(t)), ">");
     }
 }

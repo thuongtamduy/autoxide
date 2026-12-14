@@ -226,7 +226,14 @@ impl Side {
             Side { absent: BTreeSet::new(), differs: BTreeSet::new(), plain: BTreeSet::new() };
         for (index, raw) in text.lines().enumerate() {
             let line = index + 1;
-            let absent = if any[line] { !visible[line] } else { inside(&shape.absent_lines, line) };
+            // Tài liệu của mô-đun chứa (`//!`, `/*!`) ngay trước item vắng không thuộc item đó.
+            let inner_doc =
+                raw.trim_start().starts_with("//!") || raw.trim_start().starts_with("/*!");
+            let absent = if any[line] {
+                !visible[line]
+            } else {
+                inside(&shape.absent_lines, line) && !inner_doc
+            };
             if absent {
                 side.absent.insert(line);
             }
