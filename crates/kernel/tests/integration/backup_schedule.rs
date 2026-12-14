@@ -272,7 +272,8 @@ async fn run_until_backup_taken(app: &TestApp) {
     for _ in 0..50 {
         app.run_jobs().await.unwrap();
         let jobs = backup_job(app).await;
-        if jobs.iter().all(|(completed, run_at)| completed.is_some() || *run_at > Timestamp::now()) {
+        if jobs.iter().all(|(completed, run_at)| completed.is_some() || *run_at > Timestamp::now())
+        {
             return;
         }
     }

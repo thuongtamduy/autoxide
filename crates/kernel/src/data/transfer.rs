@@ -33,8 +33,8 @@ mod pace;
 mod unowned;
 
 pub(crate) use filtered::{Row, canonical, foreign_keys, primary_key, tenant_is, unique_indexes};
-use pace::Pacer;
 pub use pace::Pace;
+use pace::Pacer;
 pub use unowned::unowned_tables;
 
 /// Number of rows per `INSERT` statement (SQLite limits the number of parameters per statement).
@@ -158,8 +158,7 @@ pub async fn copy_modules_paced(
     let mut copied = Vec::with_capacity(tables.len());
     let mut pacer = Pacer::new(pace);
     for (table, from, to) in plans {
-        let rows =
-            copy_table(&snapshot, &transaction, table, &from, &to, None, &mut pacer).await?;
+        let rows = copy_table(&snapshot, &transaction, table, &from, &to, None, &mut pacer).await?;
         // Hàng trăm bảng: từng bảng ở mức debug, kết quả tóm tắt do lệnh gọi in ra.
         tracing::debug!(table, rows, "table copied");
         copied.push(CopiedTable { table: table.clone(), rows });

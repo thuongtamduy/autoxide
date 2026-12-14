@@ -344,7 +344,11 @@ async fn backup_co_ca_bang_rong() {
 }
 
 // Mọi dòng của `shop_item` trong file `database.sqlite` của một bản backup ở nơi lưu, theo id.
-async fn items_of(storage: &MemoryStorage, prefix: &str, migrator: &Migrator) -> Vec<(Uuid, String)> {
+async fn items_of(
+    storage: &MemoryStorage,
+    prefix: &str,
+    migrator: &Migrator,
+) -> Vec<(Uuid, String)> {
     let file = std::env::temp_dir().join(format!("autoxide-test-{}.sqlite", Uuid::now_v7()));
     std::fs::write(&file, read(storage, &format!("{prefix}{DATABASE_FILE}")).await).unwrap();
     let copy = open_sqlite_where(&file, migrator, &|_, _| false).await.unwrap();
@@ -373,7 +377,9 @@ async fn backup_cham_cho_ban_giong_het_ban_chep_lien() {
         migrator.up(&database).await.unwrap();
         for chunk in 0..25 {
             let mut insert = Query::insert();
-            insert.into_table(Alias::new("shop_item")).columns([Alias::new("id"), Alias::new("name")]);
+            insert
+                .into_table(Alias::new("shop_item"))
+                .columns([Alias::new("id"), Alias::new("name")]);
             for index in 0..100 {
                 insert.values_panic([Uuid::now_v7().into(), format!("món {chunk}-{index}").into()]);
             }
@@ -387,9 +393,10 @@ async fn backup_cham_cho_ban_giong_het_ban_chep_lien() {
             let sink = StorageSink::new(storage.clone(), prefix.clone());
             let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
             let of = BackupOf::default().with_pace(pace);
-            let manifest = write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
-                .await
-                .unwrap();
+            let manifest =
+                write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
+                    .await
+                    .unwrap();
             manifests.push((manifest.tables, manifest.migrations, manifest.source));
             items.push(items_of(&storage, &prefix, &migrator).await);
         }

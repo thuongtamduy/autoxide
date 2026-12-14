@@ -159,9 +159,8 @@ impl ScheduledBackups {
         // `autoxide backup` thì mặc định từ chối).
         // Chép có nghỉ giữa các lô (`AUTOXIDE_BACKUP_SPEED_PERCENT`): vẫn trong một snapshot nên bản backup nhất quán như
         // khi chép liền; chỉ nhường CPU và database cho request.
-        let of = BackupOf::default()
-            .with_unowned(UnownedTables::LeaveOut)
-            .with_pace(self.config.pace);
+        let of =
+            BackupOf::default().with_unowned(UnownedTables::LeaveOut).with_pace(self.config.pace);
         let work = write_backup_of(database, migrator, modules, files, &sink, &scratch, of);
         // Nhịp `heartbeat_at` chạy song song: lượt còn sống thì không bị coi là chết.
         let result = tokio::select! {
