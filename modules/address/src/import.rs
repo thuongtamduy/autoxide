@@ -31,14 +31,46 @@ use crate::entity::{Dataset, Unit};
 use crate::events;
 use crate::service::AddressService;
 
-/// Bộ dữ liệu đóng gói sẵn: danh mục Việt Nam sau sáp nhập, nhập khi lệnh không nêu `path`.
-pub(crate) const BUNDLED_MANIFEST: &str = include_str!("../data/vn-2025/manifest.json");
-pub(crate) const BUNDLED_UNITS: &str = include_str!("../data/vn-2025/units.csv");
+/// Các bộ dữ liệu đóng gói sẵn, theo thứ tự ngày hiệu lực tăng dần. Mỗi lần nhà nước đổi danh mục (lập phường,
+/// đổi tên tỉnh…) thêm MỘT bộ mới ở cuối, đủ toàn bộ đơn vị tại ngày đó — không sửa bộ cũ, để người đã nhập bộ cũ
+/// chỉ cần nhập thêm và lịch sử (`as_of`) giữ đúng ngày.
+const BUNDLED_SETS: [(&str, &str); 4] = [
+    (
+        include_str!("../data/vn-2025/manifest.json"),
+        include_str!("../data/vn-2025/units.csv"),
+    ),
+    (
+        include_str!("../data/vn-2026-04-30/manifest.json"),
+        include_str!("../data/vn-2026-04-30/units.csv"),
+    ),
+    (
+        include_str!("../data/vn-2026-09-01/manifest.json"),
+        include_str!("../data/vn-2026-09-01/units.csv"),
+    ),
+    (
+        include_str!("../data/vn-2026-09-20/manifest.json"),
+        include_str!("../data/vn-2026-09-20/units.csv"),
+    ),
+];
 
-/// Manifest của bộ đóng gói và SHA-256 của `units.csv` của nó.
+/// Bộ mới nhất trong các bộ đóng gói (danh mục đang có hiệu lực): dùng cho `autoxide doctor`, test, dữ liệu đo.
+pub(crate) const BUNDLED_UNITS: &str = BUNDLED_SETS[BUNDLED_SETS.len() - 1].1;
+
+/// Mọi bộ đóng gói, từ cũ tới mới: manifest, SHA-256 của `units.csv`, nội dung `units.csv`.
+pub(crate) fn bundled_sets() -> Result<Vec<(Manifest, String, &'static str)>, Error> {
+    BUNDLED_SETS
+        .iter()
+        .map(|(manifest, units)| {
+            let manifest: Manifest = serde_json::from_str(manifest).map_err(Error::internal)?;
+            Ok((manifest, autoxide_kernel::secret::sha256(units), *units))
+        })
+        .collect()
+}
+
+/// Manifest của bộ đóng gói mới nhất và SHA-256 của `units.csv` của nó.
 pub(crate) fn bundled() -> Result<(Manifest, String), Error> {
-    let manifest: Manifest = serde_json::from_str(BUNDLED_MANIFEST).map_err(Error::internal)?;
-    Ok((manifest, autoxide_kernel::secret::sha256(BUNDLED_UNITS)))
+    let (manifest, sha256, _) = bundled_sets()?.pop().ok_or_else(|| Error::internal("no bundled list"))?;
+    Ok((manifest, sha256))
 }
 
 /// Loại đơn vị nhận được.
@@ -379,8 +411,8 @@ pub(crate) fn task(service: Arc<AddressService>) -> Task {
     )
     .argument(TaskArgument::optional(
         "path",
-        "Directory holding `manifest.json` and `units.csv`. Omit to import the list shipped with \
-         the server (Vietnam, in force from 2025-07-01).",
+        "Directory holding `manifest.json` and `units.csv`. Omit to import the lists shipped with \
+         the server, oldest first (Vietnam, in force from 2025-07-01 up to the latest change).",
     ))
 }
 
@@ -390,10 +422,13 @@ struct ImportTask(Arc<AddressService>);
 impl TaskRun for ImportTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let Some(path) = args.get("path") else {
-            let (manifest, sha256) = bundled()?;
-            let rows = parse(BUNDLED_UNITS)?;
-            let imported = self.0.import(&manifest, &rows, &sha256).await?;
-            return Ok(report(&manifest, &imported));
+            // Theo thứ tự ngày: bộ đã nhập thì bỏ qua, bộ chưa nhập đóng / mở đơn vị đúng ngày hiệu lực của nó.
+            let mut lines = Vec::new();
+            for (manifest, sha256, units) in bundled_sets()? {
+                let imported = self.0.import(&manifest, &parse(units)?, &sha256).await?;
+                lines.push(report(&manifest, &imported));
+            }
+            return Ok(lines.join("\n"));
         };
         let path = std::path::PathBuf::from(path);
         let read = |name: &str| {

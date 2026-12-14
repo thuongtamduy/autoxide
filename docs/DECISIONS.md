@@ -1561,7 +1561,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
-- **Dữ liệu từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn bản gốc.
+- **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
+  `vn-2026-09-20`), mỗi bộ đủ mọi đơn vị tại ngày đó; `address.import` không nêu `path` nhập hết theo thứ tự ngày, bộ đã
+  nhập thì bỏ qua. Bộ đã phát hành không sửa; đổi danh mục thì thêm bộ mới ở cuối. Mã đơn vị không đổi nghĩa: xã lên
+  phường và tỉnh lên thành phố giữ mã, chỉ đổi tên và loại từ ngày hiệu lực (`as_of` trả tên cũ trước ngày đó). Vì: nhập
+  một bộ gộp sẽ đẩy cả ba thay đổi về cùng một ngày và sai lịch sử.
+  Căn cứ (do AI rà 14/12/2026): NQ 237/NQ-UBTVQH16 ngày 14/4/2026 (UBTVQH, thành lập 10 phường Đồng Nai trên cơ sở nguyên
+  trạng 10 xã cùng tên, Điều 1; hiệu lực 30/4/2026, Điều 2) — đã đọc bản gốc PDF
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/4/nq-237.pdf; vanban.chinhphu.vn/?docid=217876&pageid=27160); NQ 36/2026/QH16
+  ngày 24/8/2026 (thành lập thành phố Quảng Ninh trên toàn bộ tỉnh Quảng Ninh, Điều 1; hiệu lực 01/9/2026, Điều 2) và NQ
+  39/2026/QH16 ngày 24/8/2026 (thành phố Bắc Ninh; hiệu lực 20/9/2026) — đã đọc bản gốc PDF ký số
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/9/nq36.nqtl_tpqn_0001_1.signed.pdf, …/nq39.nqtl_tpbn_0001.signed.pdf);
+  NQ 388/NQ-UBTVQH16 ngày 04/8/2026 (12 phường Bắc Ninh trên cơ sở nguyên trạng 12 xã; hiệu lực 20/9/2026) — chỉ đọc
+  trang Công báo số 495 (congbao.chinhphu.vn/van-ban/nghi-quyet-so-388-nq-ubtvqh16-470313.htm: số, ngày, hiệu lực) và
+  tin báo, chưa đọc điều khoản; NQ 30/2026/QH16 (thành phố Đồng Nai, hiệu lực 30/4/2026) — đọc bản "toàn văn" đăng trên
+  xaydungchinhsach.chinhphu.vn, chưa đọc PDF ký số. Công văn 1123 của Cục Thống kê (2026) không tìm được bản gốc, không
+  dùng làm căn cứ: danh sách đơn vị lấy từ web service chính thức của Cục Thống kê
+  (danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx, hỏi ngày 14/12/2026 cho từng ngày hiệu lực; mỗi bộ khớp từng đơn vị về tên,
+  loại, tỉnh; mã không đổi). Các nghị quyết trên chỉ đổi tên và loại, không gộp hay tách đơn vị; tổng vẫn 34 tỉnh /
+  thành, 3.321 đơn vị cấp xã. Chưa kiểm: nghị quyết nào khác sau 20/9/2026 (web service không báo thay đổi tới 14/12/2026).
+- **Bộ đầu `vn-2025` từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn
+  bản gốc. Ba bộ 2026 lấy từ web service của Cục Thống kê (nguồn chính thức).
+- **Bảng đổi địa chỉ cũ → mới chưa có.** Cục Thống kê công bố bảng chuyển đổi chính thức dạng xlsx
+  (danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoiĐVHCmoi_cu_final.xlsx, ~10.600 dòng, gồm xã / huyện / tỉnh cũ); chưa làm
+  vì cần thêm bảng, migration và API mới — chờ chủ dự án giao.
 - **Nhập bộ đơn vị:** cùng ngày hiệu lực = đính chính (sửa tại chỗ, mở lại đơn vị đóng nhầm); bộ cũ hơn bộ đang dùng →
   409 `address.import_older`. Bộ đang dùng chọn theo `effective_from` rồi `imported_at`; "hôm nay" theo múi +07:00 cố
   định. Tool MCP `get_unit` cùng `search_units`, `validate_address`.
