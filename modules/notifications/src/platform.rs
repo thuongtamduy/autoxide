@@ -77,11 +77,7 @@ impl NotificationsService {
         if let Some(link) = &input.link
             && !self.links.valid(link)
         {
-            problems.push(FieldError::new(
-                "link",
-                "invalid",
-                LINK_RULE,
-            ));
+            problems.push(FieldError::new("link", "invalid", LINK_RULE));
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));

@@ -56,9 +56,9 @@ impl Links {
         if raw_authority.map(str::to_ascii_lowercase).as_deref() != Some(authority.as_str()) {
             return false;
         }
-        self.allowed.iter().any(|(allowed_scheme, allowed)| {
-            *allowed_scheme == scheme && *allowed == authority
-        })
+        self.allowed
+            .iter()
+            .any(|(allowed_scheme, allowed)| *allowed_scheme == scheme && *allowed == authority)
     }
 
     /// Link dùng cho kênh ngoài: link tương đối ghép với địa chỉ site của khách (hay của máy chủ); link tuyệt đối giữ
@@ -226,7 +226,8 @@ mod tests {
     fn doc_host_khai_trong_cau_hinh() {
         assert_eq!(parse_host(" Shop.Example ").unwrap(), "shop.example");
         assert_eq!(parse_host("shop.example:8443").unwrap(), "shop.example:8443");
-        for bad in ["", "https://shop.example", "shop.example/x", "*.example", "a@b.example", "a b"] {
+        for bad in ["", "https://shop.example", "shop.example/x", "*.example", "a@b.example", "a b"]
+        {
             assert!(parse_host(bad).is_err(), "{bad:?}");
         }
     }

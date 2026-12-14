@@ -136,7 +136,10 @@ pub(crate) fn message_not_found() -> Error {
 pub(crate) const LINK_RULE: &str = "must be a path starting with `/` (not `//`, no `\\`), or an https URL on the site's host or a host listed in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters";
 
 /// Thông báo có giá trị hợp lệ: khoá chống trùng, link, tham số.
-fn check_notification(links: &crate::link::Links, notification: &Notification) -> Result<(), Error> {
+fn check_notification(
+    links: &crate::link::Links,
+    notification: &Notification,
+) -> Result<(), Error> {
     let problems = notification_problems(links, notification);
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }
@@ -153,11 +156,7 @@ pub(crate) fn notification_problems(
     if let Some(link) = &notification.link
         && !links.valid(link)
     {
-        problems.push(FieldError::new(
-            "link",
-            "invalid",
-            LINK_RULE,
-        ));
+        problems.push(FieldError::new("link", "invalid", LINK_RULE));
     }
     if !(notification.params.is_object() || notification.params.is_null())
         || notification.params.to_string().len() > 10_000

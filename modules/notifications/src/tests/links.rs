@@ -58,13 +58,10 @@ async fn link_nguy_hiem_bi_tu_choi() {
 async fn link_hop_le_duoc_nhan() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        for (index, good) in [
-            "/orders/DH001",
-            "http://app.example.test/orders/1",
-            "https://shop.example/orders/1",
-        ]
-        .into_iter()
-        .enumerate()
+        for (index, good) in
+            ["/orders/DH001", "http://app.example.test/orders/1", "https://shop.example/orders/1"]
+                .into_iter()
+                .enumerate()
         {
             fx.notifier
                 .notify(DEFAULT_TENANT, with_link(good, &format!("good-{index}")))
@@ -80,7 +77,10 @@ async fn link_hop_le_duoc_nhan() {
 async fn link_tuong_doi_thanh_link_day_du_trong_email_con_hop_thu_giu_nguyen() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/DH001?tab=1", "rel-1")).await.unwrap();
+        fx.notifier
+            .notify(DEFAULT_TENANT, with_link("/orders/DH001?tab=1", "rel-1"))
+            .await
+            .unwrap();
         run_jobs(&fx.app).await;
         let mail = fx.mails.sent().pop().unwrap();
         assert!(mail.text.contains("http://app.example.test/orders/DH001?tab=1"), "{}", mail.text);
@@ -158,12 +158,7 @@ async fn link_luu_tu_ban_cu_khong_ra_ngoai_va_khong_vao_hop_thu() {
         let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
         // Dòng hộp thư cũ mang `/\evil.com`: đọc ra không còn link.
-        raw_update(
-            &fx.app,
-            "UPDATE notifications_inbox SET link = :link",
-            "/\\evil.com",
-        )
-        .await;
+        raw_update(&fx.app, "UPDATE notifications_inbox SET link = :link", "/\\evil.com").await;
         let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
     })
