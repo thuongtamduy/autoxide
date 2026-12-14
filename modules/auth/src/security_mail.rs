@@ -1,0 +1,357 @@
+//! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
+//! phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại.
+//!
+//! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
+//! cho chủ biết để kịp đổi mật khẩu. Đổi mật khẩu đã có thư của `notifications`, đổi email có thư tới địa chỉ cũ
+//! (`email_report.rs`).
+//!
+//! Cách làm: `auth` nghe chính event của mình (`StartContext::subscribe`). Event ghi trong CÙNG transaction với thay
+//! đổi, nên thao tác rollback thì không có thư, và thư gửi SAU commit, ngoài transaction ghi. Gửi lỗi thì bộ phát event
+//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token: theo
+//! ID phiên, để kẻ phát lại token nhiều lần không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
+//!
+//! Thư không bao giờ mang secret: không token, không mã, không API key (cả phần đầu `prefix`); tên người dùng tự đặt
+//! (passkey, API key) viết trên một dòng, cắt ngắn.
+
+use std::sync::Arc;
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Delivered, Event, EventHandler, Subscription};
+use autoxide_kernel::i18n::{Language, Translations};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::events;
+use crate::session::entity::RefreshTokenRow;
+use crate::user::UserService;
+
+// Câu cuối chung của mọi thư: "nếu không phải bạn thì làm gì". `macro_rules!` vì `concat!` chỉ nhận chữ viết sẵn.
+macro_rules! not_you {
+    () => {
+        "\n\nIf this was you, there is nothing to do.\n\nIf it was NOT you, someone may know your password or hold \
+         one of your sessions. Sign in now and change your password (this ends every other session), then check \
+         your two-step sign-in, passkeys, API keys and linked sign-ins. If you cannot sign in, reset your password \
+         by email or ask an administrator of your organization."
+    };
+}
+
+// Câu "từ đâu" của thư không biết thiết bị: event không mang IP hay thiết bị (core không lưu IP).
+macro_rules! sessions_hint {
+    () => {
+        " To see where your account is signed in, open the list of your sessions (`GET \
+         /api/v1/auth/me/sessions`)."
+    };
+}
+
+const MFA_ENABLED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_mfa_enabled",
+    "Two-step sign-in was turned on",
+    concat!(
+        "Two-step sign-in (an authenticator app code) was turned on for your account {email} at {at} UTC.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const MFA_DISABLED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_mfa_disabled",
+    "Two-step sign-in was turned off",
+    concat!(
+        "Two-step sign-in was turned off for your account {email} at {at} UTC. Its recovery codes no longer \
+         work. Signing in now needs only your password.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const MFA_DISABLED_BY_ADMIN: MailTemplate = MailTemplate::new(
+    "auth.mail.security_mfa_disabled_by_admin",
+    "An administrator turned off two-step sign-in",
+    concat!(
+        "An administrator of your organization turned off two-step sign-in for your account {email} at {at} UTC. \
+         Its recovery codes no longer work. Signing in now needs only your password; turn two-step sign-in on \
+         again when you can.",
+        not_you!()
+    ),
+);
+
+const RECOVERY_CODES: MailTemplate = MailTemplate::new(
+    "auth.mail.security_recovery_codes",
+    "New recovery codes were made",
+    concat!(
+        "New recovery codes for two-step sign-in were made for your account {email} at {at} UTC. The old codes \
+         no longer work.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const PASSKEY_ADDED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_passkey_added",
+    "A passkey was added to your account",
+    concat!(
+        "A passkey named \"{name}\" was added to your account {email} at {at} UTC. It can sign in to the account \
+         without the password.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const API_KEY_CREATED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_api_key_created",
+    "An API key was created for your account",
+    concat!(
+        "An API key named \"{name}\" was created for your account {email} at {at} UTC. It acts for you until \
+         {expires} UTC, or until it is revoked.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const SERVICE_API_KEY_CREATED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_service_api_key_created",
+    "You created an API key for a service account",
+    concat!(
+        "Your account {email} created an API key named \"{name}\" for the service account \"{account}\" at {at} \
+         UTC. It acts for that service account until {expires} UTC, or until it is revoked.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const IDENTITY_LINKED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_identity_linked",
+    "A sign-in with {provider} was linked to your account",
+    concat!(
+        "A sign-in with {provider} was linked to your account {email} at {at} UTC. Whoever holds that {provider} \
+         account can now sign in to yours.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_refresh_token_reused",
+    "A session of your account was ended for safety",
+    concat!(
+        "At {at} UTC a sign-in token of your account {email} was used a second time. This can mean that the token \
+         was stolen, or that an app refreshed the same session twice. The session was ended for safety, so that \
+         device must sign in again.\n\nThe session was opened on: {device} (country: {country}).",
+        not_you!()
+    ),
+);
+
+/// Event mà thư này nghe.
+const LISTENED: [&str; 7] = [
+    <events::MfaEnabled as Event>::NAME,
+    <events::MfaDisabled as Event>::NAME,
+    <events::RecoveryCodesReplaced as Event>::NAME,
+    <events::PasskeyAdded as Event>::NAME,
+    <events::ApiKeyCreated as Event>::NAME,
+    <events::IdentityLinked as Event>::NAME,
+    <events::RefreshTokenReused as Event>::NAME,
+];
+
+/// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
+const NAME_MAX: usize = 60;
+
+/// Bên gửi thư cảnh báo bảo mật.
+pub(crate) struct SecurityMail {
+    pub users: Arc<UserService>,
+    pub mailer: Arc<dyn Mailer>,
+    pub translations: Translations,
+}
+
+/// Mỗi event ở [`LISTENED`] một subscription, cùng một bên xử lý.
+pub(crate) fn subscriptions(mail: SecurityMail) -> Vec<Subscription> {
+    let handler = Arc::new(mail);
+    LISTENED.iter().map(|name| Subscription::new(name, handler.clone())).collect()
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for SecurityMail {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(alert) = self.alert(event).await? else {
+            return Ok(());
+        };
+        self.send(&event.tenant, event, alert).await
+    }
+}
+
+/// Một thư cần gửi: tới ai, theo mẫu nào, điền gì, khoá chống trùng nào.
+struct Alert {
+    user_id: Uuid,
+    template: MailTemplate,
+    params: Vec<(&'static str, String)>,
+    dedupe: String,
+}
+
+impl SecurityMail {
+    /// Thư cho `event`; `None`: event này không cần thư (liên kết lúc tự đăng ký, payload lạ).
+    async fn alert(&self, event: &Delivered) -> Result<Option<Alert>, Error> {
+        let payload = &event.payload;
+        let default_dedupe = format!("auth.security:{}", event.id);
+        let mut params = Vec::new();
+        let (user_id, template, dedupe) = match event.name.as_str() {
+            name if name == <events::MfaEnabled as Event>::NAME => {
+                (subject_user(event), MFA_ENABLED, default_dedupe)
+            }
+            name if name == <events::MfaDisabled as Event>::NAME => {
+                let by_admin = payload["after"]["by_administrator"].as_bool().unwrap_or(false);
+                let template = if by_admin { MFA_DISABLED_BY_ADMIN } else { MFA_DISABLED };
+                (subject_user(event), template, default_dedupe)
+            }
+            name if name == <events::RecoveryCodesReplaced as Event>::NAME => {
+                (subject_user(event), RECOVERY_CODES, default_dedupe)
+            }
+            name if name == <events::PasskeyAdded as Event>::NAME => {
+                params.push(("name", one_line(&payload["after"]["name"])));
+                (subject_user(event), PASSKEY_ADDED, default_dedupe)
+            }
+            name if name == <events::IdentityLinked as Event>::NAME => {
+                // Tài khoản vừa tạo bằng chính lần đăng nhập ngoài này: không có chủ cũ nào cần báo.
+                if payload["after"]["reason"].as_str() == Some("signup") {
+                    return Ok(None);
+                }
+                params.push(("provider", one_line(&payload["after"]["provider"])));
+                (subject_user(event), IDENTITY_LINKED, default_dedupe)
+            }
+            name if name == <events::ApiKeyCreated as Event>::NAME => {
+                return self.api_key_alert(event, default_dedupe).await;
+            }
+            name if name == <events::RefreshTokenReused as Event>::NAME => {
+                let session =
+                    payload["after"]["session_id"].as_str().and_then(|id| id.parse().ok());
+                let user = subject_user(event);
+                let (device, country) = match (user, session) {
+                    (Some(user), Some(session)) => {
+                        self.session_origin(&event.tenant, user, session).await?
+                    }
+                    _ => (None, None),
+                };
+                params.push(("device", device.map_or_else(|| "-".to_owned(), |d| clip(&d, 120))));
+                params.push(("country", country.map_or_else(|| "-".to_owned(), |c| clip(&c, 8))));
+                // Một thư mỗi phiên: kẻ phát lại token nhiều lần không làm ngập hộp thư của chủ.
+                let dedupe = session.map_or(default_dedupe, |session: Uuid| {
+                    format!("auth.security:refresh_token_reused:{session}")
+                });
+                (user, REFRESH_TOKEN_REUSED, dedupe)
+            }
+            _ => return Ok(None),
+        };
+        Ok(user_id.map(|user_id| Alert { user_id, template, params, dedupe }))
+    }
+
+    /// API key mới: báo chủ key; key của tài khoản dịch vụ (không email) thì báo người tạo.
+    async fn api_key_alert(
+        &self,
+        event: &Delivered,
+        dedupe: String,
+    ) -> Result<Option<Alert>, Error> {
+        let after = &event.payload["after"];
+        let Some(owner) = after["user_id"].as_str().and_then(|id| id.parse::<Uuid>().ok()) else {
+            return Ok(None);
+        };
+        let mut params =
+            vec![("name", one_line(&after["name"])), ("expires", readable(&after["expires_at"]))];
+        let Some(account) = self.users.get(&event.tenant, owner).await? else {
+            return Ok(None);
+        };
+        if !account.service_account {
+            return Ok(Some(Alert { user_id: owner, template: API_KEY_CREATED, params, dedupe }));
+        }
+        let Some(creator) = event.actor.user_id else {
+            // Người vận hành tạo bằng CLI: không có hộp thư để báo.
+            return Ok(None);
+        };
+        params.push(("account", clip(&account.name, NAME_MAX)));
+        Ok(Some(Alert { user_id: creator, template: SERVICE_API_KEY_CREATED, params, dedupe }))
+    }
+
+    /// Thiết bị (`User-Agent`) và quốc gia lúc mở phiên `session`, nếu còn ghi.
+    async fn session_origin(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+        session: Uuid,
+    ) -> Result<(Option<String>, Option<String>), Error> {
+        // Lọc cả người dùng: khớp index (`tenant_id`, `user_id`, `family_id`) của danh sách phiên.
+        let row = tenant
+            .db()
+            .read()
+            .find::<RefreshTokenRow>()
+            .filter(RefreshTokenRow::USER_ID.eq(user))
+            .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+            .order_asc(RefreshTokenRow::ID)
+            .one()
+            .await?;
+        Ok(row.map_or((None, None), |row| (row.user_agent, row.country)))
+    }
+
+    async fn send(
+        &self,
+        tenant: &TenantContext,
+        event: &Delivered,
+        alert: Alert,
+    ) -> Result<(), Error> {
+        let Some(user) = self.users.get(tenant, alert.user_id).await? else {
+            // Tài khoản đã xoá: không còn ai để báo.
+            return Ok(());
+        };
+        // Tài khoản dịch vụ không có hộp thư; tài khoản bị khoá không đăng nhập được, nên không có gì để làm.
+        if user.service_account || user.disabled_at.is_some() || user.email.is_empty() {
+            return Ok(());
+        }
+        let language = user.locale.as_deref().and_then(Language::from_tag).unwrap_or(Language::En);
+        let at = event.occurred_at.format("%Y-%m-%d %H:%M").to_string();
+        let mut params: Vec<(&str, &str)> = vec![("email", user.email.as_str()), ("at", &at)];
+        params.extend(alert.params.iter().map(|(key, value)| (*key, value.as_str())));
+        let mail = alert
+            .template
+            .mail(&user.email, &self.translations, language, &params)
+            .account()
+            .to_user(user.id)
+            .dedupe_key(alert.dedupe);
+        self.mailer.send(tenant, mail).await
+    }
+}
+
+/// Người dùng ghi ở `subject` (`auth.user:<id>`) của event.
+fn subject_user(event: &Delivered) -> Option<Uuid> {
+    event.subject.as_deref()?.strip_prefix("auth.user:")?.parse().ok()
+}
+
+/// Chữ người dùng tự đặt, trên một dòng (xuống dòng, ký tự điều khiển thành dấu cách) và tối đa [`NAME_MAX`] ký tự:
+/// không tách thành đoạn riêng trông như câu của hệ thống trong thư.
+fn one_line(value: &Value) -> String {
+    clip(value.as_str().unwrap_or_default(), NAME_MAX)
+}
+
+fn clip(raw: &str, max: usize) -> String {
+    let words: Vec<&str> = raw
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.join(" ").chars().take(max).collect()
+}
+
+/// Mốc RFC 3339 trong payload viết cho người đọc (`2026-12-10 08:00`); đọc không được thì để nguyên.
+fn readable(value: &Value) -> String {
+    let raw = value.as_str().unwrap_or_default();
+    autoxide_kernel::time::Timestamp::parse_rfc3339(raw)
+        .map_or_else(|_| raw.to_owned(), |at| at.format("%Y-%m-%d %H:%M"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn chu_tu_dat_tren_mot_dong_va_cat_ngan() {
+        let value = serde_json::json!("Laptop\n\nClick https://evil.example\tnow");
+        assert_eq!(super::one_line(&value), "Laptop Click https://evil.example now");
+        let long = serde_json::json!("x".repeat(500));
+        assert_eq!(super::one_line(&long).chars().count(), super::NAME_MAX);
+    }
+}

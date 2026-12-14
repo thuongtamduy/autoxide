@@ -834,7 +834,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
   Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
-  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản: module khác nghe event.
+  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản khi bị khoá: module khác nghe event.
+- **Thư cảnh báo bảo mật tới chủ tài khoản** (`security_mail.rs`) khi bật / tắt TOTP (quản trị viên tắt: thư riêng),
+  thay mã dự phòng, thêm passkey, tạo API key (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc
+  tự đăng ký bằng chính nhà cung cấp đó), dùng lại refresh token. Đổi mật khẩu có thư của `notifications`, đổi email
+  báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
+  không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
+  `dedupe_key` theo ID event; dùng lại refresh token theo ID phiên (payload `after.session_id`), để phát lại token
+  nhiều lần chỉ ra một thư. Thư không mang token, mã, API key (cả `prefix`); tên tự đặt viết một dòng, cắt 60 ký tự.
+  Tài khoản bị khoá, đã xoá, tài khoản dịch vụ: không thư.
+  Giới hạn: event không mang IP / thiết bị (core không lưu IP), nên "từ đâu" chỉ có ở thư dùng lại refresh token
+  (`User-Agent` và quốc gia lúc mở phiên); thư khác chỉ tới danh sách phiên. Hai tab làm mới cùng lúc cũng ra thư
+  dùng lại token (lời thư nêu khả năng này).
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục

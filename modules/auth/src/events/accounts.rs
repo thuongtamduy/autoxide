@@ -25,7 +25,6 @@ macro_rules! empty_payload {
 
 empty_payload! {
     PasswordChanged, "Payload of `auth.password_changed`: empty (`{}`); the subject names the user.";
-    RefreshTokenReused, "Payload of `auth.refresh_token_reused`: empty (`{}`); the subject names the user.";
     PasswordResetRequested, "Payload of `auth.password_reset_requested`: empty (`{}`); the subject names the user.";
     RecoveryCodesReplaced, "Payload of `auth.recovery_codes_replaced`: empty (`{}`); never the codes.";
     LoginLinkUsed, "Payload of `auth.login_link_used`: empty (`{}`); the subject names the user.";
@@ -191,6 +190,13 @@ pub(crate) struct SessionExpired {
 pub(crate) struct EndedSession {
     /// The session's id.
     pub session_id: Uuid,
+}
+
+/// Payload of `auth.refresh_token_reused`; the subject names the user.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct RefreshTokenReused {
+    /// The session that was ended because one of its refresh tokens was sent again.
+    pub after: EndedSession,
 }
 
 /// Payload of `auth.sessions_revoked`.

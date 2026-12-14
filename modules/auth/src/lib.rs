@@ -100,6 +100,9 @@ mod revocation_reads_tests;
 mod role;
 mod sandbox;
 mod scim;
+mod security_mail;
+#[cfg(test)]
+mod security_mail_tests;
 #[cfg(test)]
 mod self_change_tests;
 #[cfg(test)]
@@ -617,6 +620,15 @@ impl AuthModule {
             login_link::SEND_LOGIN_LINK,
             Arc::new(login_link::LoginLinkMailer(login_links)),
         ))?;
+        // Thư cảnh báo bảo mật tới chủ tài khoản: nghe event của chính `auth`, gửi sau commit.
+        let alerts = security_mail::SecurityMail {
+            users: verifications.users.clone(),
+            mailer: verifications.mailer.clone(),
+            translations: verifications.translations.clone(),
+        };
+        for subscription in security_mail::subscriptions(alerts) {
+            context.subscribe(subscription)?;
+        }
         context.job(JobRegistration::new(
             email_report::SEND_EMAIL_CHANGED,
             Arc::new(email_report::EmailChangedMailer(verifications)),

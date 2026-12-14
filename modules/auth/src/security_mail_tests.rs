@@ -1,0 +1,389 @@
+//! Thư cảnh báo bảo mật (`security_mail.rs`), với module `auth` thật trong app, trên SQLite và Postgres: mỗi việc (bật /
+//! tắt xác thực hai bước, thay mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài, dùng lại refresh token)
+//! sinh đúng MỘT thư tới đúng chủ tài khoản; thư không mang token, mã, API key; event giao lại không sinh thư thứ hai;
+//! gửi thư lỗi không làm hỏng thao tác chính.
+
+use std::sync::Arc;
+
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Actor, Delivered, EventHandler as _, Outbox};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::http::test_support::{PASSWORD, app, bearer, call, call_with};
+use crate::mfa::service::tests::code_at;
+use crate::passkey::testing::SoftAuthenticator;
+use crate::testing::Services;
+
+const STEP: u64 = 30;
+
+/// Giao hết event đang chờ (và job do chúng sinh ra).
+async fn settle(app: &TestApp) {
+    let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let dispatcher = app.modules().dispatcher().unwrap();
+    for _ in 0..10 {
+        let events = dispatcher.run_once().await.unwrap();
+        if worker.run_once().await.unwrap() + events == 0 {
+            break;
+        }
+    }
+}
+
+async fn ada(services: &Services) -> Uuid {
+    services.users.find_by_email(&services.tenant, "ada@example.com").await.unwrap().unwrap().id
+}
+
+fn unix_now() -> u64 {
+    u64::try_from(Timestamp::now().as_unix_seconds()).unwrap()
+}
+
+/// Thư tới ada, sau khi bỏ mọi thư cũ.
+fn take(services: &Services) -> Vec<Mail> {
+    take_for(services, "ada@example.com")
+}
+
+/// Thư tới `address`, sau khi bỏ mọi thư cũ.
+fn take_for(services: &Services, address: &str) -> Vec<Mail> {
+    let mails = services.mails.to(address);
+    services.mails.clear();
+    mails
+}
+
+/// Đúng một thư, có tiêu đề `subject`; trả thư đó.
+fn one(mails: &[Mail], subject: &str) -> Mail {
+    assert_eq!(mails.len(), 1, "{:#?}", mails.iter().map(|m| &m.subject).collect::<Vec<_>>());
+    assert_eq!(mails[0].subject, subject);
+    assert!(mails[0].text.contains("If it was NOT you"), "{}", mails[0].text);
+    assert!(mails[0].dedupe_key.is_some(), "thư có khoá chống trùng");
+    mails[0].clone()
+}
+
+/// Bật TOTP cho ada; trả secret.
+async fn enable_totp(services: &Services, user: Uuid) -> String {
+    let tenant = &services.tenant;
+    let setup = services.mfa.start_totp(tenant, user, "ada@example.com").await.unwrap();
+    let code = code_at(&setup.secret, unix_now());
+    services.mfa.confirm_totp(tenant, user, &code, None).await.unwrap();
+    setup.secret
+}
+
+#[tokio::test]
+async fn bat_thay_ma_du_phong_va_quan_tri_tat_mfa_moi_viec_mot_thu() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = &services.tenant;
+        let user = ada(&services).await;
+        settle(&app).await;
+        services.mails.clear();
+
+        let secret = enable_totp(&services, user).await;
+        settle(&app).await;
+        let mail = one(&take(&services), "Two-step sign-in was turned on");
+        assert!(!mail.text.contains(&secret), "không lộ secret TOTP");
+
+        let next = code_at(&secret, unix_now() + STEP);
+        let codes = services.mfa.regenerate_recovery_codes(tenant, user, &next).await.unwrap();
+        settle(&app).await;
+        let mail = one(&take(&services), "New recovery codes were made");
+        assert!(!mail.text.contains(&next), "không lộ mã TOTP");
+        for code in &codes {
+            assert!(!mail.text.contains(code.as_str()), "không lộ mã dự phòng");
+        }
+
+        services.mfa.reset(tenant, Actor::system(), user).await.unwrap();
+        settle(&app).await;
+        one(&take(&services), "An administrator turned off two-step sign-in");
+        // Chạy lại bộ phát: không còn gì để gửi.
+        settle(&app).await;
+        assert!(take(&services).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tu_tat_mfa_mot_thu() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let user = ada(&services).await;
+        let secret = enable_totp(&services, user).await;
+        settle(&app).await;
+        services.mails.clear();
+
+        let code = code_at(&secret, unix_now() + STEP);
+        services.mfa.disable_totp(&services.tenant, user, &code).await.unwrap();
+        settle(&app).await;
+        let mail = one(&take(&services), "Two-step sign-in was turned off");
+        assert!(!mail.text.contains(&code));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn them_passkey_mot_thu_ten_tren_mot_dong() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = &services.tenant;
+        let user = ada(&services).await;
+        settle(&app).await;
+        services.mails.clear();
+
+        let mut device = SoftAuthenticator::new(7);
+        let ceremony = services.passkeys.start_registration(tenant, user, PASSWORD).await.unwrap();
+        let credential = device.register(&ceremony.options);
+        // Tên dài hơn trần trong thư (60 ký tự): bị cắt.
+        let name = format!("Phone {}", "x".repeat(80));
+        services
+            .passkeys
+            .finish_registration(tenant, user, ceremony.id, &name, &credential)
+            .await
+            .unwrap();
+        settle(&app).await;
+        let mail = one(&take(&services), "A passkey was added to your account");
+        let clipped: String = name.chars().take(60).collect();
+        assert!(mail.text.contains(&format!("\"{clipped}\"")), "{}", mail.text);
+        assert!(!mail.text.contains(&name), "tên bị cắt");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tao_api_key_mot_thu_khong_lo_key() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let boss = crate::user::NewUser {
+            email: "boss@example.com".to_owned(),
+            name: "Boss".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let tenant = &services.tenant;
+        services.users.create_with_roles(tenant, Actor::system(), boss, true).await.unwrap();
+        let session = bearer(&app, "boss@example.com", PASSWORD).await;
+        settle(&app).await;
+        services.mails.clear();
+
+        let body = json!({"name": "deploy", "current_password": PASSWORD, "permissions": ["auth.users.read"]});
+        let (status, _, created) =
+            call(&app, "POST", "/api-keys", Some(&session), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        settle(&app).await;
+        assert!(services.mails.to("ada@example.com").is_empty(), "không gửi người khác");
+        let mail = one(&take_for(&services, "boss@example.com"), "An API key was created for your account");
+        assert_eq!(mail.to, "boss@example.com");
+        let key = created["data"]["key"].as_str().unwrap();
+        let prefix = created["data"]["prefix"].as_str().unwrap();
+        assert!(mail.text.contains("\"deploy\""), "{}", mail.text);
+        assert!(!mail.text.contains(key), "không lộ API key");
+        assert!(!mail.text.contains(prefix), "không lộ cả phần đầu của key");
+        assert!(!mail.text.contains(PASSWORD));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dung_lai_refresh_token_mot_thu_moi_phien_du_phat_lai_nhieu_lan() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let headers = [("user-agent", "Firefox on Linux"), ("cf-ipcountry", "VN")];
+        let body = json!({"email": "ada@example.com", "password": PASSWORD});
+        let (status, _, login) = call_with(&app, "POST", "/login", &headers, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{login}");
+        let first = login["data"]["refresh_token"].as_str().unwrap().to_owned();
+        let refresh = json!({"refresh_token": first});
+        let (status, _, rotated) =
+            call(&app, "POST", "/refresh", None, Some(refresh.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{rotated}");
+        settle(&app).await;
+        services.mails.clear();
+
+        // Kẻ trộm phát lại token cũ ba lần: mỗi lần một event, nhưng chỉ một thư.
+        for _ in 0..3 {
+            let (status, _, reused) =
+                call(&app, "POST", "/refresh", None, Some(refresh.clone())).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{reused}");
+            settle(&app).await;
+        }
+        let mail = one(&take(&services), "A session of your account was ended for safety");
+        assert!(mail.text.contains("Firefox on Linux (country: VN)"), "{}", mail.text);
+        assert!(!mail.text.contains(&first), "không lộ refresh token");
+        let newest = rotated["data"]["refresh_token"].as_str().unwrap();
+        assert!(!mail.text.contains(newest));
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi `event` của `auth` cho ada như service ghi (cùng outbox, cùng transaction), rồi giao.
+async fn record<E: autoxide_kernel::event::Event>(app: &TestApp, services: &Services, event: &E) {
+    let tenant = &services.tenant;
+    let user = ada(services).await;
+    let outbox = Outbox::standalone("auth", crate::events::all());
+    let transaction = tenant.db().begin_write().await.unwrap();
+    let subject = crate::events::user_subject(user);
+    outbox.record(&transaction, tenant, Actor::user(user), subject, event).await.unwrap();
+    transaction.commit().await.unwrap();
+    settle(app).await;
+}
+
+fn linked(reason: &str) -> crate::events::IdentityLinked {
+    crate::events::IdentityLinked {
+        after: crate::events::LinkedIdentity {
+            identity_id: Uuid::now_v7(),
+            provider_id: Uuid::now_v7(),
+            provider: "google".to_owned(),
+            reason: reason.to_owned(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn lien_ket_dang_nhap_ngoai_mot_thu_tru_luc_tu_dang_ky() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        settle(&app).await;
+        services.mails.clear();
+
+        record(&app, &services, &linked("verified_email")).await;
+        one(&take(&services), "A sign-in with google was linked to your account");
+        record(&app, &services, &linked("user")).await;
+        one(&take(&services), "A sign-in with google was linked to your account");
+        // Tài khoản vừa tạo bằng chính lần đăng nhập này: không có chủ cũ nào cần báo.
+        record(&app, &services, &linked("signup")).await;
+        assert!(take(&services).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn event_giao_lai_khong_sinh_thu_thu_hai() {
+    TestDatabase::run(async |test| {
+        let (_app, services) = app(test).await;
+        let user = ada(&services).await;
+        let handler = crate::security_mail::SecurityMail {
+            users: services.users.clone(),
+            mailer: services.mails.clone(),
+            translations: services.verifications.translations.clone(),
+        };
+        let event = Delivered::new(
+            services.tenant.clone(),
+            "auth",
+            "auth.recovery_codes_replaced",
+            json!({}),
+        )
+        .actor(Actor::user(user))
+        .subject(crate::events::user_subject(user));
+        services.mails.clear();
+        handler.handle(&event).await.unwrap();
+        handler.handle(&event).await.unwrap();
+        assert_eq!(services.mails.calls(), 2, "bên nhận gửi lại với cùng khoá");
+        assert_eq!(take(&services).len(), 1, "mail bỏ thư thứ hai cùng khoá");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bên gửi thư luôn lỗi.
+struct BrokenMailer;
+
+#[autoxide_kernel::async_trait]
+impl Mailer for BrokenMailer {
+    async fn send(&self, _: &TenantContext, _: Mail) -> Result<(), Error> {
+        Err(Error::unavailable("mail_down", "The mail server is down."))
+    }
+}
+
+#[tokio::test]
+async fn gui_thu_loi_khong_lam_hong_thao_tac_chinh() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let broken: Arc<dyn Mailer> = Arc::new(BrokenMailer);
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
+            .provide::<dyn Mailer>(broken)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let ada = crate::user::NewUser {
+            email: "ada@example.com".to_owned(),
+            name: "Ada".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let tenant = &services.tenant;
+        services.users.create_with_roles(tenant, Actor::system(), ada, true).await.unwrap();
+        let session = bearer(&app, "ada@example.com", PASSWORD).await;
+        let body = json!({"name": "deploy", "current_password": PASSWORD, "permissions": ["auth.users.read"]});
+        let (status, _, created) =
+            call(&app, "POST", "/api-keys", Some(&session), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        // Bộ phát chạy, thư lỗi (sẽ thử lại sau), key vẫn còn và dùng được.
+        settle(&app).await;
+        let key = format!("Bearer {}", created["data"]["key"].as_str().unwrap());
+        let (status, _, me) = call(&app, "GET", "/me", Some(&key), None).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        let value: Value = me["data"]["email"].clone();
+        assert_eq!(value, "ada@example.com");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn key_cua_tai_khoan_dich_vu_bao_nguoi_tao() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = &services.tenant;
+        let boss = crate::user::NewUser {
+            email: "boss@example.com".to_owned(),
+            name: "Boss".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        services.users.create_with_roles(tenant, Actor::system(), boss, true).await.unwrap();
+        let session = bearer(&app, "boss@example.com", PASSWORD).await;
+        let body = json!({"name": "sync"});
+        let (status, _, made) =
+            call(&app, "POST", "/service-accounts", Some(&session), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let id = made["data"]["id"].as_str().unwrap().to_owned();
+        let worker = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            grants: Vec::new(),
+            name: "worker".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+        };
+        let worker = services.roles.create(tenant, Actor::system(), worker).await.unwrap().id;
+        let memberships =
+            json!({"memberships": [{"org_id": tenant.id().as_uuid(), "role_ids": [worker]}]});
+        let path = format!("/users/{id}/memberships");
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&session), Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        settle(&app).await;
+        services.mails.clear();
+
+        let keys = format!("/service-accounts/{id}/api-keys");
+        let body = json!({"name": "prod", "permissions": ["auth.users.read"], "current_password": PASSWORD});
+        let (status, _, created) = call(&app, "POST", &keys, Some(&session), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        settle(&app).await;
+        assert_eq!(services.mails.sent().len(), 1, "đúng một thư");
+        let mail = one(
+            &take_for(&services, "boss@example.com"),
+            "You created an API key for a service account",
+        );
+        assert!(mail.text.contains("\"sync\""), "{}", mail.text);
+        assert!(!mail.text.contains(created["data"]["key"].as_str().unwrap()));
+    })
+    .await
+    .unwrap();
+}
