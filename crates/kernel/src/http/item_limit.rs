@@ -27,7 +27,7 @@ use serde_json::Value;
 
 use crate::error::{Error, ErrorKind, FieldError};
 
-/// The default cap on the items of each JSON array in a request input; see
+/// The default cap on the items of each JSON array, and the keys of each object, in a request input; see
 /// [`Validate::MAX_ITEMS`](super::Validate::MAX_ITEMS).
 pub const DEFAULT_MAX_ITEMS: usize = 1000;
 
@@ -52,7 +52,7 @@ enum Frame {
     Object { count: usize, key: Option<(usize, usize)> },
 }
 
-/// Checks every array of the JSON body `bytes` against `max`; see the module doc.
+/// Checks every array and object of the JSON body `bytes` against `max`; see the module doc.
 pub(crate) fn check_bytes(bytes: &[u8], max: usize) -> Result<(), Error> {
     // Quét một lượt trên byte, chỉ giữ ngăn xếp các mảng / object đang mở (khoá giữ bằng vị trí trong thân, không
     // chép chuỗi). Không dựng `serde_json::Value`: thân 1 MiB đầy phần tử không tốn gấp đôi bộ nhớ.
@@ -160,10 +160,10 @@ fn next_byte(bytes: &[u8], index: usize) -> Option<u8> {
     bytes.get(index..)?.iter().copied().find(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
 }
 
-/// The path of the innermost array (the last frame), written like the other field errors (`a.b[2].c`).
+/// The path of the innermost container (the last frame), written like the other field errors (`a.b[2].c`).
 fn path_of(stack: &[Frame], bytes: &[u8]) -> String {
     let mut path = String::new();
-    // Bỏ khung cuối: đó là chính mảng vượt trần; các khung trước cho đường tới nó.
+    // Bỏ khung cuối: đó là chính mảng / object vượt trần; các khung trước cho đường tới nó.
     for frame in stack.iter().take(stack.len().saturating_sub(1)) {
         match frame {
             Frame::Array { count } => path.push_str(&format!("[{}]", count.saturating_sub(1))),
@@ -273,13 +273,18 @@ pub(crate) fn cap_schema(schema: &mut Value, max: usize) {
             if types.iter().any(|name| name == "object") {
                 lower(object, "maxProperties", max);
             }
-            // Giá trị mẫu (`example`, `enum`…) là dữ liệu, không phải schema: không sửa.
             for (keyword, value) in object.iter_mut() {
-                if !matches!(
-                    keyword.as_str(),
-                    "example" | "examples" | "enum" | "const" | "default"
-                ) {
-                    cap_schema(value, max);
+                match keyword.as_str() {
+                    // Map tên → schema: mỗi giá trị là một schema (tên trường do module đặt, có thể trùng từ khoá
+                    // như `default`, nên không lọc theo tên ở tầng này).
+                    "properties" | "patternProperties" | "$defs" | "definitions" | "dependentSchemas" => {
+                        if let Value::Object(schemas) = value {
+                            schemas.values_mut().for_each(|schema| cap_schema(schema, max));
+                        }
+                    }
+                    // Giá trị mẫu là dữ liệu, không phải schema: không sửa.
+                    "example" | "examples" | "enum" | "const" | "default" => {}
+                    _ => cap_schema(value, max),
                 }
             }
         }
@@ -438,7 +443,8 @@ mod tests {
                 "tags": {"type": "array", "items": {"type": "string"}},
                 "few": {"type": ["array", "null"], "maxItems": 5, "items": {"type": "integer"}},
                 "map": {"type": "object", "additionalProperties": {"type": "array"}},
-                "kind": {"type": "string", "example": {"type": "array"}, "enum": ["array"]}
+                "kind": {"type": "string", "example": {"type": "array"}, "enum": ["array"]},
+                "default": {"type": "array", "items": {"type": "string"}}
             }
         });
         cap_schema(&mut schema, 100);
@@ -450,6 +456,8 @@ mod tests {
         // Giá trị mẫu không bị sửa.
         assert_eq!(schema["properties"]["kind"]["example"], serde_json::json!({"type": "array"}));
         assert!(schema["properties"]["kind"].get("maxItems").is_none());
+        // Trường tên trùng từ khoá (`default`) vẫn là schema, vẫn mang trần.
+        assert_eq!(schema["properties"]["default"]["maxItems"], 100);
     }
 
     #[test]
