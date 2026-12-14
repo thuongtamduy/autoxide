@@ -54,6 +54,13 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   - **Báo chủ dự án bằng số đã tra:** thời gian CI, tốc độ, số test… lấy từ nguồn thật (`gh api …/actions/runs`,
     `docs/BENCHMARKS.md`, kết quả lệnh) và ghi nguồn; không tra được thì nói "chưa biết", không ước theo cảm giác. Tách
     "đã kiểm" (tự xem diff / chạy / đọc CI) với "phiên con báo".
+  - **Brief giao việc chép kèm các luật hay làm phiên con bị trả về** (chủ dự án, 13/12/2026 — giảm vòng trả về): không
+    thêm dòng vào baseline `xtask/` (thiếu khả năng thì thêm API kernel); test không assert giờ thật (`elapsed()`), đo bằng
+    bộ đếm cố định; số liệu báo cáo lấy từ lệnh đã chạy, không tra được thì "chưa biết"; chạy test cả hai database
+    (`TEST_DATABASE_URL` Postgres local); vùng file được sửa / không được sửa (nêu phiên song song); việc chạm bảo mật /
+    phân quyền / cách ly khách / migration / dữ liệu cá nhân thì phiên con **tự gọi subagent kiểm độc lập trước khi báo
+    xong** (brief chỉ gồm nhánh, phạm vi diff, hợp đồng — không kèm kết luận), sửa hết mục chặn / nên sửa; điều phối
+    vẫn kiểm lần cuối. Chạy song song nhiều phiên (3–5) khi vùng file tách được.
 - Gộp vào `main` **theo lô lớn, bằng nhánh lô cố định** (chủ dự án): nhiều phiên con gộp vào `develop` liên tục, nên PR
   `develop` → `main` bị CI chạy lại từ đầu sau mỗi lần gộp và gần như không lượt nào chạy xong. Vì vậy:
   1. Chốt lô: đẩy commit hiện tại của `develop` thành nhánh `claude/batch-<ngày>`
