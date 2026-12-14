@@ -78,7 +78,7 @@ def capture(base, token, url, ids_path, out_path):
             plan = psql(url, f"EXPLAIN (GENERIC_PLAN, COSTS OFF) {sql}")
             flagged = [line for line in plan.splitlines() if "Seq Scan" in line and table in line]
             print(("QUÉT BẢNG: " if flagged else "index: ") + " ".join(plan.split())[:600])
-            found.append({"name": name, "sql": sql})
+            found.append({"name": name, "sql": sql, "table": table})
     json.dump(found, open(out_path, "w"), indent=1)
 
 
@@ -87,14 +87,17 @@ def explain_sqlite(path, statements_path):
     for row in json.load(open(statements_path)):
         # Câu của PostgreSQL: `$1` → `?1`; bỏ ép kiểu `::kiểu` mà SQLite không hiểu.
         sql = re.sub(r"\$(\d+)", r"?\1", row["sql"])
-        sql = re.sub(r"::[a-z_]+(\[\])?", "", sql)
+        sql = re.sub(r'::"?[a-z_]+"?(\[\])?', "", sql)
+        count = max([int(n) for n in re.findall(r"\?(\d+)", sql)] or [0])
         try:
-            plan = connection.execute("EXPLAIN QUERY PLAN " + sql).fetchall()
+            plan = connection.execute("EXPLAIN QUERY PLAN " + sql, [None] * count).fetchall()
         except sqlite3.Error as error:
             print(f"{row['name']}: không lập được kế hoạch trên SQLite ({error})")
             continue
         steps = [step[3] for step in plan]
-        flagged = [s for s in steps if s.startswith("SCAN ") and " USING " not in s]
+        # Chỉ bảng của list (bảng nhỏ như `auth_role` vài dòng thì quét là bình thường).
+        table = row.get("table", "")
+        flagged = [s for s in steps if s.startswith("SCAN " + table) and " USING " not in s]
         print(f"{row['name']}: " + ("QUÉT BẢNG: " if flagged else "index: ") + " | ".join(steps)[:600])
 
 
