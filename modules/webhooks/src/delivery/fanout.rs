@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
@@ -32,10 +32,22 @@ impl EventHandler for Fanout {
         // Một câu đọc mỗi event: bảng endpoint nhỏ. `read_latest`: thấy mọi commit (không qua bản sao đọc) để
         // endpoint vừa tạo nhận ngay event kế tiếp, mà không lấy quyền ghi (SQLite: không giữ khoá ghi).
         let tenant = &event.tenant;
-        // Cả endpoint đang tắt: event lẽ ra tới chúng được ghi `skipped` để gửi lại sau.
-        let rows = tenant.db().read_latest().find::<EndpointRow>().all().await?;
-        // Endpoint tắt trước mốc này: lần gửi bị bỏ qua đã quá hạn gửi lại ngay khi ghi — không ghi gì.
+        // Endpoint tắt trước mốc này: lần gửi bị bỏ qua đã quá hạn gửi lại ngay khi ghi — không ghi gì, nên không đọc
+        // chúng (lọc ngay trong câu đọc: dòng của endpoint tắt lâu không phải chuyển về và giải mã mỗi event; bảng
+        // nhỏ nên không cần index trên `disabled_at`). Endpoint tắt
+        // trong hạn vẫn đọc: event lẽ ra tới chúng được ghi `skipped` để gửi lại sau.
         let skips_since = now() - autoxide_kernel::time::Duration::from_days(self.keep_bodies_days);
+        let rows = tenant
+            .db()
+            .read_latest()
+            .find::<EndpointRow>()
+            .filter(
+                Cond::any()
+                    .with(EndpointRow::DISABLED_AT.is_null())
+                    .with(EndpointRow::DISABLED_AT.gte(Some(skips_since))),
+            )
+            .all()
+            .await?;
         let mut targets = Vec::new();
         // Lỗi khi xét một endpoint (dòng hỏng, bộ xác thực / database lỗi tạm, endpoint vừa đổi lúc tạm dừng) không
         // chặn các endpoint khác: tạo lần gửi cho các endpoint đã xét xong, rồi báo lỗi để kernel giao lại event cho
@@ -45,9 +57,6 @@ impl EventHandler for Fanout {
         for row in rows {
             let id = row.id;
             let disabled = row.disabled_at.is_some();
-            if row.disabled_at.is_some_and(|at| at < skips_since) {
-                continue;
-            }
             // Dòng endpoint đang tắt hỏng (không đọc được danh sách event / header): bỏ qua, không bắt event giao lại
             // mãi vì một endpoint không gửi gì. Endpoint đang bật thì vẫn báo lỗi (dưới đây): không bỏ lỡ lần gửi.
             let row = match (disabled, Endpoint::from_row(row)) {

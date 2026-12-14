@@ -11,7 +11,12 @@ keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
 
+[features]
+# Lệnh `organizations.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`.
+bench-seed = ["dep:autoxide-testkit"]
+
 [dependencies]
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 serde.workspace = true
 serde_json.workspace = true

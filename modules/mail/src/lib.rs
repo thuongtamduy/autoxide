@@ -6,6 +6,8 @@
 
 pub mod api;
 mod attachments;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod bounces;
 mod client_config;
 mod config;
@@ -54,6 +56,14 @@ use autoxide_kernel::unstable::tenancy::Relocation;
 use crate::config::MailConfig;
 use crate::service::{MailService, Sender};
 use crate::transport::Transport;
+
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "mail.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up mail log rows and bounce records.",
+    );
 
 /// Module `mail`, để binary đăng ký trong `crates/app/src/modules.rs` — TRƯỚC các module gửi mail (bên cần
 /// `dyn Mailer` đăng ký sau bên cung cấp).
@@ -117,7 +127,7 @@ impl Module for MailModule {
                 std::time::Duration::from_secs(24 * 3600),
             ),
         ])
-        .cross_tenant([bounces::SWEEP_RETENTION, messages::SWEEP_RETENTION])
+        .cross_tenant([bounces::SWEEP_RETENTION, messages::SWEEP_RETENTION, BENCH_SEED])
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,
@@ -187,6 +197,16 @@ impl Module for MailModule {
             Arc::new(messages::Cleanup(config.message_retention_days)),
         ))?;
         context.routes(messages::http::routes(messages.clone()))?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        {
+            let seed = bench_seed::task(
+                context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
+                messages.clone(),
+                context.later::<dyn autoxide_auth::api::Users>(),
+            );
+            context.task(seed)?;
+        }
         // Phần của mail trong bản xuất dữ liệu cá nhân: địa chỉ của người dùng hỏi module tài khoản (đăng ký SAU `mail`,
         // nên lấy bằng `later`).
         let users = context.later::<dyn autoxide_auth::api::Users>();

@@ -34,6 +34,9 @@
 //! This crate may only be declared in `[dev-dependencies]` (checked by `cargo xtask check`).
 
 mod app;
+// Hạng thử nghiệm: chỉ lệnh gieo dữ liệu đo dùng (module bật `unstable` cùng feature `bench-seed`), không phải hợp đồng
+// ổn định của testkit.
+#[cfg(feature = "unstable")]
 pub mod bench_seed;
 mod contract;
 mod coverage;

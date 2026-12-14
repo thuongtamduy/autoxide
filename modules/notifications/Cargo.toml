@@ -14,8 +14,11 @@ publish.workspace = true
 [features]
 # `api::testing::FakeNotifier` cho test của module khác. Chỉ bật ở `[dev-dependencies]`.
 testing = []
+# Lệnh `notifications.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`.
+bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-auth.workspace = true
 autoxide-files.workspace = true
 autoxide-mail.workspace = true

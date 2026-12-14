@@ -1818,6 +1818,15 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   tuần tự (song song đo thấy chậm hơn).
 - **Bộ phát event và worker** mỗi giây hỏi một câu `EXISTS` gộp mỗi database rồi chỉ đọc bảng có việc; không giãn nhịp,
   không LISTEN/NOTIFY.
+- **Đo trên dữ liệu lớn:** `scripts/bench-seed.sh large` — mỗi module gieo bảng của mình (`autoxide task
+  <module>.bench_seed`, feature `bench-seed`), theo lô 1 000 dòng / transaction, cùng cách trên hai database; hàng triệu
+  dòng ở bảng lớn tự nhiên, thêm 3 khách hàng xóm ¼ dữ liệu. Số dòng và số đo: `docs/BENCHMARKS.md` (Datasets).
+  Vì: số đo trên database gần trống không thấy quét bảng, N+1 hay câu tăng theo cỡ dữ liệu.
+  Giới hạn: chỉ có khi bật feature (bản phát hành không có); mở khách theo tên bằng lý do xuyên khách
+  `<module>.bench_seed` khai trong manifest; từ chối khi khách đã có dữ liệu (ngưỡng: `auth` 1 người dùng — admin vừa
+  tạo, `audit` 1 000 dòng của lần cài, `organizations` chỉ nút gốc, module khác bảng chính trống).
+- **CI đo tải (`load.yml`)** gieo `large` ở `BENCH_SCALE=10` (cỡ đầy đủ 11–12 GB, 13–37 phút, không vừa runner) một lần,
+  đo `LOADTEST_ONLY=modules`; đỏ khi p95 > gốc × 1.5 + 2 ms sau một lần đo lại trên cùng database. Không chặn PR.
 
 ## Quy trình, gate, lộ trình
 

@@ -1,0 +1,1 @@
+- A key listed twice in `Find::newest_per` now returns its row once (was: twice). The webhook endpoint list builds a much smaller statement for each page's latest deliveries.
