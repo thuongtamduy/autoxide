@@ -1261,6 +1261,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth_delegation` ở khách CHA; API key và người mua không vào bằng uỷ quyền; không ghi event mỗi lần vào. Khách nền
   tảng chỉ vào khách khác bằng support grant, không bằng delegation. Khách con thu hồi được delegation mình nhận; khách
   cha vẫn thu hồi được.
+- **Cây khách cha–con theo đường dẫn, sâu tối đa 32 tầng.** `kernel_tenants.path` = id (32 chữ hex) của tổ tiên từ gốc
+  xuống rồi của chính khách; tổ tiên và con cháu (trang keyset trên index `(path, id)`) đọc từ đó, không đi từng tầng.
+  Ghi path (tạo khách có cha, tách giữ cha, gộp) khoá cây trước khi đọc path. Quá 32 tầng (gốc là tầng 1) → 409
+  `tenant_too_deep`, kiểm ở service khi tạo / tách / gộp và kiểm lại dưới khoá.
+  Vì: index B-tree của Postgres giới hạn khoá ~2700 byte (~84 tầng); 32 tầng (1024 byte) xa ngưỡng mà dư cho cây thật.
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.

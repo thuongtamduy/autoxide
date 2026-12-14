@@ -15,7 +15,7 @@ use super::{RelocationContext, RelocationKind, errors};
 use crate::database::Database;
 use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
-use crate::tenancy::admin::{PlacementRow, TenantRow, plane};
+use crate::tenancy::admin::{MAX_TENANT_DEPTH, PlacementRow, TenantRow, path_depth, plane};
 use crate::tenancy::{
     DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, PlacementId, TenantId, TenantStatus, errors as tenancy,
 };
@@ -217,6 +217,13 @@ impl TenantRelocations {
                 {
                     blockers.push(errors::org_invalid(&org.to_string(), &source.slug));
                 }
+                // Khách mới giữ cha là khách nguồn: nằm ngay dưới nguồn, không được vượt trần độ sâu.
+                if resume.is_none()
+                    && spec.options.keep_parent
+                    && path_depth(&source.path) >= MAX_TENANT_DEPTH
+                {
+                    blockers.push(tenancy::tenant_too_deep(MAX_TENANT_DEPTH));
+                }
                 (org, spec.options.slug.clone().unwrap_or_default(), org, target_placement)
             }
             RelocationKind::Merge => {
@@ -237,6 +244,11 @@ impl TenantRelocations {
                     || below.iter().any(|child| child.id.as_uuid() == target.id)
                 {
                     blockers.push(errors::cycle(&target.slug));
+                }
+                // Con của nguồn thành con của đích: nhánh sâu nhất dưới nguồn (tính từ nguồn) đặt dưới đích.
+                let branch = below.iter().map(|child| child.depth as usize).max().unwrap_or(0);
+                if resume.is_none() && path_depth(&target.path) + branch > MAX_TENANT_DEPTH {
+                    blockers.push(tenancy::tenant_too_deep(MAX_TENANT_DEPTH));
                 }
                 let target_placement = self.placement_row(target.placement_id).await?;
                 if let Ok(database) = self.database(&target_placement).await {

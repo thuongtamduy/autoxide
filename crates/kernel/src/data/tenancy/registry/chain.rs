@@ -20,26 +20,18 @@ pub struct ChildTenant {
 
 impl DatabaseRegistry {
     /// The ancestor tenants of tenant `id` (the parent-child tenant chain): the parent first, up to
-    /// the root tenant of the chain. Empty when there is no parent or no such tenant. Read at the control
-    /// database, one statement per level (short chains); stops at 16 levels so corrupt data cannot loop
-    /// forever.
+    /// the root tenant of the chain. Empty when there is no parent or no such tenant. One statement: read from the
+    /// tenant's path in the register (control database), so it is never cut short: every level the tree
+    /// allows (at most 32 tenants from the root down) is there.
     pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
-        use crate::db::Queries as _;
-        use crate::tenancy::admin::{TenantRow, plane};
+        use crate::tenancy::admin::{path_ids, path_of, plane};
         let plane = plane(self.control());
-        let mut found = Vec::new();
-        let mut current = id.as_uuid();
-        for _ in 0..16 {
-            let row =
-                plane.read().find::<TenantRow>().filter(TenantRow::ID.eq(current)).one().await?;
-            let Some(parent) = row.and_then(|row| row.parent_id) else { break };
-            if parent == id.as_uuid() || found.contains(&TenantId::from_uuid(parent)) {
-                break;
-            }
-            found.push(TenantId::from_uuid(parent));
-            current = parent;
-        }
-        Ok(found)
+        let Some(path) = path_of(&plane.read(), id.as_uuid()).await? else { return Ok(Vec::new()) };
+        // Đường dẫn là các id từ gốc xuống, đoạn cuối là chính khách: bỏ đoạn cuối, đảo lại để cha đứng đầu.
+        let mut found = path_ids(&path)?;
+        found.pop();
+        found.reverse();
+        Ok(found.into_iter().map(TenantId::from_uuid).collect())
     }
 
     /// Every descendant tenant of tenant `id` (child, grandchild…), depth first by tenant id (see

@@ -82,6 +82,16 @@ pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
     .with_param("placement", placement)
 }
 
+/// `tenant_too_deep` (409): the change would put a tenant below the deepest level of the tenant tree.
+pub(crate) fn tenant_too_deep(max: usize) -> Error {
+    Error::conflict(
+        "tenant_too_deep",
+        "The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant \
+         higher up the tree.",
+    )
+    .with_param("max", max)
+}
+
 pub fn tenant_slug_taken(slug: &str) -> Error {
     Error::conflict("tenant_slug_taken", "Another tenant already uses the slug `{slug}`.")
         .with_param("slug", slug)

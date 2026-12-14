@@ -184,6 +184,30 @@ pub(crate) fn tenant_path(parent: Option<&str>, id: Uuid) -> String {
     format!("{}{}", parent.unwrap_or(""), id.simple())
 }
 
+// Trần độ sâu cây khách. Đường dẫn dài 32 ký tự mỗi tầng; index `(path, id)` của Postgres giới hạn một khoá B-tree
+// khoảng 2700 byte (~84 tầng), quá thì ghi lỗi giữa chừng. 32 tầng (đường dẫn 1024 byte) xa ngưỡng đó, mà dư cho mọi cây
+// thật (tập đoàn → công ty → chi nhánh … hiếm khi quá chục tầng). Kiểm ở service khi tạo khách, tách giữ cha, gộp.
+/// Most levels the tenant tree has, the root tenant included: a tenant at this level cannot get a child.
+pub(crate) const MAX_TENANT_DEPTH: usize = 32;
+
+/// The ids in a well-formed tenant path (see [`tenant_path`]), root first.
+pub(crate) fn path_ids(path: &str) -> Result<Vec<Uuid>, Error> {
+    path.as_bytes()
+        .chunks(32)
+        .map(|segment| {
+            std::str::from_utf8(segment)
+                .ok()
+                .and_then(|segment| Uuid::try_parse(segment).ok())
+                .ok_or_else(|| Error::internal(format!("tenant path `{path}` is not well-formed")))
+        })
+        .collect()
+}
+
+/// How many tenants a path holds: the tenant's level in the tree (a tenant with no parent is level 1).
+pub(crate) const fn path_depth(path: &str) -> usize {
+    path.len() / 32
+}
+
 /// Rows strictly below the tenant whose path is `path` (its descendants, not itself).
 pub(crate) fn below(path: &str) -> crate::db::Cond<TenantRow> {
     // Khoảng `(path, path + "g")` cho index (mọi ký tự của đường dẫn là chữ hex, nhỏ hơn `g`); `starts_with_verbatim`
@@ -483,11 +507,14 @@ impl TenantAdmin {
             None => None,
             Some(parent) => {
                 lock_tree(&tx).await?;
-                Some(
-                    path_of(&tx, parent)
-                        .await?
-                        .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?,
-                )
+                let path = path_of(&tx, parent)
+                    .await?
+                    .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?;
+                // Kiểm dưới khoá cây: một lần gộp xen giữa có thể đã dời cha xuống sâu hơn.
+                if path_depth(&path) >= MAX_TENANT_DEPTH {
+                    return Err(errors::tenant_too_deep(MAX_TENANT_DEPTH));
+                }
+                Some(path)
             }
         };
         let row = TenantRow {

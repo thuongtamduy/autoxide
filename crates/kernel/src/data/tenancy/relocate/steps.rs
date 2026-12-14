@@ -19,7 +19,7 @@ use crate::error::Error;
 use crate::event::{Actor, Event};
 use crate::secret::{Sealer, is_sealed};
 use crate::sync::relocation as sync;
-use crate::tenancy::admin::{TenantRow, plane};
+use crate::tenancy::admin::{MAX_TENANT_DEPTH, TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
 
@@ -275,12 +275,17 @@ impl TenantRelocations {
                 crate::tenancy::admin::lock_tree(&tx).await?;
                 let path = crate::tenancy::admin::path_of(&tx, prepared.source.id).await?;
                 // Khách mới giữ cha là khách nguồn: không có đường dẫn của nguồn thì dừng, không ghi dòng lệch cây.
-                Some(path.ok_or_else(|| {
+                let path = path.ok_or_else(|| {
                     Error::internal(format!(
                         "relocation: tenant {} has no path",
                         prepared.source.id
                     ))
-                })?)
+                })?;
+                // Bước chuẩn bị đã kiểm, nhưng trước khoá: kiểm lại trần độ sâu dưới khoá cây.
+                if crate::tenancy::admin::path_depth(&path) >= MAX_TENANT_DEPTH {
+                    return Err(crate::tenancy::errors::tenant_too_deep(MAX_TENANT_DEPTH));
+                }
+                Some(path)
             }
         };
         tx.insert(TenantRow {
@@ -744,7 +749,7 @@ async fn adopt_children<A: crate::db::Access>(
     source: Uuid,
     target: Uuid,
 ) -> Result<(), Error> {
-    use crate::tenancy::admin::{below, lock_tree, path_of};
+    use crate::tenancy::admin::{below, lock_tree, path_depth, path_of};
     // Khoá cây trước khi đọc đường dẫn nào: tạo khách hay gộp khác chạy cùng lúc chờ tới khi lần gộp này xong.
     lock_tree(control).await?;
     let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no path"));
@@ -757,6 +762,11 @@ async fn adopt_children<A: crate::db::Access>(
         )));
     }
     let branch = control.find::<TenantRow>().filter(below(&from)).all().await?;
+    // Trần độ sâu, cũng kiểm lại dưới khoá: nhánh dời xuống dưới `target` không được vượt trần.
+    let deepest = branch.iter().map(|row| row.path.len()).max().unwrap_or(from.len());
+    if path_depth(&to) + (deepest - from.len()) / 32 > MAX_TENANT_DEPTH {
+        return Err(crate::tenancy::errors::tenant_too_deep(MAX_TENANT_DEPTH));
+    }
     for row in branch {
         let Some(rest) = row.path.strip_prefix(from.as_str()) else { continue };
         let mut update = control.update::<TenantRow>().set(TenantRow::PATH, format!("{to}{rest}"));
