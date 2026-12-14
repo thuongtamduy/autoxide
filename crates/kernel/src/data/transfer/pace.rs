@@ -25,10 +25,10 @@ impl Pace {
         self.percent
     }
 
-    /// The rest due after `worked` of copying.
+    /// The rest due after `worked` of copying, at most [`MAX_REST`].
     fn rest_after(self, worked: Duration) -> Duration {
         let percent = u32::from(self.percent);
-        worked * (100 - percent) / percent
+        (worked * (100 - percent) / percent).min(MAX_REST)
     }
 }
 
@@ -42,16 +42,21 @@ impl Default for Pace {
 /// not to cost much in timer wake-ups.
 const SLICE: Duration = Duration::from_millis(50);
 
+/// Longest single rest: a slow batch (large values) must not leave the read of the source idle for minutes, where a
+/// database `statement_timeout` would cancel it.
+const MAX_REST: Duration = Duration::from_secs(2);
+
 /// Keeps a copy at its [`Pace`]: call [`after_batch`](Pacer::after_batch) after each batch of rows.
 #[derive(Debug)]
 pub(crate) struct Pacer {
     pace: Pace,
     since: Instant,
+    rests: u64,
 }
 
 impl Pacer {
     pub(crate) fn new(pace: Pace) -> Self {
-        Pacer { pace, since: Instant::now() }
+        Pacer { pace, since: Instant::now(), rests: 0 }
     }
 
     /// Rests when the work since the last rest is at least [`SLICE`], for as long as the pace asks.
@@ -64,7 +69,13 @@ impl Pacer {
             return;
         }
         tokio::time::sleep(self.pace.rest_after(worked)).await;
+        self.rests += 1;
         self.since = Instant::now();
+    }
+
+    /// How many times the copy rested.
+    pub(crate) fn rests(&self) -> u64 {
+        self.rests
     }
 }
 
@@ -82,5 +93,20 @@ mod tests {
         assert_eq!(Pace::percent(0), Pace::percent(1));
         assert_eq!(Pace::percent(200), Pace::FULL);
         assert_eq!(Pace::default(), Pace::FULL);
+        assert_eq!(Pace::percent(1).rest_after(Duration::from_secs(10)), MAX_REST);
+    }
+
+    // Đủ một lát làm việc thì nghỉ (lùi mốc bắt đầu thay vì chờ thật); chép liền không bao giờ nghỉ.
+    #[tokio::test]
+    async fn nghi_sau_moi_lat_lam_viec() {
+        let mut paced = Pacer::new(Pace::percent(50));
+        let mut full = Pacer::new(Pace::FULL);
+        let Some(earlier) = Instant::now().checked_sub(SLICE) else { return };
+        paced.since = earlier;
+        full.since = earlier;
+        paced.after_batch().await;
+        full.after_batch().await;
+        assert_eq!(paced.rests(), 1);
+        assert_eq!(full.rests(), 0);
     }
 }

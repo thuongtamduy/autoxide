@@ -165,6 +165,7 @@ pub async fn copy_modules_paced(
     }
     transaction.commit().await?;
     snapshot.commit().await?;
+    tracing::debug!(rests = pacer.rests(), "rows copied");
     for table in &copied {
         let rows = count(target.fresh_connection(), &table.table).await?;
         if rows != table.rows {

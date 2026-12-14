@@ -14,7 +14,7 @@ use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
-use sea_orm::sea_query::{Alias, Query};
+use sea_orm::sea_query::{Alias, ExprTrait as _, Query};
 
 async fn app(test: &TestDatabase, settings: &[(&str, &str)]) -> (TestApp, Arc<MemoryStorage>) {
     let storage = Arc::new(MemoryStorage::new());
@@ -324,6 +324,30 @@ async fn backup_dau_khong_cho_khi_khoang_cho_bang_0() {
         let done: Vec<String> = rows(&app).await.into_iter().map(|(status, _)| status).collect();
         assert_eq!(done, ["succeeded"]);
         assert!(backup_job(&app).await.iter().all(|(completed, _)| completed.is_some()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Tiến trình khởi động lại liên tục (mỗi tiến trình mới lại muốn chờ): job đã nằm trong hàng đợi lâu hơn khoảng chờ dài
+/// nhất thì chạy, không bị hoãn mãi. Giả "xếp từ lâu" bằng cách lùi `created_at` của job, không chờ giờ thật.
+#[tokio::test]
+async fn backup_khong_bi_hoan_mai_khi_khoi_dong_lai_lien_tuc() {
+    TestDatabase::run(async |test| {
+        let (app, _storage) = app(test, &[("AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES", "30")]).await;
+        run_until_backup_taken(&app).await;
+        assert!(rows(&app).await.is_empty(), "lần đầu bị hoãn");
+        let long_ago = Timestamp::now() - SignedDuration::from_hours(2);
+        let update = Query::update()
+            .table(Alias::new("kernel_jobs"))
+            .value(Alias::new("created_at"), long_ago)
+            .value(Alias::new("run_at"), long_ago)
+            .and_where(sea_orm::sea_query::Expr::col(Alias::new("kind")).eq("kernel.backup"))
+            .to_owned();
+        app.database().write().execute(&update).await.unwrap();
+        run_until_backup_taken(&app).await;
+        let done: Vec<String> = rows(&app).await.into_iter().map(|(status, _)| status).collect();
+        assert_eq!(done, ["succeeded"]);
     })
     .await
     .unwrap();

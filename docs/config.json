@@ -371,7 +371,7 @@
     },
     {
       "default": "10",
-      "description": "Minutes a process waits after it starts before it runs a scheduled backup (0 to 720), plus a random extra of up to a quarter of it so instances started together do not back up at once; never more than half of AUTOXIDE_BACKUP_INTERVAL_HOURS. A fresh start (new installation, upgrade) serves its first traffic before the backup reads the whole database. `0`: no wait.",
+      "description": "Minutes a process waits after it starts before it runs a scheduled backup (0 to 720), plus a random extra of up to a quarter of it; never more than half of AUTOXIDE_BACKUP_INTERVAL_HOURS, and a backup already waiting that long runs even if processes keep restarting. A fresh start (new installation, upgrade) serves its first traffic before the backup reads the whole database. `0`: no wait.",
       "name": "AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES",
       "old_names": [],
       "required": false,
@@ -407,7 +407,7 @@
     },
     {
       "default": "50",
-      "description": "Share of the time a scheduled backup spends copying rows (10 to 100); it rests the rest between batches, so the server keeps more CPU and database time for requests while the backup runs, and the backup takes about 100/this times as long. `100`: no rest. `autoxide backup` always runs at full speed.",
+      "description": "Share of the time a scheduled backup spends copying rows (10 to 100); it rests the rest between batches, so the server keeps more CPU and database time for requests while the backup runs, and the backup takes about 100/this times as long (its time limit stretches the same way). `100`: no rest. `autoxide backup` always runs at full speed.",
       "name": "AUTOXIDE_BACKUP_SPEED_PERCENT",
       "old_names": [],
       "required": false,

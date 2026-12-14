@@ -88,6 +88,12 @@ impl ScheduledBackups {
         ScheduledBackups { registry, setup, config, not_before }
     }
 
+    /// The run time limit of the `kernel.backup` job: [`BACKUP_TIMEOUT`] stretched by the rests of the pace, so a
+    /// backup that copied in time at full speed still finishes when it rests between batches.
+    pub fn timeout(&self) -> Duration {
+        BACKUP_TIMEOUT * 100 / u32::from(self.config.pace.as_percent())
+    }
+
     /// How long the job still puts itself off after this process started; `None`: it may run now.
     fn first_wait_left(&self) -> Option<Duration> {
         self.not_before.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
@@ -471,17 +477,58 @@ impl<S: BackupSink> BackupSink for CountingSink<S> {
     }
 }
 
+// Lúc job được xếp vào hàng đợi (`created_at` của `kernel_jobs`); không còn dòng thì `None`.
+async fn queued_at(database: &Database, id: Uuid) -> Result<Option<Timestamp>, Error> {
+    let select = Query::select()
+        .column(Alias::new("created_at"))
+        .from(Alias::new(crate::job::table_name(crate::builtin::NAME)))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    match database.fresh_connection().query_one(&select).await? {
+        Some(row) => Ok(Some(row.try_get("", "created_at")?)),
+        None => Ok(None),
+    }
+}
+
+// Còn hoãn bao lâu: phần chờ còn lại của tiến trình này, nhưng không quá `longest` tính từ lúc job được xếp. `None`:
+// chạy ngay.
+fn put_off_for(
+    left: Duration,
+    queued: Option<Timestamp>,
+    now: Timestamp,
+    longest: Duration,
+) -> Option<Duration> {
+    let left = match queued {
+        Some(queued) => {
+            let longest = SignedDuration::try_from(longest).unwrap_or(SignedDuration::MAX);
+            let until = Duration::try_from(queued + longest - now).unwrap_or(Duration::ZERO);
+            left.min(until)
+        }
+        None => left,
+    };
+    (!left.is_zero()).then_some(left)
+}
+
 /// Runner of the `kernel.backup` job.
 pub(crate) struct BackupRunner(pub Arc<ScheduledBackups>);
 
 #[async_trait::async_trait]
 impl JobHandler for BackupRunner {
-    async fn run(&self, _job: &JobContext) -> Result<(), Error> {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
         // Tiến trình vừa khởi động (`AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES`): hoãn job tới hết khoảng chờ, không tính lượt.
         // Job của khung giờ này vẫn còn trong hàng đợi nên vẫn chạy trong chu kỳ đầu (khoảng chờ ≤ nửa chu kỳ).
         if let Some(left) = self.0.first_wait_left() {
-            tracing::info!(seconds = left.as_secs(), "first scheduled backup after start put off");
-            return Err(crate::job::defer::Deferred::by(left).into());
+            // Tính cả từ lúc job được xếp: tiến trình khởi động lại liên tục (crash-loop, deploy dồn dập) thì mỗi tiến
+            // trình mới lại muốn chờ — job đã chờ đủ khoảng chờ dài nhất thì chạy, không hoãn mãi.
+            let queued = queued_at(&job.database, job.id).await?;
+            let longest = self.0.config.first_wait(u16::MAX);
+            if let Some(left) = put_off_for(left, queued, Timestamp::now(), longest) {
+                tracing::info!(
+                    seconds = left.as_secs(),
+                    "first scheduled backup after start put off"
+                );
+                return Err(crate::job::defer::Deferred::by(left).into());
+            }
         }
         let outcomes = self.0.run().await?;
         // Một database hỏng: job vẫn xong (lượt sau thử lại theo lịch); lỗi nằm ở sổ, log, số đo.
@@ -698,5 +745,17 @@ mod tests {
         let order: Vec<String> =
             oldest_first(databases, &attempts).into_iter().map(|(_, name, _)| name).collect();
         assert_eq!(order, ["new", "eu", "us", "main"]);
+    }
+
+    // Hoãn theo tiến trình, nhưng không quá khoảng chờ dài nhất tính từ lúc job được xếp (chống khởi động lại liên tục).
+    #[test]
+    fn khong_hoan_qua_khoang_cho_dai_nhat_tu_luc_xep_job() {
+        let now = Timestamp::now();
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        let ago = |n: i64| Some(now - SignedDuration::from_mins(n));
+        assert_eq!(put_off_for(minutes(10), ago(0), now, minutes(12)), Some(minutes(10)));
+        assert_eq!(put_off_for(minutes(10), ago(5), now, minutes(12)), Some(minutes(7)));
+        assert_eq!(put_off_for(minutes(10), ago(60), now, minutes(12)), None);
+        assert_eq!(put_off_for(minutes(10), None, now, minutes(12)), Some(minutes(10)));
     }
 }

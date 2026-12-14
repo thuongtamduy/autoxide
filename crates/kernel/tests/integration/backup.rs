@@ -408,3 +408,70 @@ async fn backup_cham_cho_ban_giong_het_ban_chep_lien() {
     .await
     .unwrap();
 }
+
+/// Chép có nghỉ vẫn đọc trong một snapshot: trong lúc backup chép chậm, một luồng khác liên tục ghi một cặp dòng vào hai
+/// bảng trong cùng transaction. Bản backup phải có số dòng hai bảng bằng nhau (cùng một thời điểm), dù bảng sau được chép
+/// muộn hơn bảng trước trong khi các cặp mới vẫn đổ vào.
+#[tokio::test]
+async fn backup_cham_van_nhat_quan_khi_dang_ghi() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        async fn pair(database: &Database, name: String) {
+            let transaction = database.begin_write().await.unwrap();
+            let id = Uuid::now_v7();
+            let item = Query::insert()
+                .into_table(Alias::new("shop_item"))
+                .columns([Alias::new("id"), Alias::new("name")])
+                .values_panic([id.into(), name.into()])
+                .to_owned();
+            let empty = Query::insert()
+                .into_table(Alias::new("shop_empty"))
+                .columns([Alias::new("id")])
+                .values_panic([id.into()])
+                .to_owned();
+            sea_orm::ConnectionTrait::execute(&transaction, &item).await.unwrap();
+            sea_orm::ConnectionTrait::execute(&transaction, &empty).await.unwrap();
+            transaction.commit().await.unwrap();
+        }
+        for index in 0..2000 {
+            pair(&database, format!("món {index}")).await;
+        }
+        let storage = Arc::new(MemoryStorage::new());
+        let prefix = format!("{BACKUP_PREFIX}main/paced/");
+        let sink = StorageSink::new(storage.clone(), prefix.clone());
+        let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+        let of = BackupOf::default().with_pace(Pace::percent(10));
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let backup = async {
+            let manifest =
+                write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of).await;
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            manifest.unwrap()
+        };
+        let writer = async {
+            let mut written = 0u64;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                pair(&database, format!("mới {written}")).await;
+                written += 1;
+                tokio::task::yield_now().await;
+            }
+            written
+        };
+        let (manifest, written) = tokio::join!(backup, writer);
+        let rows =
+            |name: &str| manifest.tables.iter().find(|table| table.table == name).unwrap().rows;
+        assert_eq!(
+            rows("shop_item"),
+            rows("shop_empty"),
+            "{:?}, {written} pairs written",
+            manifest.tables
+        );
+        assert!(rows("shop_item") >= 2000);
+        assert_eq!(items_of(&storage, &prefix, &migrator).await.len() as u64, rows("shop_item"));
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
