@@ -603,6 +603,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::AddTenantLease),
         Box::new(schema::ApprovalPendingUnique),
         Box::new(schema::DeadDeliveriesPage),
+        Box::new(schema::TenantPath),
     ]
 }
 

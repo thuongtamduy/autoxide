@@ -601,3 +601,29 @@
     index kernel_event_deliveries_dead_page_idx (tenant_id, id)
     index kernel_event_deliveries_module_sweep_idx (module, delivered_at, event_id)
     index kernel_event_deliveries_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+
+## m0005_tenant_path
+~ table kernel_tenants
+    column id uuid_text NOT NULL
+    column slug varchar(63) NOT NULL
+    column name varchar(200) NOT NULL
+    column status varchar(16) NOT NULL
+    column parent_id uuid_text NULL
+    column placement_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column read_only boolean NOT NULL DEFAULT FALSE
+    column kind varchar(16) NOT NULL DEFAULT 'production'
+    column sandbox_of uuid_text NULL
+    column sandbox_expires_at timestamp_with_timezone_text NULL
+    column sandbox_options text NULL
+    column lease_holder uuid_text NULL
+    column lease_until integer NULL
+    column path text NOT NULL DEFAULT ''
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_tenants_slug_unique (slug)
+    index kernel_tenants_parent_idx (parent_id)
+    index kernel_tenants_path_idx (path, id)
+    index kernel_tenants_placement_idx (placement_id)
+    index kernel_tenants_sandbox_expiry_idx (kind, sandbox_expires_at)
+    index kernel_tenants_sandbox_of_idx (sandbox_of)

@@ -1304,6 +1304,10 @@ input ChangePasswordRequestInput {
 A tenant below this one (a child, or a child of a child…).
 """
 type ChildTenantResponse {
+	"""
+	Levels below this tenant: 1 for a child, 2 for a grandchild…
+	"""
+	depth: Int
 	id: ID
 	name: String
 	"""
@@ -11303,9 +11307,9 @@ type Query {
 	"""
 	Count the people of every organization unit.
 	
-	Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
-	(`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
-	for showing a number next to each unit without reading every membership.
+	Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
+	it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
+	to each unit without reading every membership. A tenant without a tree has one unit, its root.
 	
 	REST: `GET /api/v1/auth/memberships/counts`. Permission: `auth.users.read`.
 	"""
@@ -11666,9 +11670,10 @@ type Query {
 	"""
 	List the tenants below this one, to choose where a delegation goes.
 	
-	Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
-	children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
-	list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
+	Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right
+	after its parent, the children of one parent by tenant id; `depth` says how far below
+	(`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —
+	nothing of their data.
 	
 	REST: `GET /api/v1/auth/delegations/tenants`. Permission: `auth.delegations.read` or `auth.delegations.manage`.
 	"""

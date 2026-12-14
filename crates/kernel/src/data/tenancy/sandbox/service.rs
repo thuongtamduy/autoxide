@@ -349,6 +349,7 @@ impl TenantSandboxes {
             created_at: now,
             updated_at: now,
             read_only: false,
+            path: crate::tenancy::admin::tenant_path(None, id),
             kind: TenantKind::Sandbox.as_str().to_owned(),
             sandbox_of: Some(source.id().as_uuid()),
             sandbox_expires_at: Some(now + Duration::from_days(self.days)),

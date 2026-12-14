@@ -333,8 +333,9 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_child_tenants",
-            "List the tenants below this one (where a delegation can go): children first, then their children, each \
-             level by slug. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
+            "List the tenants below this one (where a delegation can go), in tree order: each tenant right after its \
+             parent, `depth` levels below. Only names and states, nothing of their data. Follow \
+             `pagination.next_cursor` for more.",
             move |tenant: TenantContext, principal: Principal, input: super::NaturalPageInput| {
                 let state = children.clone();
                 async move {

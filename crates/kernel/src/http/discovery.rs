@@ -96,12 +96,8 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
         let _ = writeln!(text, "\n## MCP tools\n");
         for tool in tools {
             let mut notes = Vec::new();
-            let permissions: Vec<String> = tool
-                .permission()
-                .into_iter()
-                .chain(tool.alternative())
-                .map(|permission| format!("`{}`", permission.name()))
-                .collect();
+            let permissions: Vec<String> =
+                tool.permissions().map(|permission| format!("`{}`", permission.name())).collect();
             notes.push(if permissions.is_empty() {
                 "signed in".to_owned()
             } else {

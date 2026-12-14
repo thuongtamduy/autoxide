@@ -3,7 +3,7 @@
 //! - Each variable is declared once with a [`Setting`], next to the code that uses it.
 //! - [`ConfigSource`] collects raw values; [`ConfigReader`] converts types, validates, and collects every
 //!   error to report them in one pass.
-//! - [`Config`] is the kernel configuration. Modules read their own configuration with the same
+//! - `Config` is the kernel configuration. Modules read their own configuration with the same
 //!   [`ConfigReader`], so kernel and module errors show up together in one message.
 //!
 //! Variable naming convention: the industry-standard name if one exists (`DATABASE_URL`), otherwise the

@@ -105,6 +105,7 @@ async fn provisioning(registry: &DatabaseRegistry) -> Uuid {
         created_at: at,
         updated_at: at,
         read_only: false,
+        path: crate::tenancy::admin::tenant_path(None, id),
     })
     .exec()
     .await

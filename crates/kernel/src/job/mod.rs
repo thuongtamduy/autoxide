@@ -6,7 +6,7 @@
 //!    change if there is one, so the job exists only when the change is saved.
 //! 3. A module declares the runner for each job kind (`StartContext::job`) and the periodic schedules
 //!    (`Manifest::schedules`).
-//! 4. The kernel's [`Worker`] claims jobs (the [`Claim`] trait: Postgres uses `FOR UPDATE SKIP LOCKED`,
+//! 4. The kernel's [`Worker`] claims jobs (the `Claim` trait: Postgres uses `FOR UPDATE SKIP LOCKED`,
 //!    SQLite uses a single `UPDATE … RETURNING` statement), runs them and records the result. On
 //!    failure it retries with backoff; beyond the allowed number of attempts the job stays with `failed_at`
 //!    set (dead-letter queue), to be viewed and re-run with `autoxide jobs`.

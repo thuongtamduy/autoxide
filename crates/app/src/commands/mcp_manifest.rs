@@ -71,12 +71,7 @@ pub async fn render(settings: Settings) -> Result<String, String> {
 }
 
 fn describe(tool: &Tool) -> Value {
-    let permissions: Vec<&str> = tool
-        .permission()
-        .into_iter()
-        .chain(tool.alternative())
-        .map(|permission| permission.name())
-        .collect();
+    let permissions: Vec<&str> = tool.permissions().map(|permission| permission.name()).collect();
     json!({
         "name": tool.name(),
         "title": tool.title(),

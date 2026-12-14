@@ -347,7 +347,7 @@ async fn moi_endpoint_khong_cong_khai_tra_401_va_403() {
             "webhooks.list_deliveries",
         ];
         for tool in app.modules().tools().unwrap() {
-            let permissions: Vec<_> = tool.permission().into_iter().chain(tool.alternative()).collect();
+            let permissions: Vec<_> = tool.permissions().collect();
             if permissions.is_empty() && !tool.is_for_any_signed_in() {
                 failures.push(format!(
                     "tool {}: requires no permission; add `.requires(…)` or `.for_any_signed_in()`",

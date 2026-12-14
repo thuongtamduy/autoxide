@@ -149,6 +149,75 @@ impl Migration for DeadDeliveriesPage {
     }
 }
 
+/// The path of each tenant in the tenant tree (`kernel_tenants.path`: the ids of its ancestors, root first, then its
+/// own) and its index: the descendants of a tenant are one range of the index, so their list pages by keyset.
+pub(crate) struct TenantPath;
+
+impl Migration for TenantPath {
+    fn name(&self) -> &'static str {
+        "m0005_tenant_path"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        // Cột NOT NULL thêm vào bảng có sẵn cần giá trị mặc định; bước dữ liệu điền đúng giá trị ngay sau đó.
+        plan.alter_table(
+            Alter::table("kernel_tenants").add_column(schema::text("path").default("")),
+        );
+        plan.data(FillTenantPaths);
+        plan.create_index(
+            Index::new("kernel_tenants_path_idx").on("kernel_tenants", ["path", "id"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_tenants_path_idx", "kernel_tenants");
+        plan.alter_table(Alter::table("kernel_tenants").drop_column("path"));
+    }
+}
+
+/// Fills `kernel_tenants.path` from `parent_id`. A parent that is missing (or a loop in old data) ends the chain there:
+/// the tenant counts as a top tenant rather than being left without a path.
+struct FillTenantPaths;
+
+// Chép số (không dùng hằng của mã đang chạy): migration giữ đúng hành vi lúc viết dù trần đổi sau này.
+const MAX_DEPTH: usize = 32;
+
+#[async_trait::async_trait]
+impl DataStep for FillTenantPaths {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        use std::collections::HashMap;
+        let rows = db
+            .sql("SELECT id, parent_id FROM kernel_tenants")
+            .all::<(uuid::Uuid, Option<uuid::Uuid>)>()
+            .await?;
+        let parents: HashMap<uuid::Uuid, Option<uuid::Uuid>> = rows.iter().copied().collect();
+        for (id, _) in &rows {
+            // Đi lên tới gốc (hay tới khi gặp cha không có / vòng), rồi ghép từ gốc xuống.
+            let mut chain = vec![*id];
+            let mut current = *id;
+            while let Some(Some(parent)) = parents.get(&current) {
+                if chain.contains(parent) || !parents.contains_key(parent) {
+                    break;
+                }
+                chain.push(*parent);
+                current = *parent;
+            }
+            // Trần độ sâu cây khách (`MAX_TENANT_DEPTH`, 32): chuỗi cũ sâu hơn cắt thành từng khúc 32 tầng — khách ở tầng
+            // 33, 65… thành gốc của khúc mới. Mọi khách trong một khúc cùng tiền tố nên con cháu vẫn liền một khoảng, và
+            // index không gặp đường dẫn quá kích thước khoá B-tree của Postgres.
+            let keep = (chain.len() - 1) % MAX_DEPTH + 1;
+            chain.truncate(keep);
+            let path: String = chain.iter().rev().map(|id| id.simple().to_string()).collect();
+            db.sql("UPDATE kernel_tenants SET path = :path WHERE id = :id")
+                .bind("path", path)
+                .bind("id", *id)
+                .execute()
+                .await?;
+        }
+        Ok(())
+    }
+}
+
 /// Before the unique index: marks `expired` the waiting commands that ran out of time, then, of the waiting copies of
 /// one command (same tenant, person, credential or both without one, hash), all but the newest (UUIDv7: the largest
 /// id).
@@ -281,8 +350,9 @@ mod tests {
             )])
             .unwrap();
             migrator.up(&database).await.unwrap();
-            // Lùi về trước m0003 (bỏ chỉ mục; lùi cả m0004 sau nó), dựng dữ liệu của bản cũ.
-            migrator.down(&database, "kernel", 2).await.unwrap();
+            // Lùi về trước m0003 (bỏ chỉ mục; lùi cả các migration sau nó), dựng dữ liệu của bản cũ.
+            let after = u32::try_from(crate::ops::builtin::migrations().len() - 2).unwrap();
+            migrator.down(&database, "kernel", after).await.unwrap();
             let write = database.write();
             let backend = write.get_database_backend();
             for statement in [
@@ -326,6 +396,106 @@ mod tests {
             assert!(keyless.is_err(), "hai dòng chờ không credential của cùng lệnh");
             // Lệnh khác (hash khác) không credential vẫn ghi được.
             write.execute_raw(backend.build(&insert(9, None, "other", 1))).await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    // Nâng cấp lên m0005: mọi khách có đường dẫn cây (gốc trước, rồi tới chính nó); cha không có hay vòng thì dừng
+    // ở đó.
+    #[tokio::test]
+    async fn nang_cap_dien_duong_dan_cay_khach() {
+        TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let database = Database::connect(&config.database).await.unwrap();
+            let migrator = Migrator::new(vec![ModuleMigrations::new(
+                "kernel",
+                crate::ops::builtin::migrations(),
+            )])
+            .unwrap();
+            migrator.up(&database).await.unwrap();
+            migrator.down(&database, "kernel", 1).await.unwrap();
+            let (top, mid, low, orphan, loop_a, loop_b, gone) = (
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+            );
+            let write = database.write();
+            let backend = write.get_database_backend();
+            let mut rows = vec![
+                (top, None, "top".to_owned()),
+                (mid, Some(top), "mid".to_owned()),
+                (low, Some(mid), "low".to_owned()),
+                (orphan, Some(gone), "orphan".to_owned()),
+                (loop_a, Some(loop_b), "loop-a".to_owned()),
+                (loop_b, Some(loop_a), "loop-b".to_owned()),
+            ];
+            // Chuỗi cũ 34 tầng (trước khi có trần độ sâu): cắt thành khúc 32 tầng.
+            let deep: Vec<Uuid> = (0..34).map(|_| Uuid::now_v7()).collect();
+            for (level, id) in deep.iter().enumerate() {
+                let parent = level.checked_sub(1).map(|above| deep[above]);
+                rows.push((*id, parent, format!("deep-{level}")));
+            }
+            for (id, parent, slug) in rows {
+                let insert = Query::insert()
+                    .into_table(Alias::new("kernel_tenants"))
+                    .columns(
+                        [
+                            "id",
+                            "slug",
+                            "name",
+                            "status",
+                            "parent_id",
+                            "placement_id",
+                            "created_at",
+                            "updated_at",
+                        ]
+                        .map(Alias::new),
+                    )
+                    .values_panic([
+                        id.into(),
+                        slug.clone().into(),
+                        slug.into(),
+                        "active".into(),
+                        parent.into(),
+                        MAIN_PLACEMENT.as_uuid().into(),
+                        Timestamp::now().into(),
+                        Timestamp::now().into(),
+                    ])
+                    .to_owned();
+                write.execute_raw(backend.build(&insert)).await.unwrap();
+            }
+            migrator.up(&database).await.unwrap();
+            let select = Query::select()
+                .columns(["id", "path"].map(Alias::new))
+                .from(Alias::new("kernel_tenants"))
+                .to_owned();
+            let found: std::collections::HashMap<Uuid, String> = write
+                .query_all_raw(backend.build(&select))
+                .await
+                .unwrap()
+                .iter()
+                .map(|row| (row.try_get("", "id").unwrap(), row.try_get("", "path").unwrap()))
+                .collect();
+            let hex = |id: Uuid| id.simple().to_string();
+            assert_eq!(found[&top], hex(top));
+            assert_eq!(found[&mid], hex(top) + &hex(mid));
+            assert_eq!(found[&low], hex(top) + &hex(mid) + &hex(low));
+            assert_eq!(found[&orphan], hex(orphan), "cha không có: như khách không cha");
+            assert_eq!(found[&loop_a], hex(loop_b) + &hex(loop_a), "vòng: dừng trước khi lặp");
+            assert_eq!(found[&loop_b], hex(loop_a) + &hex(loop_b));
+            assert_eq!(found[&DEFAULT_TENANT.as_uuid()], hex(DEFAULT_TENANT.as_uuid()));
+            let deep_path = |ids: &[Uuid]| ids.iter().map(|id| hex(*id)).collect::<String>();
+            assert_eq!(found[&deep[31]], deep_path(&deep[..32]), "tầng 32: đủ chuỗi");
+            assert_eq!(found[&deep[32]], hex(deep[32]), "tầng 33: gốc của khúc mới");
+            assert_eq!(found[&deep[33]], deep_path(&deep[32..]));
         })
         .await
         .unwrap();

@@ -207,7 +207,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "get_notification_branding",
             "Show the branding of the tenant's HTML emails (name, logo, colors, footer); defaults when \
-             never set. Needs `notifications.templates.read` or `notifications.branding.manage`.",
+             never set.",
             move |tenant: TenantContext, principal: Principal, _input: NoInput| {
                 let service = branding.clone();
                 async move {
@@ -216,10 +216,9 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                 }
             },
         )
-        // REST nhận một trong ba permission, tool khai được tối đa hai: chọn `templates.read` (quyền xem) và
-        // `branding.manage` (người sửa branding cần thấy bản hiện tại). Người chỉ có `templates.manage` gọi được REST
-        // nhưng không gọi được tool này — MCP được làm ít hơn REST, không được nhiều hơn.
+        // Cùng ba permission như REST: người xem mẫu, người soạn mẫu, người sửa branding.
         .requires(TEMPLATES_READ)
+        .or_requires(TEMPLATES_MANAGE)
         .or_requires(crate::permissions::BRANDING_MANAGE)
         .read_only(),
         Tool::new(

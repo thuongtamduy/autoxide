@@ -34,8 +34,10 @@ async fn rao_khach_cha_ap_ca_token_scim_cua_khach_con() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await
@@ -109,8 +111,10 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await

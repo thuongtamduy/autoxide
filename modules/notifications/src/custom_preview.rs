@@ -161,7 +161,8 @@ impl NotificationsService {
         let subject = format!("[Test] {}", rendered.subject);
         match email {
             Some((mailer, address)) => {
-                let mut mail = Mail::new(address, subject, rendered.text);
+                // Địa chỉ là email đã xác minh của chính người gọi: thư thuộc tài khoản của họ.
+                let mut mail = Mail::new(address, subject, rendered.text).to_user(user);
                 if let Some(html) = rendered.html {
                     mail = mail.html(html);
                 }

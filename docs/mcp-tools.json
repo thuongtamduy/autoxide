@@ -28,6 +28,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One administrative unit.",
+        "maxProperties": 1000,
         "properties": {
           "as_of": {
             "description": "The unit in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
@@ -154,6 +155,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The communes of a province.",
+        "maxProperties": 1000,
         "properties": {
           "as_of": {
             "description": "Date the administrative divisions are valid on, `YYYY-MM-DD`. Defaults to today.",
@@ -331,6 +333,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which provinces.",
+        "maxProperties": 1000,
         "properties": {
           "as_of": {
             "description": "The list in force on this day (`YYYY-MM-DD`); defaults to today.",
@@ -501,6 +504,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A search by name.",
+        "maxProperties": 1000,
         "properties": {
           "as_of": {
             "description": "Search the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
@@ -693,6 +697,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An address to check.",
+        "maxProperties": 1000,
         "properties": {
           "as_of": {
             "description": "Check against the units in force on this day (`YYYY-MM-DD`); defaults to today in Vietnam.",
@@ -795,6 +800,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An entry to get.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the entry.",
@@ -927,6 +933,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of recent activity, and in which language.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -1090,6 +1097,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which entries to list; every filter is optional. Paging as for every list.",
+        "maxProperties": 1000,
         "properties": {
           "action": {
             "description": "Only this action (event name), e.g. `auth.user_updated`.",
@@ -1351,6 +1359,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Nothing to give.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "audit.verify_chain",
@@ -1449,6 +1458,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An eligible role to activate.",
+        "maxProperties": 1000,
         "properties": {
           "minutes": {
             "description": "For how long, at most the role's `max_minutes`.",
@@ -1596,6 +1606,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "auth.applied_guardrails",
@@ -1702,6 +1713,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A group member to approve.",
+        "maxProperties": 1000,
         "properties": {
           "email": {
             "description": "The account's email as you saw it unmasked (`get_user`): you vouch for it. Needs `auth.read_personal`.",
@@ -1820,6 +1832,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of a list in a natural order (name, unit).",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -1958,6 +1971,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -2090,6 +2104,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A key to create.",
+        "maxProperties": 1000,
         "properties": {
           "allowed_ips": {
             "description": "IP addresses or ranges (`203.0.113.7`, `203.0.113.0/24`, `2001:db8::/32`) the key may be\nused from, at most 50. Omit for any address.",
@@ -2099,6 +2114,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "current_password": {
@@ -2145,6 +2161,7 @@
           },
           "passkey_credential": {
             "description": "The browser's `AuthenticationResponseJSON` (from `navigator.credentials.get`) for\n`passkey_ceremony_id`.",
+            "maxProperties": 1000,
             "type": [
               "object",
               "null"
@@ -2158,6 +2175,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "reauth_token": {
@@ -2173,6 +2191,7 @@
             "items": {
               "additionalProperties": false,
               "description": "A record an API key is limited to.",
+              "maxProperties": 1000,
               "properties": {
                 "id": {
                   "description": "Id of the record.",
@@ -2197,6 +2216,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "totp_code": {
@@ -2379,6 +2399,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new invitation.",
+        "maxProperties": 1000,
         "properties": {
           "email": {
             "description": "Email to invite.",
@@ -2419,6 +2440,7 @@
               "format": "uuid",
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           }
         },
@@ -2533,6 +2555,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new sign-in provider. `realm` is `staff` (default) or `end_user`.",
+        "maxProperties": 1000,
         "properties": {
           "allow_signup": {
             "description": "Let someone without an account get one by signing in (still needs registration open, or\n`default_role_id`). Default `false`.",
@@ -2543,6 +2566,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -2610,6 +2634,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "scopes": {
@@ -2779,6 +2804,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The full content of a role.",
+        "maxProperties": 1000,
         "properties": {
           "denies": {
             "description": "Permissions the role denies. A denied permission wins over every grant: no other role of\nthe user, not even the built-in `admin` role, gives it back. A role either grants or\ndenies a permission, not both.",
@@ -2786,6 +2812,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "description": {
@@ -2797,6 +2824,7 @@
             "items": {
               "additionalProperties": false,
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
+              "maxProperties": 1000,
               "properties": {
                 "permission": {
                   "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
@@ -2820,6 +2848,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "name": {
@@ -2835,6 +2864,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "requires_mfa": {
@@ -3007,6 +3037,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A rule that gives the members of a SCIM group a role.",
+        "maxProperties": 1000,
         "properties": {
           "group_id": {
             "description": "A SCIM group of the tenant (`list_scim_groups`).",
@@ -3166,6 +3197,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A service account to create.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "What the service account is for, 1 to 200 characters.",
@@ -3244,6 +3276,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3300,6 +3333,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3356,6 +3390,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3412,6 +3447,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3468,6 +3504,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3524,6 +3561,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3652,6 +3690,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3709,6 +3748,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3802,6 +3842,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -3930,6 +3971,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -4087,6 +4129,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -4259,6 +4302,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A service account to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the service account.",
@@ -4338,6 +4382,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -4486,6 +4531,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A user, and which page of their roles.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -4733,6 +4779,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which API keys to list, across all users; paging as for every list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -5013,6 +5060,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -5233,10 +5281,11 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants below this one (where a delegation can go): children first, then their children, each level by slug. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
+      "description": "List the tenants below this one (where a delegation can go), in tree order: each tenant right after its parent, `depth` levels below. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of a list in a natural order (name, unit).",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -5277,6 +5326,13 @@
           "ChildTenantResponse": {
             "description": "A tenant below this one (a child, or a child of a child…).",
             "properties": {
+              "depth": {
+                "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
+                "example": 1,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -5302,6 +5358,7 @@
             "required": [
               "id",
               "parent_id",
+              "depth",
               "slug",
               "name",
               "status"
@@ -5383,6 +5440,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which delegations to list; paging as for every list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -5400,6 +5458,8 @@
           },
           "direction": {
             "description": "`outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Which delegations to list.",
@@ -5573,6 +5633,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -5710,6 +5771,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which end users to list; paging as for every list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -5751,6 +5813,8 @@
           },
           "status": {
             "description": "Only `active` or only `disabled` accounts.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Account state to filter on.",
@@ -5896,6 +5960,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -6052,6 +6117,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which invitations to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -6245,6 +6311,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which memberships to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -6428,6 +6495,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -6594,6 +6662,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -6792,6 +6861,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -6998,6 +7068,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -7223,6 +7294,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of a list in a natural order (name, unit).",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -7364,6 +7436,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which role activations of the tenant to list; paging as for every list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -7572,6 +7645,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -7812,6 +7886,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -7964,6 +8039,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -8120,6 +8196,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -8292,6 +8369,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A service account, and which page of its API keys.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -8526,6 +8604,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -8675,6 +8754,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A user, and which page of their passkeys.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -8844,6 +8924,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which users to list; paging as for every list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -8861,6 +8942,8 @@
           },
           "include": {
             "description": "`roles`: add each user's roles (`roles` in each item), in the same call.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Extra data to add to each user of the list.",
@@ -8900,6 +8983,8 @@
           },
           "status": {
             "description": "Only `active` or only `disabled` accounts.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Account state to filter on.",
@@ -9098,6 +9183,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -9159,6 +9245,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A tenant below this one.",
+        "maxProperties": 1000,
         "properties": {
           "tenant_id": {
             "description": "Id of the tenant.",
@@ -9215,6 +9302,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A user and one passkey of theirs.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the user.",
@@ -9277,6 +9365,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -9333,12 +9422,14 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The full new content of a role.",
+        "maxProperties": 1000,
         "properties": {
           "denies": {
             "description": "Permissions the role denies. A denied permission wins over every grant: no other role of\nthe user, not even the built-in `admin` role, gives it back. A role either grants or\ndenies a permission, not both.",
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "description": {
@@ -9350,6 +9441,7 @@
             "items": {
               "additionalProperties": false,
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
+              "maxProperties": 1000,
               "properties": {
                 "permission": {
                   "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
@@ -9373,6 +9465,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "id": {
@@ -9389,6 +9482,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "requires_mfa": {
@@ -9562,6 +9656,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The language of the mail.",
+        "maxProperties": 1000,
         "properties": {
           "language": {
             "description": "Language of the mail, `en` or `vi` (an `Accept-Language` value works too); omit for your account's language,\nelse English.",
@@ -9614,6 +9709,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An invitation to send again.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the invitation.",
@@ -9738,6 +9834,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A user, and the language of the mail.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the user.",
@@ -9800,6 +9897,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -9856,6 +9954,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -9910,6 +10009,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -10014,6 +10114,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -10131,6 +10232,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -10266,6 +10368,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -10322,6 +10425,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An API key to replace, and how.",
+        "maxProperties": 1000,
         "properties": {
           "current_password": {
             "description": "Your current password, or give `totp_code` or `reauth_token` instead.",
@@ -10534,12 +10638,14 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A guardrail to set on a tenant below this one.",
+        "maxProperties": 1000,
         "properties": {
           "max_permissions": {
             "description": "The permissions its roles may grant at most (see `list_permissions`). `[]` leaves no permission.",
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "tenant_id": {
@@ -10627,19 +10733,24 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The units a user should work in, with the roles there.",
+        "maxProperties": 1000,
         "properties": {
           "memberships": {
             "description": "Replaces every membership; `[]` removes all.",
             "items": {
               "additionalProperties": false,
               "description": "The roles to give in one unit.",
+              "maxProperties": 1000,
               "properties": {
                 "conditions": {
                   "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "maxItems": 1000,
+                  "maxProperties": 1000,
                   "oneOf": [
                     {
                       "additionalProperties": false,
                       "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+                      "maxProperties": 1000,
                       "properties": {
                         "allowed_ips": {
                           "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
@@ -10649,14 +10760,18 @@
                           "items": {
                             "type": "string"
                           },
+                          "maxItems": 1000,
                           "type": "array"
                         },
                         "hours": {
                           "description": "Only during these working hours.",
+                          "maxItems": 1000,
+                          "maxProperties": 1000,
                           "oneOf": [
                             {
                               "additionalProperties": false,
                               "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                              "maxProperties": 1000,
                               "properties": {
                                 "days": {
                                   "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
@@ -10672,6 +10787,7 @@
                                     "minimum": 0,
                                     "type": "integer"
                                   },
+                                  "maxItems": 1000,
                                   "type": "array"
                                 },
                                 "from": {
@@ -10717,6 +10833,7 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "maxItems": 1000,
                   "type": "array"
                 },
                 "org_id": {
@@ -10730,6 +10847,7 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "maxItems": 1000,
                   "type": "array"
                 }
               },
@@ -10739,6 +10857,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "user_id": {
@@ -11054,6 +11173,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The complete list of roles a user should have.",
+        "maxProperties": 1000,
         "properties": {
           "role_ids": {
             "description": "Ids of the roles. Replaces every role the user had; `[]` removes all.",
@@ -11061,6 +11181,7 @@
               "format": "uuid",
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "user_id": {
@@ -11238,6 +11359,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A role or user to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "The id.",
@@ -11299,6 +11421,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to an end-user account; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "disabled": {
             "description": "`true` disables the account and signs it out everywhere; `false` enables it.",
@@ -11406,6 +11529,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a sign-in provider; fields left out stay as they are, `null` clears.",
+        "maxProperties": 1000,
         "properties": {
           "allow_signup": {
             "description": "`true` to let a first sign-in through this provider create an account.",
@@ -11419,6 +11543,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -11485,6 +11610,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -11648,6 +11774,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a service account; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "disabled": {
             "description": "`true` disables it and revokes all its API keys at once; `false` enables it (old keys do not come back).",
@@ -11741,6 +11868,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a user account; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "disabled": {
             "description": "`true` disables the account and signs it out everywhere; `false` enables it.",
@@ -11903,6 +12031,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "auth.whoami",
@@ -12065,6 +12194,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An upload to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the upload, from `files.start_upload`.",
@@ -12122,6 +12252,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An upload to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the upload, from `files.start_upload`.",
@@ -12387,6 +12518,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to create through MCP.",
+        "maxProperties": 1000,
         "properties": {
           "expires_at": {
             "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).",
@@ -12522,6 +12654,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -12579,6 +12712,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file (or one of its thumbnails) to download.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -12650,6 +12784,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -12770,6 +12905,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An upload to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the upload, from `files.start_upload`.",
@@ -13035,6 +13171,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The file whose thumbnails to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -13209,6 +13346,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging and filter of `list_files`.",
+        "maxProperties": 1000,
         "properties": {
           "content_type": {
             "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`).",
@@ -13444,6 +13582,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -13633,6 +13772,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The file whose share links to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -13831,6 +13971,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -14065,6 +14206,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The parts of an upload to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of parts) on the first page.",
@@ -14259,6 +14401,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -14316,6 +14459,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -14458,6 +14602,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new name for a file.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -14583,6 +14728,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -14703,6 +14849,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to revoke.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -14766,6 +14913,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the file.",
@@ -14885,6 +15033,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to upload.",
+        "maxProperties": 1000,
         "properties": {
           "content_type": {
             "description": "Media type of the file. The server reads the real type from the content when you complete the upload: it\nmust be in the same group (`image/…`, `application/…`) and allowed here, or the upload fails.",
@@ -15170,6 +15319,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A small file to add with its content.",
+        "maxProperties": 1000,
         "properties": {
           "content_base64": {
             "description": "The content, base64-encoded: at most 512 KiB once decoded.",
@@ -15450,6 +15600,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A domain to add to the tenant.",
+        "maxProperties": 1000,
         "properties": {
           "domain": {
             "description": "The domain, e.g. `shop.example` (punycode for international names). Not an IP address,\n`localhost` or the platform's own domain.",
@@ -15598,6 +15749,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which import.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the import.",
@@ -15790,6 +15942,7 @@
       "description": "Cancel a data export of a tenant that is still `pending` or `running`: it stops within a few seconds and its partial file is deleted. Only the person who asked for it, or platform staff. Cancelling again returns it unchanged.",
       "input_schema": {
         "additionalProperties": false,
+        "maxProperties": 1000,
         "properties": {
           "export_id": {
             "description": "Id of the export.",
@@ -15937,6 +16090,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which unit, for `kernel.count_work`.",
+        "maxProperties": 1000,
         "properties": {
           "org_id": {
             "description": "The organization unit chosen; omitted: the whole tenant.",
@@ -16005,6 +16159,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to import and how.",
+        "maxProperties": 1000,
         "properties": {
           "content": {
             "description": "The CSV file as text (column names in the first row). Give this, `content_base64` or `file_id`.",
@@ -16055,6 +16210,7 @@
               "type": "string"
             },
             "description": "Headers of the file → columns of the importer; without it a header matches the column of the same name.",
+            "maxProperties": 1000,
             "propertyNames": {
               "type": "string"
             },
@@ -16247,6 +16403,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new plan.",
+        "maxProperties": 1000,
         "properties": {
           "code": {
             "description": "Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique.",
@@ -16258,6 +16415,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -16276,6 +16434,7 @@
               ]
             },
             "description": "Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant.",
+            "maxProperties": 1000,
             "propertyNames": {
               "type": "string"
             },
@@ -16286,6 +16445,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -16411,6 +16571,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new sandbox of your tenant.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "1 to 200 characters.",
@@ -16554,6 +16715,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "kernel.current_tenant",
@@ -16646,6 +16808,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A decision on an approval request.",
+        "maxProperties": 1000,
         "properties": {
           "decision": {
             "description": "`approve` or `reject`.",
@@ -16857,6 +17020,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which plan.",
+        "maxProperties": 1000,
         "properties": {
           "plan": {
             "description": "Id or code of the plan.",
@@ -16912,6 +17076,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Input of `kernel.delete_setting`.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "Name of the setting.",
@@ -16972,6 +17137,7 @@
       "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then download it over REST.",
       "input_schema": {
         "additionalProperties": false,
+        "maxProperties": 1000,
         "properties": {
           "tenant": {
             "description": "Id or slug of the tenant; your own tenant when left out.",
@@ -17111,6 +17277,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A sandbox to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the sandbox.",
@@ -17215,6 +17382,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "What to find, for the MCP tool `kernel.find_records` (the query parameters of `GET /kernel/find`).",
+        "maxProperties": 1000,
         "properties": {
           "limit": {
             "description": "At most this many records per type, 1 to 20. Defaults to 5.",
@@ -17361,6 +17529,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which approval request to read.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the request.",
@@ -17559,6 +17728,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which import.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the import.",
@@ -17752,6 +17922,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which job.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the job.",
@@ -17892,6 +18063,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which run to read.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the run.",
@@ -18038,6 +18210,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which module to describe.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "Module name, e.g. `notes`.",
@@ -18603,6 +18776,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which plan.",
+        "maxProperties": 1000,
         "properties": {
           "plan": {
             "description": "Id or code of the plan.",
@@ -18723,6 +18897,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which record, and which page of its activity.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -18889,6 +19064,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which tenant to get.",
+        "maxProperties": 1000,
         "properties": {
           "tenant": {
             "description": "Id or slug of the tenant.",
@@ -19143,6 +19319,7 @@
       "description": "Get a data export of a tenant: its `status` (`pending`, `running`, `ready`, `failed`, `expired`), rows per table and size.",
       "input_schema": {
         "additionalProperties": false,
+        "maxProperties": 1000,
         "properties": {
           "export_id": {
             "description": "Id of the export.",
@@ -19290,6 +19467,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which move to get.",
+        "maxProperties": 1000,
         "properties": {
           "move_id": {
             "description": "Id of the move, from `kernel.move_tenant`.",
@@ -19441,6 +19619,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which tenant.",
+        "maxProperties": 1000,
         "properties": {
           "tenant": {
             "description": "Id or slug of the tenant.",
@@ -19625,6 +19804,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which approval requests to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -19897,6 +20077,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of webhook addresses.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of items) on the first page.",
@@ -20040,6 +20221,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which failed event deliveries, and which page.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching deliveries) on the first page.",
@@ -20222,6 +20404,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which failed jobs, and which page.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching jobs) on the first page.",
@@ -20400,6 +20583,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -20616,6 +20800,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -20793,6 +20978,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which import, and which page of its errors.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of errors kept) on the first page.",
@@ -20934,6 +21120,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -21116,6 +21303,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -21377,6 +21565,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which jobs, and which page.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching jobs) on the first page.",
@@ -21599,6 +21788,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of modules.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of items) on the first page.",
@@ -22232,6 +22422,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -22359,6 +22550,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Whether to run the checks again, for `kernel.list_ops_alerts`.",
+        "maxProperties": 1000,
         "properties": {
           "refresh": {
             "description": "`true`: run every check now instead of using the result of the last minute.",
@@ -22462,6 +22654,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -22653,6 +22846,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -22787,6 +22981,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which kept messages of the current sandbox to list.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "Only this channel: `sms`, `push`, `mail` or `webhook`.",
@@ -22958,6 +23153,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which sandboxes to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -23131,6 +23327,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which settings to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -23323,6 +23520,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -23647,6 +23845,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Where the caller works, for the MCP tools (the query parameters of `GET /kernel/work`).",
+        "maxProperties": 1000,
         "properties": {
           "limit": {
             "description": "At most this many items, 1 to 200. Defaults to 50.",
@@ -23792,6 +23991,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "What to migrate.",
+        "maxProperties": 1000,
         "properties": {
           "dry_run": {
             "description": "`true`: only list the migrations that would run, change nothing. Default `false`.",
@@ -23977,6 +24177,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which tenant to move, and where.",
+        "maxProperties": 1000,
         "properties": {
           "dry_run": {
             "default": true,
@@ -24250,6 +24451,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "kernel.my_plan",
@@ -24425,6 +24627,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Where the caller works.",
+        "maxProperties": 1000,
         "properties": {
           "device": {
             "description": "`desktop` (default) or `mobile`: with `mobile` each item says where it goes on a phone.",
@@ -24604,6 +24807,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "kernel.ops_backlog",
@@ -24790,6 +24994,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which flag.",
+        "maxProperties": 1000,
         "properties": {
           "key": {
             "description": "Key of the flag, `<module>.<name>`.",
@@ -24898,6 +25103,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which tenant.",
+        "maxProperties": 1000,
         "properties": {
           "tenant": {
             "description": "Id or slug of the tenant.",
@@ -25082,6 +25288,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which calls to list (the same filters as the REST endpoint).",
+        "maxProperties": 1000,
         "properties": {
           "actor_kind": {
             "description": "Kinds of actor, comma-separated, e.g. `agent`.",
@@ -25338,6 +25545,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which failed event delivery.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the failed delivery.",
@@ -25436,6 +25644,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which failed job.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the job.",
@@ -25506,6 +25715,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which job.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the job.",
@@ -25648,6 +25858,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which flag, and its new platform-wide state.",
+        "maxProperties": 1000,
         "properties": {
           "enabled": {
             "description": "Platform-wide default replacing the declared one; `null` or left out: the declared default.",
@@ -25773,6 +25984,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Input of `kernel.set_setting`.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "Name of the setting, `<module>.<key>`.",
@@ -25894,6 +26106,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which flag, and whether your tenant has it on or off.",
+        "maxProperties": 1000,
         "properties": {
           "enabled": {
             "description": "`true`: on for every user of your tenant; `false`: off for every user of your tenant.",
@@ -26007,6 +26220,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The plan to put a tenant on.",
+        "maxProperties": 1000,
         "properties": {
           "limits": {
             "additionalProperties": {
@@ -26017,6 +26231,7 @@
               ]
             },
             "description": "The tenant's own levels replacing the plan's for the keys listed (`null`: unlimited).",
+            "maxProperties": 1000,
             "propertyNames": {
               "type": "string"
             },
@@ -26210,6 +26425,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Input of `kernel.test_connection`.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "A setting of the connection, e.g. `mail.connection.smtp.url`.",
@@ -26282,6 +26498,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which domain, and the node of the organization tree it belongs to.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the domain, from `kernel.list_domains` or `kernel.add_domain`.",
@@ -26439,12 +26656,14 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to one plan; a field left out stays as it is.",
+        "maxProperties": 1000,
         "properties": {
           "features": {
             "description": "Replaces the list of features (`[\"*\"]`: every feature).",
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -26466,6 +26685,7 @@
               ]
             },
             "description": "Replaces every limit level (`null`: unlimited).",
+            "maxProperties": 1000,
             "propertyNames": {
               "type": "string"
             },
@@ -26479,6 +26699,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -26610,6 +26831,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which domain to verify.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the domain, from `kernel.list_domains` or `kernel.add_domain`.",
@@ -26758,6 +26980,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A bounce record to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the bounce record.",
@@ -26814,6 +27037,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A bounce record to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the bounce record.",
@@ -26980,6 +27204,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "mail.get_mail_bounce_stats",
@@ -27048,6 +27273,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A mail of the log.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the mail.",
@@ -27165,6 +27391,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the bounce list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -27415,6 +27642,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the mail log.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -27632,6 +27860,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A bounce record to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the bounce record.",
@@ -27798,6 +28027,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Where to send a test mail.",
+        "maxProperties": 1000,
         "properties": {
           "to": {
             "description": "The recipient (`ada@example.com` or `Ada <ada@example.com>`).",
@@ -27853,6 +28083,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An address to suppress.",
+        "maxProperties": 1000,
         "properties": {
           "email": {
             "description": "The address (any case; `Name <address>` is accepted).",
@@ -28019,6 +28250,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A mobile device to register.",
+        "maxProperties": 1000,
         "properties": {
           "app_id": {
             "description": "Bundle id / package name of the app.",
@@ -28115,6 +28347,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A browser push subscription (same body as `POST /me/push-subscriptions`: the browser's\n`PushSubscription.toJSON()`).",
+        "maxProperties": 1000,
         "properties": {
           "endpoint": {
             "description": "The push service URL of the browser (https, public host).",
@@ -28131,6 +28364,7 @@
           "keys": {
             "additionalProperties": false,
             "description": "Keys of a browser push subscription.",
+            "maxProperties": 1000,
             "properties": {
               "auth": {
                 "description": "Authentication secret (base64url).",
@@ -28225,6 +28459,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "notifications.count_my_unread_notifications",
@@ -28269,6 +28504,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which template: kind, channel and language.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "One channel of the kind, e.g. `email`.",
@@ -28333,6 +28569,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "No input.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "notifications.get_my_delivery_settings",
@@ -28414,10 +28651,11 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Show the branding of the tenant's HTML emails (name, logo, colors, footer); defaults when never set. Needs `notifications.templates.read` or `notifications.branding.manage`.",
+      "description": "Show the branding of the tenant's HTML emails (name, logo, colors, footer); defaults when never set.",
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "notifications.get_notification_branding",
@@ -28470,6 +28708,7 @@
       },
       "permissions": [
         "notifications.templates.read",
+        "notifications.templates.manage",
         "notifications.branding.manage"
       ],
       "stability": "official",
@@ -28490,6 +28729,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which message of the send log.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the message.",
@@ -28650,6 +28890,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which template: kind, channel and language.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "One channel of the kind, e.g. `email`.",
@@ -28745,6 +28986,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which template (kind, channel, language).",
+        "maxProperties": 1000,
         "properties": {
           "kind": {
             "description": "Key of a declared kind (see `list_kinds`).",
@@ -28832,6 +29074,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "notifications.get_web_push_key",
@@ -28875,6 +29118,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One page of a list (same parameters as REST).",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -29045,6 +29289,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which messages.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "e.g. `email`.",
@@ -29296,6 +29541,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One page of a list (same parameters as REST).",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -29444,6 +29690,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which inbox page.",
+        "maxProperties": 1000,
         "properties": {
           "category": {
             "description": "`security` or `transactional`.",
@@ -29649,6 +29896,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One page of a list (same parameters as REST).",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -29821,6 +30069,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which template, and one page of its published versions.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "One channel of the kind, e.g. `email`.",
@@ -30003,6 +30252,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which notification to mark read.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of one notification of your inbox; omit to mark all as read.",
@@ -30058,6 +30308,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A template to preview.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "One channel of the kind, e.g. `email`.",
@@ -30065,6 +30316,7 @@
           },
           "data": {
             "description": "Values to render with (only variables of the kind); omitted → the sample data.",
+            "maxProperties": 1000,
             "type": [
               "object",
               "null"
@@ -30159,6 +30411,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which of your records.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of one of your browser subscriptions or devices.",
@@ -30213,6 +30466,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which of your records.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of one of your browser subscriptions or devices.",
@@ -30267,6 +30521,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which message to send again.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of a `failed` message of the send log.",
@@ -30427,6 +30682,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to send (flat fields: give exactly one recipient).",
+        "maxProperties": 1000,
         "properties": {
           "dedupe_key": {
             "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
@@ -30459,6 +30715,7 @@
           },
           "params": {
             "description": "Values for the `{name}` places of the text.",
+            "maxProperties": 1000,
             "type": "object"
           },
           "phone": {
@@ -30582,6 +30839,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
+        "maxProperties": 1000,
         "properties": {
           "attachments": {
             "description": "Ids of files (module `files`) to attach; you must be able to view each of them.",
@@ -30589,6 +30847,7 @@
               "format": "uuid",
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "bcc": {
@@ -30596,6 +30855,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "cc": {
@@ -30603,6 +30863,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "dedupe_key": {
@@ -30636,6 +30897,7 @@
           },
           "params": {
             "description": "Values for the `{name}` places of the text.",
+            "maxProperties": 1000,
             "type": "object"
           },
           "user_id": {
@@ -30748,6 +31010,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A notice from the platform to the admins of every tenant.",
+        "maxProperties": 1000,
         "properties": {
           "body": {
             "description": "Text of the notice.",
@@ -30821,6 +31084,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Your new delivery settings (they replace the old ones).",
+        "maxProperties": 1000,
         "properties": {
           "digest": {
             "description": "`off` (default), `hourly` or `daily`.",
@@ -30936,12 +31200,14 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes of your choices (same body as `PUT /me/preferences`).",
+        "maxProperties": 1000,
         "properties": {
           "items": {
             "description": "1 to 200 changes.",
             "items": {
               "additionalProperties": false,
               "description": "One change of your choices.",
+              "maxProperties": 1000,
               "properties": {
                 "channel": {
                   "description": "`email`, `sms`, `web_push`, `in_app` or `mobile_push`.",
@@ -30965,6 +31231,7 @@
               ],
               "type": "object"
             },
+            "maxItems": 1000,
             "type": "array"
           }
         },
@@ -31015,6 +31282,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "New branding (replaces the whole branding; omitted fields go back to the defaults).",
+        "maxProperties": 1000,
         "properties": {
           "background_color": {
             "description": "`#rrggbb`; default `#f4f5f7`.",
@@ -31124,6 +31392,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which template to send to yourself as a test.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "`email` (your verified email) or `in_app` (your inbox).",
@@ -31216,6 +31485,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "New state of one of your notifications.",
+        "maxProperties": 1000,
         "properties": {
           "done": {
             "description": "`true`: done (also read; deleted 90 days later unless saved). `false`: back to the main inbox.",
@@ -31348,6 +31618,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A template draft to save.",
+        "maxProperties": 1000,
         "properties": {
           "body_html": {
             "description": "HTML of the email body (`email` only).",
@@ -31461,6 +31732,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Units to add to a group.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the group.",
@@ -31473,6 +31745,7 @@
               "format": "uuid",
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           }
         },
@@ -31534,6 +31807,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new status for a unit.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the unit.",
@@ -31662,6 +31936,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A setting to clear at a unit.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the unit.",
@@ -31739,6 +32014,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new unit group.",
+        "maxProperties": 1000,
         "properties": {
           "description": {
             "description": "Up to 1000 characters.",
@@ -31836,6 +32112,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new unit.",
+        "maxProperties": 1000,
         "properties": {
           "code": {
             "description": "Internal code, 1 to 64 characters, unique in the tenant.",
@@ -31971,6 +32248,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new unit type.",
+        "maxProperties": 1000,
         "properties": {
           "code": {
             "description": "A lower-case letter, then up to 31 lower-case letters, digits or `_`. `tenant` is reserved.",
@@ -32055,6 +32333,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A group to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the group.",
@@ -32111,6 +32390,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit type to delete.",
+        "maxProperties": 1000,
         "properties": {
           "code": {
             "description": "Code of the unit type.",
@@ -32165,6 +32445,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A group to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the group.",
@@ -32255,6 +32536,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit and a page of its settings.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -32404,6 +32686,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit to act on.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the unit.",
@@ -32520,6 +32803,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of the settings catalog.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -32658,6 +32942,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A group and a page of its members.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -32796,6 +33081,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which unit groups to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -32962,6 +33248,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit whose ancestors to list, with paging.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -33153,6 +33440,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of the unit types.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -33296,6 +33584,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which units to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -33508,6 +33797,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Where to move a unit.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the unit to move, with everything below it.",
@@ -33630,6 +33920,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit to remove from a group.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the group.",
@@ -33691,6 +33982,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A setting to change at a unit.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the unit.",
@@ -33702,7 +33994,9 @@
             "type": "string"
           },
           "value": {
-            "description": "The new value, checked by the setting. To clear it use `clear_setting`."
+            "description": "The new value, checked by the setting. To clear it use `clear_setting`.",
+            "maxItems": 1000,
+            "maxProperties": 1000
           }
         },
         "required": [
@@ -33772,6 +34066,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit group; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "description": {
             "description": "New description, up to 1000 characters; an empty string removes it.",
@@ -33876,6 +34171,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "code": {
             "description": "New internal code, 1 to 64 characters; an empty string removes it.",
@@ -34013,6 +34309,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit type; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "code": {
             "description": "Code of the unit type.",
@@ -34100,6 +34397,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A request to close.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the request.",
@@ -34307,9 +34605,11 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new dossier.",
+        "maxProperties": 1000,
         "properties": {
           "content": {
             "description": "Items by key: a text, or a list of text lines, as `GET /api/v1/privacy/rules` lists them for `kind` (`dossiers`).",
+            "maxProperties": 1000,
             "type": "object"
           },
           "kind": {
@@ -34456,12 +34756,14 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new processing purpose and the first version of its notice.",
+        "maxProperties": 1000,
         "properties": {
           "data_kinds": {
             "description": "Kinds of personal data processed (up to 30), e.g. `email`.",
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "description": {
@@ -34635,6 +34937,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One dossier version.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the dossier version.",
@@ -34691,6 +34994,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One dossier version.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the dossier version.",
@@ -34868,6 +35172,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One request.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the request.",
@@ -34923,6 +35228,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The one extension the law allows.",
+        "maxProperties": 1000,
         "properties": {
           "days": {
             "description": "Days to add, at most what the rules allow for this kind (`max_extension_days`).",
@@ -35131,6 +35437,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One dossier version.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the dossier version.",
@@ -35266,6 +35573,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One breach.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the breach.",
@@ -35458,6 +35766,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An empty input, for a tool that takes no arguments.",
+        "maxProperties": 1000,
         "type": "object"
       },
       "name": "privacy.get_controller_profile",
@@ -35551,6 +35860,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One dossier version.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the dossier version.",
@@ -35686,6 +35996,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One request.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the request.",
@@ -35881,6 +36192,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One request.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the request.",
@@ -36078,6 +36390,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One purpose.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the purpose.",
@@ -36231,6 +36544,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Lift a completed restriction or objection.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the `restrict` or `object` request, closed as `completed`.",
@@ -36433,6 +36747,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which breaches to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -36701,6 +37016,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which dossiers to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -36927,6 +37243,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -37095,6 +37412,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -37254,6 +37572,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -37519,6 +37838,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -37858,6 +38178,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The notice versions of a purpose, paged.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -38027,6 +38348,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -38248,6 +38570,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which requests to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -38529,6 +38852,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A person whose consents to list, paged.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -38706,6 +39030,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A person whose consents to list, paged.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
@@ -38874,12 +39199,14 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new version of the notice of a purpose.",
+        "maxProperties": 1000,
         "properties": {
           "data_kinds": {
             "description": "Kinds of personal data processed.",
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "id": {
@@ -39052,6 +39379,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A personal data breach: what the notification to the authority must say (Decree 356/2025/ND-CP, Article 28).",
+        "maxProperties": 1000,
         "properties": {
           "consequences": {
             "description": "Possible consequences and harm.",
@@ -39066,6 +39394,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "description": {
@@ -39314,6 +39643,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to record.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the breach.",
@@ -39533,6 +39863,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The filing of a completed dossier.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the completed version.",
@@ -39683,6 +40014,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A request a data subject made on another channel (letter, paper form, phone), recorded by staff.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "`paper`, `call`, `sms`, `email` or `other`.",
@@ -39910,6 +40242,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A consent or withdrawal a person gave on another channel.",
+        "maxProperties": 1000,
         "properties": {
           "channel": {
             "description": "`paper`, `call`, `sms`, `email` or `other`.",
@@ -40030,6 +40363,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One dossier version.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the dossier version.",
@@ -40165,6 +40499,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the\ncontroller. It replaces the whole profile: an omitted text means \"not given\".",
+        "maxProperties": 1000,
         "properties": {
           "address": {
             "description": "Address of the head office, up to 500 characters.",
@@ -40293,6 +40628,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Your answer to one purpose.",
+        "maxProperties": 1000,
         "properties": {
           "granted": {
             "description": "`true`: consent; `false`: refuse or withdraw.",
@@ -40393,6 +40729,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A data subject request.",
+        "maxProperties": 1000,
         "properties": {
           "details": {
             "description": "What you ask, up to 5000 characters.",
@@ -40600,6 +40937,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to an open breach record; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "consequences": {
             "description": "Possible consequences and harm.",
@@ -40620,6 +40958,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -40881,9 +41220,11 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a draft dossier.",
+        "maxProperties": 1000,
         "properties": {
           "content": {
             "description": "Items to change by key: a value replaces the item, `null` (or an empty text or list) removes it.",
+            "maxProperties": 1000,
             "type": [
               "object",
               "null"
@@ -41030,6 +41371,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to an open request; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "assignee_id": {
             "description": "The staff member handling it.",
@@ -41249,6 +41591,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a purpose; omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "active": {
             "description": "`false`: take no new consent, and existing consents stop counting until it is `true` again.",
@@ -41432,6 +41775,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "A new endpoint.",
+        "maxProperties": 1000,
         "properties": {
           "description": {
             "description": "What the endpoint is for, up to 200 characters.",
@@ -41445,6 +41789,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": "array"
           },
           "headers": {
@@ -41456,6 +41801,7 @@
             "example": {
               "Authorization": "Bearer EXAMPLE-receiver-token"
             },
+            "maxProperties": 1000,
             "propertyNames": {
               "type": "string",
               "writeOnly": true
@@ -41670,6 +42016,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One endpoint.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
@@ -41726,6 +42073,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the delivery.",
@@ -41869,6 +42217,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One endpoint.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
@@ -42048,6 +42397,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One kind of event.",
+        "maxProperties": 1000,
         "properties": {
           "name": {
             "description": "Name of the event, e.g. `auth.user_created`.",
@@ -42107,6 +42457,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "The attempts of one delivery.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -42277,6 +42628,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -42497,6 +42849,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which endpoints to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -42530,6 +42883,8 @@
           },
           "status": {
             "description": "`active`: only endpoints that receive events; `disabled`: only turned-off ones.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
             "oneOf": [
               {
                 "description": "Whether an endpoint receives events.",
@@ -42759,6 +43114,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of the event kinds to list.",
+        "maxProperties": 1000,
         "properties": {
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
@@ -42921,6 +43277,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "Failed deliveries of one endpoint to send again.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
@@ -42989,6 +43346,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One delivery.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the delivery.",
@@ -43102,6 +43460,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One endpoint.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
@@ -43164,6 +43523,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint's signing secret to replace.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
@@ -43226,6 +43586,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "One endpoint.",
+        "maxProperties": 1000,
         "properties": {
           "id": {
             "description": "Id of the endpoint.",
@@ -43339,6 +43700,7 @@
       "input_schema": {
         "additionalProperties": false,
         "description": "An endpoint to change: omitted fields stay as they are.",
+        "maxProperties": 1000,
         "properties": {
           "description": {
             "description": "New description, up to 200 characters.",
@@ -43359,6 +43721,7 @@
             "items": {
               "type": "string"
             },
+            "maxItems": 1000,
             "type": [
               "array",
               "null"
@@ -43370,6 +43733,7 @@
               "writeOnly": true
             },
             "description": "Replaces every extra header (`{}` removes them all); omitted while `url` moves to another host, scheme or\nport: the headers are dropped.",
+            "maxProperties": 1000,
             "propertyNames": {
               "type": "string",
               "writeOnly": true

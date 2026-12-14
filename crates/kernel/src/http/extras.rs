@@ -8,8 +8,8 @@ use crate::access::Authenticator;
 use crate::i18n::Translations;
 use crate::idempotency::IdempotencyStore;
 
-/// Assembles the routes of the modules (module name, router) under [`API_PREFIX`], adds the
-/// `root` routes at the root (outside `/api/v1`, e.g. [`health_routes`]), and wraps the shared layers
+/// Assembles the routes of the modules (module name, router) under `API_PREFIX`, adds the
+/// `root` routes at the root (outside `/api/v1`, e.g. `health_routes`), and wraps the shared layers
 /// around all of them.
 ///
 /// Things shared by every request, besides routes. Build with `Extras::default()` then the

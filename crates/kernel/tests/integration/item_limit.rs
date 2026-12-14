@@ -142,6 +142,13 @@ async fn dung_tran_qua_tran_cong_mot_bi_tu_choi_ke_ca_mang_long_nhau() {
             post(&app, "/api/v1/bulk/tags", json!({"tags": [], "extra": vec![0; max + 1]})).await;
         assert_too_many(status, &problem, "extra", max);
 
+        // Object đếm số khoá theo cùng trần (map, giá trị JSON tự do).
+        let map: serde_json::Map<String, Value> =
+            (0..=max).map(|index| (format!("k{index}"), json!(index))).collect();
+        let (status, problem) =
+            post(&app, "/api/v1/bulk/tags", json!({"tags": [], "extra": map})).await;
+        assert_too_many(status, &problem, "extra", max);
+
         // Bản dịch tiếng Việt.
         let answer = app
             .post("/api/v1/bulk/tags")
@@ -193,6 +200,20 @@ async fn tool_mcp_chiu_cung_tran_voi_rest() {
         let client = app.mcp("ada").await.unwrap();
         let max = DEFAULT_MAX_ITEMS;
 
+        // `inputSchema` mang trần: mặc định ở `bulk.tags`, trần riêng ở `bulk.rows`.
+        let tools = client.list_all_tools().await.unwrap();
+        let schema = |name: &str| {
+            tools
+                .iter()
+                .find(|tool| tool.name == name)
+                .map(|tool| Value::from(tool.input_schema.clone()))
+        };
+        let tags_schema = schema("bulk.tags").unwrap();
+        assert_eq!(tags_schema["properties"]["tags"]["maxItems"], json!(max), "{tags_schema}");
+        assert_eq!(tags_schema["properties"]["matrix"]["items"]["maxItems"], json!(max));
+        assert_eq!(tags_schema["maxProperties"], json!(max));
+        assert_eq!(schema("bulk.rows").unwrap()["properties"]["rows"]["maxItems"], json!(5000));
+
         let ok = client.call_tool(tool("bulk.tags", json!({"tags": tags(max)}))).await.unwrap();
         assert_ne!(ok.is_error, Some(true), "{ok:?}");
         let over =
@@ -205,6 +226,14 @@ async fn tool_mcp_chiu_cung_tran_voi_rest() {
         let over = client.call_tool(tool("bulk.tags", matrix)).await.unwrap();
         let problem = over.structured_content.unwrap();
         assert_eq!(problem["errors"][0]["field"], "matrix[1]", "{problem}");
+        // Object đếm số khoá theo cùng trần như REST.
+        let map: serde_json::Map<String, Value> =
+            (0..=max).map(|index| (format!("k{index}"), json!(index))).collect();
+        let over =
+            client.call_tool(tool("bulk.tags", json!({"tags": [], "extra": map}))).await.unwrap();
+        let problem = over.structured_content.unwrap();
+        assert_eq!(problem["code"], "too_many_items", "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "extra", "{problem}");
 
         let rows = vec![1; max + 1];
         let wide = client.call_tool(tool("bulk.rows", json!({"rows": rows}))).await.unwrap();

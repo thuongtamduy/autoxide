@@ -648,3 +648,73 @@ async fn khoa_nut_va_ghi_du_lieu_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Trang nút theo id (keyset) đi hết cây không trùng không sót; tổ tiên của một lô nút gồm chính nút; khách chưa
+/// dựng cây có đúng một nút là gốc.
+#[tokio::test]
+async fn trang_nut_va_to_tien_theo_lo() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = tree(test).await;
+        let tenant = default_tenant(&tree.database);
+        let mut seen = Vec::new();
+        let mut cursor = None;
+        loop {
+            let query = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
+                Some("3".into()),
+                cursor,
+                None,
+            );
+            let page = autoxide_kernel::pagination::PageRequest::try_from(query).unwrap();
+            let found = OrgTree::units_page(&tenant, &page).await.unwrap();
+            assert!(found.data.len() <= 3);
+            seen.extend(found.data);
+            cursor = found.pagination.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        let mut all = vec![tree.root, tree.a, tree.b, tree.a1];
+        all.sort_by_key(|id| id.as_uuid());
+        assert_eq!(seen, all, "theo id, mỗi nút một lần");
+
+        let read = autoxide_testkit::all_tenants(&tree.database).read();
+        let stranger = org();
+        let pairs = OrgTree::ancestors_of(&read, DEFAULT_TENANT, &[tree.a1, tree.b, stranger])
+            .await
+            .unwrap();
+        let uuids = |pairs: Vec<(OrgId, OrgId)>| -> BTreeSet<(Uuid, Uuid)> {
+            pairs.into_iter().map(|(below, above)| (below.as_uuid(), above.as_uuid())).collect()
+        };
+        let expected = uuids(vec![
+            (tree.a1, tree.a1),
+            (tree.a1, tree.a),
+            (tree.a1, tree.root),
+            (tree.b, tree.b),
+            (tree.b, tree.root),
+        ]);
+        assert_eq!(uuids(pairs), expected, "nút lạ không có tổ tiên");
+        // Hơn một lô (500 nút một câu): vẫn đủ, không vượt trần tham số.
+        let many: Vec<OrgId> = std::iter::repeat_with(org).take(1_200).chain([tree.a1]).collect();
+        assert_eq!(OrgTree::ancestors_of(&read, DEFAULT_TENANT, &many).await.unwrap().len(), 3);
+
+        // Khách chưa dựng cây: một nút, là gốc.
+        let other = autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7());
+        let bare = TenantContext::new(
+            other,
+            "bare".to_owned(),
+            "Bare".to_owned(),
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            app.database().clone(),
+        );
+        let first = autoxide_kernel::pagination::PageRequest::try_from(
+            autoxide_kernel::pagination::NaturalOrderPageQuery::default(),
+        )
+        .unwrap();
+        let only = OrgTree::units_page(&bare, &first).await.unwrap();
+        assert_eq!(only.data, [root_of(other)]);
+        assert_eq!(only.pagination.next_cursor, None);
+    })
+    .await
+    .unwrap();
+}

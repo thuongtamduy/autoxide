@@ -57,7 +57,8 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     let mailer: Arc<dyn Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
         .tenant("parent")
-        .tenant("child")
+        // `child` là con của `parent` (sổ khách của kernel ở database điều khiển, cả `parent_id` lẫn đường dẫn cây).
+        .child_tenant("child", "parent", false)
         .tenant("stranger")
         .provide::<dyn Mailer>(mailer)
         .module(crate::module())
@@ -66,16 +67,6 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
         .unwrap();
     let parent = app.tenant("parent").await.unwrap();
     let child = app.tenant("child").await.unwrap();
-    // `child` là con của `parent` (bảng khách của kernel ở database điều khiển).
-    let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-    control
-        .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
-        .bind("parent", parent.id().as_uuid())
-        .bind("child", child.id().as_uuid())
-        .execute()
-        .await
-        .unwrap();
-    control.commit().await.unwrap();
     let admin_id = person(&services, &parent, "boss@parent.example").await;
     let write = parent.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, &parent, admin_id).await.unwrap();
@@ -495,8 +486,10 @@ async fn khach_nen_tang_khong_dung_duong_uy_quyen() {
         // `shop` là con của khách nền tảng.
         let control = autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", platform.id().as_uuid())
+            .bind("parent_path", platform.id().as_uuid())
+            .bind("own", setup.shop.id().as_uuid().simple().to_string())
             .bind("child", setup.shop.id().as_uuid())
             .execute()
             .await
@@ -601,8 +594,10 @@ async fn khach_giua_khong_thu_hoi_uy_quyen_cap_cho_chau() {
         let grandchild = chain.app.tenant("stranger").await.unwrap();
         let control = autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", chain.child.id().as_uuid())
+            .bind("parent_path", chain.child.id().as_uuid())
+            .bind("own", grandchild.id().as_uuid().simple().to_string())
             .bind("child", grandchild.id().as_uuid())
             .execute()
             .await
@@ -773,6 +768,60 @@ async fn uy_quyen_admin_doi_nguoi_cap_toan_quyen() {
         );
         let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{granted}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Danh sách khách bên dưới đi theo trang keyset: cháu nằm ngay sau cha, `depth` đúng tầng, đi hết các trang không
+/// trùng không sót; khách ngoài cây không lộ.
+#[tokio::test]
+async fn khach_cha_xem_khach_con_chau_theo_trang() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("top")
+            .child_tenant("left", "top", false)
+            .child_tenant("right", "top", false)
+            .child_tenant("leaf", "left", false)
+            .tenant("outside")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let top = app.tenant("top").await.unwrap();
+        let left = app.tenant("left").await.unwrap();
+        let directory = app.tenant_directory(&crate::testing::manifest());
+        let mut seen = Vec::new();
+        let mut cursor = None;
+        loop {
+            let query = autoxide_kernel::pagination::NaturalOrderPageQuery::new(
+                Some("1".into()),
+                cursor,
+                None,
+            );
+            let page = autoxide_kernel::pagination::PageRequest::try_from(query).unwrap();
+            let found = directory.tenant_descendants_page(top.id(), &page).await.unwrap();
+            assert!(found.data.len() <= 1);
+            seen.extend(
+                found.data.into_iter().map(|child| (child.slug, child.depth, child.parent_id)),
+            );
+            cursor = found.pagination.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        // Thứ tự cây: mỗi khách ngay sau cha, anh em theo id (left tạo trước right nên id nhỏ hơn).
+        assert_eq!(
+            seen,
+            [
+                ("left".to_owned(), 1, top.id()),
+                ("leaf".to_owned(), 2, left.id()),
+                ("right".to_owned(), 1, top.id()),
+            ]
+        );
     })
     .await
     .unwrap();

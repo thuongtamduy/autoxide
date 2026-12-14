@@ -19,6 +19,8 @@ pub(crate) struct SandboxRow {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub read_only: bool,
+    /// See `admin::tenant_path`: a sandbox has no parent, so its own id.
+    pub path: String,
     /// `production` / `sandbox`.
     pub kind: String,
     /// The sandbox's source tenant; no foreign key.

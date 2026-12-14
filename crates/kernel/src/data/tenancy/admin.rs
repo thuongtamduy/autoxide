@@ -172,6 +172,80 @@ pub(crate) struct TenantRow {
     pub updated_at: Timestamp,
     /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
     pub read_only: bool,
+    /// The ids of the tenant's ancestors, root first, then its own (see [`tenant_path`]).
+    pub path: String,
+}
+
+// Đường dẫn trong cây khách: id (32 chữ hex thường, không gạch) của từng tổ tiên từ gốc xuống, rồi id của chính khách,
+// nối liền. Mỗi đoạn dài cố định nên con cháu của khách có đường dẫn `P` là đúng các dòng có đường dẫn bắt đầu bằng
+// `P` và dài hơn: một khoảng liên tục của index `(path, id)` — trang keyset của con cháu không cần đi từng tầng.
+/// The path of tenant `id` under a parent whose path is `parent` (`None`: a tenant with no parent).
+pub(crate) fn tenant_path(parent: Option<&str>, id: Uuid) -> String {
+    format!("{}{}", parent.unwrap_or(""), id.simple())
+}
+
+// Trần độ sâu cây khách. Đường dẫn dài 32 ký tự mỗi tầng; index `(path, id)` của Postgres giới hạn một khoá B-tree
+// khoảng 2700 byte (~84 tầng), quá thì ghi lỗi giữa chừng. 32 tầng (đường dẫn 1024 byte) xa ngưỡng đó, mà dư cho mọi cây
+// thật (tập đoàn → công ty → chi nhánh … hiếm khi quá chục tầng). Kiểm ở service khi tạo khách, tách giữ cha, gộp.
+/// Most levels the tenant tree has, the root tenant included: a tenant at this level cannot get a child.
+pub(crate) const MAX_TENANT_DEPTH: usize = 32;
+
+/// The ids in a well-formed tenant path (see [`tenant_path`]), root first.
+pub(crate) fn path_ids(path: &str) -> Result<Vec<Uuid>, Error> {
+    path.as_bytes()
+        .chunks(32)
+        .map(|segment| {
+            std::str::from_utf8(segment)
+                .ok()
+                .and_then(|segment| Uuid::try_parse(segment).ok())
+                .ok_or_else(|| Error::internal(format!("tenant path `{path}` is not well-formed")))
+        })
+        .collect()
+}
+
+/// How many tenants a path holds: the tenant's level in the tree (a tenant with no parent is level 1).
+pub(crate) const fn path_depth(path: &str) -> usize {
+    path.len() / 32
+}
+
+/// Rows strictly below the tenant whose path is `path` (its descendants, not itself).
+pub(crate) fn below(path: &str) -> crate::db::Cond<TenantRow> {
+    // Khoảng `(path, path + "g")` cho index (mọi ký tự của đường dẫn là chữ hex, nhỏ hơn `g`); `starts_with_verbatim`
+    // giữ đúng nghĩa "bắt đầu bằng" dù collation của database có so chuỗi khác thứ tự byte.
+    crate::db::Cond::all()
+        .with(TenantRow::PATH.gt(path.to_owned()))
+        .with(TenantRow::PATH.lt(format!("{path}g")))
+        .with(TenantRow::PATH.starts_with_verbatim(path))
+}
+
+/// The path of tenant `id` as `handle` sees it; `None` when there is no such tenant, or when its path is not a
+/// well-formed path (never the empty prefix, which [`below`] would read as "every tenant").
+pub(crate) async fn path_of(
+    handle: &impl crate::db::Queries,
+    id: Uuid,
+) -> Result<Option<String>, Error> {
+    let row = handle.find::<TenantRow>().filter(TenantRow::ID.eq(id)).one().await?;
+    // Đường dẫn rỗng (cột mới có mặc định `''`) hay sai độ dài: coi như không có khách — `below("")` sẽ khớp mọi khách.
+    Ok(row.map(|row| row.path).filter(|path| !path.is_empty() && path.len() % 32 == 0))
+}
+
+/// Locks the tenant tree until the end of `transaction`: every write that reads a tenant's path and then writes
+/// another row's path (a tenant created under a parent, a split that keeps its parent, a merge that moves a branch)
+/// takes it first, so they run one after another. Call it before reading any path. The lock is the row of the
+/// platform tenant, which always exists (Postgres `FOR UPDATE`; on SQLite the write transaction already holds the
+/// whole database).
+// Postgres chạy READ COMMITTED: không khoá thì tạo khách dưới X đọc đường dẫn cũ của X trong lúc một lần gộp đang dời
+// X, rồi ghi đường dẫn cũ — khách mới lạc khỏi cây mãi. Mỗi câu sau khi có khoá đọc bản đã commit mới nhất.
+pub(crate) async fn lock_tree<A: crate::db::Access>(
+    transaction: &crate::db::Tx<A>,
+) -> Result<(), Error> {
+    transaction
+        .find::<TenantRow>()
+        .for_update()
+        .filter(TenantRow::ID.eq(DEFAULT_TENANT.as_uuid()))
+        .one()
+        .await?;
+    Ok(())
 }
 
 /// A row of `kernel_placements` (control plane): where tenants' data is kept.
@@ -426,6 +500,23 @@ impl TenantAdmin {
         }
         let now = now();
         let id = Uuid::now_v7();
+        // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
+        let tx = plane.begin_write().await?;
+        // Đường dẫn của cha đọc sau khoá cây, trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
+        let parent_path = match input.parent_id {
+            None => None,
+            Some(parent) => {
+                lock_tree(&tx).await?;
+                let path = path_of(&tx, parent)
+                    .await?
+                    .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?;
+                // Kiểm dưới khoá cây: một lần gộp xen giữa có thể đã dời cha xuống sâu hơn.
+                if path_depth(&path) >= MAX_TENANT_DEPTH {
+                    return Err(errors::tenant_too_deep(MAX_TENANT_DEPTH));
+                }
+                Some(path)
+            }
+        };
         let row = TenantRow {
             id,
             slug: slug.clone(),
@@ -436,9 +527,8 @@ impl TenantAdmin {
             created_at: now,
             updated_at: now,
             read_only: false,
+            path: tenant_path(parent_path.as_deref(), id),
         };
-        // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
-        let tx = plane.begin_write().await?;
         tx.insert(row).exec().await.map_err(|error| {
             if crate::db::is_unique_violation(&error) {
                 errors::tenant_slug_taken(&slug)

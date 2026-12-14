@@ -320,9 +320,14 @@ impl TenantDirectory {
         self.registry.tenant_ancestors(id).await
     }
 
-    /// The descendant tenants of tenant `id` (IDs and names only, no data).
-    pub async fn tenant_descendants(&self, id: TenantId) -> Result<Vec<ChildTenant>, Error> {
-        self.registry.tenant_descendants(id).await
+    /// One page of the descendant tenants of tenant `id` (IDs and names only, no data), in tree order: each tenant
+    /// right after its parent, the children of one parent by tenant id.
+    pub async fn tenant_descendants_page(
+        &self,
+        id: TenantId,
+        page: &crate::pagination::PageRequest,
+    ) -> Result<crate::pagination::Page<ChildTenant>, Error> {
+        self.registry.tenant_descendants_page(id, page).await
     }
 }
 

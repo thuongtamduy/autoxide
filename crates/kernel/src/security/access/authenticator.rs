@@ -29,6 +29,10 @@ pub trait Authenticator: Send + Sync {
     /// `None` when there is no route in. Recomputed on every request: revocation and expiry take effect
     /// on the next request. `hint` is the request's own hint (its caller address decides conditions on the
     /// route in). Default: no route in.
+    ///
+    /// When the caller has no grant or delegation naming `target`, read only the home or platform tenant, never
+    /// `target`'s data: the kernel also calls this for a tenant that does not exist (with a fresh ID), and the
+    /// result or error must not tell the two apart.
     async fn enter(
         &self,
         principal: &Principal,
