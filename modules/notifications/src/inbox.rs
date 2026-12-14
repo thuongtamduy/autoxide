@@ -177,7 +177,8 @@ impl NotificationsService {
     }
 
     /// Một trang hộp thư của người gọi, mới nhất trước. Bộ lọc mặc định (`state=inbox`) và `state=saved` có index
-    /// khớp (`tenant_id`, `user_id`, `done` / `saved`, `id`); `all` dùng (`tenant_id`, `user_id`, `id`).
+    /// khớp (`tenant_id`, `user_id`, `done` / `saved`, `id`); `all` dùng (`tenant_id`, `user_id`, `id`); `unread=true`
+    /// với `state=inbox` dùng (`tenant_id`, `user_id`, `read_at`, `done`, `id`) trên SQLite, index `done` trên Postgres.
     pub(crate) async fn inbox(
         &self,
         tenant: &TenantContext,
@@ -214,7 +215,8 @@ impl NotificationsService {
         select.page(Inbox::ID, page).await
     }
 
-    /// Số tin chưa đọc và chưa xong.
+    /// Số tin chưa đọc và chưa xong. Đếm thẳng trên index (`tenant_id`, `user_id`, `read_at`, `done`, `id`), không tra
+    /// từng dòng của bảng.
     pub(crate) async fn unread_count(
         &self,
         tenant: &TenantContext,
