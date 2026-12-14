@@ -1,4 +1,5 @@
-//! Trần độ sâu cây khách (32 tầng) ở kế hoạch tách giữ cha và gộp: đúng ngưỡng thì qua, vượt một tầng thì chặn.
+//! Cây khách ở kế hoạch tách / gộp: trần độ sâu (32 tầng; đúng ngưỡng thì qua, vượt một tầng thì chặn) và vòng trong
+//! dữ liệu cũ.
 
 use super::*;
 
@@ -58,6 +59,27 @@ async fn tach_gop_cham_tran_do_sau_cay_khach() {
         set_depth(&app, "b", 32).await;
         let plan = serde_json::to_value(service.plan(&into_b, Language::En).await.unwrap()).unwrap();
         assert!(blocking(&plan).contains(&"tenant_too_deep".to_owned()), "{plan}");
+    })
+    .await
+    .unwrap();
+}
+
+// Dữ liệu cũ có vòng theo `parent_id` mà đường dẫn không thấy (`b` là con của `a`, đường dẫn của `b` không nằm dưới
+// `a`): gộp `a` vào `b` vẫn bị chặn bằng `tenancy.relocation_cycle`.
+#[tokio::test]
+async fn gop_vao_con_theo_parent_id_bi_chan_du_duong_dan_khong_thay() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap().id().as_uuid(), app.tenant("b").await.unwrap().id().as_uuid());
+        let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_tenants SET parent_id = :a WHERE id = :b").bind("a", a).bind("b", b).execute().await.unwrap();
+        tx.commit().await.unwrap();
+        let into_b = RelocationInput::new(RelocationKind::Merge, "a".to_owned(), "Merge a into b.".to_owned())
+            .into(Some("b".to_owned()))
+            .under_org(Some(b));
+        let plan = serde_json::to_value(service.plan(&into_b, Language::En).await.unwrap()).unwrap();
+        assert!(blocking(&plan).contains(&"tenancy.relocation_cycle".to_owned()), "{plan}");
     })
     .await
     .unwrap();

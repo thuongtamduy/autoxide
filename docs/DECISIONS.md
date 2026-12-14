@@ -1266,6 +1266,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Ghi path (tạo khách có cha, tách giữ cha, gộp) khoá cây trước khi đọc path. Quá 32 tầng (gốc là tầng 1) → 409
   `tenant_too_deep`, kiểm ở service khi tạo / tách / gộp và kiểm lại dưới khoá.
   Vì: index B-tree của Postgres giới hạn khoá ~2700 byte (~84 tầng); 32 tầng (1024 byte) xa ngưỡng mà dư cho cây thật.
+  Giới hạn: bản cài cũ có chuỗi sâu hơn 32 tầng thì migration `m0005_tenant_path` cắt path thành khúc 32 tầng (khách ở
+  tầng 33, 65… thành gốc của khúc); `parent_id` giữ nguyên.
 - **Một hệ cài đặt `SettingSystem`, hai phạm vi, mỗi khoá một phạm vi**: cấp khách (kỹ thuật, đối tác, link, có secret)
   và theo cây (chính sách theo cửa hàng, kế thừa nút gần nhất). Biến môi trường là mặc định; giá trị lưu mà sai thì dùng
   giá trị chung. Module đọc `SettingSystem`, không phụ thuộc `organizations`.

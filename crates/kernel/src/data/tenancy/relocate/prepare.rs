@@ -240,7 +240,10 @@ impl TenantRelocations {
                 }
                 let below =
                     self.registry.tenant_descendants(TenantId::from_uuid(source.id)).await?;
+                // Vòng theo đường dẫn, hay theo `parent_id` (dữ liệu cũ có vòng: đích là con trực tiếp của nguồn mà
+                // đường dẫn không nằm dưới nguồn).
                 if target.id == source.id
+                    || target.parent_id == Some(source.id)
                     || below.iter().any(|child| child.id.as_uuid() == target.id)
                 {
                     blockers.push(errors::cycle(&target.slug));

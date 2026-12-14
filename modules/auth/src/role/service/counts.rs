@@ -87,6 +87,8 @@ impl RoleService {
             ancestors.entry(descendant.as_uuid()).or_default().insert(ancestor.as_uuid());
         }
         let wanted: BTreeSet<Uuid> = ancestors.values().flatten().copied().collect();
+        // Không chia lô: `wanted` tối đa (trang tối đa 200 nút) × (độ sâu cây tổ chức tối đa 32 + gốc) = 6.600 giá trị,
+        // dưới trần bound value của SQLite (32.766) và Postgres (65.535). Nâng một trong hai trần thì chia lô ở đây.
         // Membership ở gốc có thể mang `org_id` rỗng (dữ liệu cũ): tính như ở gốc, như mọi chỗ đọc membership.
         let mut at = Cond::any().with(UserRoleRow::ORG_ID.is_in(wanted.iter().copied().map(Some)));
         if wanted.contains(&root) {

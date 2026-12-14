@@ -179,6 +179,9 @@ impl Migration for TenantPath {
 /// the tenant counts as a top tenant rather than being left without a path.
 struct FillTenantPaths;
 
+// Chép số (không dùng hằng của mã đang chạy): migration giữ đúng hành vi lúc viết dù trần đổi sau này.
+const MAX_DEPTH: usize = 32;
+
 #[async_trait::async_trait]
 impl DataStep for FillTenantPaths {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
@@ -199,6 +202,11 @@ impl DataStep for FillTenantPaths {
                 chain.push(*parent);
                 current = *parent;
             }
+            // Trần độ sâu cây khách (`MAX_TENANT_DEPTH`, 32): chuỗi cũ sâu hơn cắt thành từng khúc 32 tầng — khách ở tầng
+            // 33, 65… thành gốc của khúc mới. Mọi khách trong một khúc cùng tiền tố nên con cháu vẫn liền một khoảng, và
+            // index không gặp đường dẫn quá kích thước khoá B-tree của Postgres.
+            let keep = (chain.len() - 1) % MAX_DEPTH + 1;
+            chain.truncate(keep);
             let path: String = chain.iter().rev().map(|id| id.simple().to_string()).collect();
             db.sql("UPDATE kernel_tenants SET path = :path WHERE id = :id")
                 .bind("path", path)
@@ -421,14 +429,20 @@ mod tests {
             );
             let write = database.write();
             let backend = write.get_database_backend();
-            let rows = [
-                (top, None, "top"),
-                (mid, Some(top), "mid"),
-                (low, Some(mid), "low"),
-                (orphan, Some(gone), "orphan"),
-                (loop_a, Some(loop_b), "loop-a"),
-                (loop_b, Some(loop_a), "loop-b"),
+            let mut rows = vec![
+                (top, None, "top".to_owned()),
+                (mid, Some(top), "mid".to_owned()),
+                (low, Some(mid), "low".to_owned()),
+                (orphan, Some(gone), "orphan".to_owned()),
+                (loop_a, Some(loop_b), "loop-a".to_owned()),
+                (loop_b, Some(loop_a), "loop-b".to_owned()),
             ];
+            // Chuỗi cũ 34 tầng (trước khi có trần độ sâu): cắt thành khúc 32 tầng.
+            let deep: Vec<Uuid> = (0..34).map(|_| Uuid::now_v7()).collect();
+            for (level, id) in deep.iter().enumerate() {
+                let parent = level.checked_sub(1).map(|above| deep[above]);
+                rows.push((*id, parent, format!("deep-{level}")));
+            }
             for (id, parent, slug) in rows {
                 let insert = Query::insert()
                     .into_table(Alias::new("kernel_tenants"))
@@ -447,7 +461,7 @@ mod tests {
                     )
                     .values_panic([
                         id.into(),
-                        slug.into(),
+                        slug.clone().into(),
                         slug.into(),
                         "active".into(),
                         parent.into(),
@@ -478,6 +492,10 @@ mod tests {
             assert_eq!(found[&loop_a], hex(loop_b) + &hex(loop_a), "vòng: dừng trước khi lặp");
             assert_eq!(found[&loop_b], hex(loop_a) + &hex(loop_b));
             assert_eq!(found[&DEFAULT_TENANT.as_uuid()], hex(DEFAULT_TENANT.as_uuid()));
+            let deep_path = |ids: &[Uuid]| ids.iter().map(|id| hex(*id)).collect::<String>();
+            assert_eq!(found[&deep[31]], deep_path(&deep[..32]), "tầng 32: đủ chuỗi");
+            assert_eq!(found[&deep[32]], hex(deep[32]), "tầng 33: gốc của khúc mới");
+            assert_eq!(found[&deep[33]], deep_path(&deep[32..]));
         })
         .await
         .unwrap();

@@ -776,5 +776,16 @@ async fn adopt_children<A: crate::db::Access>(
         }
         update.filter(TenantRow::ID.eq(row.id)).exec().await?;
     }
+    // Con của `source` mà đường dẫn không nằm dưới nó (dữ liệu cũ có vòng, hay khúc bị migration cắt ở 32 tầng): vẫn
+    // sang cha `target`, không để con của một khách đã gộp; đường dẫn của nó giữ nguyên (lệch `parent_id`, chấp nhận
+    // với dữ liệu hỏng sẵn). Không bao giờ để `target` tự làm cha mình.
+    control
+        .update::<TenantRow>()
+        .set(TenantRow::PARENT_ID, Some(target))
+        .set(TenantRow::UPDATED_AT, now())
+        .filter(TenantRow::PARENT_ID.eq(Some(source)))
+        .filter(TenantRow::ID.ne(target))
+        .exec()
+        .await?;
     Ok(())
 }
