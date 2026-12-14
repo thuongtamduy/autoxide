@@ -77,9 +77,8 @@ for n in $(seq 1 "$NEIGHBOURS"); do
   seed_tenant "bench-n$n" "$PWD/bench-ids-n$n.json" 4
 done
 
-# Thống kê cho bộ lập kế hoạch: PostgreSQL chỉ có sau autovacuum (vài phút sau một đợt ghi lớn); đo ngay khi chưa có thì
-# kế hoạch sai (đo trên CI: lọc `content_type` của `GET /files` p95 465 ms thay vì ~35 ms). SQLite: máy chủ chạy
-# `PRAGMA optimize` lúc mở.
+# Thống kê cho bộ lập kế hoạch: PostgreSQL chỉ có sau autovacuum (vài phút sau một đợt ghi lớn); đo ngay sau khi gieo
+# thì kế hoạch phụ thuộc lúc autovacuum chạy, số đo hai lần khó so. SQLite: máy chủ chạy `PRAGMA optimize` lúc mở.
 case "${DATABASE_URL:-}" in
   postgres*) psql "$DATABASE_URL" -qc 'ANALYZE' ;;
 esac

@@ -69,7 +69,10 @@ Seeding `large` (with neighbours, ~15 million rows), 4-vCPU cloud machine, commi
 | --- | ---: | ---: | --- |
 | SQLite | 2 207 s | 11 GB | webhooks 334 s, audit 301 s |
 | PostgreSQL 16 | 759 s | 12 GB | audit 116 s, webhooks 111 s |
-| CI runner, `BENCH_SCALE=10` (run 49220659719) | SQLite 201 s · PostgreSQL 80 s | | |
+| CI runner, `BENCH_SCALE=10` (runs 49220659719, 49224381071) | SQLite 201 / 172 s · PostgreSQL 80 / 74 s | | |
+
+Whole CI job (`load.yml`, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
+(`docs/quality/load-baseline.json`) is the worse p95 of those two runs.
 
 ## Large dataset (14/12/2026)
 
@@ -142,6 +145,7 @@ range or lookup; two statements could not be replayed on SQLite: the `webhooks` 
 | `GET /address/units?q=ha noi` | SQLite 25 req/s (209 ms CPU); PostgreSQL 103 req/s, 13.9 ms per query | `name_folded LIKE '%…%'` cannot use an index: the page walks `(country, code, id)` through every unit of all 30 lists (current and history) to find a rare name. One real list (3 355 units) is ~30× smaller | Left: a text index (`search::TextSearch`) would page by id instead of code (an API change) |
 | `GET /webhooks?limit=50` | SQLite 243 req/s (15 ms CPU); PostgreSQL 446 req/s, 1.0 ms per page | Latest delivery of the 50 endpoints (`Find::newest_per`, 50 index seeks in one `UNION ALL`): cheap in the database, the cost is building / decoding 50 sub-selects | Left for the kernel owner |
 | `GET /privacy/users/{id}/consents` | SQLite 81 req/s (51 ms CPU); PostgreSQL 1 033 req/s, 18 ms per query | The administrator has 1 000 subject requests in the seed (2% of all): the restriction lookup filters `kind` / `status` row by row after `(tenant_id, user_id, id)`. A real person has a handful | Seed artefact; not changed |
+| PostgreSQL `GET /files?content_type=image/` at `BENCH_SCALE=10` on the CI runner | 165–192 req/s, p95 394–465 ms (other file lists ~2 000 req/s, p95 ~35 ms); at full size on the cloud machine 2 249 req/s | Not found: same with and without `ANALYZE` after seeding; not reproduced at full size | Open |
 | Writes with an event (`PATCH /auth/users/{id}`, `POST /organizations/units`) on PostgreSQL | 394 / 415 req/s (empty: 1 120 / 778) | The request's own statements stay < 0.2 ms each; the gap is background event work (audit chain; webhook fan-out reads all 200 seeded endpoints for each event, though they are disabled) competing during the burst. Not pinned down | Not measured further |
 
 ## Current numbers (13/12/2026)
