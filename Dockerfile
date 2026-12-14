@@ -59,8 +59,14 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 RUN cargo auditable build --release --locked -p autoxide \
     && cp target/release/autoxide /usr/local/bin/autoxide \
     && mkdir -p /rootfs/var/lib/autoxide/data /rootfs/var/lib/autoxide/backups
+
+# --- giấy phép -----------------------------------------------------------------
 # Văn bản giấy phép của mọi crate trong binary: nghĩa vụ giữ thông báo bản quyền khi
 # phân phối binary. Đi cùng image, và workflow phát hành lấy từ đây đưa vào tarball và trang Release.
+# Stage riêng (không phụ thuộc `build`) để BuildKit chạy song song với lần build release dài nhất; `cargo about`
+# chỉ đọc Cargo.lock và giấy phép của thư viện, không cần binary.
+FROM chef AS licenses
+COPY . .
 RUN cargo about generate --manifest-path crates/app/Cargo.toml --locked --config .config/about.toml .config/about.hbs \
     -o /usr/local/share/THIRD-PARTY-LICENSES.html
 
@@ -79,7 +85,7 @@ LABEL org.opencontainers.image.title="Autoxide" \
       org.opencontainers.image.documentation="https://github.com/thuongtamduy/autoxide#readme" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 COPY --from=build /usr/local/bin/autoxide /usr/local/bin/autoxide
-COPY --from=build /usr/local/share/THIRD-PARTY-LICENSES.html /usr/share/doc/autoxide/THIRD-PARTY-LICENSES.html
+COPY --from=licenses /usr/local/share/THIRD-PARTY-LICENSES.html /usr/share/doc/autoxide/THIRD-PARTY-LICENSES.html
 COPY LICENSE-MIT LICENSE-APACHE /usr/share/doc/autoxide/
 # Thư mục dữ liệu thuộc user 10001 (cùng uid với các bản trước, để volume cũ vẫn ghi được): distroless không có `useradd`, nên
 # dựng sẵn ở stage build rồi chép sang với chủ sở hữu đúng. UID số là đủ, không cần dòng trong /etc/passwd.
