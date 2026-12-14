@@ -8673,6 +8673,7 @@ export type Page_UnitCrumb = {
   data: {
     /** Id of the unit. */
     id: string;
+    /** Name of the unit. */
     name: string;
     /** Code of the unit type. */
     unit_type: string;
@@ -10852,6 +10853,7 @@ export type TrashedFileResponse = {
 export type UnitCrumb = {
   /** Id of the unit. */
   id: string;
+  /** Name of the unit. */
   name: string;
   /** Code of the unit type. */
   unit_type: string;

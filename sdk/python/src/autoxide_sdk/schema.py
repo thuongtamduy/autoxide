@@ -8228,6 +8228,7 @@ class UnitCrumb(TypedDict):
     #: Id of the unit.
     id: str
 
+    #: Name of the unit.
     name: str
 
     #: Code of the unit type.

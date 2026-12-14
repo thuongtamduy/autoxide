@@ -33336,6 +33336,7 @@
                 "type": "string"
               },
               "name": {
+                "description": "Name of the unit.",
                 "example": "Region North",
                 "type": "string"
               },

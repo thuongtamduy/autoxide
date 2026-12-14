@@ -17989,6 +17989,9 @@ type UnitCrumb {
 	Id of the unit.
 	"""
 	id: ID
+	"""
+	Name of the unit.
+	"""
 	name: String
 	"""
 	Code of the unit type.

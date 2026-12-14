@@ -25060,6 +25060,7 @@
                   "type": "string"
                 },
                 "name": {
+                  "description": "Name of the unit.",
                   "example": "Region North",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -30884,6 +30885,7 @@
             "type": "string"
           },
           "name": {
+            "description": "Name of the unit.",
             "example": "Region North",
             "type": "string",
             "x-autoxide-untrusted": true
