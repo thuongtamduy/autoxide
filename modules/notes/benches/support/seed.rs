@@ -1,6 +1,6 @@
-//! `autoxide task notes.bench_seed`: sinh ghi chú cho bài đo trên dữ liệu cỡ thật.
-//!
-//! Chỉ biên dịch khi bật cargo feature `bench-seed` (và trong test). Ghi thẳng bảng `notes_note` của chính module
+//! Gieo ghi chú cho `benches/core.rs` (`BENCH_NOTES_ROWS`) trên dữ liệu cỡ thật. Module mẫu không có trong binary nên
+//! không có lệnh `notes.bench_seed`; file nằm trong `benches/` vì khuôn `cargo xtask new-module` chép mọi thứ khác của
+//! `modules/notes` sang module mới. Ghi thẳng bảng `notes_note` của chính module
 //! theo lô (`insert_generated`: không giữ hàng triệu dòng trong bộ nhớ), đúng định dạng như `NoteService::create`
 //! (tiêu đề đã bỏ khoảng trắng hai đầu, ≤ 200 ký tự, không trùng tên với ghi chú sống khác của cùng người; nút =
 //! gốc của khách), nhưng không phát event, không ghi luồng đồng bộ (`notes_changes`) và không giữ hạn mức: dữ liệu giả
@@ -17,21 +17,15 @@
 //! Chia sẻ ghi chú nằm ở bảng chia sẻ của kernel (`/api/v1/kernel/shares`), không phải bảng của module: lệnh này không
 //! gieo.
 
-use std::sync::Arc;
-
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::TenantDirectory;
-use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
+use autoxide_testkit::bench_seed::{self, Pseudo};
 use uuid::Uuid;
 
 use crate::entity::Note;
 
-/// Số ghi chú mặc định.
-const DEFAULT_COUNT: u64 = 1_000_000;
 /// Cứ `ADMIN_EVERY` dòng thì một dòng của người dùng có sẵn (2 %).
 const ADMIN_EVERY: u64 = 50;
 /// Cứ `TRASH_EVERY` dòng thì một dòng trong thùng rác (1 %), lệch khỏi nhịp của admin; thêm 1 % số dòng của admin
@@ -45,50 +39,8 @@ const TRASHED_WITHIN: Duration = Duration::from_days(20);
 /// Số ID ghi chú mẫu của admin ghi vào file ID (bài đo đọc / sửa một ghi chú).
 const SAMPLE_IDS: u64 = 1_000;
 
-/// Khoá trong file ID: ghi chú còn sống của admin (mẫu rải đều theo thời gian).
-pub(crate) const ADMIN_NOTES_KEY: &str = "notes.admin_notes";
-
-pub(crate) fn task(databases: TenantDirectory) -> Task {
-    bench_seed::arguments().into_iter().fold(
-        Task::new(
-            "bench_seed",
-            "Make `count` made-up notes (default 1000000) for load tests: 2% owned by the users in the `admins` \
-             key of the `ids` file, the rest spread over the `users` key (written by `auth.bench_seed`), created \
-             over the past two years, 1% in the trash (deleted in the last 20 days). Writes ids of some live \
-             notes of the admins under `notes.admin_notes`. Refuses to run when the tenant already has notes.",
-            Arc::new(Seed { databases }),
-        ),
-        Task::argument,
-    )
-}
-
-struct Seed {
-    databases: TenantDirectory,
-}
-
-#[autoxide_kernel::async_trait]
-impl TaskRun for Seed {
-    async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
-        let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
-        // Khoá thiếu (khách phụ chưa có người dùng sinh ra) coi như rỗng; chỉ từ chối khi không có ai để sở hữu.
-        let users = bench_seed::read_ids(&args.ids, bench_seed::USERS_KEY).unwrap_or_default();
-        let admins = bench_seed::read_ids(&args.ids, bench_seed::ADMINS_KEY).unwrap_or_default();
-        let seeded = seed(&tenant, users, admins, args.count).await?;
-        bench_seed::write_ids(&args.ids, ADMIN_NOTES_KEY, &seeded.samples)?;
-        Ok(format!(
-            "Made {} notes ({} of the admins, {} in the trash); {} admin note ids written to `{}`.",
-            args.count,
-            seeded.admin_rows,
-            seeded.trashed_rows,
-            seeded.samples.len(),
-            args.ids.display()
-        ))
-    }
-}
-
 /// Kết quả một lần gieo.
-pub(crate) struct Seeded {
+pub struct Seeded {
     /// Số ghi chú của admin (cả trong thùng rác).
     pub admin_rows: u64,
     pub trashed_rows: u64,
@@ -96,10 +48,9 @@ pub(crate) struct Seeded {
     pub samples: Vec<Uuid>,
 }
 
-/// Gieo `count` ghi chú vào khách `tenant`, chia cho `admins` (2 %) và `users`. Dùng chung cho task và cho bộ đo
-/// `benches/core.rs` (bộ đo nạp file này bằng `#[path]`, vì module mẫu không có trong binary nên không chạy được task).
-/// Từ chối khi khách đã có ghi chú hay không có ai để sở hữu.
-pub(crate) async fn seed(
+/// Gieo `count` ghi chú vào khách `tenant`, chia cho `admins` (2 %) và `users`. Từ chối khi khách đã có ghi chú hay
+/// không có ai để sở hữu.
+pub async fn seed(
     tenant: &TenantContext,
     users: Vec<Uuid>,
     admins: Vec<Uuid>,

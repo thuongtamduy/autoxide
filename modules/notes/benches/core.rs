@@ -7,7 +7,7 @@
 //! BENCH_NOTES_ROWS=1000000 cargo bench -p autoxide-notes          # trên 1 000 000 ghi chú gieo sẵn
 //! ```
 //!
-//! `BENCH_NOTES_ROWS=<n>`: trước khi đo, gieo `n` ghi chú bằng cùng hàm sinh của `notes.bench_seed` (theo lô; 2 % của
+//! `BENCH_NOTES_ROWS=<n>`: trước khi đo, gieo `n` ghi chú bằng `benches/support/seed.rs` (theo lô; 2 % của
 //! người dùng `bench`, còn lại của 1 000 người khác, 1 % trong thùng rác), để list / đọc / ghi đo trên bảng lớn.
 //!
 //! Đo bốn việc: đọc một ghi chú, list một trang 50 dòng, tạo ghi chú (kèm event trong
@@ -26,14 +26,11 @@ use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-// Module mẫu không có trong binary nên `autoxide task notes.bench_seed` không chạy được: bộ đo nạp thẳng hàm sinh
-// của task (và kiểu bản ghi nó ghi) từ mã nguồn của module, thay vì mở thêm API công khai cho crate.
-#[path = "../src/bench_reason.rs"]
-mod bench_reason;
+// Module mẫu không có trong binary nên không có lệnh `notes.bench_seed`: bộ đo có hàm gieo riêng (`support/seed.rs`) và
+// nạp kiểu bản ghi từ mã nguồn của module, thay vì mở thêm API công khai cho crate.
 #[allow(dead_code, unreachable_pub)]
-#[path = "../src/bench_seed.rs"]
+#[path = "support/seed.rs"]
 mod bench_seed;
-use bench_reason::BENCH_SEED;
 #[allow(dead_code, unreachable_pub)]
 #[path = "../src/entity.rs"]
 mod entity;

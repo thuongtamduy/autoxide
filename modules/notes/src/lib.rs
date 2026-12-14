@@ -6,8 +6,6 @@
 //! nghiệp vụ. Cách tạo module mới từ khuôn này: `docs/MODULE_GUIDE.md`.
 
 pub mod api;
-#[cfg(any(test, feature = "bench-seed"))]
-mod bench_seed;
 mod entity;
 mod events;
 mod http;
@@ -18,8 +16,6 @@ mod permissions;
 mod service;
 mod tools;
 
-#[cfg(test)]
-mod bench_seed_tests;
 #[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
@@ -54,9 +50,6 @@ use autoxide_kernel::tenancy::CrossTenant;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::service::NoteService;
-
-mod bench_reason;
-pub(crate) use bench_reason::BENCH_SEED;
 
 /// Module `notes`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
@@ -108,7 +101,7 @@ impl Module for NotesModule {
         .importers([import::NOTES_IMPORT])
         // Thùng rác: job dọn hằng ngày (kernel cài sẵn), với lý do xuyên khách của nó.
         .schedules([Trash::schedule(PURGE_TRASH)])
-        .cross_tenant([PURGE_TRASH_REASON, BENCH_SEED])
+        .cross_tenant([PURGE_TRASH_REASON])
         // Tách / gộp khách: mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
         // chức tách thành khách riêng, hay một khách gộp vào khách khác. Không khai thì kernel tự đoán theo cột và
         // ghi cảnh báo `relocation_policy_inferred` vào kế hoạch — module mẫu khai rõ để người chép theo thấy cách làm.
@@ -160,11 +153,6 @@ impl Module for NotesModule {
         )?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
-        // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
-        #[cfg(feature = "bench-seed")]
-        context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
-        ))?;
         context.provide::<dyn api::Notes>(service)
     }
 

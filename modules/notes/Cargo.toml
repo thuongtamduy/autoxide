@@ -12,13 +12,7 @@ categories.workspace = true
 # Module mẫu: không bao giờ đăng crates.io (người viết module chép nó, không phụ thuộc nó).
 publish = false
 
-[features]
-# Lệnh `notes.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`. Phần dùng chung của các
-# lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ bật cùng feature này.
-bench-seed = ["dep:autoxide-testkit"]
-
 [dependencies]
-autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 serde.workspace = true
 serde_json.workspace = true
