@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.0.5</title>
+        <title>MCP tools - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ec7d97f8.js"></script>
+        <script src="../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -206,7 +206,7 @@
 <li><strong><code>auth.delete_service_account</code></strong> (destructive): Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use <code>update_service_account</code> with <code>disabled: true</code>.</li>
 <li><strong><code>auth.delete_user</code></strong> (destructive): Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use <code>update_user</code> with <code>disabled: true</code>. You need every permission the user has, and a recent sign-in when calling with a session; the last active administrator cannot be deleted.</li>
 <li><strong><code>auth.end_my_role_activation</code></strong> (changes data): End one of your role activations early (a pending one is cancelled). Ending one already over changes nothing. Needs a password session.</li>
-<li><strong><code>auth.end_user_sessions</code></strong> (destructive): Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. API keys stay; to keep them out for good, disable the account. You need every permission the user has.</li>
+<li><strong><code>auth.end_user_sessions</code></strong> (destructive): Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. Their API keys and SCIM tokens stay; to cut those too, disable the account. You need every permission the user has.</li>
 <li><strong><code>auth.get_end_user</code></strong> (read-only): Get one end-user account (email is masked without <code>auth.read_personal</code>).</li>
 <li><strong><code>auth.get_my_role_activation</code></strong> (read-only): Get one of your role activations.</li>
 <li><strong><code>auth.get_oidc_provider</code></strong> (read-only): Get one sign-in provider (the client secret is never returned).</li>
@@ -216,7 +216,7 @@
 <li><strong><code>auth.get_user_roles</code></strong> (read-only): List the roles of a user (<code>id</code> is the user’s id), by name; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_all_api_keys</code></strong> (read-only): List the API keys of every user (never the key itself), newest first; filter by <code>user_id</code> or <code>status</code>. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_api_keys</code></strong> (read-only): List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow <code>pagination.next_cursor</code> for more.</li>
-<li><strong><code>auth.list_child_tenants</code></strong> (read-only): List the tenants below this one (where a delegation can go): children first, then their children, each level by slug. Only names and states, nothing of their data. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_child_tenants</code></strong> (read-only): List the tenants below this one (where a delegation can go), in tree order: each tenant right after its parent, <code>depth</code> levels below. Only names and states, nothing of their data. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_delegations</code></strong> (read-only): List the delegations (holders of a role of a parent tenant working in a child tenant), newest first; <code>direction</code> picks the ones given or received. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_emergency_accounts</code></strong> (read-only): List the break-glass accounts of the tenant (accounts kept for emergencies), newest first; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_end_users</code></strong> (read-only): List or search the end-user accounts (customers of the tenant, not staff), newest first; follow <code>pagination.next_cursor</code> for more.</li>
@@ -360,7 +360,7 @@
 <li><strong><code>notifications.count_my_unread_notifications</code></strong> (read-only): Count your unread in-app notifications (those marked done are not counted).</li>
 <li><strong><code>notifications.delete_notification_template_draft</code></strong> (destructive): Throw the draft of a notification template away; the published version, if any, stays in use. An AI agent is refused here: ask for a person’s approval with <code>DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft</code>.</li>
 <li><strong><code>notifications.get_my_delivery_settings</code></strong> (read-only): Show your quiet hours (transactional SMS and push wait until they end) and email digest (<code>off</code>, <code>hourly</code>, <code>daily</code>).</li>
-<li><strong><code>notifications.get_notification_branding</code></strong> (read-only): Show the branding of the tenant’s HTML emails (name, logo, colors, footer); defaults when never set. Needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code>.</li>
+<li><strong><code>notifications.get_notification_branding</code></strong> (read-only): Show the branding of the tenant’s HTML emails (name, logo, colors, footer); defaults when never set.</li>
 <li><strong><code>notifications.get_notification_message</code></strong> (read-only): Get one message of the send log (channel, status, skip reason, error code, address of the recipient). Error <code>notifications.message_not_found</code> when there is none.</li>
 <li><strong><code>notifications.get_notification_template_draft</code></strong> (read-only): Show the draft of a notification template (kind, channel, language). Error <code>notifications.template_draft_not_found</code> when there is no draft.</li>
 <li><strong><code>notifications.get_template_schema</code></strong> (read-only): Show the variables a notification template of a kind may use (<code>{{ path }}</code>), which are required, and sample data.</li>
@@ -473,6 +473,9 @@
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
+                            <a rel="next prefetch" href="../reference/rust-api.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
 
                         <div style="clear: both"></div>
                     </nav>
@@ -484,6 +487,9 @@
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
+                    <a rel="next prefetch" href="../reference/rust-api.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
             </nav>
 
         </div>

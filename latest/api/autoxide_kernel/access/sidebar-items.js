@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["AccessPath","ActorKind","Decision","Realm","Risk","Scope"],"struct":["Grant","OrgTarget","Permission","Principal","PrincipalSnapshot","ScopedPermission"]};

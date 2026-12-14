@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DELIVERY_FAILED"],"enum":["MailPriority"],"struct":["Mail","MailTemplate","Rendered"],"trait":["Mailer"]};

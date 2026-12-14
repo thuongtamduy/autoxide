@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Autoxide documentation v0.0.5</title>
+        <title>Autoxide documentation v0.0.6</title>
         <meta name="robots" content="noindex">
 
 
@@ -36,10 +36,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-ec7d97f8.js"></script>
+        <script src="toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -138,7 +138,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                     <main>
                         <h1 id="autoxide"><a class="header" href="#autoxide">Autoxide</a></h1>
 <p><a href="https://www.bestpractices.dev/projects/18018"><img src="https://www.bestpractices.dev/projects/18018/badge" alt="OpenSSF Best Practices"></a></p>
-<p><strong>English</strong> · <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/README.vi.md">Tiếng Việt</a></p>
+<p><strong>English</strong> · <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/README.vi.md">Tiếng Việt</a></p>
 <p>Open-source backend core in Rust: a multi-tenant kernel plus foundation modules (accounts and permissions,
 organizations, files, mail, notifications, webhooks, audit, personal data compliance, Vietnamese administrative units).
 One code base on <strong>SQLite and PostgreSQL</strong>; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
@@ -279,24 +279,24 @@ cargo autoxide new bookmarks &amp;&amp; cd bookmarks &amp;&amp; ./check.sh
 <tr><td>Install, deploy, settings, backups</td><td><a href="#installing-autoxide"><code>docs/DEPLOY.md</code></a>, <a href="#operating-autoxide"><code>docs/OPERATIONS.md</code></a>, <a href="#runbook"><code>docs/RUNBOOK.md</code></a></td></tr>
 <tr><td>Features and modules, <code>AUTOXIDE_MODULES</code></td><td><a href="#features-and-modules"><code>docs/MODULES.md</code></a></td></tr>
 <tr><td>Using the API (curl, TypeScript, MCP, GraphQL)</td><td><a href="docs/guides/README.html"><code>docs/guides/</code></a></td></tr>
-<tr><td>Contracts</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json"><code>docs/openapi.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/schema.graphql"><code>docs/schema.graphql</code></a></td></tr>
-<tr><td>Clients</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/sdk/typescript/README.md"><code>sdk/typescript/</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/sdk/python/README.md"><code>sdk/python/</code></a></td></tr>
+<tr><td>Contracts</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json"><code>docs/openapi.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/schema.graphql"><code>docs/schema.graphql</code></a></td></tr>
+<tr><td>Clients</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/sdk/typescript/README.md"><code>sdk/typescript/</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/sdk/python/README.md"><code>sdk/python/</code></a></td></tr>
 <tr><td>Access, audit, privacy, notifications, addresses</td><td><a href="#access-control"><code>ACCESS</code></a>, <a href="#audit-log"><code>AUDIT</code></a>, <a href="#personal-data-compliance-privacy"><code>PRIVACY</code></a>, <a href="#notifications"><code>NOTIFICATIONS</code></a>, <a href="#administrative-units-and-addresses"><code>ADDRESS</code></a></td></tr>
-<tr><td>Writing modules</td><td><a href="#writing-a-module"><code>docs/MODULE_GUIDE.md</code></a>, <a href="#the-module-ecosystem"><code>docs/MODULE_ECOSYSTEM.md</code></a>, sample <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/modules/notes"><code>modules/notes</code></a></td></tr>
+<tr><td>Writing modules</td><td><a href="#writing-a-module"><code>docs/MODULE_GUIDE.md</code></a>, <a href="#the-module-ecosystem"><code>docs/MODULE_ECOSYSTEM.md</code></a>, sample <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/modules/notes"><code>modules/notes</code></a></td></tr>
 <tr><td>Stability promises</td><td><a href="#compatibility-policy"><code>docs/COMPATIBILITY.md</code></a></td></tr>
-<tr><td>Security</td><td><a href="#threat-model-of-the-core"><code>docs/THREAT_MODEL.md</code></a>; report vulnerabilities privately: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>.github/SECURITY.md</code></a></td></tr>
+<tr><td>Security</td><td><a href="#threat-model-of-the-core"><code>docs/THREAT_MODEL.md</code></a>; report vulnerabilities privately: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md"><code>.github/SECURITY.md</code></a></td></tr>
 <tr><td>Help</td><td><a href="https://github.com/thuongtamduy/autoxide/discussions">Discussions</a> (community project: no paid support, no guaranteed response time); bugs and features: <a href="https://github.com/thuongtamduy/autoxide/issues/new/choose">issues</a>; include <code>autoxide doctor</code> output, version, database, how you run it; never paste secrets</td></tr>
-<tr><td>Changes</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/CHANGELOG.md"><code>CHANGELOG.md</code></a>; images at <code>ghcr.io/thuongtamduy/autoxide</code></td></tr>
-<tr><td>Contributing</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/AGENTS.md"><code>AGENTS.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> (gate, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/DCO">DCO</a> <code>git commit -s</code>), <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/GOVERNANCE.md"><code>GOVERNANCE</code></a>, <a href="#using-the-autoxide-name"><code>TRADEMARK</code></a></td></tr>
-<tr><td>Internal (Vietnamese)</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/CLAUDE.md"><code>CLAUDE.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/STACK.md"><code>docs/STACK.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a></td></tr>
+<tr><td>Changes</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/CHANGELOG.md"><code>CHANGELOG.md</code></a>; images at <code>ghcr.io/thuongtamduy/autoxide</code></td></tr>
+<tr><td>Contributing</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/AGENTS.md"><code>AGENTS.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> (gate, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/DCO">DCO</a> <code>git commit -s</code>), <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/GOVERNANCE.md"><code>GOVERNANCE</code></a>, <a href="#using-the-autoxide-name"><code>TRADEMARK</code></a></td></tr>
+<tr><td>Internal (Vietnamese)</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/CLAUDE.md"><code>CLAUDE.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/STACK.md"><code>docs/STACK.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a></td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="license"><a class="header" href="#license">License</a></h2>
 <p>Licensed under either of</p>
 <ul>
-<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
-<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/LICENSE-MIT">LICENSE-MIT</a>)</li>
+<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/LICENSE-MIT">LICENSE-MIT</a>)</li>
 </ul>
 <p>at your option.</p>
 <p>Unless you explicitly state otherwise, any contribution intentionally submitted
@@ -313,7 +313,9 @@ be dual licensed as above, without any additional terms or conditions.</p>
 future ones too; not editable or deletable; assigned only at the root unit).</li>
 <li><strong>Membership</strong>: roles for a user at a node of the organization tree. A <em>scoped</em> permission takes a depth: <code>own</code>
 (records you own; read anywhere, but create / move / change / delete only at this node and below), <code>unit</code>,
-<code>subtree</code>, <code>tenant</code>. Unscoped permissions are granted only at <code>tenant</code>.</li>
+<code>subtree</code>, <code>tenant</code>. Unscoped permissions are granted only at <code>tenant</code>. A kind of record with no owner acts at
+<code>own</code> as at <code>unit</code>: webhook endpoints are a unit’s configuration, so <code>webhooks.manage</code> at <code>own</code> manages every
+endpoint of that unit (the person an endpoint answers to is not its owner in this sense).</li>
 <li>The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
 to the next request.</li>
 <li>Every endpoint declares <code>x-permissions</code> or <code>x-public</code> in OpenAPI; a gate test checks it (no token → 401, no
@@ -356,10 +358,20 @@ met. Platform staff on a support grant must meet their own platform memberships�
 memberships cannot give themselves roles or change their conditions (403 <code>auth.own_conditions</code>).</p>
 <h3 id="guardrails-parent-tenant-limits-like-an-aws-scp"><a class="header" href="#guardrails-parent-tenant-limits-like-an-aws-scp">Guardrails (parent tenant limits, like an AWS SCP)</a></h3>
 <p>A parent with <code>auth.guardrails.manage</code> sets a child’s <code>max_permissions</code>: <code>PUT</code> / <code>DELETE /api/v1/auth/guardrails/{tenant_id}</code>, <code>GET /guardrails</code>, <code>GET /guardrails/applied</code> (what applies to you). The
-effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
-<code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, delegation, support access and a
-view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
-give its role (403 <code>auth.role_beyond_you</code>). The platform tenant never delegates (422, field code
+effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
+<code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, OAuth clients, delegation, support
+access, a view-as viewer, background jobs and automations, and to whatever acts with a person’s current permissions: a
+SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
+configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
+checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
+first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
+their own lasting roles (eligible roles left out) hold it that widely: a real administrator of a guardrailed tenant
+still manages other administrators, but a role that holds everything inside a narrow guardrail is not an
+administrator, and nobody gives a permission they do not hold to have it wake up when the guardrail is lifted. Callers
+with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
+through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
+needs the right to give its role (403 <code>auth.role_beyond_you</code>); delegating <code>admin</code> needs all permissions (it also
+covers permissions added later). The platform tenant never delegates (422, field code
 <code>auth.delegation_from_platform</code>): its staff enter through §3. A child tenant may revoke a delegation it received with
 the same <code>DELETE /api/v1/auth/delegations/{id}</code> (<code>auth.delegations.manage</code> in the child); events go to both tenants.</p>
 <h3 id="api-keys-and-scope"><a class="header" href="#api-keys-and-scope">API keys and scope</a></h3>
@@ -691,7 +703,9 @@ of this file.</p>
 <tr><td>Core benchmark</td><td>One in-process request through every kernel HTTP layer → handler → service → database (module <code>notes</code>)</td><td><code>cargo bench -p autoxide-notes</code> (+ <code>TEST_DATABASE_URL=postgres://…</code>)</td></tr>
 <tr><td>Load test</td><td>Real server: release binary, TCP, real sign-in (token, API key), workers running, <code>oha</code></td><td><code>scripts/loadtest.sh</code> · PostgreSQL: <code>LOADTEST_DATABASE_URL=postgres://…/empty_db</code></td></tr>
 <tr><td>SQL statements per request</td><td>Statements per hot path from <code>pg_stat_statements</code>; lists at 5 and 50 rows (N+1)</td><td><code>LOADTEST_ONLY=queries</code> + <code>LOADTEST_DATABASE_URL</code></td></tr>
-<tr><td>Weekly CI load test</td><td>p95 of five hot paths vs <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=hot</code>)</td></tr>
+<tr><td>Weekly CI load test</td><td>p95 of every module’s hot paths on the <code>large</code> dataset at 10% vs <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=modules</code>)</td></tr>
+<tr><td>Large dataset</td><td>Millions of rows in every module’s big tables, several tenants</td><td><code>scripts/bench-seed.sh large</code> (see <a href="#datasets">Datasets</a>)</td></tr>
+<tr><td>Query plans of the main lists</td><td><code>EXPLAIN</code> on PostgreSQL, the same statements on SQLite; flags a full scan of the list’s table</td><td><code>LOADTEST_ONLY=plans</code> + <code>LOADTEST_DATASET</code>, then <code>scripts/load-plans.py sqlite &lt;file&gt; &lt;statements.json&gt;</code></td></tr>
 <tr><td>Kernel micro benchmarks</td><td>Currency codes, permission checks, cursors, email checks, UUIDv7 (divan)</td><td><code>cargo bench -p autoxide-kernel --bench hot_paths</code></td></tr>
 <tr><td>Event delivery, real server</td><td>Time for <code>audit</code> to record every event of 10 s of <code>PATCH /auth/users/{id}</code></td><td><code>LOADTEST_ONLY=events scripts/loadtest.sh</code></td></tr>
 <tr><td>Event dispatcher, job queue</td><td>Kernel delivery / job loop with no-op handlers (<code>#[ignore]</code>)</td><td><code>cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture</code></td></tr>
@@ -713,7 +727,9 @@ of this file.</p>
 <tr><td><code>LOADTEST_ONLY=queries</code></td><td>Needs <code>shared_preload_libraries = 'pg_stat_statements'</code>; restarts the server with <code>AUTOXIDE_PROCESS_ROLE=api</code></td></tr>
 <tr><td><code>LOADTEST_SOAK=15m</code></td><td>Mixed load; memory / open files / connections every 30 s, leak verdict</td></tr>
 <tr><td><code>LOADTEST_TENANCY=multi</code></td><td>100 shared + 10 dedicated tenants</td></tr>
-<tr><td><code>LOADTEST_DATASET=small|full</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code></td></tr>
+<tr><td><code>LOADTEST_DATASET=small|full|large</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code> (<code>large</code> runs multi-tenant, with neighbour tenants)</td></tr>
+<tr><td><code>LOADTEST_ONLY=modules</code></td><td>Hot paths of every module (needs <code>LOADTEST_DATASET</code>)</td></tr>
+<tr><td><code>LOADTEST_SEEDED=&lt;dir&gt;</code></td><td>Measure again on a database seeded before (its work directory; same <code>LOADTEST_DATABASE_URL</code> and <code>AUTOXIDE_SECRET_KEY</code>)</td></tr>
 <tr><td><code>LOADTEST_BINARY=&lt;path&gt;</code></td><td>Measure an existing binary</td></tr>
 <tr><td><code>LOADTEST_RAMP=64</code></td><td>Connections</td></tr>
 </tbody>
@@ -723,36 +739,195 @@ of this file.</p>
 drifts up to ~15%). <strong>Run again</strong> before / after changing a hot path (HTTP layers, authentication, <code>Find::page</code>, outbox,
 job queue, idempotency, connection / transaction opening); &gt; ~20% slower in p50 or throughput over several rounds: find
 out why before committing.</p>
-<h2 id="current-numbers-09122026"><a class="header" href="#current-numbers-09122026">Current numbers (09/12/2026)</a></h2>
-<h3 id="load-test-64-connections-10-s"><a class="header" href="#load-test-64-connections-10-s">Load test, 64 connections, 10 s</a></h3>
-<p><code>develop</code> at <code>6493c494</code>. Data: 120 users, 60 units, 60 webhook endpoints, 60 inbox notifications, their audit log.
-CPU = server user + system time per request.</p>
+<h2 id="datasets"><a class="header" href="#datasets">Datasets</a></h2>
+<p><code>scripts/bench-seed.sh &lt;size&gt;</code> runs <code>autoxide task &lt;module&gt;.bench_seed</code> (binary built with <code>--features bench-seed</code>) for
+every module, each writing its own tables in batches (1 000 rows per transaction), the same way on both databases. Rows
+of the tenant measured (<code>default</code>) at size <code>large</code>; <code>full</code> is 1/10–1/20 of it, <code>small</code> ~1/1000. <code>BENCH_SCALE=&lt;percent&gt;</code>
+scales every count. <code>large</code> also makes 3 neighbour tenants (<code>BENCH_NEIGHBOURS</code>) with ¼ of the rows each, so every list
+must filter by tenant in shared tables.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Module</th><th>Rows (<code>large</code>, tenant measured)</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth</code></td><td>100 000 users, 100 000 role memberships</td></tr>
+<tr><td><code>organizations</code></td><td>10 000 units (4 levels), 1 000 groups, 100 000 group members</td></tr>
+<tr><td><code>audit</code></td><td>2 000 000 entries on a valid hash chain</td></tr>
+<tr><td><code>notifications</code></td><td>1 000 000 inbox items (20 000 for the administrator)</td></tr>
+<tr><td><code>webhooks</code></td><td>200 endpoints (disabled: no live sending), 1 000 000 deliveries, ~741 000 attempts</td></tr>
+<tr><td><code>idempotency</code></td><td>1 000 000 stored keys (expire 23–24 h after seeding: measure within that)</td></tr>
+<tr><td><code>files</code></td><td>500 000 files (metadata only: content downloads fail), ~5 000 share links</td></tr>
+<tr><td><code>mail</code></td><td>1 000 000 log rows, 10 000 bounce records</td></tr>
+<tr><td><code>privacy</code></td><td>1 000 000 consent records, 50 000 subject requests, 100 breaches</td></tr>
+<tr><td><code>address</code></td><td>30 lists of administrative units (~100 000 units, shared by all tenants)</td></tr>
+<tr><td><code>notes</code> (sample module, not in the binary)</td><td><code>BENCH_NOTES_ROWS=&lt;n&gt; cargo bench -p autoxide-notes</code> seeds <code>n</code> notes first</td></tr>
+</tbody>
+</table>
+</div>
+<p>Seeding <code>large</code> (with neighbours, ~15 million rows), 4-vCPU cloud machine, commit <code>cc465c7</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th style="text-align: right">Time</th><th style="text-align: right">Database size</th><th>Slowest module (tenant measured)</th></tr>
+</thead>
+<tbody>
+<tr><td>SQLite</td><td style="text-align: right">2 207 s</td><td style="text-align: right">11 GB</td><td>webhooks 334 s, audit 301 s</td></tr>
+<tr><td>PostgreSQL 16</td><td style="text-align: right">759 s</td><td style="text-align: right">12 GB</td><td>audit 116 s, webhooks 111 s</td></tr>
+<tr><td>CI runner, <code>BENCH_SCALE=10</code> (runs 49220659719, 49224381071)</td><td style="text-align: right">SQLite 201 / 172 s · PostgreSQL 80 / 74 s</td><td style="text-align: right"></td><td></td></tr>
+</tbody>
+</table>
+</div>
+<p>Whole CI job (<code>load.yml</code>, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
+(<code>docs/quality/load-baseline.json</code>) is the worse p95 of those two runs.</p>
+<h2 id="large-dataset-14122026"><a class="header" href="#large-dataset-14122026">Large dataset (14/12/2026)</a></h2>
+<p><code>LOADTEST_ONLY=modules</code> on the <code>large</code> dataset above (after <code>ANALYZE</code> on PostgreSQL), 64 connections, 10 s per path,
+1 round each, commit <code>cc465c7</code>, same 4-vCPU machine as below. Compare with the empty-database table below for the
+paths both have.</p>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
 </thead>
 <tbody>
-<tr><td><code>GET /health/ready</code></td><td style="text-align: right">22 345</td><td style="text-align: right">2.9 / 3.6</td><td style="text-align: right">0.11</td><td style="text-align: right">22 292</td><td style="text-align: right">2.8 / 3.9</td><td style="text-align: right">0.11</td></tr>
-<tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">5 255</td><td style="text-align: right">12.0 / 17.1</td><td style="text-align: right">0.68</td><td style="text-align: right">3 117</td><td style="text-align: right">20.8 / 27.4</td><td style="text-align: right">0.73</td></tr>
-<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4 478</td><td style="text-align: right">13.9 / 18.7</td><td style="text-align: right">0.79</td><td style="text-align: right">2 325</td><td style="text-align: right">27.0 / 35.3</td><td style="text-align: right">0.96</td></tr>
-<tr><td><code>GET /auth/users?limit=50</code></td><td style="text-align: right">1 842</td><td style="text-align: right">34.8 / 39.8</td><td style="text-align: right">1.89</td><td style="text-align: right">2 197</td><td style="text-align: right">29.0 / 37.3</td><td style="text-align: right">1.06</td></tr>
-<tr><td><code>GET /audit?limit=50</code></td><td style="text-align: right">2 066</td><td style="text-align: right">30.7 / 36.2</td><td style="text-align: right">1.72</td><td style="text-align: right">2 546</td><td style="text-align: right">24.6 / 33.3</td><td style="text-align: right">0.99</td></tr>
-<tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 750</td><td style="text-align: right">23.0 / 27.2</td><td style="text-align: right">1.29</td><td style="text-align: right">2 538</td><td style="text-align: right">24.8 / 32.7</td><td style="text-align: right">0.93</td></tr>
-<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">481</td><td style="text-align: right">119 / 204</td><td style="text-align: right">6.80</td><td style="text-align: right">980</td><td style="text-align: right">64.1 / 80.6</td><td style="text-align: right">1.63</td></tr>
-<tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">4 996</td><td style="text-align: right">12.6 / 16.7</td><td style="text-align: right">0.71</td><td style="text-align: right">3 402</td><td style="text-align: right">18.5 / 25.1</td><td style="text-align: right">0.70</td></tr>
-<tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 653</td><td style="text-align: right">38.1 / 46.4</td><td style="text-align: right">2.18</td><td style="text-align: right">1 276</td><td style="text-align: right">50.0 / 60.5</td><td style="text-align: right">1.93</td></tr>
-<tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 518</td><td style="text-align: right">9.7 / 14.5</td><td style="text-align: right">0.54</td><td style="text-align: right">3 203</td><td style="text-align: right">19.6 / 25.6</td><td style="text-align: right">0.74</td></tr>
-<tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 038</td><td style="text-align: right">12.5 / 17.2</td><td style="text-align: right">0.72</td><td style="text-align: right">2 694</td><td style="text-align: right">23.6 / 31.1</td><td style="text-align: right">0.85</td></tr>
-<tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 430</td><td style="text-align: right">43.4 / 59.7</td><td style="text-align: right">1.34</td><td style="text-align: right">1 086</td><td style="text-align: right">54.2 / 88.9</td><td style="text-align: right">1.22</td></tr>
-<tr><td><code>POST /organizations/units</code> (key, write + event)</td><td style="text-align: right">489</td><td style="text-align: right">130 / 153</td><td style="text-align: right">2.48</td><td style="text-align: right">355</td><td style="text-align: right">178 / 250</td><td style="text-align: right">2.28</td></tr>
-<tr><td><code>POST /files</code> (4 KiB, key)</td><td style="text-align: right">787</td><td style="text-align: right">74.3 / 105</td><td style="text-align: right">2.00</td><td style="text-align: right">1 122</td><td style="text-align: right">53.6 / 80.3</td><td style="text-align: right">1.51</td></tr>
-<tr><td><code>POST /auth/login</code> (Argon2id, 16 conn.)</td><td style="text-align: right">119</td><td style="text-align: right">144 / 187</td><td style="text-align: right">30.1</td><td style="text-align: right">131</td><td style="text-align: right">164 / 229</td><td style="text-align: right">22.3</td></tr>
+<tr><td>login</td><td style="text-align: right">10</td><td style="text-align: right">783 / 951</td><td style="text-align: right">402.89</td><td style="text-align: right">20</td><td style="text-align: right">37.6 / 71.5</td><td style="text-align: right">79.45</td></tr>
+<tr><td>read (auth/me)</td><td style="text-align: right">430</td><td style="text-align: right">147 / 180</td><td style="text-align: right">9.02</td><td style="text-align: right">2 276</td><td style="text-align: right">27.4 / 35.8</td><td style="text-align: right">0.95</td></tr>
+<tr><td>list (page of 50)</td><td style="text-align: right">1 172</td><td style="text-align: right">54.2 / 63.3</td><td style="text-align: right">2.97</td><td style="text-align: right">1 588</td><td style="text-align: right">40.0 / 49.0</td><td style="text-align: right">1.39</td></tr>
+<tr><td>auth: users next page</td><td style="text-align: right">1 219</td><td style="text-align: right">52.5 / 59.1</td><td style="text-align: right">2.89</td><td style="text-align: right">1 769</td><td style="text-align: right">35.8 / 44.5</td><td style="text-align: right">1.33</td></tr>
+<tr><td>auth: users search=garden</td><td style="text-align: right">not measured</td><td style="text-align: right"></td><td style="text-align: right"></td><td style="text-align: right">1 048</td><td style="text-align: right">60.7 / 73.8</td><td style="text-align: right">1.59</td></tr>
+<tr><td>auth: user by id</td><td style="text-align: right">4 329</td><td style="text-align: right">14.4 / 21.5</td><td style="text-align: right">0.81</td><td style="text-align: right">3 023</td><td style="text-align: right">20.9 / 27.1</td><td style="text-align: right">0.78</td></tr>
+<tr><td>start upload (4 KiB)</td><td style="text-align: right">1 167</td><td style="text-align: right">53.3 / 71.4</td><td style="text-align: right">1.96</td><td style="text-align: right">1 944</td><td style="text-align: right">31.0 / 56.9</td><td style="text-align: right">1.03</td></tr>
+<tr><td>mcp tools/call</td><td style="text-align: right">195</td><td style="text-align: right">320 / 416</td><td style="text-align: right">19.79</td><td style="text-align: right">2 411</td><td style="text-align: right">26.3 / 32.6</td><td style="text-align: right">0.96</td></tr>
+<tr><td>mcp: auth.list_users (50)</td><td style="text-align: right">780</td><td style="text-align: right">82.2 / 91.3</td><td style="text-align: right">4.63</td><td style="text-align: right">1 473</td><td style="text-align: right">43.0 / 52.7</td><td style="text-align: right">1.63</td></tr>
+<tr><td>graphql: auth_list_users (50)</td><td style="text-align: right">659</td><td style="text-align: right">97.3 / 112</td><td style="text-align: right">5.52</td><td style="text-align: right">1 141</td><td style="text-align: right">55.8 / 66.2</td><td style="text-align: right">2.15</td></tr>
+<tr><td>auth: PATCH user (write + event)</td><td style="text-align: right">631</td><td style="text-align: right">98.0 / 139</td><td style="text-align: right">4.17</td><td style="text-align: right">394</td><td style="text-align: right">157 / 247</td><td style="text-align: right">3.99</td></tr>
+<tr><td>organizations: units</td><td style="text-align: right">1 453</td><td style="text-align: right">43.9 / 51.5</td><td style="text-align: right">2.45</td><td style="text-align: right">2 343</td><td style="text-align: right">26.9 / 35.1</td><td style="text-align: right">1.02</td></tr>
+<tr><td>organizations: units next page</td><td style="text-align: right">1 393</td><td style="text-align: right">45.6 / 54.5</td><td style="text-align: right">2.52</td><td style="text-align: right">2 337</td><td style="text-align: right">27.1 / 34.3</td><td style="text-align: right">1.04</td></tr>
+<tr><td>organizations: units of a region</td><td style="text-align: right">3 163</td><td style="text-align: right">20.1 / 25.5</td><td style="text-align: right">1.12</td><td style="text-align: right">3 138</td><td style="text-align: right">20.2 / 26.3</td><td style="text-align: right">0.77</td></tr>
+<tr><td>organizations: units type=store</td><td style="text-align: right">1 489</td><td style="text-align: right">42.7 / 50.3</td><td style="text-align: right">2.38</td><td style="text-align: right">2 406</td><td style="text-align: right">26.2 / 33.7</td><td style="text-align: right">1.02</td></tr>
+<tr><td>organizations: group members</td><td style="text-align: right">2 352</td><td style="text-align: right">27.1 / 32.8</td><td style="text-align: right">1.51</td><td style="text-align: right">2 775</td><td style="text-align: right">22.8 / 29.4</td><td style="text-align: right">0.88</td></tr>
+<tr><td>organizations: create unit (key)</td><td style="text-align: right">496</td><td style="text-align: right">126 / 146</td><td style="text-align: right">4.44</td><td style="text-align: right">415</td><td style="text-align: right">144 / 229</td><td style="text-align: right">3.79</td></tr>
+<tr><td>audit: entries</td><td style="text-align: right">1 442</td><td style="text-align: right">44.2 / 51.4</td><td style="text-align: right">2.47</td><td style="text-align: right">2 107</td><td style="text-align: right">30.1 / 38.3</td><td style="text-align: right">1.18</td></tr>
+<tr><td>audit: entries next page</td><td style="text-align: right">1 429</td><td style="text-align: right">44.5 / 52.1</td><td style="text-align: right">2.47</td><td style="text-align: right">2 081</td><td style="text-align: right">30.4 / 38.0</td><td style="text-align: right">1.18</td></tr>
+<tr><td>audit: action filter</td><td style="text-align: right">1 211</td><td style="text-align: right">52.5 / 61.7</td><td style="text-align: right">2.93</td><td style="text-align: right">2 075</td><td style="text-align: right">30.3 / 38.9</td><td style="text-align: right">1.20</td></tr>
+<tr><td>audit: actor = admin</td><td style="text-align: right">1 439</td><td style="text-align: right">44.2 / 52.4</td><td style="text-align: right">2.47</td><td style="text-align: right">2 336</td><td style="text-align: right">27.1 / 34.7</td><td style="text-align: right">1.12</td></tr>
+<tr><td>audit: entry by id</td><td style="text-align: right">3 755</td><td style="text-align: right">17.1 / 23.9</td><td style="text-align: right">0.92</td><td style="text-align: right">3 509</td><td style="text-align: right">18.0 / 23.6</td><td style="text-align: right">0.68</td></tr>
+<tr><td>mcp: audit.list_entries (50)</td><td style="text-align: right">1 142</td><td style="text-align: right">56.0 / 64.5</td><td style="text-align: right">3.15</td><td style="text-align: right">1 733</td><td style="text-align: right">36.4 / 46.0</td><td style="text-align: right">1.57</td></tr>
+<tr><td>notifications: inbox</td><td style="text-align: right">1 170</td><td style="text-align: right">54.1 / 66.3</td><td style="text-align: right">3.05</td><td style="text-align: right">2 340</td><td style="text-align: right">27.0 / 34.2</td><td style="text-align: right">1.10</td></tr>
+<tr><td>notifications: inbox unread</td><td style="text-align: right">963</td><td style="text-align: right">65.1 / 85.5</td><td style="text-align: right">3.66</td><td style="text-align: right">2 269</td><td style="text-align: right">27.9 / 35.3</td><td style="text-align: right">1.12</td></tr>
+<tr><td>notifications: inbox next page</td><td style="text-align: right">1 172</td><td style="text-align: right">54.5 / 66.1</td><td style="text-align: right">3.03</td><td style="text-align: right">2 302</td><td style="text-align: right">27.5 / 34.8</td><td style="text-align: right">1.11</td></tr>
+<tr><td>notifications: unread count</td><td style="text-align: right">65</td><td style="text-align: right">1064 / 1362</td><td style="text-align: right">66.26</td><td style="text-align: right">428</td><td style="text-align: right">151 / 174</td><td style="text-align: right">1.44</td></tr>
+<tr><td>webhooks: endpoints</td><td style="text-align: right">243</td><td style="text-align: right">264 / 313</td><td style="text-align: right">14.95</td><td style="text-align: right">446</td><td style="text-align: right">142 / 173</td><td style="text-align: right">3.57</td></tr>
+<tr><td>webhooks: deliveries of endpoint</td><td style="text-align: right">861</td><td style="text-align: right">73.8 / 92.9</td><td style="text-align: right">4.15</td><td style="text-align: right">1 923</td><td style="text-align: right">33.0 / 40.2</td><td style="text-align: right">1.24</td></tr>
+<tr><td>webhooks: deliveries next page</td><td style="text-align: right">863</td><td style="text-align: right">73.3 / 93.0</td><td style="text-align: right">4.12</td><td style="text-align: right">2 085</td><td style="text-align: right">30.5 / 37.7</td><td style="text-align: right">1.19</td></tr>
+<tr><td>webhooks: all deliveries</td><td style="text-align: right">672</td><td style="text-align: right">95.9 / 114</td><td style="text-align: right">5.20</td><td style="text-align: right">1 596</td><td style="text-align: right">39.8 / 48.1</td><td style="text-align: right">1.37</td></tr>
+<tr><td>webhooks: failed deliveries</td><td style="text-align: right">672</td><td style="text-align: right">96.0 / 113</td><td style="text-align: right">5.25</td><td style="text-align: right">1 639</td><td style="text-align: right">38.9 / 46.5</td><td style="text-align: right">1.35</td></tr>
+<tr><td>files: list</td><td style="text-align: right">1 475</td><td style="text-align: right">43.2 / 50.5</td><td style="text-align: right">2.43</td><td style="text-align: right">2 278</td><td style="text-align: right">27.8 / 34.7</td><td style="text-align: right">1.10</td></tr>
+<tr><td>files: list next page</td><td style="text-align: right">1 511</td><td style="text-align: right">42.2 / 50.0</td><td style="text-align: right">2.35</td><td style="text-align: right">2 210</td><td style="text-align: right">28.6 / 36.2</td><td style="text-align: right">1.11</td></tr>
+<tr><td>files: content_type=image/</td><td style="text-align: right">1 378</td><td style="text-align: right">46.4 / 53.6</td><td style="text-align: right">2.62</td><td style="text-align: right">2 249</td><td style="text-align: right">28.1 / 35.2</td><td style="text-align: right">1.09</td></tr>
+<tr><td>files: file by id</td><td style="text-align: right">3 814</td><td style="text-align: right">17.0 / 23.2</td><td style="text-align: right">0.93</td><td style="text-align: right">3 772</td><td style="text-align: right">16.8 / 22.0</td><td style="text-align: right">0.64</td></tr>
+<tr><td>mail: messages</td><td style="text-align: right">1 082</td><td style="text-align: right">58.5 / 74.3</td><td style="text-align: right">3.27</td><td style="text-align: right">2 547</td><td style="text-align: right">24.9 / 31.5</td><td style="text-align: right">0.95</td></tr>
+<tr><td>mail: messages next page</td><td style="text-align: right">1 044</td><td style="text-align: right">60.8 / 75.6</td><td style="text-align: right">3.44</td><td style="text-align: right">2 495</td><td style="text-align: right">25.4 / 32.3</td><td style="text-align: right">0.97</td></tr>
+<tr><td>mail: messages status=bounced</td><td style="text-align: right">1 080</td><td style="text-align: right">58.9 / 73.6</td><td style="text-align: right">3.34</td><td style="text-align: right">2 469</td><td style="text-align: right">25.7 / 32.4</td><td style="text-align: right">0.98</td></tr>
+<tr><td>mail: bounces</td><td style="text-align: right">1 176</td><td style="text-align: right">54.3 / 65.3</td><td style="text-align: right">3.03</td><td style="text-align: right">2 385</td><td style="text-align: right">26.4 / 34.0</td><td style="text-align: right">1.05</td></tr>
+<tr><td>privacy: requests</td><td style="text-align: right">881</td><td style="text-align: right">72.2 / 86.3</td><td style="text-align: right">4.08</td><td style="text-align: right">2 086</td><td style="text-align: right">30.3 / 38.4</td><td style="text-align: right">1.25</td></tr>
+<tr><td>privacy: requests status=completed</td><td style="text-align: right">836</td><td style="text-align: right">76.6 / 90.5</td><td style="text-align: right">4.30</td><td style="text-align: right">2 035</td><td style="text-align: right">31.0 / 39.9</td><td style="text-align: right">1.28</td></tr>
+<tr><td>privacy: request by id</td><td style="text-align: right">3 715</td><td style="text-align: right">17.2 / 24.3</td><td style="text-align: right">0.94</td><td style="text-align: right">3 584</td><td style="text-align: right">17.6 / 23.5</td><td style="text-align: right">0.66</td></tr>
+<tr><td>privacy: consent history of a user</td><td style="text-align: right">1 400</td><td style="text-align: right">45.7 / 55.4</td><td style="text-align: right">2.57</td><td style="text-align: right">2 735</td><td style="text-align: right">23.2 / 29.5</td><td style="text-align: right">0.92</td></tr>
+<tr><td>privacy: consents of a user</td><td style="text-align: right">81</td><td style="text-align: right">842 / 935</td><td style="text-align: right">51.20</td><td style="text-align: right">1 033</td><td style="text-align: right">61.8 / 73.2</td><td style="text-align: right">2.02</td></tr>
+<tr><td>address: communes of a province</td><td style="text-align: right">684</td><td style="text-align: right">92.5 / 113</td><td style="text-align: right">5.28</td><td style="text-align: right">1 473</td><td style="text-align: right">43.3 / 51.8</td><td style="text-align: right">1.23</td></tr>
+<tr><td>address: search units</td><td style="text-align: right">25</td><td style="text-align: right">3227 / 3480</td><td style="text-align: right">208.62</td><td style="text-align: right">103</td><td style="text-align: right">676 / 769</td><td style="text-align: right">3.57</td></tr>
 </tbody>
 </table>
 </div>
-<p>Login: 9% (SQLite) / 34% (PostgreSQL) answered 429 by login throttling (one email hammered) — expected. No other
-failure, no <code>ERROR</code> log line.</p>
+<p>Statements per request were counted with <code>pg_stat_statements</code> for each slow path (10 sequential requests); query plans
+of 24 main lists (<code>LOADTEST_ONLY=plans</code>): <strong>no list reads its whole table</strong> on either database (every plan is an index
+range or lookup; two statements could not be replayed on SQLite: the <code>webhooks</code> latest-delivery <code>UNION ALL</code> and the
+<code>address</code> search with an escaped <code>LIKE</code>). Lists, page 2 and reads by id cost about the same as on an empty database
+(PostgreSQL 0.6–1.4 ms CPU, SQLite 0.8–3.3 ms).</p>
+<h3 id="slow-paths-found"><a class="header" href="#slow-paths-found">Slow paths found</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th>Measured</th><th>Cause</th><th>Status</th></tr>
+</thead>
+<tbody>
+<tr><td>SQLite <code>GET /auth/me</code>, MCP <code>auth.whoami</code>, <code>POST /auth/login</code></td><td>430 req/s, 9.0 ms CPU (empty database: 4 838, 0.75 ms); login 403 ms CPU</td><td>The “role requires MFA” column of the caller’s row is <code>id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = ? AND role_id IN (…))</code>: SQLite builds the list of <strong>every</strong> membership of the tenant (100 000) on each request — 8.3 ms; the same check as a correlated <code>EXISTS</code> on the caller takes 0.39 ms. PostgreSQL is not affected (2 276 req/s, 0.95 ms)</td><td><strong>Fixed in 1257ba6</strong> (the sub-select also filters on the caller): that statement alone, 100 000 users and memberships — SQLite 10.1–11.9 → 0.007–0.010 ms, PostgreSQL 2.94 → 0.018 ms (statement time, not a load test; req/s not measured again)</td></tr>
+<tr><td><code>GET /notifications/me/inbox/unread-count</code></td><td>SQLite 65 req/s (66 ms CPU); PostgreSQL 428 req/s, 3.0 ms per count</td><td>Index <code>(tenant_id, user_id, read_at)</code>, then <code>done</code> checked row by row over every unread item (~6 000 for the administrator)</td><td>Fixed in d72538f: index <code>(tenant_id, user_id, read_at, done, id)</code> (migration <code>m0005_unread_count_index</code>). The query alone (not HTTP req/s), 1 M inbox rows, a recipient with 5 946 unread: SQLite 11.4 → 0.17 ms per count (covering index); PostgreSQL 0.99 → 0.54 ms (index-only scan)</td></tr>
+<tr><td><code>GET /address/units?q=ha noi</code></td><td>SQLite 25 req/s (209 ms CPU); PostgreSQL 103 req/s, 13.9 ms per query</td><td><code>name_folded LIKE '%…%'</code> cannot use an index: the page walks <code>(country, code, id)</code> through every unit of all 30 lists (current and history) to find a rare name. One real list (3 355 units) is ~30× smaller</td><td>Left: a text index (<code>search::TextSearch</code>) would page by id instead of code (an API change)</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td>SQLite 243 req/s (15 ms CPU); PostgreSQL 446 req/s, 1.0 ms per page</td><td>Latest delivery of the 50 endpoints (<code>Find::newest_per</code>, 50 index seeks in one <code>UNION ALL</code>): cheap in the database, the cost is building / decoding 50 sub-selects</td><td>Fixed in 3f363f4: <code>Find::newest_per</code> selects only the primary key in each branch, then reads the rows in one outer query. In process (not HTTP req/s), debug build, 50 endpoints: SQLite 4.5 → 2.3 ms per call; PostgreSQL 4.3 → 2.0 ms</td></tr>
+<tr><td><code>GET /privacy/users/{id}/consents</code></td><td>SQLite 81 req/s (51 ms CPU); PostgreSQL 1 033 req/s, 18 ms per query</td><td>The administrator has 1 000 subject requests in the seed (2% of all): the restriction lookup filters <code>kind</code> / <code>status</code> row by row after <code>(tenant_id, user_id, id)</code>. A real person has a handful</td><td>Seed artefact; not changed</td></tr>
+<tr><td>PostgreSQL <code>GET /files?content_type=image/</code> at <code>BENCH_SCALE=10</code> on the CI runner</td><td>165–192 req/s, p95 394–465 ms (other file lists ~2 000 req/s, p95 ~35 ms); at full size on the cloud machine 2 249 req/s</td><td>Not found: same with and without <code>ANALYZE</code> after seeding; not reproduced at full size</td><td>Open</td></tr>
+<tr><td>Writes with an event (<code>PATCH /auth/users/{id}</code>, <code>POST /organizations/units</code>)</td><td>PostgreSQL 394 / 415 req/s (empty: 1 120 / 778)</td><td>The scheduled backup (<code>AUTOXIDE_BACKUP_INTERVAL_HOURS</code>, default 24) runs at the first start, when no backup exists yet, and copies every table during the burst. <code>PATCH</code> at <code>BENCH_SCALE=10</code>, 64 connections, 10 s, 3 rounds on the cloud machine: PostgreSQL backup on 424–553 req/s (3.0–4.0 ms CPU) vs off 645–875 (1.5–2.0 ms); SQLite on ~825 (3.2 ms) vs off ~1 090 (1.8 ms). The webhook fan-out is not the cause: removing all 200 seeded endpoints changes nothing measurable on PostgreSQL and ~5% on SQLite. The same-row <code>PATCH</code> also waits on the row lock (<code>SELECT … FOR UPDATE</code> 12–18 ms mean)</td><td><code>scripts/loadtest.sh</code> turns scheduled backups off. Fan-out reads only endpoints on or turned off within <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code> (SQLite 1 033 → 1 085 req/s, PostgreSQL unchanged within noise). A lighter first backup is in progress on branch <code>claude/backup-dau-nhe</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="current-numbers-13122026"><a class="header" href="#current-numbers-13122026">Current numbers (13/12/2026)</a></h2>
+<h3 id="load-test-64-connections-10-s"><a class="header" href="#load-test-64-connections-10-s">Load test, 64 connections, 10 s</a></h3>
+<p><code>develop</code> at <code>bee0ad3</code> plus the latest-delivery fix below. Mean of 2 rounds, empty database each round; round-to-round
+spread ≤ 5% (most paths) and ≤ 12% on PostgreSQL writes and <code>GET /files/{id}/content</code>. Data: 120 users, 60 units, 60
+webhook endpoints (subscribed to <code>*</code>, ~7 600 deliveries by the time the lists are read), 60 inbox notifications, their
+audit log. CPU = server user + system time per request. SQLite is one file on the same disk; PostgreSQL 16 untuned.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
+</thead>
+<tbody>
+<tr><td><code>GET /health/ready</code></td><td style="text-align: right">19 174</td><td style="text-align: right">3.4 / 5.0</td><td style="text-align: right">0.15</td><td style="text-align: right">24 332</td><td style="text-align: right">2.5 / 5.1</td><td style="text-align: right">0.09</td></tr>
+<tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">4 838</td><td style="text-align: right">13.3 / 18.2</td><td style="text-align: right">0.75</td><td style="text-align: right">4 368</td><td style="text-align: right">14.5 / 18.8</td><td style="text-align: right">0.48</td></tr>
+<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4 364</td><td style="text-align: right">14.6 / 18.9</td><td style="text-align: right">0.82</td><td style="text-align: right">3 908</td><td style="text-align: right">16.1 / 20.9</td><td style="text-align: right">0.54</td></tr>
+<tr><td><code>GET /auth/users?limit=50</code></td><td style="text-align: right">1 830</td><td style="text-align: right">34.6 / 39.9</td><td style="text-align: right">1.90</td><td style="text-align: right">2 984</td><td style="text-align: right">21.1 / 26.7</td><td style="text-align: right">0.73</td></tr>
+<tr><td><code>GET /audit?limit=50</code></td><td style="text-align: right">2 099</td><td style="text-align: right">30.2 / 35.2</td><td style="text-align: right">1.71</td><td style="text-align: right">3 413</td><td style="text-align: right">18.6 / 23.7</td><td style="text-align: right">0.71</td></tr>
+<tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 767</td><td style="text-align: right">22.9 / 27.1</td><td style="text-align: right">1.28</td><td style="text-align: right">4 156</td><td style="text-align: right">15.2 / 20.0</td><td style="text-align: right">0.55</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">847</td><td style="text-align: right">75.2 / 84.2</td><td style="text-align: right">4.19</td><td style="text-align: right">1 524</td><td style="text-align: right">41.2 / 52.7</td><td style="text-align: right">1.33</td></tr>
+<tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">2 766</td><td style="text-align: right">22.8 / 27.3</td><td style="text-align: right">1.28</td><td style="text-align: right">4 277</td><td style="text-align: right">14.7 / 19.8</td><td style="text-align: right">0.53</td></tr>
+<tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 565</td><td style="text-align: right">40.4 / 46.7</td><td style="text-align: right">2.31</td><td style="text-align: right">1 769</td><td style="text-align: right">35.7 / 44.2</td><td style="text-align: right">1.30</td></tr>
+<tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 524</td><td style="text-align: right">9.7 / 13.7</td><td style="text-align: right">0.53</td><td style="text-align: right">3 730</td><td style="text-align: right">17.1 / 22.3</td><td style="text-align: right">0.54</td></tr>
+<tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 328</td><td style="text-align: right">11.8 / 15.7</td><td style="text-align: right">0.67</td><td style="text-align: right">3 910</td><td style="text-align: right">16.1 / 21.2</td><td style="text-align: right">0.54</td></tr>
+<tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 308</td><td style="text-align: right">48.4 / 55.4</td><td style="text-align: right">1.39</td><td style="text-align: right">1 120</td><td style="text-align: right">53.6 / 81.5</td><td style="text-align: right">1.15</td></tr>
+<tr><td><code>POST /organizations/units</code> (key, write + event)</td><td style="text-align: right">642</td><td style="text-align: right">98.9 / 123</td><td style="text-align: right">1.79</td><td style="text-align: right">778</td><td style="text-align: right">80.0 / 101</td><td style="text-align: right">1.18</td></tr>
+<tr><td><code>POST /files/uploads</code> (4 KiB, key)</td><td style="text-align: right">1 514</td><td style="text-align: right">42.5 / 48.5</td><td style="text-align: right">0.95</td><td style="text-align: right">2 380</td><td style="text-align: right">25.7 / 44.6</td><td style="text-align: right">0.57</td></tr>
+<tr><td><code>POST /auth/login</code> (Argon2id, 16 conn.)</td><td style="text-align: right">137</td><td style="text-align: right">121 / 157</td><td style="text-align: right">26.9</td><td style="text-align: right">103</td><td style="text-align: right">164 / 197</td><td style="text-align: right">25.0</td></tr>
+</tbody>
+</table>
+</div>
+<p>Login: ~5% (SQLite) answered 429 by login throttling (one email hammered) — expected. No other failure, no <code>ERROR</code>
+log line. Against 09/12 (a different load of the shared machine): no hot path slower by more than the spread, except
+the SQLite inbox (4 996 → 2 766 req/s, 0.71 → 1.28 ms). <strong>That is not a code regression:</strong> the code of 11/12
+(<code>23c437a8</code>, the commit that added the 09/12 table; <code>6493c494</code> is no longer in the history) built and run the same
+day, the same way, on this machine gives the same inbox as today’s (SQLite, SQLite, mean of 2 interleaved rounds):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Build</th><th style="text-align: right"><code>GET /notifications/me/inbox</code> req/s</th><th style="text-align: right"><code>GET /webhooks</code> req/s</th><th style="text-align: right"><code>POST /organizations/units</code> req/s</th></tr>
+</thead>
+<tbody>
+<tr><td><code>23c437a8</code> (11/12)</td><td style="text-align: right">3 140</td><td style="text-align: right">850</td><td style="text-align: right">659</td></tr>
+<tr><td><code>bee0ad3</code> (<code>develop</code> before the fix)</td><td style="text-align: right">2 998</td><td style="text-align: right">629</td><td style="text-align: right">676</td></tr>
+<tr><td><code>bee0ad3</code> + fix</td><td style="text-align: right">2 836</td><td style="text-align: right">811</td><td style="text-align: right">676</td></tr>
+</tbody>
+</table>
+</div>
+<p>So the 09/12 inbox figure (4 996) is not reproducible here; why the machine or the data gave it then is unknown (the
+script waited for a full inbox only from 12/12, which would make the old figure come from a smaller response, but that
+is a guess, not measured).</p>
+<p><strong>Why <code>GET /webhooks</code> was the slowest list.</strong> The page shows each endpoint’s latest delivery. The old query was
+<code>MAX(created_at) … GROUP BY endpoint_id</code> over the endpoints of the page: the index read is covering but it still reads
+<em>every</em> delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
+tenant has millions) — and the second query read full delivery rows. Now <code>Find::newest_per</code> (kernel) runs one <code>UNION ALL</code> with <code>ORDER BY created_at DESC LIMIT 1</code> per endpoint (each branch selects only the delivery id, one index seek each) and
+fetches those rows by primary key: the page costs 2
+statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
+CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). <code>develop</code> had also become ~25% slower than <code>23c437a8</code> on this path;
+the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
+6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
+list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).</p>
+<p><strong>Why <code>POST /organizations/units</code> is slower than other writes.</strong> Not a bug. Idempotency key: −22% (SQLite) / −7%
+(PostgreSQL) on <code>PATCH</code> (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
+exclusive tree lock (<code>OrgTree::lock</code>) for the whole write transaction (permission check, type check, tree insert,
+unit insert, event), so concurrent creates in one tenant run one at a time: ~1.6 ms of exclusive time per create on both
+databases, and the quota hold / confirm are two extra write transactions around it. Shortening the locked section would
+touch the permission-versus-tree-move race the lock exists for, so it is left alone.</p>
 <h3 id="sql-statements-per-request-postgresql"><a class="header" href="#sql-statements-per-request-postgresql">SQL statements per request (PostgreSQL)</a></h3>
 <p>20 sequential requests per path; <code>BEGIN</code> / <code>COMMIT</code> not counted; “Log” = request-log row, written later in batches.
 Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
@@ -767,7 +942,7 @@ Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
 <tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
 <tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
 <tr><td><code>GET /auth/users</code>, <code>/organizations/units</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
-<tr><td><code>GET /webhooks</code></td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /webhooks</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
 <tr><td><code>GET /notifications/me/inbox</code>, <code>/audit</code></td><td style="text-align: right">2</td><td style="text-align: right">1</td></tr>
 <tr><td><code>POST /organizations/units</code> with <code>Idempotency-Key</code></td><td style="text-align: right">16</td><td style="text-align: right">1</td></tr>
 <tr><td>same key replayed</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
@@ -841,6 +1016,7 @@ statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
 <tbody>
 <tr><td><code>audit</code>: insert <code>ON CONFLICT DO NOTHING</code> instead of a lookup; “account deleted?” as <code>exists()</code> on new index <code>(tenant_id, subject, action)</code></td><td>events/s, <code>LOADTEST_ONLY=events</code></td><td style="text-align: right">282–310 → 501–554</td><td style="text-align: right">212–224 → 233–242</td></tr>
 <tr><td><code>webhooks</code>: index <code>(tenant_id, endpoint_id, created_at)</code> for each endpoint’s latest delivery</td><td><code>GET /webhooks?limit=50</code>: req/s · CPU ms</td><td style="text-align: right">341–411 → 609–743 · 9.5–8.0 → 4.8–5.6</td><td style="text-align: right">1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 (1 round)</td></tr>
+<tr><td><code>webhooks</code>: <code>Find::newest_per</code> branches select only the primary key; one outer fetch by primary key (SQL for 50 endpoints 65 KB → 13 KB)</td><td><code>last_deliveries</code> for 50 endpoints, 2 000 deliveries, debug build, in-process, ms/call (not HTTP; req/s not re-measured)</td><td style="text-align: right">4.5 → 2.3</td><td style="text-align: right">4.3 → 2.0</td></tr>
 <tr><td>Shareable list (<code>scope_on</code>): own records by index + shared by primary key, merged (<code>Cond::either</code>, <code>db/split.rs</code>)</td><td>notes list, ~2 000 notes: ops/s · p50</td><td style="text-align: right">346–352 → 996–1 056 · 2.7 → 0.9 ms</td><td style="text-align: right">433–883 → 970–1 172 · 1.1–2.2 → 0.8–1.0 ms</td></tr>
 <tr><td><code>OrgTree::insert</code> locks root and reads parent in one statement</td><td><code>POST /organizations/units</code> statements</td><td style="text-align: right">—</td><td style="text-align: right">16.1 → 15.1</td></tr>
 <tr><td><code>require_write_at_unlocked</code> after <code>OrgTree::lock</code> (no shared re-lock)</td><td>same, <code>modules/organizations/src/tests/statements.rs</code></td><td style="text-align: right">11 → 10</td><td style="text-align: right">11 → 10</td></tr>
@@ -950,7 +1126,7 @@ use PgBouncer in session mode. Several servers: <a href="#running-several-server
 <h2 id="tested-with-several-servers"><a class="header" href="#tested-with-several-servers">Tested with several servers</a></h2>
 <p>Every pull request, on SQLite and PostgreSQL: three servers (own pool, modules, job worker, event dispatcher) start
 together on an empty database and work in parallel
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
 <code>crates/app/src/e2e/startup.rs</code>).</p>
 <div class="table-wrapper">
 <table>
@@ -968,7 +1144,7 @@ together on an empty database and work in parallel
 <p>SQLite passes too, but production SQLite is still one process (no shared SQLite file over a network file system).</p>
 <h2 id="fault-tests"><a class="header" href="#fault-tests">Fault tests</a></h2>
 <p>Every pull request, both databases: the system recovers by itself, no lost or doubled finished work, no half-written
-data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
+data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -994,7 +1170,7 @@ data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/crates/kerne
 <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -1219,7 +1395,7 @@ what <code>examples/external-module</code> uses:</p>
 <p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
 <code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the Rust <code>api</code> of every
 module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -1277,7 +1453,7 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> carry no promise, including those still
+<p>Public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> carry no promise, including those still
 listed in <code>xtask/stable-surface-baseline.txt</code>. Promoting an item to stable is a recorded decision. A
 <a href="#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -1456,7 +1632,7 @@ Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>
@@ -1499,7 +1675,7 @@ release never has new features, new required settings or contract changes, so it
 <p><strong>From a file</strong> (Docker or Kubernetes secrets, systemd credentials): every secret setting also reads <code>&lt;NAME&gt;_FILE</code>, the
 path of a file holding the value (surrounding whitespace is removed): <code>DATABASE_URL_FILE</code>, <code>DATABASE_READ_URL_FILE</code>,
 <code>AUTOXIDE_SECRET_KEY_FILE</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET_FILE</code>, <code>AUTOXIDE_MAIL_SMTP_URL_FILE</code>,
-<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.env.example"><code>.env.example</code></a>). Set the name or
+<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.env.example"><code>.env.example</code></a>). Set the name or
 its <code>_FILE</code>, not both: the server refuses to start. <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE</code> reads the first line.</p>
 <h2 id="a-docker-compose-with-postgresql"><a class="header" href="#a-docker-compose-with-postgresql">A. Docker Compose with PostgreSQL</a></h2>
 <h3 id="1-get-the-code-and-set-the-secrets"><a class="header" href="#1-get-the-code-and-set-the-secrets">1. Get the code and set the secrets</a></h3>
@@ -1548,14 +1724,23 @@ docker compose up -d --no-build
 <pre><code class="language-bash">echo 'AUTOXIDE_HTTP_CLIENT_IP_HEADER=X-Forwarded-For' &gt;&gt; .env
 docker compose up -d
 </code></pre>
-<p>The server speaks HTTP/1.1 and HTTP/2 (<code>h2c</code>, without TLS) to the proxy. A connection where no request is running
+<p>With only the header set (no <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>), the address is taken from the header by counting
+proxies, so a client that reaches port 8080 directly writes its own address and dodges per-address limits; the server
+logs a warning at startup. Either keep port 8080 reachable only from the proxy, or list the proxy addresses in
+<code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code> (<a href="#reverse-proxy-and-client-addresses">OPERATIONS.md</a>).</p>
+<p>The server speaks HTTP/1.1 and HTTP/2 (<code>h2c</code>, without TLS, on by default) to the proxy. When the proxy talks
+HTTP/1.1 to Autoxide or does not understand <code>h2c</code> (nginx, most load balancers), set <code>AUTOXIDE_HTTP_HTTP2=false</code> so
+the port serves HTTP/1.1 only and refuses HTTP/2 connections. A connection where no request is running
 and no response is sending data (HTTP/1 between requests, HTTP/2 with no open stream, a client that stopped reading)
 is asked to close after 30 seconds and dropped after 30 more. Request headers must fit in 32 KiB, over HTTP/1 (<code>431</code>
 otherwise) and HTTP/2. Keep the proxy’s idle timeout towards Autoxide below 30 seconds so it does not reuse a closed
 connection: <code>keepalive 20s</code> in Caddy’s <code>transport http</code> block as above; with nginx, <code>keepalive_timeout 20s;</code> in the
-<code>upstream</code> block (its default is 60 seconds). <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code> caps open connections.</p>
+<code>upstream</code> block (its default is 60 seconds). <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code> caps open connections, and
+<code>AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP</code> (default <code>256</code>) those from one address, counted by the connection itself, not the
+header. Behind the proxy every connection comes from the proxy: list its address in <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>
+(not counted then), or set the per-address limit above the connections the proxy opens, or <code>0</code>.</p>
 <p>Several proxies, a CDN, forged forwarding headers: <a href="#reverse-proxy-and-client-addresses">OPERATIONS.md</a>.
-Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
+Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
 of its <code>x-autoxide</code> block.</p>
 <h3 id="5-update"><a class="header" href="#5-update">5. Update</a></h3>
 <pre><code class="language-bash">git pull
@@ -1735,7 +1920,7 @@ $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
 <ul>
 <li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite
 and libwebp are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working on the code, tests and the gate:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
 <li>The first build (<code>cargo build --release</code> or <code>docker build</code>) takes 20 minutes to over an hour and needs at least 4 GB
 of memory (8 GB comfortable; raise Docker Desktop’s limit if the build is killed).</li>
 <li>Behind a company proxy: <code>cargo</code> and <code>rustup</code> read <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code>; <code>docker build</code> does not
@@ -1852,18 +2037,19 @@ cargo autoxide check             # the rules of the core, with how to fix each f
 cargo run -p acme-server -- migrate up &amp;&amp; cargo run -p acme-server -- serve
 </code></pre>
 <p><code>cargo autoxide new --help</code> lists the options. Next: <a href="#writing-a-module">Writing a module</a> explains every part, then
-<a href="#module-recipes">module recipes</a> add one part at a time.</p>
+<a href="#module-recipes">module recipes</a> add one part at a time. The Rust API you code against (kernel, test kit) is
+in the <a href="https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/">API reference</a>.</p>
 <h2 id="4-working-on-autoxide-itself"><a class="header" href="#4-working-on-autoxide-itself">4. Working on Autoxide itself</a></h2>
 <p>Open the repository in a Codespace or a VS Code dev container (<code>.devcontainer/</code>: pinned Rust, the gate’s tools,
 PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="features-and-modules"><a class="header" href="#features-and-modules">Features and modules</a></h1>
 <p>The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
-(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/config.json"><code>config.json</code></a> and
+(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/config.json"><code>config.json</code></a> and
 <a href="#settings-worth-knowing"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="core"><a class="header" href="#core">Core</a></h2>
 <p>The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
@@ -2154,7 +2340,7 @@ The list is not an endorsement.</p>
 <tr><th>Module</th><th>Summary</th><th>Autoxide versions</th><th>Repository</th></tr>
 </thead>
 <tbody>
-<tr><td><em>none</em></td><td>The reference example is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/examples/external-module/README.md"><code>examples/external-module</code></a></td><td>the release of this repository</td><td>in this repository</td></tr>
+<tr><td><em>none</em></td><td>The reference example is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/examples/external-module/README.md"><code>examples/external-module</code></a></td><td>the release of this repository</td><td>in this repository</td></tr>
 </tbody>
 </table>
 </div>
@@ -2162,7 +2348,7 @@ The list is not an endorsement.</p>
 <p>Official modules are the foundation modules in <code>modules/</code> of this repository, maintained by the Autoxide maintainers,
 held to the full gate and labelled by contract tier (stable or experimental). Business modules are community modules:
 maintained by their authors in their own repositories, with no promise from the Autoxide project. A foundation that
-many business modules need can be proposed for the core with an <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process">RFC</a>.</p>
+many business modules need can be proposed for the core with an <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process">RFC</a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="writing-a-module"><a class="header" href="#writing-a-module">Writing a module</a></h1>
 <p>Business features live in modules, not in the core. A module is one crate that owns its tables, declares itself to
@@ -2170,6 +2356,7 @@ the core through the <code>Module</code> trait, and is registered in one place. 
 settings, migrations, permissions, events, jobs, REST routes in the OpenAPI document, MCP tools, translations.</p>
 <p>Read in this order: <a href="#3-your-own-module-cargo-autoxide-new">Getting started</a> (generate and run a
 module) → this guide (every part of the contract) → <a href="#module-recipes">module recipes</a> (one change at a time).
+The Rust API of the core (kernel, test kit) is browsable as rustdoc: <a href="https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/"><code>autoxide_kernel</code></a>.
 Working examples, built and tested by CI on both databases:</p>
 <div class="table-wrapper">
 <table>
@@ -2177,9 +2364,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
 </tbody>
 </table>
 </div>
@@ -2480,8 +2667,30 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
+<h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
+<p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
+<ul>
+<li><input disabled="" type="checkbox"> <strong>Bytes</strong>: bodies stop at <code>AUTOXIDE_HTTP_BODY_LIMIT_BYTES</code> (1 MiB); a route that needs more declares it in
+<code>Manifest::body_limits</code> (<code>BodyLimit</code>), e.g. uploads.</li>
+<li><input disabled="" type="checkbox"> <strong>Items</strong>: every JSON array (items) and object (keys) of a <code>ValidJson&lt;T&gt;</code> body or tool input holds at most
+<code>Validate::MAX_ITEMS</code> (1000), checked before parsing; tools show it in <code>inputSchema</code>. Raise it only for a bulk
+endpoint, with <code>#[validate(max_items = N)]</code> on <code>T</code> (the outermost input type; on a nested struct it has no
+effect) and a comment saying why; OpenAPI then shows <code>x-max-items</code> when the handler names <code>ValidJson&lt;T&gt;</code>
+directly (not through a type alias). Still state the field’s real bound (<code>#[validate(length(max = …))]</code>) when it is lower.</li>
+<li><input disabled="" type="checkbox"> <strong>Strings</strong>: every free-text field has <code>#[validate(length(max = …))]</code>; a body read as raw bytes (<code>Body</code>,
+<code>RawBody</code>) gets its own byte and item caps.</li>
+<li><input disabled="" type="checkbox"> <strong>Write transactions</strong>: no network calls, password hashing or heavy computation inside
+(<a href="#tables">Tables</a>); do the work first, then write.</li>
+<li><input disabled="" type="checkbox"> <strong>Lists</strong>: always <code>Page&lt;T&gt;</code> with keyset pagination (<a href="#rest-api">REST API</a>); never return or load an unbounded
+set.</li>
+<li><input disabled="" type="checkbox"> <strong>Nested loops</strong> over caller data (each item against each other, each item against stored rows) have a
+budget: a counter of steps checked inside the loop, or a cap low enough that the worst case is cheap. Prefer a
+set or map lookup over comparing pairs.</li>
+<li><input disabled="" type="checkbox"> <strong>Filters and expressions</strong> sent by callers (search syntax, rules, patches) have caps on length, nesting depth
+and number of terms, checked before evaluation.</li>
+</ul>
 <h2 id="events"><a class="header" href="#events">Events</a></h2>
 <p>Declare in <code>src/events.rs</code>, return from <code>Manifest::events</code>. The payload type implements <code>Event</code> and derives
 <code>Serialize</code> + <code>Schema</code>; its JSON Schema goes into <code>docs/events.json</code> (rule <code>event-payload</code>; <code>EventInfo::new</code> without a
@@ -2665,10 +2874,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>
@@ -2749,6 +2958,7 @@ migrations with <code>down</code>; event and job tables from <code>helper_tables
 <li><input disabled="" type="checkbox"> Personal data exported, deleted on <code>USER_DELETED</code>, also when dormant</li>
 <li><input disabled="" type="checkbox"> Money as integer minor units + currency; balances with <code>adjust</code>, locks in id order</li>
 <li><input disabled="" type="checkbox"> Limits reserved before the write, confirmed or released after</li>
+<li><input disabled="" type="checkbox"> Input size and per-request cost bounded (<a href="#input-size-and-cost">Input size and cost</a>)</li>
 <li><input disabled="" type="checkbox"> Tests on both databases: concurrency, tenant leak, branch leak, table rules</li>
 <li><input disabled="" type="checkbox"> Generated files current (<code>cargo xtask regen</code>) and checks green</li>
 </ul>
@@ -2888,7 +3098,7 @@ for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -2985,7 +3195,7 @@ are removed (send-log rows stay without address or values).</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="#installing-autoxide">installing</a>. Incidents: <a href="#runbook"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -3003,7 +3213,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -3086,6 +3296,12 @@ browser → CDN → website server (e.g. Next.js, must forward <code>X-Forwarded
 <code>browser, CDN, website-server</code> and a count of <code>3</code>. None of the counted proxies may be reachable directly.</li>
 <li><strong>Proxies reachable from the internet</strong> (or several paths): set <code>AUTOXIDE_HTTP_TRUSTED_PROXIES=10.0.0.0/8, 198.51.100.0/24</code> instead of a count. The header is read only from those addresses; the last address not in the list
 is the client. Keep the CDN’s published ranges current.</li>
+<li><strong>Connections per address.</strong> <code>AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP</code> (default <code>256</code>, <code>0</code> = off) counts open
+connections by the address that connected (one IPv4 address or IPv6 /56), never by a header, and closes the ones
+over it at once (<code>http_connections_refused_total</code>). Behind proxies every connection comes from a proxy: addresses in
+<code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code> are not counted; with only a proxy count, raise the limit above what the proxies
+open or set <code>0</code> and limit connections per client at the outermost proxy. A new connection must send its first byte
+within <code>AUTOXIDE_HTTP_FIRST_BYTE_SECONDS</code> (default <code>10</code>).</li>
 <li><strong>Drop the client’s forwarding headers.</strong> From a trusted proxy, <code>Forwarded: host=…</code> wins over <code>X-Forwarded-Host</code> to
 choose the tenant. The outermost proxy must drop <code>Forwarded</code> and overwrite <code>X-Forwarded-For</code> / <code>X-Forwarded-Host</code>
 (Caddy: <code>header_up -Forwarded</code> in <code>reverse_proxy</code>).</li>
@@ -3123,7 +3339,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -3592,9 +3808,9 @@ does not take every server out of rotation, and a hanging one cannot slow the pr
 5 seconds and sets the gauge <code>database_read_replica_up</code> (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert <code>AutoxideReadReplicaDown</code> watches that gauge.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,
@@ -3845,7 +4061,7 @@ backups copied off their storage and a restore practised (<a href="#restoring-st
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -3900,6 +4116,10 @@ design.</li>
 <li><strong>Sign:</strong> requests wait before any byte is answered; <code>/health/ready</code> slow or timing out.</li>
 <li><strong>Check:</strong> <code>ss -tn state established '( sport = :8080 )' | wc -l</code> against <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code>; at the
 limit, new connections (health checks included) wait.</li>
+<li><strong>Refused at once instead</strong> (the proxy answers 502, <code>http_connections_refused_total</code> rises): one address is at
+<code>AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP</code> (default 256). Behind a proxy every connection is the proxy’s: list it in
+<code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>, raise the limit, or set <code>0</code>
+(<a href="#reverse-proxy-and-client-addresses">OPERATIONS.md</a>).</li>
 <li><strong>Fix:</strong> limit connections per client in the reverse proxy, then raise the setting with the open-file limit. Give the
 liveness probe a timeout and threshold that ride out a short saturation (e.g. 5 s × 3): a restart drops every
 connection, a failing readiness probe only takes the instance out of rotation.</li>
@@ -4064,12 +4284,12 @@ in your own process at once. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="threat-model-of-the-core"><a class="header" href="#threat-model-of-the-core">Threat model of the core</a></h1>
 <p>Maintainers’ model of what an attacker could target in an Autoxide server, today’s controls and what is open. Written
 with AI assistance from the code as input for outside penetration testing. <strong>Not an audit</strong>; no claim that Autoxide is
-free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <ul>
 <li><strong>Date:</strong> 2026-12-09. The core holds no business modules or provider connectors and calls no AI provider (B8).</li>
 <li><strong>Builds on:</strong> the maintainers’ code review and black-box tests of the core on both databases.</li>
@@ -4079,7 +4299,7 @@ boundary (Spoofing, Tampering, Repudiation, Information disclosure, Denial of se
 <h2 id="how-to-read-this-document"><a class="header" href="#how-to-read-this-document">How to read this document</a></h2>
 <p>Per boundary: <strong>assets</strong>, <strong>entry points</strong>, <strong>trust assumptions</strong> (a test that breaks one is a finding) and a STRIDE
 table: threat → control → residual risk → level. Controls name a code path (<code>kernel/…</code> = <code>crates/kernel/src/…</code>), a
-topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
+topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
 docs, not traced end to end in code (<a href="#controls-to-verify">list</a>).</p>
 <p><strong>Level</strong> = residual risk with today’s controls:</p>
 <div class="table-wrapper">
@@ -4150,7 +4370,7 @@ serves many tenants from one process: most boundaries, the mode to test.</p>
 <tr><td>Anonymous visitor</td><td>none</td><td>one tenant’s public routes (sign-up, sign-in, public reads, your modules’ public routes)</td></tr>
 <tr><td>End user</td><td>end-user access token</td><td>own records; never staff data</td></tr>
 <tr><td>Tenant staff</td><td>access token, optional TOTP / passkey; role permissions, possibly scoped to an organization unit and conditions (IP range, time window)</td><td>what the permissions allow, inside their tenant and branch</td></tr>
-<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
+<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
 <tr><td>Machine / AI agent</td><td>API key <code>axk1_…</code> (scope ∩ owner’s current rights, optional IP fence and record list)</td><td>the key’s scope; never more than the owner</td></tr>
 <tr><td>MCP client (OAuth)</td><td>access token <code>axo1_…</code> from the built-in authorization server</td><td>grant ∩ the user’s current rights, for one resource (<code>/mcp</code>, <code>/mcp/&lt;module&gt;</code>, <code>/api/v1</code>)</td></tr>
 <tr><td>SCIM client</td><td>SCIM token bound to its creator’s current rights; refused once the creator cannot manage SCIM</td><td>provisioning within its creator’s reach</td></tr>
@@ -4218,8 +4438,8 @@ your modules’ public forms; signed-link downloads (tenant exports); <code>GET 
 <tr><td>R</td><td>A caller denies a request</td><td>Request id on every response; per-tenant request log (user, API key, actor kind, route template, status, <code>Idempotency-Key</code>; <code>kernel/ops/request_log.rs</code>); audit chain of every change (B6)</td><td>Log is best effort: rows dropped when its queue is full, successful reads not logged on SQLite tenants by default, 14-day retention, public requests not logged, a sync batch is one row (audit still has each change)</td><td>Low</td></tr>
 <tr><td>I</td><td>Errors, headers or logs leak internals or secrets</td><td>RFC 9457 <code>Problem</code>, stable <code>code</code>, no stack or SQL; logs hold the route template, never raw path, query or body (<code>kernel/http/log.rs</code>); security headers incl. CSP <code>default-src 'none'; sandbox</code> (<code>kernel/http/security_headers.rs</code>)</td><td><code>/metrics</code> is unauthenticated; public exposure is a documented misconfiguration (start warning; <code>AUTOXIDE_HTTP_METRICS_ADDRESS</code> gives it a port the operator keeps private)</td><td>Low</td></tr>
 <tr><td>I</td><td>Probe which records or fields exist without permission</td><td>Shared gate reads <code>x-permissions</code>, 403 before body parsing, <code>If-Match</code> and lookups (<code>kernel/http/permission_gate.rs</code>)</td><td><code>x-permissions: []</code> endpoints (any signed-in caller) still validate first</td><td>Low</td></tr>
-<tr><td>D</td><td>Large or deep bodies, compression bombs</td><td>Per-route body limit (<code>kernel/http/body_limit.rs</code>); <code>Content-Encoding</code> bodies not inflated; JSON depth by the parser (2026-11 DOS group)</td><td>None known</td><td>Low</td></tr>
-<tr><td>D</td><td>Slow or idle connections</td><td>Header read timeout 30 s, idle connections closed, <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code> (<code>kernel/http/server.rs</code>)</td><td>Volumetric DoS out of scope</td><td>Low</td></tr>
+<tr><td>D</td><td>Large or deep bodies, compression bombs, long arrays</td><td>Per-route body limit (<code>kernel/http/body_limit.rs</code>); <code>Content-Encoding</code> bodies not inflated; JSON depth by the parser (2026-11 DOS group); every JSON array (items) and object (keys) of a <code>ValidJson</code> body ≤ <code>Validate::MAX_ITEMS</code> (default 1000), counted on the raw bytes before parsing, values serde skips included; MCP tool arguments get the same cap after the JSON-RPC message is parsed (<code>kernel/http/item_limit.rs</code>)</td><td>Bodies read as raw bytes (SCIM, imports, provider webhooks) set their own caps; GraphQL <code>variables</code> and the MCP envelope are bounded only by their byte limits; per-item work inside the cap is the module’s budget (<a href="#input-size-and-cost">module checklist</a>)</td><td>Low</td></tr>
+<tr><td>D</td><td>Slow or idle connections</td><td>First byte within <code>AUTOXIDE_HTTP_FIRST_BYTE_SECONDS</code> (10 s), header read timeout 30 s, idle connections closed, <code>AUTOXIDE_HTTP_MAX_CONNECTIONS</code> overall and <code>AUTOXIDE_HTTP_MAX_CONNECTIONS_PER_IP</code> (256) per IPv4 address or IPv6 /56 by the TCP peer, over it closed at once (<code>kernel/http/server.rs</code>, <code>server/per_ip.rs</code>)</td><td>Behind a proxy the peer is the proxy: trusted proxies are not counted, so the per-address cap then rests on the proxy; many addresses together can still fill the overall cap. Volumetric DoS out of scope</td><td>Low</td></tr>
 <tr><td>D</td><td>Floods by one client, key or tenant</td><td>GCRA per client address (<code>kernel/http/rate_limit.rs</code>) and per API key; per tenant (<code>kernel/http/tenant_rate_limit.rs</code>) <strong>only if</strong> <code>AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE</code> or plan <code>kernel.api_rate_per_minute</code> sets one (off by default; platform staff and support access never counted); per-address limit counted per process</td><td>A sync batch counts as one request plus one per write against all three limits (writes go through a sub-router with the per-address layer, re-authenticate, and pass the per-tenant layer, like GraphQL fields: <code>kernel/http/sync.rs</code>, <code>kernel/http/inner_call.rs</code>); a write over a limit gets <code>429</code> in its result and does not run. Per-address counting stays per process</td><td>Low</td></tr>
 <tr><td>D</td><td>Flood domain lookup with random <code>Host</code></td><td>No per-<code>Host</code> cache; lookups use the verified-domain snapshot shared with CORS (<code>kernel/data/tenancy/registry.rs</code>, <code>verified_domains.rs</code>)</td><td>Above ~100,000 verified domains, a <code>Host</code> outside the snapshot queries the database each time</td><td>Low</td></tr>
 <tr><td>D</td><td>Anti-spam cost on public forms</td><td>Honeypot, signed form token, single-use nonce, limits by hashed address; ALTCHA on a blocking thread (<code>kernel/security/antispam/</code>)</td><td>None known</td><td>Low</td></tr>
@@ -4393,7 +4613,7 @@ feature runs on SQLite and PostgreSQL.</p>
 </thead>
 <tbody>
 <tr><td>T</td><td>A request writes through the read connection</td><td>Read handles read-only on both databases (SQLite <code>read_only</code>, PostgreSQL <code>BEGIN READ ONLY</code>); the <code>db.sql</code> guard refuses statements changing the session, transaction or temporary tables (<code>kernel/data/db/sql/session.rs</code>)</td><td>The guard reads text; the real boundary would be a read-only PostgreSQL role (an operator step today); SQLite <code>mode=ro</code> can still write the temp schema</td><td>Low</td></tr>
-<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
+<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
 <tr><td>T</td><td>Two processes migrate at once</td><td>Migration lock: PostgreSQL advisory lock, OS file lock for SQLite (<code>kernel/data/migration/lock.rs</code>); released migrations never edited</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Undetected edits to audit rows</td><td>Hash chain; each new row and chain head is an HMAC under a per-tenant chain key in <code>kernel_data_keys</code>, wrapped with the installation key from <code>AUTOXIDE_SECRET_KEY</code> (<code>modules/audit/src/chain.rs</code>, <code>kernel/security/keys/</code>); signed Ed25519 checkpoints every 15 minutes outside the database when <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> is set (<code>modules/audit/src/anchor.rs</code>); compared by <code>autoxide doctor</code> and <code>autoxide task audit.verify_anchors</code></td><td>Without checkpoints (off by default) a database writer can restore an older signed head and drop later entries, or restore an older consistent copy. With them: <strong>the <code>audit.anchor</code> schedule is in the same database, so a writer can block the job, cut the chain back to the last checkpoint and unblock it without a trace</strong> if the block lasts under the 45 minutes after which <code>doctor</code> reports entries without a checkpoint (24 hours while a tenant moves; no signed heartbeat yet); the public key is inside the checkpoint, so outsiders cannot pin it; with <code>AUTOXIDE_SECRET_KEY</code> unset (development only; required in production) whoever reads the database can compute the chain key (<code>doctor</code> warns)</td><td>Medium</td></tr>
 <tr><td>T</td><td>A sealed secret swapped in the database</td><td>AES-256-GCM bound to purpose, tenant and row (<code>kernel/security/seal.rs</code>)</td><td>Values without the <code>sealed:</code> prefix are refused, but placement URLs (<code>kernel/data/tenancy/registry.rs</code>) still accept a plaintext URL written by hand into the control-plane table</td><td>Low</td></tr>
@@ -4437,7 +4657,7 @@ account (<code>kernel/contracts/provider.rs</code>).</li>
 <tr><td>T</td><td>Replayed callbacks</td><td>A module stores each callback before processing under a unique key (tenant, provider, provider event id) and processes it in a job; outbound webhooks carry a unique id per delivery</td><td>Signatures bind no time: an old callback with a new event id would pass if the provider ever signed one; per-connector review <strong>(to verify)</strong></td><td>Low</td></tr>
 <tr><td>I</td><td>Provider secrets leak</td><td>Secret settings sealed per tenant and row, write-only via the settings API (<code>kernel/contracts/provider.rs</code>)</td><td>None known</td><td>Low</td></tr>
 <tr><td>I</td><td>Open redirect after an outside flow (payment, identity check)</td><td>None needed in the core: no core route takes a <code>return_url</code></td><td>Your modules taking a <code>return_url</code> must allow only <code>https://</code> on a verified tenant domain or a listed origin</td><td>Low</td></tr>
-<tr><td>I</td><td>SSRF: the server calls internal addresses</td><td>Shared filter <code>kernel/security/net.rs</code>: non-public IPs refused at save; names resolved through <code>PublicOnly</code> at connect time (DNS rebinding); redirects off; system proxy ignored; used by outbound webhooks, mail transport, OIDC, OAuth client metadata, providers; non-HTTP protocols resolve once and connect to that IP</td><td>Webhooks keep the first 2048 bytes of the receiver’s answer and show them to <code>webhooks.manage</code> (<code>GET /api/v1/webhooks/deliveries/{id}</code>): with <code>AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true</code>, an endpoint aimed at an internal service lets its manager read the start of that service’s answers to a signed <code>POST</code></td><td>Low</td></tr>
+<tr><td>I</td><td>SSRF: the server calls internal addresses</td><td>Shared filter <code>kernel/security/net.rs</code>: non-public IPs refused at save; names resolved through <code>PublicOnly</code> at connect time (DNS rebinding); <code>PublicPeer</code> checks the address each connection reached, IP literals included, before a byte is sent (providers for tenant-chosen addresses, outbound webhooks); redirects off; system proxy ignored; used by outbound webhooks, mail transport, OIDC, OAuth client metadata, providers; non-HTTP protocols resolve once and connect to that IP</td><td>Webhooks keep the first 2048 bytes of the receiver’s answer and show them to <code>webhooks.manage</code> (<code>GET /api/v1/webhooks/deliveries/{id}</code>): with <code>AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true</code>, an endpoint aimed at an internal service lets its manager read the start of that service’s answers to a signed <code>POST</code></td><td>Low</td></tr>
 <tr><td>I</td><td>Web push to internal addresses</td><td>Subscriptions accept public hosts only; the <code>WebPushSender</code> contract requires public-IP connections (<code>kernel/contracts/push.rs</code>)</td><td>No real web push sender ships here</td><td>Low</td></tr>
 <tr><td>D</td><td>Outbound calls hang or return huge bodies</td><td><code>http_client</code> with timeout, no redirects; bodies capped by <code>AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES</code>; webhooks read ≤ 2048 bytes of an answer, chunk by chunk; webhook bodies capped per route</td><td>None known</td><td>Low</td></tr>
 <tr><td>D</td><td>SMS cost abuse (paid by the tenant)</td><td>≤ <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> notifications per recipient and hour; the core sends no SMS sign-in code itself (<code>auth</code> needs a code service from your module)</td><td>Your module sending codes must limit them per number and per client</td><td>Low</td></tr>
@@ -4477,7 +4697,7 @@ drafts.</p>
 <h2 id="out-of-scope"><a class="header" href="#out-of-scope">Out of scope</a></h2>
 <ul>
 <li>The operator (shell, environment, database, file store, backups); misconfigurations listed in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
 <code>0</code>, client-address header without a proxy, unset secrets).</li>
 <li>Volumetric DoS (cheap single-request amplification <strong>is</strong> in scope).</li>
 <li>Administrators doing what administrators may do in their own tenant.</li>
@@ -4516,7 +4736,7 @@ runtime, DNS of tenants’ domains.</li>
 </div>
 <h2 id="residual-risks-without-a-full-control"><a class="header" href="#residual-risks-without-a-full-control">Residual risks without a full control</a></h2>
 <p>The <strong>Medium</strong> rows; none High at the time of writing. Maintainers track every item; only classes are named here,
-details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -4554,7 +4774,7 @@ tokens, jobs).</li>
 <li><strong>Each control in <a href="#controls-to-verify">Controls to verify</a>.</strong></li>
 </ol>
 <p><strong>Reporting.</strong> Severity by <a href="https://www.first.org/cvss/v4-0/">CVSS v4.0</a> (Critical, High, Medium, Low), private
-channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
+channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
 <h2 id="controls-to-verify"><a class="header" href="#controls-to-verify">Controls to verify</a></h2>
 <p>Described by design or documentation, not traced end to end in code:</p>
 <ol>
@@ -4568,8 +4788,8 @@ channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github
 callback, outbound protocol) or a control listed here.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="using-the-autoxide-name"><a class="header" href="#using-the-autoxide-name">Using the Autoxide name</a></h1>
-<p>The <strong>code</strong> is free under MIT or Apache-2.0, at your option (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/LICENSE-MIT"><code>LICENSE-MIT</code></a>,
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/LICENSE-APACHE"><code>LICENSE-APACHE</code></a>). Those licenses grant no rights to the <strong>name and logo</strong> “Autoxide”. This
+<p>The <strong>code</strong> is free under MIT or Apache-2.0, at your option (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/LICENSE-MIT"><code>LICENSE-MIT</code></a>,
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/LICENSE-APACHE"><code>LICENSE-APACHE</code></a>). Those licenses grant no rights to the <strong>name and logo</strong> “Autoxide”. This
 plain-language project policy keeps people from being misled about what is official. It is not legal advice; the
 project claims no registered trademark.</p>
 <h2 id="you-may-without-asking"><a class="header" href="#you-may-without-asking">You may, without asking</a></h2>
@@ -4662,7 +4882,7 @@ It lets you verify offline, without asking GitHub for the attestation:</p>
 <pre><code class="language-sh">gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
   --bundle autoxide-X.Y.Z.intoto.jsonl &amp;&amp; echo "VERIFIED" || echo "FAILED: do not run this file"
 </code></pre>
-<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
+<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
 <h2 id="the-linux-binaries"><a class="header" href="#the-linux-binaries">The Linux binaries</a></h2>
 <p><code>…-x86_64-unknown-linux-gnu.tar.gz</code> and <code>…-aarch64-unknown-linux-gnu.tar.gz</code> hold the image’s <code>autoxide</code> binary plus
 licence files. Built on Debian 13: needs glibc at least as new. <code>GLIBC_2.… not found</code> → use the image.</p>
@@ -4687,7 +4907,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p><code>X.Y.Z-rc.N</code>: signed and checked the same; GitHub pre-release; image tagged only <code>X.Y.Z-rc.N</code> (never <code>latest</code> or
 <code>X.Y</code>). Not for production.</p>
 <h2 id="if-a-check-fails"><a class="header" href="#if-a-check-fails">If a check fails</a></h2>
-<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div><!-- Generated by `cargo xtask regen` from the source code (xtask/src/error_catalog.rs). Do not edit. -->
 <h1 id="error-codes-1"><a class="header" href="#error-codes-1">Error codes</a></h1>
 <p>Every error code, with its HTTP status and English message (<code>{name}</code> is filled from the request; <code>Accept-Language: vi</code> gets the Vietnamese text from the crate’s <code>locales/vi.json</code>). An error’s <code>type</code> links to its row. <em>Varies with the cause</em>: the text depends on where the error happened. A code not listed comes from a module outside this repository (its <code>type</code> links to that module’s page when it declares <code>Manifest::error_docs</code>). Reading errors: <a href="#reading-errors"><code>guides/errors.md</code></a>.</p>
@@ -4917,7 +5137,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="tenant_erase_moving"></a><code>tenant_erase_moving</code></td><td><a href="#status-409">409</a></td><td>The tenant has an unfinished move or split / merge (<code>{run}</code>): its data may be on two placements. Finish it (run it again) or abort it, then delete the tenant.</td></tr>
 <tr><td><a id="tenant_erase_provisioning"></a><code>tenant_erase_provisioning</code></td><td><a href="#status-409">409</a></td><td>The tenant is still being set up ({by}). Delete it again once that is over: a sandbox setup job stops as soon as it sees the tenant set aside; a provisioning that stopped half-way counts as over 10 minutes after it last made progress.</td></tr>
 <tr><td><a id="tenant_maintenance"></a><code>tenant_maintenance</code></td><td><a href="#status-503">503</a></td><td>The data of this tenant is under maintenance. Retry in {seconds} seconds.</td></tr>
-<tr><td><a id="tenant_mismatch"></a><code>tenant_mismatch</code></td><td><a href="#status-403">403</a></td><td>The credentials belong to another tenant than the one this request is for.</td></tr>
+<tr><td><a id="tenant_mismatch"></a><code>tenant_mismatch</code></td><td><a href="#status-403">403</a></td><td>These credentials cannot act in the tenant this request names (header <code>Autoxide-Tenant</code> or the domain): it is not their tenant, or there is no such tenant. Name your own tenant, or drop the header.</td></tr>
 <tr><td><a id="tenant_move_busy"></a><code>tenant_move_busy</code></td><td><a href="#status-503">503</a></td><td>{jobs} job(s) or event(s) of the tenant are still being run at the old placement. The move is paused; run it again in a few minutes.</td></tr>
 <tr><td><a id="tenant_move_count_mismatch"></a><code>tenant_move_count_mismatch</code></td><td><a href="#status-409">409</a></td><td>After copying, <code>{table}</code> has {target} row(s) of the tenant at the new placement and {source} at the old one; the tenant keeps its old placement. Run the move again to copy once more.</td></tr>
 <tr><td><a id="tenant_move_not_abortable"></a><code>tenant_move_not_abortable</code></td><td><a href="#status-409">409</a></td><td>The tenant already uses its new placement; the move only has to clean the old one. Resume it instead of aborting: move the tenant to the same placement again.</td></tr>
@@ -4952,6 +5172,8 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="tenant_status_final"></a><code>tenant_status_final</code></td><td><a href="#status-409">409</a></td><td>The tenant is <code>{status}</code>: that status is final (its data is deleted, now belongs to another tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put on a plan. Create a new tenant instead.</td></tr>
 <tr><td><a id="tenant_status_locked"></a><code>tenant_status_locked</code></td><td><a href="#status-409">409</a></td><td>The tenant is <code>{status}</code> and cannot be set to <code>{wanted}</code> by hand: a provisioning tenant becomes active only once provisioned (<code>autoxide tenant provision &lt;tenant&gt;</code>), or can be deleted as it is; a tenant in maintenance returns to <code>active</code> when its split / merge finishes or fails.</td></tr>
 <tr><td><a id="tenant_suspended"></a><code>tenant_suspended</code></td><td><a href="#status-403">403</a></td><td>This tenant is suspended. Contact the service provider.</td></tr>
+<tr><td><a id="tenant_too_deep"></a><code>tenant_too_deep</code></td><td><a href="#status-409">409</a></td><td>The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant higher up the tree.</td></tr>
+<tr><td><a id="too_many_items"></a><code>too_many_items</code></td><td><a href="#status-422">422</a></td><td><code>{field}</code> has more than {max} items (array elements or object keys), the most this endpoint accepts in one request. Send fewer items (split the work over several requests).</td></tr>
 <tr><td><a id="too_many_requests"></a><code>too_many_requests</code></td><td><a href="#status-429">429</a></td><td><em>Varies with the cause.</em> Too many calls, or a quota is used up.</td></tr>
 <tr><td><a id="unauthenticated"></a><code>unauthenticated</code></td><td><a href="#status-401">401</a></td><td><em>Varies with the cause.</em> Sign in again or refresh the access token (<code>WWW-Authenticate</code> says how), then retry.</td></tr>
 <tr><td><a id="unavailable"></a><code>unavailable</code></td><td><a href="#status-503">503</a></td><td><em>Varies with the cause.</em> Temporarily unavailable.</td></tr>
@@ -5019,6 +5241,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="auth.form_token_used"></a><code>auth.form_token_used</code></td><td><a href="#status-400">400</a></td><td>This form token was already used. Get a new one from <code>GET /api/v1/antispam/token?scope={scope}</code> and send the form again.</td></tr>
 <tr><td><a id="auth.guardrail_not_a_child"></a><code>auth.guardrail_not_a_child</code></td><td><a href="#status-403">403</a></td><td>Only a tenant above <code>{tenant}</code> in the tenant tree can set its guardrail, from its own account (not while working in another tenant).</td></tr>
 <tr><td><a id="auth.guardrail_not_found"></a><code>auth.guardrail_not_found</code></td><td><a href="#status-404">404</a></td><td>This tenant has set no guardrail for the tenant <code>{tenant}</code>.</td></tr>
+<tr><td><a id="auth.home_account_required"></a><code>auth.home_account_required</code></td><td><a href="#status-403">403</a></td><td>Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant.</td></tr>
 <tr><td><a id="auth.identity_last_method"></a><code>auth.identity_last_method</code></td><td><a href="#status-409">409</a></td><td>This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first.</td></tr>
 <tr><td><a id="auth.identity_not_found"></a><code>auth.identity_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no sign-in link with id <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.identity_taken"></a><code>auth.identity_taken</code></td><td><a href="#status-409">409</a></td><td>This sign-in is already linked to another account. Remove it there first.</td></tr>
@@ -5331,7 +5554,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p>One line per guide: read it when. New here: <a href="#getting-started">Getting started</a>.</p>
 <p><code>curl</code> examples run as tests against every build; <code>$API</code> is the server’s base address (for example
 <code>http://127.0.0.1:8080</code>). <code>--json</code> needs curl 7.82+ (older: <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>). Without <code>uuidgen</code>, use <code>$(cat /proc/sys/kernel/random/uuid)</code>;
-an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <h2 id="calling-the-api"><a class="header" href="#calling-the-api">Calling the API</a></h2>
 <div class="table-wrapper">
 <table>
@@ -5654,7 +5877,7 @@ functions as the endpoints, and re-check the permission at the row’s unit.</li
 <h1 id="reading-errors"><a class="header" href="#reading-errors">Reading errors</a></h1>
 <p>Read when: handling any non-2xx answer. Every code, its status and message: <a href="#error-codes-1">error catalog</a>.</p>
 <p>Shape (<code>code</code>, <code>errors[]</code>, <code>Accept-Language</code>, <code>X-Request-Id</code>, <code>Retry-After</code>): the Conventions of
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
 <ul>
 <li>An unknown or misspelt body field is refused (<code>422 invalid_body</code>, its <code>errors[]</code> entry names the expected fields), never ignored.</li>
 <li>An unknown query parameter is refused (<code>400 unknown_query_parameter</code>, one <code>errors[]</code> entry per name), so a misspelt
@@ -6008,7 +6231,7 @@ example <code>address_list_provinces</code> (<code>GET /api/v1/address/provinces
 (<code>POST /api/v1/organizations/units</code>). Each field runs the REST handler with your credentials: same permissions,
 tenant, rate limits, idempotency and agent approval.</li>
 <li><strong>Find the field name:</strong> the REST path is in the field’s description (<code>REST: GET /api/v1/…</code>) in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json"><code>openapi.json</code></a>. A running server
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json"><code>openapi.json</code></a>. A running server
 answers introspection (<code>{ __schema { queryType { fields { name } } } }</code>).</li>
 <li><strong>Arguments:</strong> path and query parameters keep their REST names (<code>code</code>, <code>as_of</code>, <code>order</code>, <code>count</code>); the JSON body is
 <code>input</code>. A write takes <code>idempotency_key</code> (the REST <code>Idempotency-Key</code>) and, where REST needs it, <code>if_match</code>; the
@@ -6073,7 +6296,7 @@ bounces; repeats are safe.</li>
 <li><strong>Unsubscribe headers:</strong> non-essential mail should carry <code>List-Unsubscribe</code> and <code>List-Unsubscribe-Post: List-Unsubscribe=One-Click</code> (RFC 8058), set with <code>Mail::header</code>; only <code>List-Unsubscribe</code>, <code>List-Unsubscribe-Post</code>,
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail.</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example-4"><a class="header" href="#example-4">Example</a></h2>
 <!-- example: sign-in -->
@@ -6220,7 +6443,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 </div>
 <h2 id="what-the-agent-can-do"><a class="header" href="#what-the-agent-can-do">What the agent can do</a></h2>
 <ul>
-<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: <code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>, <code>auth.activate_role</code>, <code>auth.end_my_role_activation</code>, <code>auth.mark_emergency_account</code>, <code>auth.unmark_emergency_account</code>, <code>auth.revoke_oauth_grant</code>, <code>auth.resend_email_verification</code>. Tools that send mail (<code>auth.create_invitation</code>, <code>auth.resend_invitation</code>, <code>auth.resend_user_email_verification</code>, <code>auth.resend_email_verification</code>) take <code>language</code> (<code>en</code>, <code>vi</code> or an <code>Accept-Language</code> value); without it the mail uses the caller’s account language, else English. REST reads <code>Accept-Language</code> instead and, without it, sends English.</li>
+<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: <code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>, <code>auth.activate_role</code>, <code>auth.end_my_role_activation</code>, <code>auth.mark_emergency_account</code>, <code>auth.unmark_emergency_account</code>, <code>auth.revoke_oauth_grant</code>, <code>auth.resend_email_verification</code>. Tools that send mail (<code>auth.create_invitation</code>, <code>auth.resend_invitation</code>, <code>auth.resend_user_email_verification</code>, <code>auth.resend_email_verification</code>) take <code>language</code> (<code>en</code>, <code>vi</code> or an <code>Accept-Language</code> value); without it the mail uses the caller’s account language, else English. REST reads <code>Accept-Language</code> instead and, without it, sends English.</li>
 <li>Results have the REST shape (<code>{"data": …}</code> or a page with <code>pagination</code>); errors carry the REST <code>code</code>. Deprecated tools say so in their description and in <code>_meta.autoxide/deprecation</code>.</li>
 <li>A record with <code>version</code>: send it as returned (quoted or not); a stale one answers <code>precondition_failed</code> with <code>current</code> (the record as it is now, as in the REST <code>412</code>) and its <code>version</code>: merge your change and retry with that <code>version</code>.</li>
 <li>An unknown filter value (e.g. <code>audit.list_entries</code> <code>module</code>) is an error listing accepted values, not an empty list.</li>
@@ -6239,7 +6462,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <li><code>/llms.txt</code> (<a href="https://llmstxt.org">llmstxt.org</a>): where OpenAPI and <code>/mcp</code> are, authentication, conventions, modules with their own OpenAPI and MCP endpoint. Generated at start; absolute links when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set. <code>/llms-full.txt</code> adds every endpoint (permission, <code>[approval]</code>) and every tool.</li>
 <li><code>/api/v1/openapi/&lt;module&gt;.json</code>: one module’s endpoints and schemas.</li>
 <li><code>/.well-known/api-catalog</code> (RFC 9727): linkset of the OpenAPI document, overview, reference, health probe and MCP endpoint.</li>
-<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
+<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
 </ul>
 <!-- example: llms-txt -->
 <pre><code class="language-bash">curl -sS "$API/llms.txt"
@@ -6252,8 +6475,8 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <p>Read when: you build a phone, desktop or point-of-sale app on the API. Shared client rules (tokens, refresh, errors, retries): <a href="#building-a-web-app">web app</a>; this page has only what differs.</p>
 <h2 id="client"><a class="header" href="#client">Client</a></h2>
 <ul>
-<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
-<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
+<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
+<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
 </ul>
 <h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
 <ul>
@@ -6312,7 +6535,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 </code></pre>
 <p>Each kind has a list endpoint (<code>path</code>) and a change feed (<code>changes</code>):</p>
 <ol>
-<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
+<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
 <li><strong>Catch up:</strong> <code>GET &lt;changes&gt;?cursor=…</code> until <code>pagination.next_cursor</code> is <code>null</code>. Each item is the record <strong>as it is now</strong> (safe to reapply) or <code>deleted: true</code> (also when access was lost).</li>
 <li><strong><code>410 sync_cursor_expired</code>:</strong> the cursor is older than retention (<code>AUTOXIDE_SYNC_RETENTION_DAYS</code>) or than a split / merge of the tenant — drop the local copy, start at 1.</li>
 <li><strong>Offline writes:</strong> queue each with its own <code>idempotency_key</code> and the record’s <code>version</code> (<code>ETag</code>); send the queue with <code>POST /api/v1/kernel/sync/batch</code>:</li>
@@ -6340,9 +6563,9 @@ real code that CI builds and tests: copy the shape from there. The rules behind 
 <h2 id="add-a-table-or-a-field"><a class="header" href="#add-a-table-or-a-field">Add a table or a field</a></h2>
 <ol>
 <li>A <code>#[derive(Record)]</code> struct with <code>id</code> (UUIDv7) and <code>tenant_id</code>, listed in <code>Manifest::records</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
 <li>A migration with <code>up</code> and <code>down</code>, table <code>&lt;module&gt;_…</code>, listed in <code>Manifest::migrations</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
 <li>A field after a release is a NEW migration <code>m0002_…</code>, nullable or with a default:
 <code>plan.alter_table(Alter::table("&lt;table&gt;").add_column(schema::uuid_null("&lt;column&gt;")))</code>.
 One operation per <code>Alter</code>; <code>Alter::modify_column</code> (type or nullability) is Postgres only: on SQLite the migration
@@ -6352,14 +6575,14 @@ fails with <code>kernel.migration_alter_unsupported</code> before any step runs,
 <h2 id="add-a-list"><a class="header" href="#add-a-list">Add a list</a></h2>
 <ol>
 <li>Service: <code>tenant.db().read().find::&lt;T&gt;().filter(…).page(T::ID, &amp;page)</code> — <code>NoteService::list</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
 <li>Handler: take <code>Query&lt;PageQuery&gt;</code>, return <code>Page&lt;T&gt;</code> — <code>list_notes</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">OpenAPI conventions</a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">OpenAPI conventions</a>.</li>
 </ol>
 <h2 id="add-a-permission"><a class="header" href="#add-a-permission">Add a permission</a></h2>
 <ol>
 <li><code>Permission::new("&lt;module&gt;.&lt;action&gt;", "…")</code> in <code>Manifest::permissions</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
 <li>Handler: <code>permission = "&lt;module&gt;.&lt;action&gt;"</code> in <code>#[endpoint(…)]</code> instead of <code>public</code>, take <code>principal: Principal</code>,
 call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 </ol>
@@ -6367,13 +6590,13 @@ call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 <ol>
 <li>A <code>JobHandler</code> (safe to run twice) registered with <code>context.job(JobRegistration::new(NAME, handler))</code>; a
 repeating one also in <code>Manifest::schedules</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
 <li>Queue it from the service when work can wait, so the request answers fast.</li>
 </ol>
 <h2 id="add-an-mcp-tool"><a class="header" href="#add-an-mcp-tool">Add an MCP tool</a></h2>
 <ol>
 <li><code>Tool::new(…)</code> with the REST endpoint’s permission, calling the same service method, registered with
-<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
+<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
 <li>A list tool takes <code>PageInput</code> and returns <code>Page&lt;T&gt;</code>.</li>
 </ol>
 <h2 id="add-a-trash-soft-delete"><a class="header" href="#add-a-trash-soft-delete">Add a trash (soft delete)</a></h2>
@@ -6894,13 +7117,18 @@ The token belongs to the tenant, works only on the SCIM endpoint, and is shown o
 </code></pre>
 <ul>
 <li>Give the provider your public address + <code>scim_base_path</code> from the answer.</li>
-<li><strong>The token can do only what its creator can do now.</strong> It creates accounts, but changes, disables, deletes, gives
-or takes roles only within the creator’s current permissions (else <code>403</code>, which the provider swallows quietly).
+<li><strong>The token can do only what its creator can do now</strong>, within the parent tenant’s guardrails
+(<a href="#guardrails-parent-tenant-limits-like-an-aws-scp"><code>ACCESS.md</code></a>). It creates accounts, but changes,
+disables, deletes, gives or takes roles only within the creator’s current permissions (else <code>403</code>, which the
+provider swallows quietly). Only a staff account of the tenant itself creates one: entered through a delegation or
+support access, <code>403 auth.home_account_required</code>.
 Create it from an account that holds every role your group mappings give, and whose email the provider does <strong>not</strong>
 manage: changing or disabling the creator through SCIM revokes the token (sync stops with <code>401</code>).</li>
 <li><code>GET /api/v1/auth/scim/tokens</code> shows <code>creator_status</code>: <code>disabled</code>, <code>deleted</code>, <code>missing_permission</code> ⇒ rotate now;
 rotate also when the creator was demoted (still <code>active</code>). Rotate: create new, switch the provider,
 <code>DELETE /api/v1/auth/scim/tokens/{id}</code> the old one.</li>
+<li>Ending a person’s sessions (<code>DELETE /api/v1/auth/users/{id}/sessions</code>) keeps the SCIM tokens they created, like
+their API keys; disabling or deleting the account, or a password reset, revokes them.</li>
 </ul>
 <h2 id="2-set-up-the-provider"><a class="header" href="#2-set-up-the-provider">2. Set up the provider</a></h2>
 <ul>
@@ -6978,7 +7206,12 @@ retries.</li>
 <li>Filters <code>eq ne co sw ew pr</code>, <code>and</code> / <code>or</code>, parentheses; Users by <code>userName</code>, <code>externalId</code>, <code>emails</code>, <code>active</code>, <code>id</code>
 (else <code>400 invalidFilter</code>).</li>
 <li><code>PATCH</code> <code>add</code> / <code>replace</code> / <code>remove</code>, with or without path (<code>active</code>, <code>name.givenName</code>,
-<code>emails[type eq "work"].value</code>); unknown attributes are ignored.</li>
+<code>emails[type eq "work"].value</code>); unknown attributes are ignored. Per request: ≤ 1000 operations, ≤ 1000 <code>members</code>
+and ≤ 100 <code>emails</code> (summed over operations; a filtered path or a single entry counts one), ≤ 100 entries in a list
+value of any other attribute. A group holds ≤ 10 000 members, a user ≤ 100 <code>emails</code>. Each operation walks its list
+once; the work of a request (entries walked, times filter clauses, weighted by string length) and the bytes a
+sub-attribute or filtered write copies into entries are capped, so put many member changes into a few operations
+with simple filters. Beyond: <code>400 invalidValue</code>.</li>
 <li>Paging <code>startIndex</code> (from 1), <code>count</code> ≤ 200. Not supported: bulk, sorting, ETags, password change.</li>
 <li>Errors: <code>401</code> bad token; <code>403</code> plan lacks <code>auth.scim</code> or beyond the creator’s permissions; <code>404</code> other tenant’s id;
 <code>409 uniqueness</code>; <code>400</code> <code>invalidValue</code> / <code>invalidSyntax</code> / <code>invalidPath</code> / <code>noTarget</code> / <code>mutability</code>.</li>
@@ -7040,7 +7273,7 @@ against quotas until purged, so restoring needs no new reservation and cannot ov
 <h2 id="personal-data-1"><a class="header" href="#personal-data-1">Personal data</a></h2>
 <p>Trashed rows are still personal data: include them in the export (with <code>deleted_at</code>); deleting an account deletes
 them (<code>delete</code> matches trashed rows). See <code>export_notes</code> and <code>forget_user</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="untrusted-content-agents-that-data-cannot-steer"><a class="header" href="#untrusted-content-agents-that-data-cannot-steer">Untrusted content: agents that data cannot steer</a></h1>
 <p>Read when: building an AI agent that reads Autoxide records (prompt injection through data).</p>
@@ -7148,9 +7381,9 @@ grow. While <code>0.x</code>, a break may ship with a <code>changelog.d</code> e
 </ul>
 <h2 id="client-1"><a class="header" href="#client-1">Client</a></h2>
 <ul>
-<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
-<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">conventions</a>).</li>
-<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
+<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
+<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">conventions</a>).</li>
+<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
 </ul>
 <h2 id="tokens-1"><a class="header" href="#tokens-1">Tokens</a></h2>
 <p>Sign-in flow, codes, refresh-once rule: <a href="#refresh-before-the-access-token-expires">authentication</a>. Web-specific rules:</p>
@@ -7176,7 +7409,7 @@ grow. While <code>0.x</code>, a break may ship with a <code>changelog.d</code> e
 <ul>
 <li>Change with the version read: <code>requestWithHeaders</code> gives the <code>ETag</code>, <code>ifMatch</code> sends it; <code>412</code> → read again, reapply (<a href="#changing-a-record-if-match-428-and-412">details</a>).</li>
 <li>Errors throw <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>); what to do per code: <a href="#what-your-app-should-do">errors</a>.</li>
-<li>Writes: a signed-in <code>POST</code> <strong>must</strong> carry <code>Idempotency-Key</code> (<code>400 idempotency_key_required</code> without it); <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> may. Pass one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">conventions</a>). The SDK invents a new key for a <code>POST</code> that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.</li>
+<li>Writes: a signed-in <code>POST</code> <strong>must</strong> carry <code>Idempotency-Key</code> (<code>400 idempotency_key_required</code> without it); <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> may. Pass one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">conventions</a>). The SDK invents a new key for a <code>POST</code> that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.</li>
 </ul>
 <h2 id="files-and-live-updates"><a class="header" href="#files-and-live-updates">Files and live updates</a></h2>
 <ul>
@@ -7392,7 +7625,10 @@ The body (<code>payload</code>, may hold personal data) and <code>response_body<
 times stay. A delivery without its body cannot be sent again (<code>409 webhooks.delivery_body_removed</code>).</li>
 <li><strong>Retries:</strong> up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
 <code>webhooks.pause_after_days</code>, 1–90) after a final failure, the next final failure pauses the endpoint
-(<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>).</li>
+(<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>). A URL that points to a private or loopback
+address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
+creation), fails at once without retries, with that reason in <code>last_error</code>; it counts as a final failure for the
+pause rule above. Once the URL or its DNS is fixed, resend with <code>redeliver</code> or <code>recover</code> (below).</li>
 <li><strong>Per-endpoint load:</strong> at most <code>AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY</code> (default 2) deliveries to one endpoint are in
 flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
 deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after
@@ -7463,7 +7699,7 @@ const event = wh.verify(rawBody, {
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.0.5). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.0.6). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -7969,7 +8205,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>auth.delete_service_account</code></strong> (destructive): Delete a service account and revoke all its API keys. This cannot be undone; to only stop it, use <code>update_service_account</code> with <code>disabled: true</code>.</li>
 <li><strong><code>auth.delete_user</code></strong> (destructive): Delete a user account and everything it owns; data other modules keep is deleted shortly after. This cannot be undone: to only stop someone signing in, use <code>update_user</code> with <code>disabled: true</code>. You need every permission the user has, and a recent sign-in when calling with a session; the last active administrator cannot be deleted.</li>
 <li><strong><code>auth.end_my_role_activation</code></strong> (changes data): End one of your role activations early (a pending one is cancelled). Ending one already over changes nothing. Needs a password session.</li>
-<li><strong><code>auth.end_user_sessions</code></strong> (destructive): Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. API keys stay; to keep them out for good, disable the account. You need every permission the user has.</li>
+<li><strong><code>auth.end_user_sessions</code></strong> (destructive): Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop working at once. Their API keys and SCIM tokens stay; to cut those too, disable the account. You need every permission the user has.</li>
 <li><strong><code>auth.get_end_user</code></strong> (read-only): Get one end-user account (email is masked without <code>auth.read_personal</code>).</li>
 <li><strong><code>auth.get_my_role_activation</code></strong> (read-only): Get one of your role activations.</li>
 <li><strong><code>auth.get_oidc_provider</code></strong> (read-only): Get one sign-in provider (the client secret is never returned).</li>
@@ -7979,7 +8215,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>auth.get_user_roles</code></strong> (read-only): List the roles of a user (<code>id</code> is the user’s id), by name; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_all_api_keys</code></strong> (read-only): List the API keys of every user (never the key itself), newest first; filter by <code>user_id</code> or <code>status</code>. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_api_keys</code></strong> (read-only): List your API keys (never their secrets); called with an API key, only that key; with an OAuth token, none. Follow <code>pagination.next_cursor</code> for more.</li>
-<li><strong><code>auth.list_child_tenants</code></strong> (read-only): List the tenants below this one (where a delegation can go): children first, then their children, each level by slug. Only names and states, nothing of their data. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>auth.list_child_tenants</code></strong> (read-only): List the tenants below this one (where a delegation can go), in tree order: each tenant right after its parent, <code>depth</code> levels below. Only names and states, nothing of their data. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_delegations</code></strong> (read-only): List the delegations (holders of a role of a parent tenant working in a child tenant), newest first; <code>direction</code> picks the ones given or received. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_emergency_accounts</code></strong> (read-only): List the break-glass accounts of the tenant (accounts kept for emergencies), newest first; follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>auth.list_end_users</code></strong> (read-only): List or search the end-user accounts (customers of the tenant, not staff), newest first; follow <code>pagination.next_cursor</code> for more.</li>
@@ -8123,7 +8359,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>notifications.count_my_unread_notifications</code></strong> (read-only): Count your unread in-app notifications (those marked done are not counted).</li>
 <li><strong><code>notifications.delete_notification_template_draft</code></strong> (destructive): Throw the draft of a notification template away; the published version, if any, stays in use. An AI agent is refused here: ask for a person’s approval with <code>DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/draft</code>.</li>
 <li><strong><code>notifications.get_my_delivery_settings</code></strong> (read-only): Show your quiet hours (transactional SMS and push wait until they end) and email digest (<code>off</code>, <code>hourly</code>, <code>daily</code>).</li>
-<li><strong><code>notifications.get_notification_branding</code></strong> (read-only): Show the branding of the tenant’s HTML emails (name, logo, colors, footer); defaults when never set. Needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code>.</li>
+<li><strong><code>notifications.get_notification_branding</code></strong> (read-only): Show the branding of the tenant’s HTML emails (name, logo, colors, footer); defaults when never set.</li>
 <li><strong><code>notifications.get_notification_message</code></strong> (read-only): Get one message of the send log (channel, status, skip reason, error code, address of the recipient). Error <code>notifications.message_not_found</code> when there is none.</li>
 <li><strong><code>notifications.get_notification_template_draft</code></strong> (read-only): Show the draft of a notification template (kind, channel, language). Error <code>notifications.template_draft_not_found</code> when there is no draft.</li>
 <li><strong><code>notifications.get_template_schema</code></strong> (read-only): Show the variables a notification template of a kind may use (<code>{{ path }}</code>), which are required, and sample data.</li>
@@ -8227,6 +8463,9 @@ const event = wh.verify(rawBody, {
 <li><strong><code>webhooks.send_test</code></strong> (changes data): Send a <code>webhooks.test</code> event (no data) to one webhook endpoint, signed and retried like any other; follow the returned delivery with <code>get_delivery</code>.</li>
 <li><strong><code>webhooks.update_endpoint</code></strong> (changes data): Change a webhook endpoint (<code>url</code>, <code>description</code>, <code>events</code>, <code>headers</code>), or turn it off (<code>disabled: true</code>, pending retries are dropped) and on (<code>disabled: false</code>). Omitted fields stay as they are. Changing <code>url</code> or <code>events</code>, or turning it on, needs a recent sign-in (error <code>step_up_required</code>) and the <code>stream_permission</code> of every event it receives. Never shows the secret.</li>
 </ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="rust-api-reference"><a class="header" href="#rust-api-reference">Rust API reference</a></h1>
+<p>Generated by rustdoc for the crates a module in its own repository uses: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/api/autoxide_kernel/index.html"><code>autoxide_kernel</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/api/autoxide_testkit/index.html"><code>autoxide_testkit</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/api/autoxide/index.html"><code>autoxide</code></a>. What is stable: <a href="#rust-api-for-modules">Rust API for modules</a>.</p>
 
                     </main>
 

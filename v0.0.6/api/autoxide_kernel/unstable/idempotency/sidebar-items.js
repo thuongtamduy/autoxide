@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Begin"],"struct":["StoredResponse"],"trait":["IdempotencyStore"]};

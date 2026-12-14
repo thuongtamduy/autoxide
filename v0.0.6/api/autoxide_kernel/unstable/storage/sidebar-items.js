@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["StorageLocation","StoragePlace"],"struct":["DownloadHeaders","KeyPage","ObjectInfo","PresignedDownload","PresignedUpload","S3Location","StoredFile","TenantStorage","UploadConstraints","UploadedPart"],"trait":["Storage","StorageOpener"],"type":["ByteStream"]};

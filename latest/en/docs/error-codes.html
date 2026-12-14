@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.0.5</title>
+        <title>Error codes - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ec7d97f8.js"></script>
+        <script src="../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -406,7 +406,7 @@
 <tr><td><a id="tenant_erase_moving"></a><code>tenant_erase_moving</code></td><td><a href="#status-409">409</a></td><td>The tenant has an unfinished move or split / merge (<code>{run}</code>): its data may be on two placements. Finish it (run it again) or abort it, then delete the tenant.</td></tr>
 <tr><td><a id="tenant_erase_provisioning"></a><code>tenant_erase_provisioning</code></td><td><a href="#status-409">409</a></td><td>The tenant is still being set up ({by}). Delete it again once that is over: a sandbox setup job stops as soon as it sees the tenant set aside; a provisioning that stopped half-way counts as over 10 minutes after it last made progress.</td></tr>
 <tr><td><a id="tenant_maintenance"></a><code>tenant_maintenance</code></td><td><a href="#status-503">503</a></td><td>The data of this tenant is under maintenance. Retry in {seconds} seconds.</td></tr>
-<tr><td><a id="tenant_mismatch"></a><code>tenant_mismatch</code></td><td><a href="#status-403">403</a></td><td>The credentials belong to another tenant than the one this request is for.</td></tr>
+<tr><td><a id="tenant_mismatch"></a><code>tenant_mismatch</code></td><td><a href="#status-403">403</a></td><td>These credentials cannot act in the tenant this request names (header <code>Autoxide-Tenant</code> or the domain): it is not their tenant, or there is no such tenant. Name your own tenant, or drop the header.</td></tr>
 <tr><td><a id="tenant_move_busy"></a><code>tenant_move_busy</code></td><td><a href="#status-503">503</a></td><td>{jobs} job(s) or event(s) of the tenant are still being run at the old placement. The move is paused; run it again in a few minutes.</td></tr>
 <tr><td><a id="tenant_move_count_mismatch"></a><code>tenant_move_count_mismatch</code></td><td><a href="#status-409">409</a></td><td>After copying, <code>{table}</code> has {target} row(s) of the tenant at the new placement and {source} at the old one; the tenant keeps its old placement. Run the move again to copy once more.</td></tr>
 <tr><td><a id="tenant_move_not_abortable"></a><code>tenant_move_not_abortable</code></td><td><a href="#status-409">409</a></td><td>The tenant already uses its new placement; the move only has to clean the old one. Resume it instead of aborting: move the tenant to the same placement again.</td></tr>
@@ -441,6 +441,8 @@
 <tr><td><a id="tenant_status_final"></a><code>tenant_status_final</code></td><td><a href="#status-409">409</a></td><td>The tenant is <code>{status}</code>: that status is final (its data is deleted, now belongs to another tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put on a plan. Create a new tenant instead.</td></tr>
 <tr><td><a id="tenant_status_locked"></a><code>tenant_status_locked</code></td><td><a href="#status-409">409</a></td><td>The tenant is <code>{status}</code> and cannot be set to <code>{wanted}</code> by hand: a provisioning tenant becomes active only once provisioned (<code>autoxide tenant provision &lt;tenant&gt;</code>), or can be deleted as it is; a tenant in maintenance returns to <code>active</code> when its split / merge finishes or fails.</td></tr>
 <tr><td><a id="tenant_suspended"></a><code>tenant_suspended</code></td><td><a href="#status-403">403</a></td><td>This tenant is suspended. Contact the service provider.</td></tr>
+<tr><td><a id="tenant_too_deep"></a><code>tenant_too_deep</code></td><td><a href="#status-409">409</a></td><td>The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant higher up the tree.</td></tr>
+<tr><td><a id="too_many_items"></a><code>too_many_items</code></td><td><a href="#status-422">422</a></td><td><code>{field}</code> has more than {max} items (array elements or object keys), the most this endpoint accepts in one request. Send fewer items (split the work over several requests).</td></tr>
 <tr><td><a id="too_many_requests"></a><code>too_many_requests</code></td><td><a href="#status-429">429</a></td><td><em>Varies with the cause.</em> Too many calls, or a quota is used up.</td></tr>
 <tr><td><a id="unauthenticated"></a><code>unauthenticated</code></td><td><a href="#status-401">401</a></td><td><em>Varies with the cause.</em> Sign in again or refresh the access token (<code>WWW-Authenticate</code> says how), then retry.</td></tr>
 <tr><td><a id="unavailable"></a><code>unavailable</code></td><td><a href="#status-503">503</a></td><td><em>Varies with the cause.</em> Temporarily unavailable.</td></tr>
@@ -508,6 +510,7 @@
 <tr><td><a id="auth.form_token_used"></a><code>auth.form_token_used</code></td><td><a href="#status-400">400</a></td><td>This form token was already used. Get a new one from <code>GET /api/v1/antispam/token?scope={scope}</code> and send the form again.</td></tr>
 <tr><td><a id="auth.guardrail_not_a_child"></a><code>auth.guardrail_not_a_child</code></td><td><a href="#status-403">403</a></td><td>Only a tenant above <code>{tenant}</code> in the tenant tree can set its guardrail, from its own account (not while working in another tenant).</td></tr>
 <tr><td><a id="auth.guardrail_not_found"></a><code>auth.guardrail_not_found</code></td><td><a href="#status-404">404</a></td><td>This tenant has set no guardrail for the tenant <code>{tenant}</code>.</td></tr>
+<tr><td><a id="auth.home_account_required"></a><code>auth.home_account_required</code></td><td><a href="#status-403">403</a></td><td>Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant.</td></tr>
 <tr><td><a id="auth.identity_last_method"></a><code>auth.identity_last_method</code></td><td><a href="#status-409">409</a></td><td>This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first.</td></tr>
 <tr><td><a id="auth.identity_not_found"></a><code>auth.identity_not_found</code></td><td><a href="#status-404">404</a></td><td>You have no sign-in link with id <code>{id}</code>.</td></tr>
 <tr><td><a id="auth.identity_taken"></a><code>auth.identity_taken</code></td><td><a href="#status-409">409</a></td><td>This sign-in is already linked to another account. Remove it there first.</td></tr>

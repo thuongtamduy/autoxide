@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.0.5</title>
+        <title>Access control - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ec7d97f8.js"></script>
+        <script src="../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -187,7 +187,9 @@
 future ones too; not editable or deletable; assigned only at the root unit).</li>
 <li><strong>Membership</strong>: roles for a user at a node of the organization tree. A <em>scoped</em> permission takes a depth: <code>own</code>
 (records you own; read anywhere, but create / move / change / delete only at this node and below), <code>unit</code>,
-<code>subtree</code>, <code>tenant</code>. Unscoped permissions are granted only at <code>tenant</code>.</li>
+<code>subtree</code>, <code>tenant</code>. Unscoped permissions are granted only at <code>tenant</code>. A kind of record with no owner acts at
+<code>own</code> as at <code>unit</code>: webhook endpoints are a unit’s configuration, so <code>webhooks.manage</code> at <code>own</code> manages every
+endpoint of that unit (the person an endpoint answers to is not its owner in this sense).</li>
 <li>The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
 to the next request.</li>
 <li>Every endpoint declares <code>x-permissions</code> or <code>x-public</code> in OpenAPI; a gate test checks it (no token → 401, no
@@ -230,10 +232,20 @@ met. Platform staff on a support grant must meet their own platform memberships�
 memberships cannot give themselves roles or change their conditions (403 <code>auth.own_conditions</code>).</p>
 <h3 id="guardrails-parent-tenant-limits-like-an-aws-scp"><a class="header" href="#guardrails-parent-tenant-limits-like-an-aws-scp">Guardrails (parent tenant limits, like an AWS SCP)</a></h3>
 <p>A parent with <code>auth.guardrails.manage</code> sets a child’s <code>max_permissions</code>: <code>PUT</code> / <code>DELETE /api/v1/auth/guardrails/{tenant_id}</code>, <code>GET /guardrails</code>, <code>GET /guardrails/applied</code> (what applies to you). The
-effective guardrail is the intersection along the path from the root; nothing outside it can be granted in the child,
-<code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, delegation, support access and a
-view-as viewer (re-checked per request). Single-tenant installs have none. Granting a delegation needs the right to
-give its role (403 <code>auth.role_beyond_you</code>). The platform tenant never delegates (422, field code
+effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
+<code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, OAuth clients, delegation, support
+access, a view-as viewer, background jobs and automations, and to whatever acts with a person’s current permissions: a
+SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
+configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
+checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
+first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
+their own lasting roles (eligible roles left out) hold it that widely: a real administrator of a guardrailed tenant
+still manages other administrators, but a role that holds everything inside a narrow guardrail is not an
+administrator, and nobody gives a permission they do not hold to have it wake up when the guardrail is lifted. Callers
+with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
+through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
+needs the right to give its role (403 <code>auth.role_beyond_you</code>); delegating <code>admin</code> needs all permissions (it also
+covers permissions added later). The platform tenant never delegates (422, field code
 <code>auth.delegation_from_platform</code>): its staff enter through §3. A child tenant may revoke a delegation it received with
 the same <code>DELETE /api/v1/auth/delegations/{id}</code> (<code>auth.delegations.manage</code> in the child); events go to both tenants.</p>
 <h3 id="api-keys-and-scope"><a class="header" href="#api-keys-and-scope">API keys and scope</a></h3>

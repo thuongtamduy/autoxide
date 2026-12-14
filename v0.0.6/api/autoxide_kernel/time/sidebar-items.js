@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Precision","TimeUnit","Weekday"],"struct":["Date","DateTime","Duration","ParseError","TimeOfDay","TimeZone","Timestamp"]};

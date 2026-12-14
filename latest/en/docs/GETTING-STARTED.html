@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Getting started - Autoxide documentation v0.0.5</title>
+        <title>Getting started - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ec7d97f8.js"></script>
+        <script src="../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -266,14 +266,15 @@ cargo autoxide check             # the rules of the core, with how to fix each f
 cargo run -p acme-server -- migrate up &amp;&amp; cargo run -p acme-server -- serve
 </code></pre>
 <p><code>cargo autoxide new --help</code> lists the options. Next: <a href="MODULE_GUIDE.html">Writing a module</a> explains every part, then
-<a href="guides/module-recipes.html">module recipes</a> add one part at a time.</p>
+<a href="guides/module-recipes.html">module recipes</a> add one part at a time. The Rust API you code against (kernel, test kit) is
+in the <a href="https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/">API reference</a>.</p>
 <h2 id="4-working-on-autoxide-itself"><a class="header" href="#4-working-on-autoxide-itself">4. Working on Autoxide itself</a></h2>
 <p>Open the repository in a Codespace or a VS Code dev container (<code>.devcontainer/</code>: pinned Rust, the gate’s tools,
 PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 
                     </main>
 

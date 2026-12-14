@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.0.5</title>
+        <title>Writing a module - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ec7d97f8.js"></script>
+        <script src="../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,6 +183,7 @@ the core through the <code>Module</code> trait, and is registered in one place. 
 settings, migrations, permissions, events, jobs, REST routes in the OpenAPI document, MCP tools, translations.</p>
 <p>Read in this order: <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a> (generate and run a
 module) → this guide (every part of the contract) → <a href="guides/module-recipes.html">module recipes</a> (one change at a time).
+The Rust API of the core (kernel, test kit) is browsable as rustdoc: <a href="https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/"><code>autoxide_kernel</code></a>.
 Working examples, built and tested by CI on both databases:</p>
 <div class="table-wrapper">
 <table>
@@ -190,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
 </tbody>
 </table>
 </div>
@@ -493,8 +494,30 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
+<h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
+<p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
+<ul>
+<li><input disabled="" type="checkbox"> <strong>Bytes</strong>: bodies stop at <code>AUTOXIDE_HTTP_BODY_LIMIT_BYTES</code> (1 MiB); a route that needs more declares it in
+<code>Manifest::body_limits</code> (<code>BodyLimit</code>), e.g. uploads.</li>
+<li><input disabled="" type="checkbox"> <strong>Items</strong>: every JSON array (items) and object (keys) of a <code>ValidJson&lt;T&gt;</code> body or tool input holds at most
+<code>Validate::MAX_ITEMS</code> (1000), checked before parsing; tools show it in <code>inputSchema</code>. Raise it only for a bulk
+endpoint, with <code>#[validate(max_items = N)]</code> on <code>T</code> (the outermost input type; on a nested struct it has no
+effect) and a comment saying why; OpenAPI then shows <code>x-max-items</code> when the handler names <code>ValidJson&lt;T&gt;</code>
+directly (not through a type alias). Still state the field’s real bound (<code>#[validate(length(max = …))]</code>) when it is lower.</li>
+<li><input disabled="" type="checkbox"> <strong>Strings</strong>: every free-text field has <code>#[validate(length(max = …))]</code>; a body read as raw bytes (<code>Body</code>,
+<code>RawBody</code>) gets its own byte and item caps.</li>
+<li><input disabled="" type="checkbox"> <strong>Write transactions</strong>: no network calls, password hashing or heavy computation inside
+(<a href="#tables">Tables</a>); do the work first, then write.</li>
+<li><input disabled="" type="checkbox"> <strong>Lists</strong>: always <code>Page&lt;T&gt;</code> with keyset pagination (<a href="#rest-api">REST API</a>); never return or load an unbounded
+set.</li>
+<li><input disabled="" type="checkbox"> <strong>Nested loops</strong> over caller data (each item against each other, each item against stored rows) have a
+budget: a counter of steps checked inside the loop, or a cap low enough that the worst case is cheap. Prefer a
+set or map lookup over comparing pairs.</li>
+<li><input disabled="" type="checkbox"> <strong>Filters and expressions</strong> sent by callers (search syntax, rules, patches) have caps on length, nesting depth
+and number of terms, checked before evaluation.</li>
+</ul>
 <h2 id="events"><a class="header" href="#events">Events</a></h2>
 <p>Declare in <code>src/events.rs</code>, return from <code>Manifest::events</code>. The payload type implements <code>Event</code> and derives
 <code>Serialize</code> + <code>Schema</code>; its JSON Schema goes into <code>docs/events.json</code> (rule <code>event-payload</code>; <code>EventInfo::new</code> without a
@@ -678,10 +701,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.5/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.5/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>
@@ -762,6 +785,7 @@ migrations with <code>down</code>; event and job tables from <code>helper_tables
 <li><input disabled="" type="checkbox"> Personal data exported, deleted on <code>USER_DELETED</code>, also when dormant</li>
 <li><input disabled="" type="checkbox"> Money as integer minor units + currency; balances with <code>adjust</code>, locks in id order</li>
 <li><input disabled="" type="checkbox"> Limits reserved before the write, confirmed or released after</li>
+<li><input disabled="" type="checkbox"> Input size and per-request cost bounded (<a href="#input-size-and-cost">Input size and cost</a>)</li>
 <li><input disabled="" type="checkbox"> Tests on both databases: concurrency, tenant leak, branch leak, table rules</li>
 <li><input disabled="" type="checkbox"> Generated files current (<code>cargo xtask regen</code>) and checks green</li>
 </ul>

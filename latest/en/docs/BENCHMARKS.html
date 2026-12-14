@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Benchmarks - Autoxide documentation v0.0.5</title>
+        <title>Benchmarks - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-ec7d97f8.js"></script>
+        <script src="../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,7 +191,9 @@ of this file.</p>
 <tr><td>Core benchmark</td><td>One in-process request through every kernel HTTP layer → handler → service → database (module <code>notes</code>)</td><td><code>cargo bench -p autoxide-notes</code> (+ <code>TEST_DATABASE_URL=postgres://…</code>)</td></tr>
 <tr><td>Load test</td><td>Real server: release binary, TCP, real sign-in (token, API key), workers running, <code>oha</code></td><td><code>scripts/loadtest.sh</code> · PostgreSQL: <code>LOADTEST_DATABASE_URL=postgres://…/empty_db</code></td></tr>
 <tr><td>SQL statements per request</td><td>Statements per hot path from <code>pg_stat_statements</code>; lists at 5 and 50 rows (N+1)</td><td><code>LOADTEST_ONLY=queries</code> + <code>LOADTEST_DATABASE_URL</code></td></tr>
-<tr><td>Weekly CI load test</td><td>p95 of five hot paths vs <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=hot</code>)</td></tr>
+<tr><td>Weekly CI load test</td><td>p95 of every module’s hot paths on the <code>large</code> dataset at 10% vs <code>docs/quality/load-baseline.json</code></td><td><code>.github/workflows/load.yml</code> (<code>LOADTEST_ONLY=modules</code>)</td></tr>
+<tr><td>Large dataset</td><td>Millions of rows in every module’s big tables, several tenants</td><td><code>scripts/bench-seed.sh large</code> (see <a href="#datasets">Datasets</a>)</td></tr>
+<tr><td>Query plans of the main lists</td><td><code>EXPLAIN</code> on PostgreSQL, the same statements on SQLite; flags a full scan of the list’s table</td><td><code>LOADTEST_ONLY=plans</code> + <code>LOADTEST_DATASET</code>, then <code>scripts/load-plans.py sqlite &lt;file&gt; &lt;statements.json&gt;</code></td></tr>
 <tr><td>Kernel micro benchmarks</td><td>Currency codes, permission checks, cursors, email checks, UUIDv7 (divan)</td><td><code>cargo bench -p autoxide-kernel --bench hot_paths</code></td></tr>
 <tr><td>Event delivery, real server</td><td>Time for <code>audit</code> to record every event of 10 s of <code>PATCH /auth/users/{id}</code></td><td><code>LOADTEST_ONLY=events scripts/loadtest.sh</code></td></tr>
 <tr><td>Event dispatcher, job queue</td><td>Kernel delivery / job loop with no-op handlers (<code>#[ignore]</code>)</td><td><code>cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture</code></td></tr>
@@ -213,7 +215,9 @@ of this file.</p>
 <tr><td><code>LOADTEST_ONLY=queries</code></td><td>Needs <code>shared_preload_libraries = 'pg_stat_statements'</code>; restarts the server with <code>AUTOXIDE_PROCESS_ROLE=api</code></td></tr>
 <tr><td><code>LOADTEST_SOAK=15m</code></td><td>Mixed load; memory / open files / connections every 30 s, leak verdict</td></tr>
 <tr><td><code>LOADTEST_TENANCY=multi</code></td><td>100 shared + 10 dedicated tenants</td></tr>
-<tr><td><code>LOADTEST_DATASET=small|full</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code></td></tr>
+<tr><td><code>LOADTEST_DATASET=small|full|large</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code> (<code>large</code> runs multi-tenant, with neighbour tenants)</td></tr>
+<tr><td><code>LOADTEST_ONLY=modules</code></td><td>Hot paths of every module (needs <code>LOADTEST_DATASET</code>)</td></tr>
+<tr><td><code>LOADTEST_SEEDED=&lt;dir&gt;</code></td><td>Measure again on a database seeded before (its work directory; same <code>LOADTEST_DATABASE_URL</code> and <code>AUTOXIDE_SECRET_KEY</code>)</td></tr>
 <tr><td><code>LOADTEST_BINARY=&lt;path&gt;</code></td><td>Measure an existing binary</td></tr>
 <tr><td><code>LOADTEST_RAMP=64</code></td><td>Connections</td></tr>
 </tbody>
@@ -223,36 +227,195 @@ of this file.</p>
 drifts up to ~15%). <strong>Run again</strong> before / after changing a hot path (HTTP layers, authentication, <code>Find::page</code>, outbox,
 job queue, idempotency, connection / transaction opening); &gt; ~20% slower in p50 or throughput over several rounds: find
 out why before committing.</p>
-<h2 id="current-numbers-09122026"><a class="header" href="#current-numbers-09122026">Current numbers (09/12/2026)</a></h2>
-<h3 id="load-test-64-connections-10-s"><a class="header" href="#load-test-64-connections-10-s">Load test, 64 connections, 10 s</a></h3>
-<p><code>develop</code> at <code>6493c494</code>. Data: 120 users, 60 units, 60 webhook endpoints, 60 inbox notifications, their audit log.
-CPU = server user + system time per request.</p>
+<h2 id="datasets"><a class="header" href="#datasets">Datasets</a></h2>
+<p><code>scripts/bench-seed.sh &lt;size&gt;</code> runs <code>autoxide task &lt;module&gt;.bench_seed</code> (binary built with <code>--features bench-seed</code>) for
+every module, each writing its own tables in batches (1 000 rows per transaction), the same way on both databases. Rows
+of the tenant measured (<code>default</code>) at size <code>large</code>; <code>full</code> is 1/10–1/20 of it, <code>small</code> ~1/1000. <code>BENCH_SCALE=&lt;percent&gt;</code>
+scales every count. <code>large</code> also makes 3 neighbour tenants (<code>BENCH_NEIGHBOURS</code>) with ¼ of the rows each, so every list
+must filter by tenant in shared tables.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Module</th><th>Rows (<code>large</code>, tenant measured)</th></tr>
+</thead>
+<tbody>
+<tr><td><code>auth</code></td><td>100 000 users, 100 000 role memberships</td></tr>
+<tr><td><code>organizations</code></td><td>10 000 units (4 levels), 1 000 groups, 100 000 group members</td></tr>
+<tr><td><code>audit</code></td><td>2 000 000 entries on a valid hash chain</td></tr>
+<tr><td><code>notifications</code></td><td>1 000 000 inbox items (20 000 for the administrator)</td></tr>
+<tr><td><code>webhooks</code></td><td>200 endpoints (disabled: no live sending), 1 000 000 deliveries, ~741 000 attempts</td></tr>
+<tr><td><code>idempotency</code></td><td>1 000 000 stored keys (expire 23–24 h after seeding: measure within that)</td></tr>
+<tr><td><code>files</code></td><td>500 000 files (metadata only: content downloads fail), ~5 000 share links</td></tr>
+<tr><td><code>mail</code></td><td>1 000 000 log rows, 10 000 bounce records</td></tr>
+<tr><td><code>privacy</code></td><td>1 000 000 consent records, 50 000 subject requests, 100 breaches</td></tr>
+<tr><td><code>address</code></td><td>30 lists of administrative units (~100 000 units, shared by all tenants)</td></tr>
+<tr><td><code>notes</code> (sample module, not in the binary)</td><td><code>BENCH_NOTES_ROWS=&lt;n&gt; cargo bench -p autoxide-notes</code> seeds <code>n</code> notes first</td></tr>
+</tbody>
+</table>
+</div>
+<p>Seeding <code>large</code> (with neighbours, ~15 million rows), 4-vCPU cloud machine, commit <code>cc465c7</code>:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th style="text-align: right">Time</th><th style="text-align: right">Database size</th><th>Slowest module (tenant measured)</th></tr>
+</thead>
+<tbody>
+<tr><td>SQLite</td><td style="text-align: right">2 207 s</td><td style="text-align: right">11 GB</td><td>webhooks 334 s, audit 301 s</td></tr>
+<tr><td>PostgreSQL 16</td><td style="text-align: right">759 s</td><td style="text-align: right">12 GB</td><td>audit 116 s, webhooks 111 s</td></tr>
+<tr><td>CI runner, <code>BENCH_SCALE=10</code> (runs 49220659719, 49224381071)</td><td style="text-align: right">SQLite 201 / 172 s · PostgreSQL 80 / 74 s</td><td style="text-align: right"></td><td></td></tr>
+</tbody>
+</table>
+</div>
+<p>Whole CI job (<code>load.yml</code>, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
+(<code>docs/quality/load-baseline.json</code>) is the worse p95 of those two runs.</p>
+<h2 id="large-dataset-14122026"><a class="header" href="#large-dataset-14122026">Large dataset (14/12/2026)</a></h2>
+<p><code>LOADTEST_ONLY=modules</code> on the <code>large</code> dataset above (after <code>ANALYZE</code> on PostgreSQL), 64 connections, 10 s per path,
+1 round each, commit <code>cc465c7</code>, same 4-vCPU machine as below. Compare with the empty-database table below for the
+paths both have.</p>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
 </thead>
 <tbody>
-<tr><td><code>GET /health/ready</code></td><td style="text-align: right">22 345</td><td style="text-align: right">2.9 / 3.6</td><td style="text-align: right">0.11</td><td style="text-align: right">22 292</td><td style="text-align: right">2.8 / 3.9</td><td style="text-align: right">0.11</td></tr>
-<tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">5 255</td><td style="text-align: right">12.0 / 17.1</td><td style="text-align: right">0.68</td><td style="text-align: right">3 117</td><td style="text-align: right">20.8 / 27.4</td><td style="text-align: right">0.73</td></tr>
-<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4 478</td><td style="text-align: right">13.9 / 18.7</td><td style="text-align: right">0.79</td><td style="text-align: right">2 325</td><td style="text-align: right">27.0 / 35.3</td><td style="text-align: right">0.96</td></tr>
-<tr><td><code>GET /auth/users?limit=50</code></td><td style="text-align: right">1 842</td><td style="text-align: right">34.8 / 39.8</td><td style="text-align: right">1.89</td><td style="text-align: right">2 197</td><td style="text-align: right">29.0 / 37.3</td><td style="text-align: right">1.06</td></tr>
-<tr><td><code>GET /audit?limit=50</code></td><td style="text-align: right">2 066</td><td style="text-align: right">30.7 / 36.2</td><td style="text-align: right">1.72</td><td style="text-align: right">2 546</td><td style="text-align: right">24.6 / 33.3</td><td style="text-align: right">0.99</td></tr>
-<tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 750</td><td style="text-align: right">23.0 / 27.2</td><td style="text-align: right">1.29</td><td style="text-align: right">2 538</td><td style="text-align: right">24.8 / 32.7</td><td style="text-align: right">0.93</td></tr>
-<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">481</td><td style="text-align: right">119 / 204</td><td style="text-align: right">6.80</td><td style="text-align: right">980</td><td style="text-align: right">64.1 / 80.6</td><td style="text-align: right">1.63</td></tr>
-<tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">4 996</td><td style="text-align: right">12.6 / 16.7</td><td style="text-align: right">0.71</td><td style="text-align: right">3 402</td><td style="text-align: right">18.5 / 25.1</td><td style="text-align: right">0.70</td></tr>
-<tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 653</td><td style="text-align: right">38.1 / 46.4</td><td style="text-align: right">2.18</td><td style="text-align: right">1 276</td><td style="text-align: right">50.0 / 60.5</td><td style="text-align: right">1.93</td></tr>
-<tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 518</td><td style="text-align: right">9.7 / 14.5</td><td style="text-align: right">0.54</td><td style="text-align: right">3 203</td><td style="text-align: right">19.6 / 25.6</td><td style="text-align: right">0.74</td></tr>
-<tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 038</td><td style="text-align: right">12.5 / 17.2</td><td style="text-align: right">0.72</td><td style="text-align: right">2 694</td><td style="text-align: right">23.6 / 31.1</td><td style="text-align: right">0.85</td></tr>
-<tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 430</td><td style="text-align: right">43.4 / 59.7</td><td style="text-align: right">1.34</td><td style="text-align: right">1 086</td><td style="text-align: right">54.2 / 88.9</td><td style="text-align: right">1.22</td></tr>
-<tr><td><code>POST /organizations/units</code> (key, write + event)</td><td style="text-align: right">489</td><td style="text-align: right">130 / 153</td><td style="text-align: right">2.48</td><td style="text-align: right">355</td><td style="text-align: right">178 / 250</td><td style="text-align: right">2.28</td></tr>
-<tr><td><code>POST /files</code> (4 KiB, key)</td><td style="text-align: right">787</td><td style="text-align: right">74.3 / 105</td><td style="text-align: right">2.00</td><td style="text-align: right">1 122</td><td style="text-align: right">53.6 / 80.3</td><td style="text-align: right">1.51</td></tr>
-<tr><td><code>POST /auth/login</code> (Argon2id, 16 conn.)</td><td style="text-align: right">119</td><td style="text-align: right">144 / 187</td><td style="text-align: right">30.1</td><td style="text-align: right">131</td><td style="text-align: right">164 / 229</td><td style="text-align: right">22.3</td></tr>
+<tr><td>login</td><td style="text-align: right">10</td><td style="text-align: right">783 / 951</td><td style="text-align: right">402.89</td><td style="text-align: right">20</td><td style="text-align: right">37.6 / 71.5</td><td style="text-align: right">79.45</td></tr>
+<tr><td>read (auth/me)</td><td style="text-align: right">430</td><td style="text-align: right">147 / 180</td><td style="text-align: right">9.02</td><td style="text-align: right">2 276</td><td style="text-align: right">27.4 / 35.8</td><td style="text-align: right">0.95</td></tr>
+<tr><td>list (page of 50)</td><td style="text-align: right">1 172</td><td style="text-align: right">54.2 / 63.3</td><td style="text-align: right">2.97</td><td style="text-align: right">1 588</td><td style="text-align: right">40.0 / 49.0</td><td style="text-align: right">1.39</td></tr>
+<tr><td>auth: users next page</td><td style="text-align: right">1 219</td><td style="text-align: right">52.5 / 59.1</td><td style="text-align: right">2.89</td><td style="text-align: right">1 769</td><td style="text-align: right">35.8 / 44.5</td><td style="text-align: right">1.33</td></tr>
+<tr><td>auth: users search=garden</td><td style="text-align: right">not measured</td><td style="text-align: right"></td><td style="text-align: right"></td><td style="text-align: right">1 048</td><td style="text-align: right">60.7 / 73.8</td><td style="text-align: right">1.59</td></tr>
+<tr><td>auth: user by id</td><td style="text-align: right">4 329</td><td style="text-align: right">14.4 / 21.5</td><td style="text-align: right">0.81</td><td style="text-align: right">3 023</td><td style="text-align: right">20.9 / 27.1</td><td style="text-align: right">0.78</td></tr>
+<tr><td>start upload (4 KiB)</td><td style="text-align: right">1 167</td><td style="text-align: right">53.3 / 71.4</td><td style="text-align: right">1.96</td><td style="text-align: right">1 944</td><td style="text-align: right">31.0 / 56.9</td><td style="text-align: right">1.03</td></tr>
+<tr><td>mcp tools/call</td><td style="text-align: right">195</td><td style="text-align: right">320 / 416</td><td style="text-align: right">19.79</td><td style="text-align: right">2 411</td><td style="text-align: right">26.3 / 32.6</td><td style="text-align: right">0.96</td></tr>
+<tr><td>mcp: auth.list_users (50)</td><td style="text-align: right">780</td><td style="text-align: right">82.2 / 91.3</td><td style="text-align: right">4.63</td><td style="text-align: right">1 473</td><td style="text-align: right">43.0 / 52.7</td><td style="text-align: right">1.63</td></tr>
+<tr><td>graphql: auth_list_users (50)</td><td style="text-align: right">659</td><td style="text-align: right">97.3 / 112</td><td style="text-align: right">5.52</td><td style="text-align: right">1 141</td><td style="text-align: right">55.8 / 66.2</td><td style="text-align: right">2.15</td></tr>
+<tr><td>auth: PATCH user (write + event)</td><td style="text-align: right">631</td><td style="text-align: right">98.0 / 139</td><td style="text-align: right">4.17</td><td style="text-align: right">394</td><td style="text-align: right">157 / 247</td><td style="text-align: right">3.99</td></tr>
+<tr><td>organizations: units</td><td style="text-align: right">1 453</td><td style="text-align: right">43.9 / 51.5</td><td style="text-align: right">2.45</td><td style="text-align: right">2 343</td><td style="text-align: right">26.9 / 35.1</td><td style="text-align: right">1.02</td></tr>
+<tr><td>organizations: units next page</td><td style="text-align: right">1 393</td><td style="text-align: right">45.6 / 54.5</td><td style="text-align: right">2.52</td><td style="text-align: right">2 337</td><td style="text-align: right">27.1 / 34.3</td><td style="text-align: right">1.04</td></tr>
+<tr><td>organizations: units of a region</td><td style="text-align: right">3 163</td><td style="text-align: right">20.1 / 25.5</td><td style="text-align: right">1.12</td><td style="text-align: right">3 138</td><td style="text-align: right">20.2 / 26.3</td><td style="text-align: right">0.77</td></tr>
+<tr><td>organizations: units type=store</td><td style="text-align: right">1 489</td><td style="text-align: right">42.7 / 50.3</td><td style="text-align: right">2.38</td><td style="text-align: right">2 406</td><td style="text-align: right">26.2 / 33.7</td><td style="text-align: right">1.02</td></tr>
+<tr><td>organizations: group members</td><td style="text-align: right">2 352</td><td style="text-align: right">27.1 / 32.8</td><td style="text-align: right">1.51</td><td style="text-align: right">2 775</td><td style="text-align: right">22.8 / 29.4</td><td style="text-align: right">0.88</td></tr>
+<tr><td>organizations: create unit (key)</td><td style="text-align: right">496</td><td style="text-align: right">126 / 146</td><td style="text-align: right">4.44</td><td style="text-align: right">415</td><td style="text-align: right">144 / 229</td><td style="text-align: right">3.79</td></tr>
+<tr><td>audit: entries</td><td style="text-align: right">1 442</td><td style="text-align: right">44.2 / 51.4</td><td style="text-align: right">2.47</td><td style="text-align: right">2 107</td><td style="text-align: right">30.1 / 38.3</td><td style="text-align: right">1.18</td></tr>
+<tr><td>audit: entries next page</td><td style="text-align: right">1 429</td><td style="text-align: right">44.5 / 52.1</td><td style="text-align: right">2.47</td><td style="text-align: right">2 081</td><td style="text-align: right">30.4 / 38.0</td><td style="text-align: right">1.18</td></tr>
+<tr><td>audit: action filter</td><td style="text-align: right">1 211</td><td style="text-align: right">52.5 / 61.7</td><td style="text-align: right">2.93</td><td style="text-align: right">2 075</td><td style="text-align: right">30.3 / 38.9</td><td style="text-align: right">1.20</td></tr>
+<tr><td>audit: actor = admin</td><td style="text-align: right">1 439</td><td style="text-align: right">44.2 / 52.4</td><td style="text-align: right">2.47</td><td style="text-align: right">2 336</td><td style="text-align: right">27.1 / 34.7</td><td style="text-align: right">1.12</td></tr>
+<tr><td>audit: entry by id</td><td style="text-align: right">3 755</td><td style="text-align: right">17.1 / 23.9</td><td style="text-align: right">0.92</td><td style="text-align: right">3 509</td><td style="text-align: right">18.0 / 23.6</td><td style="text-align: right">0.68</td></tr>
+<tr><td>mcp: audit.list_entries (50)</td><td style="text-align: right">1 142</td><td style="text-align: right">56.0 / 64.5</td><td style="text-align: right">3.15</td><td style="text-align: right">1 733</td><td style="text-align: right">36.4 / 46.0</td><td style="text-align: right">1.57</td></tr>
+<tr><td>notifications: inbox</td><td style="text-align: right">1 170</td><td style="text-align: right">54.1 / 66.3</td><td style="text-align: right">3.05</td><td style="text-align: right">2 340</td><td style="text-align: right">27.0 / 34.2</td><td style="text-align: right">1.10</td></tr>
+<tr><td>notifications: inbox unread</td><td style="text-align: right">963</td><td style="text-align: right">65.1 / 85.5</td><td style="text-align: right">3.66</td><td style="text-align: right">2 269</td><td style="text-align: right">27.9 / 35.3</td><td style="text-align: right">1.12</td></tr>
+<tr><td>notifications: inbox next page</td><td style="text-align: right">1 172</td><td style="text-align: right">54.5 / 66.1</td><td style="text-align: right">3.03</td><td style="text-align: right">2 302</td><td style="text-align: right">27.5 / 34.8</td><td style="text-align: right">1.11</td></tr>
+<tr><td>notifications: unread count</td><td style="text-align: right">65</td><td style="text-align: right">1064 / 1362</td><td style="text-align: right">66.26</td><td style="text-align: right">428</td><td style="text-align: right">151 / 174</td><td style="text-align: right">1.44</td></tr>
+<tr><td>webhooks: endpoints</td><td style="text-align: right">243</td><td style="text-align: right">264 / 313</td><td style="text-align: right">14.95</td><td style="text-align: right">446</td><td style="text-align: right">142 / 173</td><td style="text-align: right">3.57</td></tr>
+<tr><td>webhooks: deliveries of endpoint</td><td style="text-align: right">861</td><td style="text-align: right">73.8 / 92.9</td><td style="text-align: right">4.15</td><td style="text-align: right">1 923</td><td style="text-align: right">33.0 / 40.2</td><td style="text-align: right">1.24</td></tr>
+<tr><td>webhooks: deliveries next page</td><td style="text-align: right">863</td><td style="text-align: right">73.3 / 93.0</td><td style="text-align: right">4.12</td><td style="text-align: right">2 085</td><td style="text-align: right">30.5 / 37.7</td><td style="text-align: right">1.19</td></tr>
+<tr><td>webhooks: all deliveries</td><td style="text-align: right">672</td><td style="text-align: right">95.9 / 114</td><td style="text-align: right">5.20</td><td style="text-align: right">1 596</td><td style="text-align: right">39.8 / 48.1</td><td style="text-align: right">1.37</td></tr>
+<tr><td>webhooks: failed deliveries</td><td style="text-align: right">672</td><td style="text-align: right">96.0 / 113</td><td style="text-align: right">5.25</td><td style="text-align: right">1 639</td><td style="text-align: right">38.9 / 46.5</td><td style="text-align: right">1.35</td></tr>
+<tr><td>files: list</td><td style="text-align: right">1 475</td><td style="text-align: right">43.2 / 50.5</td><td style="text-align: right">2.43</td><td style="text-align: right">2 278</td><td style="text-align: right">27.8 / 34.7</td><td style="text-align: right">1.10</td></tr>
+<tr><td>files: list next page</td><td style="text-align: right">1 511</td><td style="text-align: right">42.2 / 50.0</td><td style="text-align: right">2.35</td><td style="text-align: right">2 210</td><td style="text-align: right">28.6 / 36.2</td><td style="text-align: right">1.11</td></tr>
+<tr><td>files: content_type=image/</td><td style="text-align: right">1 378</td><td style="text-align: right">46.4 / 53.6</td><td style="text-align: right">2.62</td><td style="text-align: right">2 249</td><td style="text-align: right">28.1 / 35.2</td><td style="text-align: right">1.09</td></tr>
+<tr><td>files: file by id</td><td style="text-align: right">3 814</td><td style="text-align: right">17.0 / 23.2</td><td style="text-align: right">0.93</td><td style="text-align: right">3 772</td><td style="text-align: right">16.8 / 22.0</td><td style="text-align: right">0.64</td></tr>
+<tr><td>mail: messages</td><td style="text-align: right">1 082</td><td style="text-align: right">58.5 / 74.3</td><td style="text-align: right">3.27</td><td style="text-align: right">2 547</td><td style="text-align: right">24.9 / 31.5</td><td style="text-align: right">0.95</td></tr>
+<tr><td>mail: messages next page</td><td style="text-align: right">1 044</td><td style="text-align: right">60.8 / 75.6</td><td style="text-align: right">3.44</td><td style="text-align: right">2 495</td><td style="text-align: right">25.4 / 32.3</td><td style="text-align: right">0.97</td></tr>
+<tr><td>mail: messages status=bounced</td><td style="text-align: right">1 080</td><td style="text-align: right">58.9 / 73.6</td><td style="text-align: right">3.34</td><td style="text-align: right">2 469</td><td style="text-align: right">25.7 / 32.4</td><td style="text-align: right">0.98</td></tr>
+<tr><td>mail: bounces</td><td style="text-align: right">1 176</td><td style="text-align: right">54.3 / 65.3</td><td style="text-align: right">3.03</td><td style="text-align: right">2 385</td><td style="text-align: right">26.4 / 34.0</td><td style="text-align: right">1.05</td></tr>
+<tr><td>privacy: requests</td><td style="text-align: right">881</td><td style="text-align: right">72.2 / 86.3</td><td style="text-align: right">4.08</td><td style="text-align: right">2 086</td><td style="text-align: right">30.3 / 38.4</td><td style="text-align: right">1.25</td></tr>
+<tr><td>privacy: requests status=completed</td><td style="text-align: right">836</td><td style="text-align: right">76.6 / 90.5</td><td style="text-align: right">4.30</td><td style="text-align: right">2 035</td><td style="text-align: right">31.0 / 39.9</td><td style="text-align: right">1.28</td></tr>
+<tr><td>privacy: request by id</td><td style="text-align: right">3 715</td><td style="text-align: right">17.2 / 24.3</td><td style="text-align: right">0.94</td><td style="text-align: right">3 584</td><td style="text-align: right">17.6 / 23.5</td><td style="text-align: right">0.66</td></tr>
+<tr><td>privacy: consent history of a user</td><td style="text-align: right">1 400</td><td style="text-align: right">45.7 / 55.4</td><td style="text-align: right">2.57</td><td style="text-align: right">2 735</td><td style="text-align: right">23.2 / 29.5</td><td style="text-align: right">0.92</td></tr>
+<tr><td>privacy: consents of a user</td><td style="text-align: right">81</td><td style="text-align: right">842 / 935</td><td style="text-align: right">51.20</td><td style="text-align: right">1 033</td><td style="text-align: right">61.8 / 73.2</td><td style="text-align: right">2.02</td></tr>
+<tr><td>address: communes of a province</td><td style="text-align: right">684</td><td style="text-align: right">92.5 / 113</td><td style="text-align: right">5.28</td><td style="text-align: right">1 473</td><td style="text-align: right">43.3 / 51.8</td><td style="text-align: right">1.23</td></tr>
+<tr><td>address: search units</td><td style="text-align: right">25</td><td style="text-align: right">3227 / 3480</td><td style="text-align: right">208.62</td><td style="text-align: right">103</td><td style="text-align: right">676 / 769</td><td style="text-align: right">3.57</td></tr>
 </tbody>
 </table>
 </div>
-<p>Login: 9% (SQLite) / 34% (PostgreSQL) answered 429 by login throttling (one email hammered) — expected. No other
-failure, no <code>ERROR</code> log line.</p>
+<p>Statements per request were counted with <code>pg_stat_statements</code> for each slow path (10 sequential requests); query plans
+of 24 main lists (<code>LOADTEST_ONLY=plans</code>): <strong>no list reads its whole table</strong> on either database (every plan is an index
+range or lookup; two statements could not be replayed on SQLite: the <code>webhooks</code> latest-delivery <code>UNION ALL</code> and the
+<code>address</code> search with an escaped <code>LIKE</code>). Lists, page 2 and reads by id cost about the same as on an empty database
+(PostgreSQL 0.6–1.4 ms CPU, SQLite 0.8–3.3 ms).</p>
+<h3 id="slow-paths-found"><a class="header" href="#slow-paths-found">Slow paths found</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th>Measured</th><th>Cause</th><th>Status</th></tr>
+</thead>
+<tbody>
+<tr><td>SQLite <code>GET /auth/me</code>, MCP <code>auth.whoami</code>, <code>POST /auth/login</code></td><td>430 req/s, 9.0 ms CPU (empty database: 4 838, 0.75 ms); login 403 ms CPU</td><td>The “role requires MFA” column of the caller’s row is <code>id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = ? AND role_id IN (…))</code>: SQLite builds the list of <strong>every</strong> membership of the tenant (100 000) on each request — 8.3 ms; the same check as a correlated <code>EXISTS</code> on the caller takes 0.39 ms. PostgreSQL is not affected (2 276 req/s, 0.95 ms)</td><td><strong>Fixed in 1257ba6</strong> (the sub-select also filters on the caller): that statement alone, 100 000 users and memberships — SQLite 10.1–11.9 → 0.007–0.010 ms, PostgreSQL 2.94 → 0.018 ms (statement time, not a load test; req/s not measured again)</td></tr>
+<tr><td><code>GET /notifications/me/inbox/unread-count</code></td><td>SQLite 65 req/s (66 ms CPU); PostgreSQL 428 req/s, 3.0 ms per count</td><td>Index <code>(tenant_id, user_id, read_at)</code>, then <code>done</code> checked row by row over every unread item (~6 000 for the administrator)</td><td>Fixed in d72538f: index <code>(tenant_id, user_id, read_at, done, id)</code> (migration <code>m0005_unread_count_index</code>). The query alone (not HTTP req/s), 1 M inbox rows, a recipient with 5 946 unread: SQLite 11.4 → 0.17 ms per count (covering index); PostgreSQL 0.99 → 0.54 ms (index-only scan)</td></tr>
+<tr><td><code>GET /address/units?q=ha noi</code></td><td>SQLite 25 req/s (209 ms CPU); PostgreSQL 103 req/s, 13.9 ms per query</td><td><code>name_folded LIKE '%…%'</code> cannot use an index: the page walks <code>(country, code, id)</code> through every unit of all 30 lists (current and history) to find a rare name. One real list (3 355 units) is ~30× smaller</td><td>Left: a text index (<code>search::TextSearch</code>) would page by id instead of code (an API change)</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td>SQLite 243 req/s (15 ms CPU); PostgreSQL 446 req/s, 1.0 ms per page</td><td>Latest delivery of the 50 endpoints (<code>Find::newest_per</code>, 50 index seeks in one <code>UNION ALL</code>): cheap in the database, the cost is building / decoding 50 sub-selects</td><td>Fixed in 3f363f4: <code>Find::newest_per</code> selects only the primary key in each branch, then reads the rows in one outer query. In process (not HTTP req/s), debug build, 50 endpoints: SQLite 4.5 → 2.3 ms per call; PostgreSQL 4.3 → 2.0 ms</td></tr>
+<tr><td><code>GET /privacy/users/{id}/consents</code></td><td>SQLite 81 req/s (51 ms CPU); PostgreSQL 1 033 req/s, 18 ms per query</td><td>The administrator has 1 000 subject requests in the seed (2% of all): the restriction lookup filters <code>kind</code> / <code>status</code> row by row after <code>(tenant_id, user_id, id)</code>. A real person has a handful</td><td>Seed artefact; not changed</td></tr>
+<tr><td>PostgreSQL <code>GET /files?content_type=image/</code> at <code>BENCH_SCALE=10</code> on the CI runner</td><td>165–192 req/s, p95 394–465 ms (other file lists ~2 000 req/s, p95 ~35 ms); at full size on the cloud machine 2 249 req/s</td><td>Not found: same with and without <code>ANALYZE</code> after seeding; not reproduced at full size</td><td>Open</td></tr>
+<tr><td>Writes with an event (<code>PATCH /auth/users/{id}</code>, <code>POST /organizations/units</code>)</td><td>PostgreSQL 394 / 415 req/s (empty: 1 120 / 778)</td><td>The scheduled backup (<code>AUTOXIDE_BACKUP_INTERVAL_HOURS</code>, default 24) runs at the first start, when no backup exists yet, and copies every table during the burst. <code>PATCH</code> at <code>BENCH_SCALE=10</code>, 64 connections, 10 s, 3 rounds on the cloud machine: PostgreSQL backup on 424–553 req/s (3.0–4.0 ms CPU) vs off 645–875 (1.5–2.0 ms); SQLite on ~825 (3.2 ms) vs off ~1 090 (1.8 ms). The webhook fan-out is not the cause: removing all 200 seeded endpoints changes nothing measurable on PostgreSQL and ~5% on SQLite. The same-row <code>PATCH</code> also waits on the row lock (<code>SELECT … FOR UPDATE</code> 12–18 ms mean)</td><td><code>scripts/loadtest.sh</code> turns scheduled backups off. Fan-out reads only endpoints on or turned off within <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code> (SQLite 1 033 → 1 085 req/s, PostgreSQL unchanged within noise). A lighter first backup is in progress on branch <code>claude/backup-dau-nhe</code></td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="current-numbers-13122026"><a class="header" href="#current-numbers-13122026">Current numbers (13/12/2026)</a></h2>
+<h3 id="load-test-64-connections-10-s"><a class="header" href="#load-test-64-connections-10-s">Load test, 64 connections, 10 s</a></h3>
+<p><code>develop</code> at <code>bee0ad3</code> plus the latest-delivery fix below. Mean of 2 rounds, empty database each round; round-to-round
+spread ≤ 5% (most paths) and ≤ 12% on PostgreSQL writes and <code>GET /files/{id}/content</code>. Data: 120 users, 60 units, 60
+webhook endpoints (subscribed to <code>*</code>, ~7 600 deliveries by the time the lists are read), 60 inbox notifications, their
+audit log. CPU = server user + system time per request. SQLite is one file on the same disk; PostgreSQL 16 untuned.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Path</th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">p50 / p95 ms</th><th style="text-align: right">CPU ms</th></tr>
+</thead>
+<tbody>
+<tr><td><code>GET /health/ready</code></td><td style="text-align: right">19 174</td><td style="text-align: right">3.4 / 5.0</td><td style="text-align: right">0.15</td><td style="text-align: right">24 332</td><td style="text-align: right">2.5 / 5.1</td><td style="text-align: right">0.09</td></tr>
+<tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">4 838</td><td style="text-align: right">13.3 / 18.2</td><td style="text-align: right">0.75</td><td style="text-align: right">4 368</td><td style="text-align: right">14.5 / 18.8</td><td style="text-align: right">0.48</td></tr>
+<tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4 364</td><td style="text-align: right">14.6 / 18.9</td><td style="text-align: right">0.82</td><td style="text-align: right">3 908</td><td style="text-align: right">16.1 / 20.9</td><td style="text-align: right">0.54</td></tr>
+<tr><td><code>GET /auth/users?limit=50</code></td><td style="text-align: right">1 830</td><td style="text-align: right">34.6 / 39.9</td><td style="text-align: right">1.90</td><td style="text-align: right">2 984</td><td style="text-align: right">21.1 / 26.7</td><td style="text-align: right">0.73</td></tr>
+<tr><td><code>GET /audit?limit=50</code></td><td style="text-align: right">2 099</td><td style="text-align: right">30.2 / 35.2</td><td style="text-align: right">1.71</td><td style="text-align: right">3 413</td><td style="text-align: right">18.6 / 23.7</td><td style="text-align: right">0.71</td></tr>
+<tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 767</td><td style="text-align: right">22.9 / 27.1</td><td style="text-align: right">1.28</td><td style="text-align: right">4 156</td><td style="text-align: right">15.2 / 20.0</td><td style="text-align: right">0.55</td></tr>
+<tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">847</td><td style="text-align: right">75.2 / 84.2</td><td style="text-align: right">4.19</td><td style="text-align: right">1 524</td><td style="text-align: right">41.2 / 52.7</td><td style="text-align: right">1.33</td></tr>
+<tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">2 766</td><td style="text-align: right">22.8 / 27.3</td><td style="text-align: right">1.28</td><td style="text-align: right">4 277</td><td style="text-align: right">14.7 / 19.8</td><td style="text-align: right">0.53</td></tr>
+<tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 565</td><td style="text-align: right">40.4 / 46.7</td><td style="text-align: right">2.31</td><td style="text-align: right">1 769</td><td style="text-align: right">35.7 / 44.2</td><td style="text-align: right">1.30</td></tr>
+<tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 524</td><td style="text-align: right">9.7 / 13.7</td><td style="text-align: right">0.53</td><td style="text-align: right">3 730</td><td style="text-align: right">17.1 / 22.3</td><td style="text-align: right">0.54</td></tr>
+<tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 328</td><td style="text-align: right">11.8 / 15.7</td><td style="text-align: right">0.67</td><td style="text-align: right">3 910</td><td style="text-align: right">16.1 / 21.2</td><td style="text-align: right">0.54</td></tr>
+<tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 308</td><td style="text-align: right">48.4 / 55.4</td><td style="text-align: right">1.39</td><td style="text-align: right">1 120</td><td style="text-align: right">53.6 / 81.5</td><td style="text-align: right">1.15</td></tr>
+<tr><td><code>POST /organizations/units</code> (key, write + event)</td><td style="text-align: right">642</td><td style="text-align: right">98.9 / 123</td><td style="text-align: right">1.79</td><td style="text-align: right">778</td><td style="text-align: right">80.0 / 101</td><td style="text-align: right">1.18</td></tr>
+<tr><td><code>POST /files/uploads</code> (4 KiB, key)</td><td style="text-align: right">1 514</td><td style="text-align: right">42.5 / 48.5</td><td style="text-align: right">0.95</td><td style="text-align: right">2 380</td><td style="text-align: right">25.7 / 44.6</td><td style="text-align: right">0.57</td></tr>
+<tr><td><code>POST /auth/login</code> (Argon2id, 16 conn.)</td><td style="text-align: right">137</td><td style="text-align: right">121 / 157</td><td style="text-align: right">26.9</td><td style="text-align: right">103</td><td style="text-align: right">164 / 197</td><td style="text-align: right">25.0</td></tr>
+</tbody>
+</table>
+</div>
+<p>Login: ~5% (SQLite) answered 429 by login throttling (one email hammered) — expected. No other failure, no <code>ERROR</code>
+log line. Against 09/12 (a different load of the shared machine): no hot path slower by more than the spread, except
+the SQLite inbox (4 996 → 2 766 req/s, 0.71 → 1.28 ms). <strong>That is not a code regression:</strong> the code of 11/12
+(<code>23c437a8</code>, the commit that added the 09/12 table; <code>6493c494</code> is no longer in the history) built and run the same
+day, the same way, on this machine gives the same inbox as today’s (SQLite, SQLite, mean of 2 interleaved rounds):</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Build</th><th style="text-align: right"><code>GET /notifications/me/inbox</code> req/s</th><th style="text-align: right"><code>GET /webhooks</code> req/s</th><th style="text-align: right"><code>POST /organizations/units</code> req/s</th></tr>
+</thead>
+<tbody>
+<tr><td><code>23c437a8</code> (11/12)</td><td style="text-align: right">3 140</td><td style="text-align: right">850</td><td style="text-align: right">659</td></tr>
+<tr><td><code>bee0ad3</code> (<code>develop</code> before the fix)</td><td style="text-align: right">2 998</td><td style="text-align: right">629</td><td style="text-align: right">676</td></tr>
+<tr><td><code>bee0ad3</code> + fix</td><td style="text-align: right">2 836</td><td style="text-align: right">811</td><td style="text-align: right">676</td></tr>
+</tbody>
+</table>
+</div>
+<p>So the 09/12 inbox figure (4 996) is not reproducible here; why the machine or the data gave it then is unknown (the
+script waited for a full inbox only from 12/12, which would make the old figure come from a smaller response, but that
+is a guess, not measured).</p>
+<p><strong>Why <code>GET /webhooks</code> was the slowest list.</strong> The page shows each endpoint’s latest delivery. The old query was
+<code>MAX(created_at) … GROUP BY endpoint_id</code> over the endpoints of the page: the index read is covering but it still reads
+<em>every</em> delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
+tenant has millions) — and the second query read full delivery rows. Now <code>Find::newest_per</code> (kernel) runs one <code>UNION ALL</code> with <code>ORDER BY created_at DESC LIMIT 1</code> per endpoint (each branch selects only the delivery id, one index seek each) and
+fetches those rows by primary key: the page costs 2
+statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
+CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). <code>develop</code> had also become ~25% slower than <code>23c437a8</code> on this path;
+the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
+6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
+list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).</p>
+<p><strong>Why <code>POST /organizations/units</code> is slower than other writes.</strong> Not a bug. Idempotency key: −22% (SQLite) / −7%
+(PostgreSQL) on <code>PATCH</code> (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
+exclusive tree lock (<code>OrgTree::lock</code>) for the whole write transaction (permission check, type check, tree insert,
+unit insert, event), so concurrent creates in one tenant run one at a time: ~1.6 ms of exclusive time per create on both
+databases, and the quota hold / confirm are two extra write transactions around it. Shortening the locked section would
+touch the permission-versus-tree-move race the lock exists for, so it is left alone.</p>
 <h3 id="sql-statements-per-request-postgresql"><a class="header" href="#sql-statements-per-request-postgresql">SQL statements per request (PostgreSQL)</a></h3>
 <p>20 sequential requests per path; <code>BEGIN</code> / <code>COMMIT</code> not counted; “Log” = request-log row, written later in batches.
 Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
@@ -267,7 +430,7 @@ Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
 <tr><td><code>GET /auth/me</code> (access token)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
 <tr><td><code>GET /auth/me</code> (API key)</td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
 <tr><td><code>GET /auth/users</code>, <code>/organizations/units</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
-<tr><td><code>GET /webhooks</code></td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
+<tr><td><code>GET /webhooks</code></td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
 <tr><td><code>GET /notifications/me/inbox</code>, <code>/audit</code></td><td style="text-align: right">2</td><td style="text-align: right">1</td></tr>
 <tr><td><code>POST /organizations/units</code> with <code>Idempotency-Key</code></td><td style="text-align: right">16</td><td style="text-align: right">1</td></tr>
 <tr><td>same key replayed</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
@@ -341,6 +504,7 @@ statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
 <tbody>
 <tr><td><code>audit</code>: insert <code>ON CONFLICT DO NOTHING</code> instead of a lookup; “account deleted?” as <code>exists()</code> on new index <code>(tenant_id, subject, action)</code></td><td>events/s, <code>LOADTEST_ONLY=events</code></td><td style="text-align: right">282–310 → 501–554</td><td style="text-align: right">212–224 → 233–242</td></tr>
 <tr><td><code>webhooks</code>: index <code>(tenant_id, endpoint_id, created_at)</code> for each endpoint’s latest delivery</td><td><code>GET /webhooks?limit=50</code>: req/s · CPU ms</td><td style="text-align: right">341–411 → 609–743 · 9.5–8.0 → 4.8–5.6</td><td style="text-align: right">1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 (1 round)</td></tr>
+<tr><td><code>webhooks</code>: <code>Find::newest_per</code> branches select only the primary key; one outer fetch by primary key (SQL for 50 endpoints 65 KB → 13 KB)</td><td><code>last_deliveries</code> for 50 endpoints, 2 000 deliveries, debug build, in-process, ms/call (not HTTP; req/s not re-measured)</td><td style="text-align: right">4.5 → 2.3</td><td style="text-align: right">4.3 → 2.0</td></tr>
 <tr><td>Shareable list (<code>scope_on</code>): own records by index + shared by primary key, merged (<code>Cond::either</code>, <code>db/split.rs</code>)</td><td>notes list, ~2 000 notes: ops/s · p50</td><td style="text-align: right">346–352 → 996–1 056 · 2.7 → 0.9 ms</td><td style="text-align: right">433–883 → 970–1 172 · 1.1–2.2 → 0.8–1.0 ms</td></tr>
 <tr><td><code>OrgTree::insert</code> locks root and reads parent in one statement</td><td><code>POST /organizations/units</code> statements</td><td style="text-align: right">—</td><td style="text-align: right">16.1 → 15.1</td></tr>
 <tr><td><code>require_write_at_unlocked</code> after <code>OrgTree::lock</code> (no shared re-lock)</td><td>same, <code>modules/organizations/src/tests/statements.rs</code></td><td style="text-align: right">11 → 10</td><td style="text-align: right">11 → 10</td></tr>

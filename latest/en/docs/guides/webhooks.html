@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.5</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-ec7d97f8.js"></script>
+        <script src="../../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -209,7 +209,10 @@ The body (<code>payload</code>, may hold personal data) and <code>response_body<
 times stay. A delivery without its body cannot be sent again (<code>409 webhooks.delivery_body_removed</code>).</li>
 <li><strong>Retries:</strong> up to 50 attempts over about a day and a half (waits double from 2 s up to 1 h, with jitter), then <code>failed</code>. If nothing succeeded for 5 days (tenant setting
 <code>webhooks.pause_after_days</code>, 1–90) after a final failure, the next final failure pauses the endpoint
-(<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>).</li>
+(<code>paused_reason: delivery_failing</code>, event <code>webhooks.endpoint_paused</code>). A URL that points to a private or loopback
+address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
+creation), fails at once without retries, with that reason in <code>last_error</code>; it counts as a final failure for the
+pause rule above. Once the URL or its DNS is fixed, resend with <code>redeliver</code> or <code>recover</code> (below).</li>
 <li><strong>Per-endpoint load:</strong> at most <code>AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY</code> (default 2) deliveries to one endpoint are in
 flight at once; the others wait in the queue without using an attempt. After 3 failed attempts in a row (any
 deliveries), the endpoint backs off (5 s, doubling, at most 5 min): its other deliveries wait, and those sent after

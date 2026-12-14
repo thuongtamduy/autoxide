@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["FIELD_PREFIX","TEXT_PREFIX"],"enum":["Language"],"fn":["canonical_locale"],"struct":["Translations"]};

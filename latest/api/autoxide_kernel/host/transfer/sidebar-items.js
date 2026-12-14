@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["TableKind"],"fn":["copy_modules","copy_modules_paced","is_secret_column","same_database","unowned_tables"],"struct":["CopiedTable","Pace","TenantTables","TransferError"]};

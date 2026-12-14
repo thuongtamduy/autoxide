@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ACR_MULTI_FACTOR","ACR_SINGLE_FACTOR"],"enum":["Credential","ShareSubject"],"fn":["canonical_resource","scope_allows"],"struct":["KeyShares","OAuthAccess","PermissionCatalog","PermissionConflict","ShareKind","ShareRelation","Shares","StepUp"],"trait":["Authenticator","AuthorizationServer","ShareTarget"]};

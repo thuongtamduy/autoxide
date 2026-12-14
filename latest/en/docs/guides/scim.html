@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.0.5</title>
+        <title>Syncing staff from your identity provider (SCIM 2.0) - Autoxide documentation v0.0.6</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-c84c4c63.js";
+            window.path_to_searchindex_js = "../../searchindex-897c276f.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-ec7d97f8.js"></script>
+        <script src="../../toc-f587e06e.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.5</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -202,13 +202,18 @@ The token belongs to the tenant, works only on the SCIM endpoint, and is shown o
 </code></pre>
 <ul>
 <li>Give the provider your public address + <code>scim_base_path</code> from the answer.</li>
-<li><strong>The token can do only what its creator can do now.</strong> It creates accounts, but changes, disables, deletes, gives
-or takes roles only within the creator’s current permissions (else <code>403</code>, which the provider swallows quietly).
+<li><strong>The token can do only what its creator can do now</strong>, within the parent tenant’s guardrails
+(<a href="../ACCESS.html#guardrails-parent-tenant-limits-like-an-aws-scp"><code>ACCESS.md</code></a>). It creates accounts, but changes,
+disables, deletes, gives or takes roles only within the creator’s current permissions (else <code>403</code>, which the
+provider swallows quietly). Only a staff account of the tenant itself creates one: entered through a delegation or
+support access, <code>403 auth.home_account_required</code>.
 Create it from an account that holds every role your group mappings give, and whose email the provider does <strong>not</strong>
 manage: changing or disabling the creator through SCIM revokes the token (sync stops with <code>401</code>).</li>
 <li><code>GET /api/v1/auth/scim/tokens</code> shows <code>creator_status</code>: <code>disabled</code>, <code>deleted</code>, <code>missing_permission</code> ⇒ rotate now;
 rotate also when the creator was demoted (still <code>active</code>). Rotate: create new, switch the provider,
 <code>DELETE /api/v1/auth/scim/tokens/{id}</code> the old one.</li>
+<li>Ending a person’s sessions (<code>DELETE /api/v1/auth/users/{id}/sessions</code>) keeps the SCIM tokens they created, like
+their API keys; disabling or deleting the account, or a password reset, revokes them.</li>
 </ul>
 <h2 id="2-set-up-the-provider"><a class="header" href="#2-set-up-the-provider">2. Set up the provider</a></h2>
 <ul>
@@ -286,7 +291,12 @@ retries.</li>
 <li>Filters <code>eq ne co sw ew pr</code>, <code>and</code> / <code>or</code>, parentheses; Users by <code>userName</code>, <code>externalId</code>, <code>emails</code>, <code>active</code>, <code>id</code>
 (else <code>400 invalidFilter</code>).</li>
 <li><code>PATCH</code> <code>add</code> / <code>replace</code> / <code>remove</code>, with or without path (<code>active</code>, <code>name.givenName</code>,
-<code>emails[type eq "work"].value</code>); unknown attributes are ignored.</li>
+<code>emails[type eq "work"].value</code>); unknown attributes are ignored. Per request: ≤ 1000 operations, ≤ 1000 <code>members</code>
+and ≤ 100 <code>emails</code> (summed over operations; a filtered path or a single entry counts one), ≤ 100 entries in a list
+value of any other attribute. A group holds ≤ 10 000 members, a user ≤ 100 <code>emails</code>. Each operation walks its list
+once; the work of a request (entries walked, times filter clauses, weighted by string length) and the bytes a
+sub-attribute or filtered write copies into entries are capped, so put many member changes into a few operations
+with simple filters. Beyond: <code>400 invalidValue</code>.</li>
 <li>Paging <code>startIndex</code> (from 1), <code>count</code> ≤ 200. Not supported: bulk, sorting, ETags, password change.</li>
 <li>Errors: <code>401</code> bad token; <code>403</code> plan lacks <code>auth.scim</code> or beyond the creator’s permissions; <code>404</code> other tenant’s id;
 <code>409 uniqueness</code>; <code>400</code> <code>invalidValue</code> / <code>invalidSyntax</code> / <code>invalidPath</code> / <code>noTarget</code> / <code>mutability</code>.</li>
