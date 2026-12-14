@@ -2,7 +2,7 @@
 //! after a retention period.
 //!
 //! A table gets a trash with two nullable columns, `deleted_at` and `deleted_by`
-//! ([`migration::schema::soft_delete_columns`](crate::migration::schema::soft_delete_columns)), and its record says
+//! (`migration::schema::soft_delete_columns`), and its record says
 //! so:
 //!
 //! ```ignore
