@@ -30,8 +30,11 @@
 # của các đường nóng bằng `scripts/load-queries.py` — đăng nhập, refresh, xác thực, danh sách, tạo có idempotency,
 # ghi có event, MCP, GraphQL — trên máy chủ chạy lại ở AUTOXIDE_PROCESS_ROLE=api (không worker làm lẫn số).
 #
-# Bộ dữ liệu cỡ thật: LOADTEST_DATASET=small|full sinh người dùng bằng `scripts/bench-seed.sh`
-# (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật.
+# Bộ dữ liệu cỡ thật: LOADTEST_DATASET=small|full|large sinh dữ liệu của mọi module bằng `scripts/bench-seed.sh`
+# (binary build với `--features bench-seed`) trước các bài đo, để danh sách và tìm chạy trên dữ liệu cỡ thật
+# (BENCH_SCALE, BENCH_NEIGHBOURS chuyển thẳng cho script đó). LOADTEST_ONLY=modules đo đường nóng của mọi module
+# (list có lọc / trang sau, đọc một bản ghi, ghi, MCP, GraphQL); LOADTEST_ONLY=plans in kế hoạch truy vấn (EXPLAIN) của
+# các list chính trên database đo.
 #
 # Đo hằng tuần trên CI (`.github/workflows/load.yml`): LOADTEST_ONLY=hot chỉ chạy các đường nóng (đăng nhập,
 # list có pagination, tạo bản ghi, MCP tools/call, đọc có xác thực) và LOADTEST_JSON_OUT=<file> ghi thêm mỗi bài
@@ -99,7 +102,9 @@ export AUTOXIDE_AUTH_TOKEN_SECRET="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
 export AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS=86400
 export AUTOXIDE_FILES_MAX_BYTES=1048576
 TENANCY="${LOADTEST_TENANCY:-single}"
-if [ "$TENANCY" = multi ]; then
+# Bộ `large` có khách hàng xóm (mỗi khách 1/4 dữ liệu của khách đo): cần chế độ nhiều khách để tạo chúng, và để mọi
+# list thật sự phải lọc theo khách trên bảng chung.
+if [ "$TENANCY" = multi ] || [ "${LOADTEST_DATASET:-}" = large ]; then
   export AUTOXIDE_TENANCY_MODE=multi
   export AUTOXIDE_SECRET_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 fi
