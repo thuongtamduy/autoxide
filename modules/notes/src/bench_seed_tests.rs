@@ -19,12 +19,7 @@ async fn sinh_ghi_chu_doc_duoc_qua_rest_roi_tu_choi_lan_hai() {
     TestDatabase::run(async |test| {
         let root = root_of(DEFAULT_TENANT);
         let app = TestApp::builder(test)
-            .member(
-                "ada",
-                0xada,
-                root,
-                &[("notes.read", Scope::Own), ("notes.write", Scope::Own)],
-            )
+            .member("ada", 0xada, root, &[("notes.read", Scope::Own), ("notes.write", Scope::Own)])
             .module(crate::module())
             .build()
             .await

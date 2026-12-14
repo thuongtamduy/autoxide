@@ -213,7 +213,8 @@ fn delivery(
     let created_at = bench_seed::moment_before(now - Duration::from_days(1), span, random);
     let id = bench_seed::id_at(created_at, random);
     let event_id = bench_seed::id_at(created_at, random);
-    let (event_name, module) = random.pick(&EVENTS).copied().unwrap_or(("notes.note_created", "notes"));
+    let (event_name, module) =
+        random.pick(&EVENTS).copied().unwrap_or(("notes.note_created", "notes"));
     let tenant_id = TenantKey::new(tenant.id());
     let body_until = now - Duration::from_days(BODY_DAYS);
 

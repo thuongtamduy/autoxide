@@ -29,11 +29,11 @@ use uuid::Uuid;
 // Module mẫu không có trong binary nên `autoxide task notes.bench_seed` không chạy được: bộ đo nạp thẳng hàm sinh
 // của task (và kiểu bản ghi nó ghi) từ mã nguồn của module, thay vì mở thêm API công khai cho crate.
 #[allow(dead_code, unreachable_pub)]
-#[path = "../src/entity.rs"]
-mod entity;
-#[allow(dead_code, unreachable_pub)]
 #[path = "../src/bench_seed.rs"]
 mod bench_seed;
+#[allow(dead_code, unreachable_pub)]
+#[path = "../src/entity.rs"]
+mod entity;
 
 /// Số lần đo mỗi việc (sau khi chạy nóng).
 const ITERATIONS: usize = 2000;
@@ -112,9 +112,12 @@ fn main() {
         TestDatabase::run(async |test| {
             let router = std::sync::Arc::new(app(test).await);
             let backend = if test.url().starts_with("postgres") { "PostgreSQL" } else { "SQLite" };
-            if let Some(rows) = std::env::var("BENCH_NOTES_ROWS").ok().and_then(|raw| raw.parse().ok()) {
+            if let Some(rows) =
+                std::env::var("BENCH_NOTES_ROWS").ok().and_then(|raw| raw.parse().ok())
+            {
                 let tenant = router.registry().tenant_by_slug("default").await.unwrap();
-                let users: Vec<Uuid> = (0..1_000).map(|n| Uuid::from_u128(0xbe00_0000 + n)).collect();
+                let users: Vec<Uuid> =
+                    (0..1_000).map(|n| Uuid::from_u128(0xbe00_0000 + n)).collect();
                 let started = Instant::now();
                 let seeded =
                     bench_seed::seed(&tenant, users, vec![Uuid::from_u128(1)], rows).await.unwrap();
