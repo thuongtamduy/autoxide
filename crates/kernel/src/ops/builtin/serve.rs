@@ -276,7 +276,7 @@ impl KernelModule {
                     crate::backup::scheduled::BACKUP_JOB,
                     Arc::new(crate::backup::scheduled::BackupRunner(backups.clone())),
                 )
-                .timeout(crate::backup::scheduled::BACKUP_TIMEOUT),
+                .timeout(backups.timeout()),
             );
         }
         jobs.extend(self.sandboxes.jobs());

@@ -14,6 +14,7 @@ use autoxide_kernel::host::backup::{
     UnownedTables, new_private_dir, open_sqlite, open_sqlite_where, table_rows, write_backup,
     write_backup_of,
 };
+use autoxide_kernel::host::transfer::Pace;
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
@@ -336,6 +337,152 @@ async fn backup_co_ca_bang_rong() {
         }
         copy.close().await.unwrap();
         let _ = std::fs::remove_file(&file);
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Mọi dòng của `shop_item` trong file `database.sqlite` của một bản backup ở nơi lưu, theo id.
+async fn items_of(
+    storage: &MemoryStorage,
+    prefix: &str,
+    migrator: &Migrator,
+) -> Vec<(Uuid, String)> {
+    let file = std::env::temp_dir().join(format!("autoxide-test-{}.sqlite", Uuid::now_v7()));
+    std::fs::write(&file, read(storage, &format!("{prefix}{DATABASE_FILE}")).await).unwrap();
+    let copy = open_sqlite_where(&file, migrator, &|_, _| false).await.unwrap();
+    let select = Query::select()
+        .columns([Alias::new("id"), Alias::new("name")])
+        .from(Alias::new("shop_item"))
+        .order_by(Alias::new("id"), sea_orm::Order::Asc)
+        .to_owned();
+    let rows = sea_orm::ConnectionTrait::query_all(copy.write(), &select).await.unwrap();
+    let items =
+        rows.iter().map(|row| (row.try_get("", "id").unwrap(), row.try_get("", "name").unwrap()));
+    let items = items.collect();
+    copy.close().await.unwrap();
+    let _ = std::fs::remove_file(&file);
+    items
+}
+
+/// Backup theo lịch chép có nghỉ giữa các lô (`AUTOXIDE_BACKUP_SPEED_PERCENT`): bản backup giống hệt bản chép liền —
+/// cùng `backup.json` (bảng, số dòng) và cùng từng dòng khi mở `database.sqlite` ra đọc. Nhiều lô (hơn 100 dòng mỗi lô)
+/// để đường nghỉ thật sự chạy.
+#[tokio::test]
+async fn backup_cham_cho_ban_giong_het_ban_chep_lien() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        for chunk in 0..25 {
+            let mut insert = Query::insert();
+            insert
+                .into_table(Alias::new("shop_item"))
+                .columns([Alias::new("id"), Alias::new("name")]);
+            for index in 0..100 {
+                insert.values_panic([Uuid::now_v7().into(), format!("món {chunk}-{index}").into()]);
+            }
+            sea_orm::ConnectionTrait::execute(database.write(), &insert).await.unwrap();
+        }
+        let storage = Arc::new(MemoryStorage::new());
+        let mut manifests = Vec::new();
+        let mut items = Vec::new();
+        for (name, pace) in [("full", Pace::FULL), ("paced", Pace::percent(50))] {
+            let prefix = format!("{BACKUP_PREFIX}main/{name}/");
+            let sink = StorageSink::new(storage.clone(), prefix.clone());
+            let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+            let of = BackupOf::default().with_pace(pace);
+            let manifest =
+                write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
+                    .await
+                    .unwrap();
+            manifests.push((manifest.tables, manifest.migrations, manifest.source));
+            items.push(items_of(&storage, &prefix, &migrator).await);
+        }
+        assert_eq!(manifests[0], manifests[1]);
+        assert_eq!(items[0].len(), 2500);
+        assert_eq!(items[0], items[1]);
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Chép có nghỉ vẫn đọc trong một snapshot: trong lúc backup chép chậm, một luồng khác liên tục ghi một cặp dòng vào hai
+/// bảng trong cùng transaction. Bản backup phải có số dòng hai bảng bằng nhau (cùng một thời điểm), dù bảng sau được chép
+/// muộn hơn bảng trước trong khi các cặp mới vẫn đổ vào.
+#[tokio::test]
+async fn backup_cham_van_nhat_quan_khi_dang_ghi() {
+    TestDatabase::run(async |test| {
+        let migrator = migrator();
+        let database = connect(test.url()).await;
+        migrator.up(&database).await.unwrap();
+        async fn pair(database: &Database, name: String) {
+            let transaction = database.begin_write().await.unwrap();
+            let id = Uuid::now_v7();
+            let item = Query::insert()
+                .into_table(Alias::new("shop_item"))
+                .columns([Alias::new("id"), Alias::new("name")])
+                .values_panic([id.into(), name.into()])
+                .to_owned();
+            let empty = Query::insert()
+                .into_table(Alias::new("shop_empty"))
+                .columns([Alias::new("id")])
+                .values_panic([id.into()])
+                .to_owned();
+            sea_orm::ConnectionTrait::execute(&transaction, &item).await.unwrap();
+            sea_orm::ConnectionTrait::execute(&transaction, &empty).await.unwrap();
+            transaction.commit().await.unwrap();
+        }
+        for index in 0..2000 {
+            pair(&database, format!("món {index}")).await;
+        }
+        let storage = Arc::new(MemoryStorage::new());
+        let prefix = format!("{BACKUP_PREFIX}main/paced/");
+        let sink = StorageSink::new(storage.clone(), prefix.clone());
+        let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+        let of = BackupOf::default().with_pace(Pace::percent(10));
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let backup = async {
+            let manifest =
+                write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of).await;
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            manifest.unwrap()
+        };
+        let writer = async {
+            let mut written = 0u64;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                pair(&database, format!("mới {written}")).await;
+                written += 1;
+                tokio::task::yield_now().await;
+            }
+            written
+        };
+        let (manifest, written) = tokio::join!(backup, writer);
+        let rows =
+            |name: &str| manifest.tables.iter().find(|table| table.table == name).unwrap().rows;
+        assert_eq!(
+            rows("shop_item"),
+            rows("shop_empty"),
+            "{:?}, {written} pairs written",
+            manifest.tables
+        );
+        assert!(rows("shop_item") >= 2000);
+        // Có dòng được ghi SAU khi snapshot mở (nguồn giờ nhiều hơn bản backup): test thật sự thử ghi đồng thời.
+        let select = Query::select()
+            .expr_as(sea_orm::sea_query::Expr::cust("COUNT(*)"), Alias::new("rows"))
+            .from(Alias::new("shop_item"))
+            .to_owned();
+        let row = sea_orm::ConnectionTrait::query_one(database.write(), &select).await.unwrap();
+        let source: i64 = row.unwrap().try_get("", "rows").unwrap();
+        assert!(written > 0);
+        assert!(
+            source as u64 > rows("shop_item"),
+            "{source} rows now, backup has {:?}",
+            manifest.tables
+        );
+        assert_eq!(items_of(&storage, &prefix, &migrator).await.len() as u64, rows("shop_item"));
         database.close().await.unwrap();
     })
     .await
