@@ -479,8 +479,8 @@ impl UserService {
     ) -> Result<Option<OwnAccount>, Error> {
         let read = tenant.db().read();
         let pending = Expr::case_when(
-            crate::role::holds_mfa_role(&read)
-                .with(!crate::role::has_second_factor_condition(&read)),
+            crate::role::holds_mfa_role(&read, id)
+                .with(!crate::role::has_second_factor_condition(&read, id)),
             Expr::value(Some("x".to_owned())),
             Expr::value(None),
         );
