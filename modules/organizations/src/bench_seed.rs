@@ -129,7 +129,11 @@ impl TaskRun for Seed {
         bench_seed::write_ids(&args.ids, REGIONS_KEY, &sample(0))?;
         bench_seed::write_ids(&args.ids, AREAS_KEY, &sample(1))?;
         bench_seed::write_ids(&args.ids, STORES_KEY, &sample(2))?;
-        bench_seed::write_ids(&args.ids, GROUPS_KEY, &groups.iter().take(SAMPLES).copied().collect::<Vec<_>>())?;
+        bench_seed::write_ids(
+            &args.ids,
+            GROUPS_KEY,
+            &groups.iter().take(SAMPLES).copied().collect::<Vec<_>>(),
+        )?;
         let sizes: Vec<String> = levels.iter().map(|rows| rows.len().to_string()).collect();
         Ok(format!(
             "Made {} organization units (per level: {}), {} groups with {members} members; sample ids \

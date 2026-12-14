@@ -146,7 +146,8 @@ impl<'a> Plan<'a> {
     fn row(&self, index: u64, tenant_id: TenantKey, random: &mut Pseudo) -> Inbox {
         let user_id = self.recipient(index, random);
         let created = bench_seed::moment_before(self.now, Duration::from_days(SPAN_DAYS), random);
-        let (kind, reason) = random.pick(KINDS).copied().unwrap_or((registry::JOB_FINISHED, Reason::Activity));
+        let (kind, reason) =
+            random.pick(KINDS).copied().unwrap_or((registry::JOB_FINISHED, Reason::Activity));
         let read_at = (random.below(100) < 70).then(|| {
             // Đọc trong vòng ba ngày sau khi nhận, không quá lúc chạy.
             let delay = i64::try_from(random.below(3 * 86_400)).unwrap_or(0);
