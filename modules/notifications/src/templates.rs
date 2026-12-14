@@ -60,7 +60,7 @@ impl NotificationsService {
         let mut fallback = false;
         // Hộp thư trong ứng dụng giữ link tương đối; kênh ngoài (email, SMS, push) cần link đầy đủ.
         let link = if row.channel == Channel::InApp.as_str() {
-            row.link.clone()
+            row.link.clone().filter(|link| self.links.valid(link))
         } else {
             self.links.external(tenant, row.link.as_deref()).await?
         };
@@ -86,6 +86,8 @@ impl NotificationsService {
             }
         }
         let mut params = NotificationsService::params_of(&row.params);
+        // `link` là của bộ kiểm: tham số cùng tên do người gọi đưa vào không được thế chỗ (`fill` lấy giá trị đầu tiên).
+        params.retain(|(name, _)| name != "link");
         if let Some(link) = &link {
             params.push(("link".to_owned(), link.clone()));
         }

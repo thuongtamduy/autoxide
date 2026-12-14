@@ -25,6 +25,7 @@ use crate::permissions::SEND;
 use crate::service::{NotificationsService, notification_problems};
 
 /// `error_code` của tin email gửi tay mà cột `mail_extras` không đọc được (sửa tay): lỗi vĩnh viễn, không thử lại.
+const LINK_INVALID: &str = "notifications.link_invalid";
 const EXTRAS_UNREADABLE: &str = "notifications.mail_extras_unreadable";
 
 /// `true` khi tin email gửi tay `row` có bản sao (cc / bcc) đã lưu; cột không đọc được thì coi như có (an toàn).
@@ -265,6 +266,10 @@ impl NotificationsService {
         let Some(address) = &row.address else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
+        // Nội dung đã chụp từ bản cũ có thể mang link không còn hợp lệ; không bóc được khỏi nội dung nên không gửi.
+        if row.link.as_deref().is_some_and(|link| !self.links.valid(link)) {
+            return Ok(Sent::Failed(LINK_INVALID.to_owned()));
+        }
         let Ok(mut extras) = MailExtras::load(row.mail_extras.as_deref()) else {
             return Ok(Sent::Failed(EXTRAS_UNREADABLE.to_owned()));
         };

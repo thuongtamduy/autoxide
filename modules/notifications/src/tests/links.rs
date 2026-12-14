@@ -17,6 +17,8 @@ async fn link_nguy_hiem_bi_tu_choi() {
             "//evil.com",
             "/%5Cevil.com",
             "/%2fevil.com",
+            "/%09/evil.com",
+            "/%0a/evil.com",
             "javascript:alert(1)",
             "https://evil.com/x",
             "https://app.example.test/x",

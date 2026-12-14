@@ -772,3 +772,27 @@ fn has_key(value: &Value, key: &str) -> bool {
         _ => false,
     }
 }
+
+/// Email gửi tay đã chụp nội dung từ bản cũ mang link không còn hợp lệ: không gửi, tin `failed` ngay.
+#[tokio::test]
+async fn email_gui_tay_mang_link_cu_khong_hop_le_khong_di() {
+    TestDatabase::run(async |test| {
+        let fx = email_fixture(test).await;
+        call(&fx.app, "POST", "/messages/email", "admin", Some(request("oldlink"))).await;
+        let transaction = fx.app.default_tenant().db().begin_write().await.unwrap();
+        transaction
+            .update::<crate::entity::Message>()
+            .set(crate::entity::Message::LINK, Some("https://evil.com/x".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        run_jobs(&fx.app).await;
+        let row = rows(&fx.app).await.into_iter().next().unwrap();
+        assert_eq!(row.status, "failed");
+        assert_eq!(row.error_code.as_deref(), Some("notifications.link_invalid"));
+        assert!(fx.mails.sent().is_empty());
+    })
+    .await
+    .unwrap();
+}

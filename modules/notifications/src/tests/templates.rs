@@ -402,3 +402,25 @@ async fn thong_bao_nen_tang_luon_dung_noi_dung_cua_nen_tang() {
     .await
     .unwrap();
 }
+
+/// `params.link` do người gọi đưa vào không được thế chỗ link đã kiểm trong mẫu mặc định (`Open {link}`).
+#[tokio::test]
+async fn tham_so_link_khong_de_link_da_kiem() {
+    TestDatabase::run(async |test| {
+        let fx = templates_fixture(test).await;
+        let notification = Notification::new(
+            RESET.key(),
+            Recipient::User(Uuid::from_u128(2)),
+            json!({"link": "https://evil.com/phish"}),
+            "param-link",
+        )
+        .link("/orders/1");
+        fx.notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
+        run_jobs(&fx.app).await;
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(mail.text.contains("Open http://app.example.test/orders/1"), "{}", mail.text);
+        assert!(!mail.text.contains("evil.com"), "{}", mail.text);
+    })
+    .await
+    .unwrap();
+}

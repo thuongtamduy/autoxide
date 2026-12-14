@@ -99,8 +99,12 @@ fn clean_path(link: &str) -> bool {
     match bytes.get(1) {
         Some(b'/') => false,
         Some(b'%') => {
-            let encoded = link.get(2..4).unwrap_or("").to_ascii_lowercase();
-            encoded != "2f" && encoded != "5c"
+            // Ký tự đầu của đường dẫn mà viết dạng `%XX` không được là `/`, `\`, khoảng trắng hay điều khiển
+            // (`/%09/evil.com` giải mã ra `/<tab>/evil.com`, trình duyệt bỏ tab thành `//evil.com`).
+            match link.get(2..4).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                Some(byte) => byte > b' ' && byte != 0x7f && byte != b'/' && byte != b'\\',
+                None => false,
+            }
         }
         _ => true,
     }
