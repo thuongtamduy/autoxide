@@ -195,6 +195,14 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// HMAC-SHA256 (hex) của `address` (đã chuẩn hoá) bằng khoá `key` ([`MessageLog::recipient_key`]).
+pub(crate) fn hash_with(key: &[u8; 32], address: &str) -> Result<String, Error> {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    mac.update(address.as_bytes());
+    Ok(hex(&mac.finalize().into_bytes()))
+}
+
 /// Cận dưới / trên của UUIDv7 sinh lúc `at`: 48 bit đầu là mili giây Unix, phần còn lại nhỏ nhất (`0`) hay lớn nhất
 /// (`f`). Lọc "thư vào hàng từ / trước lúc này" bằng khoảng ID — index khoá chính khớp luôn thứ tự trang.
 fn v7_bound(at: Timestamp, upper: bool) -> Uuid {
@@ -215,11 +223,13 @@ impl MessageLog {
         tenant: &TenantContext,
         address: &str,
     ) -> Result<String, Error> {
-        let key = self.secrets.derive_for(tenant.id(), RECIPIENT_KEY).await?;
-        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
-            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
-        mac.update(address.as_bytes());
-        Ok(hex(&mac.finalize().into_bytes()))
+        hash_with(&self.recipient_key(tenant).await?, address)
+    }
+
+    /// Khoá băm người nhận của khách `tenant` (dẫn xuất từ khoá gốc): lệnh sinh dữ liệu đo băm hàng triệu dòng bằng
+    /// một khoá dẫn xuất một lần.
+    pub(crate) async fn recipient_key(&self, tenant: &TenantContext) -> Result<[u8; 32], Error> {
+        self.secrets.derive_for(tenant.id(), RECIPIENT_KEY).await
     }
 
     /// Dòng mới cho thư tới `to` (chưa chuẩn hoá), trạng thái `status`, chưa ghi. Tính TRƯỚC khi mở transaction ghi:

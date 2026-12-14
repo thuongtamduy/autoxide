@@ -11,7 +11,9 @@ of this file.
 | Core benchmark | One in-process request through every kernel HTTP layer → handler → service → database (module `notes`) | `cargo bench -p autoxide-notes` (+ `TEST_DATABASE_URL=postgres://…`) |
 | Load test | Real server: release binary, TCP, real sign-in (token, API key), workers running, `oha` | `scripts/loadtest.sh` · PostgreSQL: `LOADTEST_DATABASE_URL=postgres://…/empty_db` |
 | SQL statements per request | Statements per hot path from `pg_stat_statements`; lists at 5 and 50 rows (N+1) | `LOADTEST_ONLY=queries` + `LOADTEST_DATABASE_URL` |
-| Weekly CI load test | p95 of five hot paths vs `docs/quality/load-baseline.json` | `.github/workflows/load.yml` (`LOADTEST_ONLY=hot`) |
+| Weekly CI load test | p95 of every module's hot paths on the `large` dataset at 10% vs `docs/quality/load-baseline.json` | `.github/workflows/load.yml` (`LOADTEST_ONLY=modules`) |
+| Large dataset | Millions of rows in every module's big tables, several tenants | `scripts/bench-seed.sh large` (see [Datasets](#datasets)) |
+| Query plans of the main lists | `EXPLAIN` on PostgreSQL, the same statements on SQLite; flags a full scan of the list's table | `LOADTEST_ONLY=plans` + `LOADTEST_DATASET`, then `scripts/load-plans.py sqlite <file> <statements.json>` |
 | Kernel micro benchmarks | Currency codes, permission checks, cursors, email checks, UUIDv7 (divan) | `cargo bench -p autoxide-kernel --bench hot_paths` |
 | Event delivery, real server | Time for `audit` to record every event of 10 s of `PATCH /auth/users/{id}` | `LOADTEST_ONLY=events scripts/loadtest.sh` |
 | Event dispatcher, job queue | Kernel delivery / job loop with no-op handlers (`#[ignore]`) | `cargo test --release -p autoxide-kernel --test integration do_toc_do_ -- --ignored --nocapture` |
@@ -28,7 +30,9 @@ of this file.
 | `LOADTEST_ONLY=queries` | Needs `shared_preload_libraries = 'pg_stat_statements'`; restarts the server with `AUTOXIDE_PROCESS_ROLE=api` |
 | `LOADTEST_SOAK=15m` | Mixed load; memory / open files / connections every 30 s, leak verdict |
 | `LOADTEST_TENANCY=multi` | 100 shared + 10 dedicated tenants |
-| `LOADTEST_DATASET=small\|full` | Realistic data from `scripts/bench-seed.sh` |
+| `LOADTEST_DATASET=small\|full\|large` | Realistic data from `scripts/bench-seed.sh` (`large` runs multi-tenant, with neighbour tenants) |
+| `LOADTEST_ONLY=modules` | Hot paths of every module (needs `LOADTEST_DATASET`) |
+| `LOADTEST_SEEDED=<dir>` | Measure again on a database seeded before (its work directory; same `LOADTEST_DATABASE_URL` and `AUTOXIDE_SECRET_KEY`) |
 | `LOADTEST_BINARY=<path>` | Measure an existing binary |
 | `LOADTEST_RAMP=64` | Connections |
 
@@ -36,6 +40,113 @@ of this file.
 drifts up to ~15%). **Run again** before / after changing a hot path (HTTP layers, authentication, `Find::page`, outbox,
 job queue, idempotency, connection / transaction opening); > ~20% slower in p50 or throughput over several rounds: find
 out why before committing.
+
+## Datasets
+
+`scripts/bench-seed.sh <size>` runs `autoxide task <module>.bench_seed` (binary built with `--features bench-seed`) for
+every module, each writing its own tables in batches (1 000 rows per transaction), the same way on both databases. Rows
+of the tenant measured (`default`) at size `large`; `full` is 1/10–1/20 of it, `small` ~1/1000. `BENCH_SCALE=<percent>`
+scales every count. `large` also makes 3 neighbour tenants (`BENCH_NEIGHBOURS`) with ¼ of the rows each, so every list
+must filter by tenant in shared tables.
+
+| Module | Rows (`large`, tenant measured) |
+| --- | --- |
+| `auth` | 100 000 users, 100 000 role memberships |
+| `organizations` | 10 000 units (4 levels), 1 000 groups, 100 000 group members |
+| `audit` | 2 000 000 entries on a valid hash chain |
+| `notifications` | 1 000 000 inbox items (20 000 for the administrator) |
+| `webhooks` | 200 endpoints (disabled: no live sending), 1 000 000 deliveries, ~741 000 attempts |
+| `idempotency` | 1 000 000 stored keys (expire 23–24 h after seeding: measure within that) |
+| `files` | 500 000 files (metadata only: content downloads fail), ~5 000 share links |
+| `mail` | 1 000 000 log rows, 10 000 bounce records |
+| `privacy` | 1 000 000 consent records, 50 000 subject requests, 100 breaches |
+| `address` | 30 lists of administrative units (~100 000 units, shared by all tenants) |
+| `notes` (sample module, not in the binary) | `BENCH_NOTES_ROWS=<n> cargo bench -p autoxide-notes` seeds `n` notes first |
+
+Seeding `large` (with neighbours, ~15 million rows), 4-vCPU cloud machine, commit `cc465c7`:
+
+| | Time | Database size | Slowest module (tenant measured) |
+| --- | ---: | ---: | --- |
+| SQLite | 2 207 s | 11 GB | webhooks 334 s, audit 301 s |
+| PostgreSQL 16 | 759 s | 12 GB | audit 116 s, webhooks 111 s |
+| CI runner, `BENCH_SCALE=10` (runs 49220659719, 49224381071) | SQLite 201 / 172 s · PostgreSQL 80 / 74 s | | |
+
+Whole CI job (`load.yml`, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
+(`docs/quality/load-baseline.json`) is the worse p95 of those two runs.
+
+## Large dataset (14/12/2026)
+
+`LOADTEST_ONLY=modules` on the `large` dataset above (after `ANALYZE` on PostgreSQL), 64 connections, 10 s per path,
+1 round each, commit `cc465c7`, same 4-vCPU machine as below. Compare with the empty-database table below for the
+paths both have.
+
+| Path | SQLite req/s | p50 / p95 ms | CPU ms | PostgreSQL req/s | p50 / p95 ms | CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| login | 10 | 783 / 951 | 402.89 | 20 | 37.6 / 71.5 | 79.45 |
+| read (auth/me) | 430 | 147 / 180 | 9.02 | 2 276 | 27.4 / 35.8 | 0.95 |
+| list (page of 50) | 1 172 | 54.2 / 63.3 | 2.97 | 1 588 | 40.0 / 49.0 | 1.39 |
+| auth: users next page | 1 219 | 52.5 / 59.1 | 2.89 | 1 769 | 35.8 / 44.5 | 1.33 |
+| auth: users search=garden | not measured | | | 1 048 | 60.7 / 73.8 | 1.59 |
+| auth: user by id | 4 329 | 14.4 / 21.5 | 0.81 | 3 023 | 20.9 / 27.1 | 0.78 |
+| start upload (4 KiB) | 1 167 | 53.3 / 71.4 | 1.96 | 1 944 | 31.0 / 56.9 | 1.03 |
+| mcp tools/call | 195 | 320 / 416 | 19.79 | 2 411 | 26.3 / 32.6 | 0.96 |
+| mcp: auth.list_users (50) | 780 | 82.2 / 91.3 | 4.63 | 1 473 | 43.0 / 52.7 | 1.63 |
+| graphql: auth_list_users (50) | 659 | 97.3 / 112 | 5.52 | 1 141 | 55.8 / 66.2 | 2.15 |
+| auth: PATCH user (write + event) | 631 | 98.0 / 139 | 4.17 | 394 | 157 / 247 | 3.99 |
+| organizations: units | 1 453 | 43.9 / 51.5 | 2.45 | 2 343 | 26.9 / 35.1 | 1.02 |
+| organizations: units next page | 1 393 | 45.6 / 54.5 | 2.52 | 2 337 | 27.1 / 34.3 | 1.04 |
+| organizations: units of a region | 3 163 | 20.1 / 25.5 | 1.12 | 3 138 | 20.2 / 26.3 | 0.77 |
+| organizations: units type=store | 1 489 | 42.7 / 50.3 | 2.38 | 2 406 | 26.2 / 33.7 | 1.02 |
+| organizations: group members | 2 352 | 27.1 / 32.8 | 1.51 | 2 775 | 22.8 / 29.4 | 0.88 |
+| organizations: create unit (key) | 496 | 126 / 146 | 4.44 | 415 | 144 / 229 | 3.79 |
+| audit: entries | 1 442 | 44.2 / 51.4 | 2.47 | 2 107 | 30.1 / 38.3 | 1.18 |
+| audit: entries next page | 1 429 | 44.5 / 52.1 | 2.47 | 2 081 | 30.4 / 38.0 | 1.18 |
+| audit: action filter | 1 211 | 52.5 / 61.7 | 2.93 | 2 075 | 30.3 / 38.9 | 1.20 |
+| audit: actor = admin | 1 439 | 44.2 / 52.4 | 2.47 | 2 336 | 27.1 / 34.7 | 1.12 |
+| audit: entry by id | 3 755 | 17.1 / 23.9 | 0.92 | 3 509 | 18.0 / 23.6 | 0.68 |
+| mcp: audit.list_entries (50) | 1 142 | 56.0 / 64.5 | 3.15 | 1 733 | 36.4 / 46.0 | 1.57 |
+| notifications: inbox | 1 170 | 54.1 / 66.3 | 3.05 | 2 340 | 27.0 / 34.2 | 1.10 |
+| notifications: inbox unread | 963 | 65.1 / 85.5 | 3.66 | 2 269 | 27.9 / 35.3 | 1.12 |
+| notifications: inbox next page | 1 172 | 54.5 / 66.1 | 3.03 | 2 302 | 27.5 / 34.8 | 1.11 |
+| notifications: unread count | 65 | 1064 / 1362 | 66.26 | 428 | 151 / 174 | 1.44 |
+| webhooks: endpoints | 243 | 264 / 313 | 14.95 | 446 | 142 / 173 | 3.57 |
+| webhooks: deliveries of endpoint | 861 | 73.8 / 92.9 | 4.15 | 1 923 | 33.0 / 40.2 | 1.24 |
+| webhooks: deliveries next page | 863 | 73.3 / 93.0 | 4.12 | 2 085 | 30.5 / 37.7 | 1.19 |
+| webhooks: all deliveries | 672 | 95.9 / 114 | 5.20 | 1 596 | 39.8 / 48.1 | 1.37 |
+| webhooks: failed deliveries | 672 | 96.0 / 113 | 5.25 | 1 639 | 38.9 / 46.5 | 1.35 |
+| files: list | 1 475 | 43.2 / 50.5 | 2.43 | 2 278 | 27.8 / 34.7 | 1.10 |
+| files: list next page | 1 511 | 42.2 / 50.0 | 2.35 | 2 210 | 28.6 / 36.2 | 1.11 |
+| files: content_type=image/ | 1 378 | 46.4 / 53.6 | 2.62 | 2 249 | 28.1 / 35.2 | 1.09 |
+| files: file by id | 3 814 | 17.0 / 23.2 | 0.93 | 3 772 | 16.8 / 22.0 | 0.64 |
+| mail: messages | 1 082 | 58.5 / 74.3 | 3.27 | 2 547 | 24.9 / 31.5 | 0.95 |
+| mail: messages next page | 1 044 | 60.8 / 75.6 | 3.44 | 2 495 | 25.4 / 32.3 | 0.97 |
+| mail: messages status=bounced | 1 080 | 58.9 / 73.6 | 3.34 | 2 469 | 25.7 / 32.4 | 0.98 |
+| mail: bounces | 1 176 | 54.3 / 65.3 | 3.03 | 2 385 | 26.4 / 34.0 | 1.05 |
+| privacy: requests | 881 | 72.2 / 86.3 | 4.08 | 2 086 | 30.3 / 38.4 | 1.25 |
+| privacy: requests status=completed | 836 | 76.6 / 90.5 | 4.30 | 2 035 | 31.0 / 39.9 | 1.28 |
+| privacy: request by id | 3 715 | 17.2 / 24.3 | 0.94 | 3 584 | 17.6 / 23.5 | 0.66 |
+| privacy: consent history of a user | 1 400 | 45.7 / 55.4 | 2.57 | 2 735 | 23.2 / 29.5 | 0.92 |
+| privacy: consents of a user | 81 | 842 / 935 | 51.20 | 1 033 | 61.8 / 73.2 | 2.02 |
+| address: communes of a province | 684 | 92.5 / 113 | 5.28 | 1 473 | 43.3 / 51.8 | 1.23 |
+| address: search units | 25 | 3227 / 3480 | 208.62 | 103 | 676 / 769 | 3.57 |
+
+Statements per request were counted with `pg_stat_statements` for each slow path (10 sequential requests); query plans
+of 24 main lists (`LOADTEST_ONLY=plans`): **no list reads its whole table** on either database (every plan is an index
+range or lookup; two statements could not be replayed on SQLite: the `webhooks` latest-delivery `UNION ALL` and the
+`address` search with an escaped `LIKE`). Lists, page 2 and reads by id cost about the same as on an empty database
+(PostgreSQL 0.6–1.4 ms CPU, SQLite 0.8–3.3 ms).
+
+### Slow paths found
+
+| Path | Measured | Cause | Status |
+| --- | --- | --- | --- |
+| SQLite `GET /auth/me`, MCP `auth.whoami`, `POST /auth/login` | 430 req/s, 9.0 ms CPU (empty database: 4 838, 0.75 ms); login 403 ms CPU | The "role requires MFA" column of the caller's row is `id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = ? AND role_id IN (…))`: SQLite builds the list of **every** membership of the tenant (100 000) on each request — 8.3 ms; the same check as a correlated `EXISTS` on the caller takes 0.39 ms. PostgreSQL is not affected (2 276 req/s, 0.95 ms) | **Fixed in 1257ba6** (the sub-select also filters on the caller): that statement alone, 100 000 users and memberships — SQLite 10.1–11.9 → 0.007–0.010 ms, PostgreSQL 2.94 → 0.018 ms (statement time, not a load test; req/s not measured again) |
+| `GET /notifications/me/inbox/unread-count` | SQLite 65 req/s (66 ms CPU); PostgreSQL 428 req/s, 3.0 ms per count | Index `(tenant_id, user_id, read_at)`, then `done` checked row by row over every unread item (~6 000 for the administrator); an index ending in `done, read_at` would answer from the index | Left for the `notifications` owner |
+| `GET /address/units?q=ha noi` | SQLite 25 req/s (209 ms CPU); PostgreSQL 103 req/s, 13.9 ms per query | `name_folded LIKE '%…%'` cannot use an index: the page walks `(country, code, id)` through every unit of all 30 lists (current and history) to find a rare name. One real list (3 355 units) is ~30× smaller | Left: a text index (`search::TextSearch`) would page by id instead of code (an API change) |
+| `GET /webhooks?limit=50` | SQLite 243 req/s (15 ms CPU); PostgreSQL 446 req/s, 1.0 ms per page | Latest delivery of the 50 endpoints (`Find::newest_per`, 50 index seeks in one `UNION ALL`): cheap in the database, the cost is building / decoding 50 sub-selects | Left for the kernel owner |
+| `GET /privacy/users/{id}/consents` | SQLite 81 req/s (51 ms CPU); PostgreSQL 1 033 req/s, 18 ms per query | The administrator has 1 000 subject requests in the seed (2% of all): the restriction lookup filters `kind` / `status` row by row after `(tenant_id, user_id, id)`. A real person has a handful | Seed artefact; not changed |
+| PostgreSQL `GET /files?content_type=image/` at `BENCH_SCALE=10` on the CI runner | 165–192 req/s, p95 394–465 ms (other file lists ~2 000 req/s, p95 ~35 ms); at full size on the cloud machine 2 249 req/s | Not found: same with and without `ANALYZE` after seeding; not reproduced at full size | Open |
+| Writes with an event (`PATCH /auth/users/{id}`, `POST /organizations/units`) on PostgreSQL | 394 / 415 req/s (empty: 1 120 / 778) | The request's own statements stay < 0.2 ms each; the gap is background event work (audit chain; webhook fan-out reads all 200 seeded endpoints for each event, though they are disabled) competing during the burst. Not pinned down | Not measured further |
 
 ## Current numbers (13/12/2026)
 
@@ -84,7 +195,8 @@ is a guess, not measured).
 `MAX(created_at) … GROUP BY endpoint_id` over the endpoints of the page: the index read is covering but it still reads
 *every* delivery of those endpoints, so the cost grew with the delivery history (7 600 rows ≈ 1.6 ms; a production
 tenant has millions) — and the second query read full delivery rows. Now `Find::newest_per` (kernel) runs one `UNION
-ALL` with `ORDER BY created_at DESC LIMIT 1` per endpoint, one index seek each, and returns the rows: the page costs 2
+ALL` with `ORDER BY created_at DESC LIMIT 1` per endpoint (each branch selects only the delivery id, one index seek each) and
+fetches those rows by primary key: the page costs 2
 statements and its cost follows the page, not the history. Same machine, interleaved: 629 → 811 req/s (+29%; SQLite
 CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). `develop` had also become ~25% slower than `23c437a8` on this path;
 the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
@@ -167,6 +279,7 @@ Old and new binary alternated on the same machine, new database each round; resu
 | --- | --- | ---: | ---: |
 | `audit`: insert `ON CONFLICT DO NOTHING` instead of a lookup; "account deleted?" as `exists()` on new index `(tenant_id, subject, action)` | events/s, `LOADTEST_ONLY=events` | 282–310 → 501–554 | 212–224 → 233–242 |
 | `webhooks`: index `(tenant_id, endpoint_id, created_at)` for each endpoint's latest delivery | `GET /webhooks?limit=50`: req/s · CPU ms | 341–411 → 609–743 · 9.5–8.0 → 4.8–5.6 | 1 423–1 501 → 1 591 · 1.03–1.09 → 1.07 (1 round) |
+| `webhooks`: `Find::newest_per` branches select only the primary key; one outer fetch by primary key (SQL for 50 endpoints 65 KB → 13 KB) | `last_deliveries` for 50 endpoints, 2 000 deliveries, debug build, in-process, ms/call (not HTTP; req/s not re-measured) | 4.5 → 2.3 | 4.3 → 2.0 |
 | Shareable list (`scope_on`): own records by index + shared by primary key, merged (`Cond::either`, `db/split.rs`) | notes list, ~2 000 notes: ops/s · p50 | 346–352 → 996–1 056 · 2.7 → 0.9 ms | 433–883 → 970–1 172 · 1.1–2.2 → 0.8–1.0 ms |
 | `OrgTree::insert` locks root and reads parent in one statement | `POST /organizations/units` statements | — | 16.1 → 15.1 |
 | `require_write_at_unlocked` after `OrgTree::lock` (no shared re-lock) | same, `modules/organizations/src/tests/statements.rs` | 11 → 10 | 11 → 10 |

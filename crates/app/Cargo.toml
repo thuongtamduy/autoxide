@@ -14,7 +14,18 @@ publish.workspace = true
 [features]
 # Lệnh `autoxide task <module>.bench_seed` sinh dữ liệu đo cỡ thật (`scripts/bench-seed.sh`).
 # Bản phát hành không bật: dữ liệu giả không bao giờ được ghi vào database thật.
-bench-seed = ["autoxide-auth/bench-seed"]
+bench-seed = [
+  "autoxide-address/bench-seed",
+  "autoxide-audit/bench-seed",
+  "autoxide-auth/bench-seed",
+  "autoxide-files/bench-seed",
+  "autoxide-idempotency/bench-seed",
+  "autoxide-mail/bench-seed",
+  "autoxide-notifications/bench-seed",
+  "autoxide-organizations/bench-seed",
+  "autoxide-privacy/bench-seed",
+  "autoxide-webhooks/bench-seed",
+]
 
 [dependencies]
 autoxide-audit.workspace = true

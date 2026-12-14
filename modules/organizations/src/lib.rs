@@ -6,6 +6,8 @@
 //! liệu của mình theo nhánh được; module này giữ phần nghĩa của nút và API quản lý cây.
 
 pub mod api;
+#[cfg(any(test, feature = "bench-seed"))]
+mod bench_seed;
 mod config;
 mod entity;
 mod events;
@@ -37,6 +39,14 @@ use autoxide_kernel::tenancy::TenantSeed;
 
 use crate::config::OrganizationsConfig;
 use crate::service::OrgService;
+
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "organizations.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up organization units, groups and members.",
+    );
 
 /// Module `organizations`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
@@ -90,6 +100,7 @@ impl Module for OrganizationsModule {
         .org_settings(settings::all())
         .limits([service::UNITS_LIMIT])
         .permissions(permissions::all())
+        .cross_tenant([BENCH_SEED])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
     }
@@ -117,6 +128,9 @@ impl Module for OrganizationsModule {
         context.record_labels(unit_resource::UNIT_FIELDS, Arc::new(unit_resource::UnitLabels))?;
         // Khách mới bắt đầu với nút gốc.
         context.contribute::<dyn TenantSeed>(service.clone())?;
+        // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
+        #[cfg(feature = "bench-seed")]
+        context.task(bench_seed::task(context.kernel()?, service.clone(), config.max_depth))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         // Kernel hỏi "nút này có thuộc khách không" (gắn tên miền với một cửa hàng…).

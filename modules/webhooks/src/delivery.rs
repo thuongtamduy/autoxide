@@ -69,6 +69,9 @@ mod fanout;
 #[cfg(test)]
 pub(crate) use fanout::Fanout;
 pub(crate) use fanout::{Decided, fanout, queue};
+// Lệnh gieo dữ liệu đo ghi lần gửi `skipped` đúng như bộ nhận ghi.
+#[cfg(any(test, feature = "bench-seed"))]
+pub(crate) use fanout::SKIPPED_ERROR;
 
 /// Xếp job gửi lần gửi `delivery_id`, trên transaction của người gọi.
 pub(crate) async fn enqueue(

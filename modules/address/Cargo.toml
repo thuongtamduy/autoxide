@@ -14,8 +14,12 @@ publish.workspace = true
 [features]
 # `api::testing::FakeAdministrativeUnits` cho test của module khác. Chỉ bật ở `[dev-dependencies]`.
 testing = []
+# Lệnh `address.bench_seed` sinh dữ liệu đo; bật qua feature `bench-seed` của `autoxide`. Phần dùng chung của các
+# lệnh đo nằm ở `autoxide-testkit`: phụ thuộc thường, tuỳ chọn, chỉ bật cùng feature này.
+bench-seed = ["dep:autoxide-testkit"]
 
 [dependencies]
+autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-kernel = { workspace = true, features = ["unstable"] }
 serde.workspace = true
 serde_json.workspace = true

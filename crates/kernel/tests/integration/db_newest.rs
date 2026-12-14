@@ -105,8 +105,8 @@ async fn dong_moi_nhat_moi_khoa_va_khoa_khong_co_dong() {
         assert_eq!(newest(&a, &[1, 2, 3]).await, vec![(1, 30), (2, 5)]);
         assert_eq!(newest(&a, &[]).await, Vec::<(u128, i64)>::new());
         assert_eq!(newest(&a, &[3]).await, Vec::<(u128, i64)>::new());
-        // Cùng một khoá hai lần: hai nhánh, hai bản của cùng một dòng — người gọi gom theo khoá.
-        assert_eq!(newest(&a, &[2, 2]).await, vec![(2, 5), (2, 5)]);
+        // Cùng một khoá hai lần: dòng của nó chỉ về một lần (câu ngoài lấy theo khoá chính).
+        assert_eq!(newest(&a, &[2, 2]).await, vec![(2, 5)]);
 
         let rows = a
             .db()

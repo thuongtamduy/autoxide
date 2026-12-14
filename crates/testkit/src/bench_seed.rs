@@ -20,9 +20,9 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 /// Required value of the `confirm` parameter.
 pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";
@@ -31,6 +31,9 @@ pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";
 pub const USERS_KEY: &str = "users";
 pub const MEDIA_KEY: &str = "media";
 pub const ENTRIES_KEY: &str = "entries";
+/// Users that existed before `auth.bench_seed` ran (the administrator the load test signs in as): seed commands give
+/// them a large share of per-person data (inbox, notes…) so the lists the load test reads are long.
+pub const ADMINS_KEY: &str = "admins";
 
 /// Maximum rows per transaction.
 pub const ROWS_PER_TRANSACTION: usize = 1_000;
@@ -86,9 +89,14 @@ impl SeedArgs {
         })
     }
 
-    /// Tenant to fill.
-    pub async fn tenant(&self, databases: &DatabaseRegistry) -> Result<TenantContext, Error> {
-        databases.tenant_by_slug(&self.tenant).await
+    /// Tenant to fill, opened by slug through the module's door to other tenants with the module's declared
+    /// cross-tenant `reason` (`<module>.bench_seed`, in `Manifest::cross_tenant`).
+    pub async fn tenant(
+        &self,
+        tenants: &TenantDirectory,
+        reason: &CrossTenant,
+    ) -> Result<TenantContext, Error> {
+        tenants.open_tenant_by_slug(&self.tenant, reason).await
     }
 }
 
@@ -163,6 +171,62 @@ where
             transaction.insert_many(chunk).exec().await?;
         }
         transaction.commit().await?;
+    }
+    Ok(())
+}
+
+/// Writes `count` rows made by `make(index)` for `index` in `0..count`, like [`insert_records`] but generating each
+/// transaction's rows just before writing them: a seed of millions of rows never holds more than
+/// [`ROWS_PER_TRANSACTION`] rows in memory. `make` runs in index order, so it may keep state (a hash chain, a counter).
+pub async fn insert_generated<R, F>(
+    db: &autoxide_kernel::db::TenantDb<'_>,
+    count: u64,
+    mut make: F,
+) -> Result<(), Error>
+where
+    R: autoxide_kernel::db::Record,
+    R::Scope: autoxide_kernel::db::AcceptedBy<autoxide_kernel::db::InTenant>,
+    F: FnMut(u64) -> R,
+{
+    let per_transaction = ROWS_PER_TRANSACTION as u64;
+    let mut next = 0;
+    while next < count {
+        let end = (next + per_transaction).min(count);
+        let rows: Vec<R> = (next..end).map(&mut make).collect();
+        insert_records(db, rows).await?;
+        next = end;
+    }
+    Ok(())
+}
+
+/// A UUIDv7 whose time part is `at` (as if the row had been made then), with pseudo-random bits from `random`: rows
+/// seeded "in the past" keep the same id-versus-time order as real rows, which keyset pages and indexes rely on.
+pub fn id_at(at: autoxide_kernel::time::Timestamp, random: &mut Pseudo) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap_or(0);
+    let (high, low) = (random.next_u64().to_be_bytes(), random.next_u64().to_be_bytes());
+    let mut bytes = [0_u8; 10];
+    bytes[..8].copy_from_slice(&high);
+    bytes[8..].copy_from_slice(&low[..2]);
+    uuid::Builder::from_unix_timestamp_millis(millis, &bytes).into_uuid()
+}
+
+/// A moment in the `span` before `now`, uniformly spread (to the second).
+pub fn moment_before(
+    now: autoxide_kernel::time::Timestamp,
+    span: autoxide_kernel::time::Duration,
+    random: &mut Pseudo,
+) -> autoxide_kernel::time::Timestamp {
+    let seconds = u64::try_from(span.as_secs()).unwrap_or(0).max(1);
+    let back = i64::try_from(random.below(seconds)).unwrap_or(0);
+    now - autoxide_kernel::time::Duration::from_secs(back)
+}
+
+/// Error when the table a command fills already has `existing` rows: seeding twice would mix two datasets.
+pub fn refuse_if_filled(existing: u64, what: &str) -> Result<(), Error> {
+    if existing > 0 {
+        return Err(refused(&format!(
+            "the tenant already has {existing} {what}; seed only a fresh database"
+        )));
     }
     Ok(())
 }
@@ -305,6 +369,21 @@ mod tests {
         assert_eq!(read_ids(&path, "media").unwrap(), vec![b]);
         assert_eq!(read_ids(&path, "entries").unwrap_err().code(), "task_refused");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn id_theo_thoi_diem_giu_thu_tu() {
+        let mut random = Pseudo::new(1);
+        let now = autoxide_kernel::time::Timestamp::now();
+        let earlier = now - autoxide_kernel::time::Duration::from_secs(60);
+        let (a, b) = (id_at(earlier, &mut random), id_at(now, &mut random));
+        assert!(a < b);
+        assert_eq!(a.get_version_num(), 7);
+        let day = autoxide_kernel::time::Duration::from_secs(86_400);
+        let moment = moment_before(now, day, &mut random);
+        assert!(moment <= now && moment >= now - day);
+        assert_eq!(refuse_if_filled(3, "notes").unwrap_err().code(), "task_refused");
+        assert!(refuse_if_filled(0, "notes").is_ok());
     }
 
     #[test]
