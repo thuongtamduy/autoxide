@@ -41,7 +41,9 @@ pub(crate) fn tenant_maintenance(seconds: u64) -> Error {
 pub(crate) fn tenant_mismatch() -> Error {
     Error::forbidden(
         "tenant_mismatch",
-        "The credentials belong to another tenant than the one this request is for.",
+        "These credentials cannot act in the tenant this request names (header `Autoxide-Tenant` or \
+         the domain): it is not their tenant, or there is no such tenant. Name your own tenant, or \
+         drop the header.",
     )
 }
 

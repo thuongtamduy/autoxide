@@ -164,7 +164,8 @@ async fn thu_thong_bao_theo_tai_khoan_vao_ban_xuat_va_bi_xoa_cung_tai_khoan() {
         let log = mail_log(&app, "reader@example.com").await;
         assert_eq!(log.len(), 2, "{log:?}");
 
-        // Bản xuất của người đó có thư gửi theo tài khoản.
+        // Bản xuất của người đó có thư gửi theo tài khoản. (Bản xuất còn lấy thư không gắn tới địa chỉ hiện tại, nên
+        // phần phân biệt gắn / không gắn là bước xoá bên dưới.)
         let data = app.modules().personal_data().export(&platform, user).await.unwrap();
         let exported: Vec<&Value> = data["mail"]["messages"]
             .as_array()

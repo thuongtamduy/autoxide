@@ -1190,10 +1190,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tên miền → fail-closed.
   Giới hạn: CORS là phòng thủ thêm, không phải ranh giới bảo mật.
 - **Header `Autoxide-Tenant` không cho dò khách**: có credential, khách không có và khách không vào được trả cùng 403
-  `tenant_mismatch` (cùng câu báo); chỉ nhân sự nền tảng có `kernel.tenants.operate` nhận 404 `tenant_not_found`.
-  Vì: người có quyền đó xem được sổ khách; người khác không được biết slug / ID nào tồn tại.
-  Giới hạn: không credential thì header chọn khách cho route công khai (đăng nhập…), khách không có vẫn 404 — route
-  công khai của khách có thật tự lộ khách đó. Tra khách có cache, khách không có luôn chạm database: chênh một câu truy vấn.
+  `tenant_mismatch` (cùng câu báo); chỉ nhân sự nền tảng có `kernel.tenants.read` (xem sổ khách) nhận 404
+  `tenant_not_found`. Tra ID theo header luôn đọc database, không cache, để hai trường hợp tốn như nhau.
+  Vì: credential không cho biết thêm gì về khách nào tồn tại so với đường công khai. Slug coi là công khai (như subdomain).
+  Giới hạn: không credential thì header chọn khách cho route công khai (đăng nhập…), khách không có vẫn 404.
 - **Link trong thư ở `multi`** (`kernel.public_url`, cài đặt khách nhóm `link`, đọc bằng `SiteLinks::link`): host chỉ là
   tên miền đang `verified` của chính khách hay host nền tảng, kiểm lúc đặt và lúc dùng, vì token đặt lại mật khẩu không
   được tới tên miền đã đổi chủ. Gate `site-links` buộc mỗi `AUTOXIDE_…_URL` có link khách tương ứng.

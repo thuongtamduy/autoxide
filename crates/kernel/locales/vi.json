@@ -285,7 +285,7 @@
   "tenant_erase_moving": "Khách còn một lượt dời hay tách / gộp chưa xong (`{run}`): dữ liệu có thể đang nằm ở hai placement. Hãy chạy cho xong (chạy lại) hoặc huỷ lượt đó, rồi mới xoá khách.",
   "tenant_erase_provisioning": "Khách vẫn đang được dựng ({by}). Hãy xoá lại khi việc đó xong: job dựng sandbox dừng ngay khi thấy khách bị bỏ dở; lượt dựng dừng giữa chừng được coi là xong sau 10 phút kể từ lần cuối nó tiến triển.",
   "tenant_maintenance": "Dữ liệu của khách hàng này đang được bảo trì. Thử lại sau {seconds} giây.",
-  "tenant_mismatch": "Thông tin đăng nhập thuộc khách hàng khác với khách hàng của yêu cầu này.",
+  "tenant_mismatch": "Thông tin đăng nhập này không dùng được ở khách hàng mà yêu cầu nêu (header `Autoxide-Tenant` hay tên miền): đó không phải khách hàng của nó, hoặc không có khách hàng đó. Nêu đúng khách hàng của mình, hoặc bỏ header.",
   "tenant_domains_unavailable": "Lúc này không đọc được tên miền của các khách hàng. Thử lại sau giây lát.",
   "tenant_origin_mismatch": "Yêu cầu này đến từ trang web trên tên miền của khách hàng khác. Trang trên tên miền của một khách hàng chỉ được gọi API cho chính khách hàng đó: gọi từ trang của khách hàng đó, hoặc thêm origin của trang vào AUTOXIDE_HTTP_CORS_ORIGINS.",
   "tenant_move_busy": "{jobs} job hay event của khách vẫn đang chạy ở vị trí dữ liệu cũ. Lượt dời tạm dừng; chạy lại sau vài phút.",

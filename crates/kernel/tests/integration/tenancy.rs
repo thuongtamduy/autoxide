@@ -377,6 +377,7 @@ mod request {
                 ("a", user(a, &[])),
                 ("staff", user(platform, &["kernel.tenants.operate"])),
                 ("plain-staff", user(platform, &[])),
+                ("reader", user(platform, &["kernel.tenants.read"])),
                 ("admin-a", Principal::with_all_permissions(Uuid::now_v7()).in_tenant(a)),
             ]);
             let config = TenancyConfig::with_mode(TenancyMode::Multi);
@@ -467,6 +468,7 @@ mod request {
                 assert_eq!(problem(token, &b.to_string()).await, theirs, "{token}");
                 assert_eq!(problem(token, "ghost").await, theirs, "{token}");
                 assert_eq!(problem(token, &ghost_id).await, theirs, "{token}");
+                assert_eq!(problem(token, "locked").await, theirs, "{token}");
             }
             assert_eq!(
                 tenant_of(&[("authorization", "Bearer a"), ("autoxide-tenant", "a")]).await,
@@ -477,9 +479,12 @@ mod request {
                     .await,
                 (StatusCode::OK, Some("a".to_owned()))
             );
-            // Nhân sự nền tảng được vào khách khác (xem được sổ khách) vẫn nghe rõ khách không có.
-            let missing = problem("staff", "ghost").await;
+            // Chỉ nhân sự nền tảng xem được sổ khách (`kernel.tenants.read`) nghe rõ khách không có; quyền vào khách
+            // khác (`kernel.tenants.operate`) không đủ.
+            let missing = problem("reader", "ghost").await;
             assert_eq!((missing.0, missing.1), (StatusCode::NOT_FOUND, json!("tenant_not_found")));
+            let operator = problem("staff", "ghost").await;
+            assert_eq!((operator.0, operator.1), (StatusCode::FORBIDDEN, json!("tenant_mismatch")));
         })
         .await
         .unwrap();

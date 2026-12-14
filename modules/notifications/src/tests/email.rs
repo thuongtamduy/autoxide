@@ -401,7 +401,10 @@ async fn tuy_chon_tat_thi_khong_ai_nhan_va_don_theo_han() {
         let (status, _) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
         assert_eq!(status, StatusCode::OK);
         run_jobs(&fx.app).await;
-        assert_eq!(fx.mails.sent().len(), 1);
+        let sent = fx.mails.sent();
+        assert_eq!(sent.len(), 1);
+        // Địa chỉ thô không gắn tài khoản nào (cc / bcc không bao giờ gắn).
+        assert_eq!((sent[0].to.as_str(), sent[0].to_user), ("client@example.com", None));
         let service = fx.app.api::<crate::service::NotificationsService>().unwrap();
         let later = Timestamp::now() + Span::from_days(service.config.retention_days + 1);
         service.purge(all_tenants(fx.app.database()), later).await.unwrap();

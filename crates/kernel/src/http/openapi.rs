@@ -109,7 +109,7 @@ a trusted proxy, `X-Forwarded-Host` or `Forwarded`). A tenant endpoint that cann
 `400` with code `tenant_required` (for example a domain not bound to any tenant). With a credential, a header \
 or domain of another tenant than the credential's answers `403` with code `tenant_mismatch`, and \
 so does a header naming no tenant: the answer does not tell whether that tenant exists (platform \
-staff allowed to enter other tenants get `404` with code `tenant_not_found` instead). Without a \
+staff with `kernel.tenants.read` get `404` with code `tenant_not_found` instead). Without a \
 credential, a header naming no tenant answers `404` with code `tenant_not_found`. A server with \
 one tenant ignores both.
 - **Tenant state**: any endpoint of a tenant may answer `403` with code `tenant_suspended` (the \
