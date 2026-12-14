@@ -1885,6 +1885,13 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   `scripts/codeql-drop-test-results.py`, không chắc thì giữ). PR không chạm Rust tải SARIF rỗng cho Rust (chủ dự án).
 - **Workflow theo lịch** (`property.yml`, `audit.yml`, `fuzz.yml`, lần chạy đêm của `ci.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
 - **Cache** `rust-cache` chỉ `main` ghi; `cancel-in-progress` cho PR và `develop`.
+- **Cache của đo tải** (`load.yml`): `rust-cache` ghi ở lần chạy theo lịch và chạy tay (workflow không phát hành gì, chỉ
+  tải `results.jsonl`); lấy lại `~/.cargo/bin` nên `oha` không cài lại. Đo run 49276600851 (lạnh) → 49280843455 (ấm): job
+  sqlite 1472 → 1203 s, postgres 1363 → 1131 s (build bản phát hành −120–150 s, `cargo install oha` ~120 s → 0).
+  Vì: phần lớn build là crate của workspace (LTO thin, 1 codegen unit), cache chỉ cứu phần thư viện ngoài.
+  Giới hạn: không thêm cache vào workflow phát hành (docs-site, release): zizmor báo cache-poisoning.
+- **mold không có tác dụng** với toolchain ghim: từ Rust 1.90 `x86_64-unknown-linux-gnu` mặc định `-fuse-ld=lld`, và bước link
+  một chương trình test của kernel chỉ ~0,7 s với cả lld lẫn mold (đo máy cloud). Bước cần thời gian là rustc (frontend), không phải linker.
 - **Chuỗi cung ứng:** mọi `uses:` ghim SHA kèm comment phiên bản; công cụ cài qua `taiki-e/install-action` ghi phiên bản;
   image nền ghim digest; `permissions: contents: read`, `persist-credentials: false`, ngữ cảnh vào `run:` qua `env:`,
   không `pull_request_target`; zizmor + actionlint.
