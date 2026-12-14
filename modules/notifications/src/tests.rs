@@ -38,6 +38,7 @@ mod emergency;
 mod inbox;
 mod incidents;
 mod latest;
+mod links;
 mod list_plan;
 mod listeners;
 mod mobile;
@@ -179,6 +180,8 @@ async fn fixture_full(
     }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
+        .setting("AUTOXIDE_HTTP_PUBLIC_URL", "http://app.example.test")
+        .setting("AUTOXIDE_NOTIFICATIONS_LINK_HOSTS", "shop.example")
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
         .user("settings", 4, &["kernel.settings.manage"])

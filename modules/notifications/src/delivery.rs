@@ -179,7 +179,8 @@ impl NotificationsService {
         // Phần HTML: của khách, hay sinh từ chữ thuần; link mở thành nút bấm.
         let mut body_html =
             rendered.html.clone().unwrap_or_else(|| crate::layout::text_to_html(&rendered.body));
-        if let Some(link) = link {
+        let link = self.links.external(tenant, link).await?;
+        if let Some(link) = link.as_deref() {
             text = format!("{text}\n\n{link}");
             if rendered.html.is_none() {
                 let link = crate::layout::escape(link);
@@ -237,13 +238,18 @@ impl NotificationsService {
         Ok(Sent::Done(Some(receipt.provider_reference)))
     }
 
-    fn push_content(row: &Message, rendered: &Rendered) -> PushContent {
-        PushContent::new(
+    async fn push_content(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+        rendered: &Rendered,
+    ) -> Result<PushContent, Error> {
+        Ok(PushContent::new(
             rendered.title.clone(),
             rendered.short.clone(),
-            row.link.clone(),
+            self.links.external(tenant, row.link.as_deref()).await?,
             row.id.to_string(),
-        )
+        ))
     }
 
     async fn send_web_push(
@@ -267,7 +273,7 @@ impl NotificationsService {
             .limit(20)
             .all()
             .await?;
-        let content = Self::push_content(row, rendered);
+        let content = self.push_content(tenant, row, rendered).await?;
         let sealer = secret.sealer().await?;
         let mut reference = None;
         for item in subscriptions {
@@ -337,7 +343,7 @@ impl NotificationsService {
             .limit(20)
             .all()
             .await?;
-        let content = Self::push_content(row, rendered);
+        let content = self.push_content(tenant, row, rendered).await?;
         let sealer = secret.sealer().await?;
         let mut reference = None;
         let mut transient = None;

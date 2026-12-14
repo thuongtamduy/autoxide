@@ -105,6 +105,8 @@ pub(crate) struct NotificationsService {
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
     pub test_throttle: Throttle,
+    /// Kiểm link người gọi đưa vào; đổi link tương đối thành link đầy đủ cho kênh ngoài.
+    pub links: crate::link::Links,
 }
 
 // ---- Lỗi -----------------------------------------------------------------------------------------
@@ -130,25 +132,31 @@ pub(crate) fn message_not_found() -> Error {
     Error::not_found("notifications.message_not_found", "There is no such message.")
 }
 
+/// Lời giải thích lỗi `link` (có bản dịch trong `locales/vi.json`).
+pub(crate) const LINK_RULE: &str = "must be a path starting with `/` (not `//`, no `\\`), or an https URL on the site's host or a host listed in AUTOXIDE_NOTIFICATIONS_LINK_HOSTS, at most 2000 characters";
+
 /// Thông báo có giá trị hợp lệ: khoá chống trùng, link, tham số.
-fn check_notification(notification: &Notification) -> Result<(), Error> {
-    let problems = notification_problems(notification);
+fn check_notification(links: &crate::link::Links, notification: &Notification) -> Result<(), Error> {
+    let problems = notification_problems(links, notification);
     if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
 }
 
 /// Lỗi giá trị của thông báo (khoá chống trùng, link, tham số), để bên gọi gom với lỗi khác.
-pub(crate) fn notification_problems(notification: &Notification) -> Vec<FieldError> {
+pub(crate) fn notification_problems(
+    links: &crate::link::Links,
+    notification: &Notification,
+) -> Vec<FieldError> {
     let mut problems = Vec::new();
     if notification.dedupe_key.trim().is_empty() || notification.dedupe_key.len() > 160 {
         problems.push(FieldError::new("dedupe_key", "length", "must be 1 to 160 characters"));
     }
     if let Some(link) = &notification.link
-        && !valid_link(link)
+        && !links.valid(link)
     {
         problems.push(FieldError::new(
             "link",
             "invalid",
-            "must be an http(s) URL or a path starting with `/`, at most 2000 characters",
+            LINK_RULE,
         ));
     }
     if !(notification.params.is_object() || notification.params.is_null())
@@ -161,15 +169,6 @@ pub(crate) fn notification_problems(notification: &Notification) -> Vec<FieldErr
         ));
     }
     problems
-}
-
-pub(crate) fn valid_link(link: &str) -> bool {
-    let lower = link.to_ascii_lowercase();
-    link.len() <= 2000
-        && !link.chars().any(char::is_control)
-        && (lower.starts_with("https://")
-            || lower.starts_with("http://")
-            || (link.starts_with('/') && !link.starts_with("//")))
 }
 
 /// Lý do bỏ qua từ cột `skip_reason`.
@@ -255,7 +254,7 @@ impl NotificationsService {
     ) -> Result<Outcome, Error> {
         let kind =
             self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
-        check_notification(&notification)?;
+        check_notification(&self.links, &notification)?;
         // Lý do nhận: bên gửi không nêu thì suy từ nhóm của loại tin và người nhận.
         if notification.reason.is_none() {
             notification.reason = Some(match (kind.category, &notification.recipient) {

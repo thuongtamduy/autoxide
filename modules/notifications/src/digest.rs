@@ -111,7 +111,8 @@ impl NotificationsService {
                     Some(kind) => self.render(tenant, &kind, row).await?.title,
                     None => row.kind.clone(),
                 };
-                items.push(match &row.link {
+                let link = self.links.external(tenant, row.link.as_deref()).await?;
+                items.push(match &link {
                     Some(link) => format!("- {title}\n  {link}"),
                     None => format!("- {title}"),
                 });

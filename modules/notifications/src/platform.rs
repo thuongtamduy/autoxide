@@ -19,7 +19,7 @@ use crate::api::{Category, Notification, Recipient};
 use crate::events;
 use crate::permissions::PLATFORM_NOTICES_SEND;
 use crate::registry::{PLATFORM_NOTICE, PLATFORM_SECURITY_NOTICE};
-use crate::service::{NotificationsService, valid_link};
+use crate::service::{LINK_RULE, NotificationsService};
 
 /// Số khách mỗi lượt job.
 const BATCH: u32 = 50;
@@ -75,12 +75,12 @@ impl NotificationsService {
             problems.push(FieldError::new("body", "length", "must be 1 to 5000 characters"));
         }
         if let Some(link) = &input.link
-            && !valid_link(link)
+            && !self.links.valid(link)
         {
             problems.push(FieldError::new(
                 "link",
                 "invalid",
-                "must be an http(s) URL or a path starting with `/`, at most 2000 characters",
+                LINK_RULE,
             ));
         }
         if !problems.is_empty() {

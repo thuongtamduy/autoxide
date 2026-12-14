@@ -58,6 +58,12 @@ impl NotificationsService {
     ) -> Result<Rendered, Error> {
         // Mẫu khách tự soạn đang dùng (ngoài transaction). Lỗi dựng → mẫu mặc định, không bỏ tin.
         let mut fallback = false;
+        // Hộp thư trong ứng dụng giữ link tương đối; kênh ngoài (email, SMS, push) cần link đầy đủ.
+        let link = if row.channel == Channel::InApp.as_str() {
+            row.link.clone()
+        } else {
+            self.links.external(tenant, row.link.as_deref()).await?
+        };
         // Tin bảo mật luôn dùng mẫu mặc định (`custom::locked`), kể cả mẫu lưu trước luật này.
         let own = if crate::custom::locked(kind) {
             None
@@ -65,7 +71,7 @@ impl NotificationsService {
             self.live_content(tenant, &row.kind, &row.channel, &row.locale).await?
         };
         if let Some(content) = own {
-            let context = crate::custom::send_context(&row.params, row.link.as_deref());
+            let context = crate::custom::send_context(&row.params, link.as_deref());
             match self.render_parts(&content, &row.locale, &context) {
                 Ok(rendered) => return Ok(rendered),
                 Err(error) => {
@@ -80,7 +86,7 @@ impl NotificationsService {
             }
         }
         let mut params = NotificationsService::params_of(&row.params);
-        if let Some(link) = &row.link {
+        if let Some(link) = &link {
             params.push(("link".to_owned(), link.clone()));
         }
         let language = Language::from_tag(&row.locale).unwrap_or(Language::En);

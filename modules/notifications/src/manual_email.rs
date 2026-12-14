@@ -142,7 +142,7 @@ impl NotificationsService {
             dedupe_key: request.dedupe_key,
             reason: Some(Reason::Manual),
         };
-        problems.extend(notification_problems(&notification));
+        problems.extend(notification_problems(&self.links, &notification));
         let extras = MailExtras::from_request(request.extras, principal, &mut problems);
         // Loại tin cần đồng ý: chỉ kiểm được đồng ý của người nhận chính (tài khoản), không của địa chỉ bản sao.
         if let Some(kind) = &kind
