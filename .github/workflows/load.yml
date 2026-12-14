@@ -62,6 +62,7 @@ jobs:
             url="sqlite://$work/data/autoxide.sqlite"
           fi
           secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "::add-mask::$secret"
           { echo "LOADTEST_DATABASE_URL=$url"; echo "AUTOXIDE_SECRET_KEY=$secret"; echo "LOADTEST_SEEDED=$work"; } >> "$GITHUB_ENV"
           export DATABASE_URL="$url" AUTOXIDE_SECRET_KEY="$secret" AUTOXIDE_TENANCY_MODE=multi
           export AUTOXIDE_AUTH_TOKEN_SECRET="$secret"

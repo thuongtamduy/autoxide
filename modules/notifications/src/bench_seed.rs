@@ -16,7 +16,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -50,7 +50,7 @@ const KINDS: &[(NotificationKind, Reason)] = &[
     (registry::FILE_INFECTED, Reason::Security),
 ];
 
-pub(crate) fn task(databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(databases: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -66,14 +66,14 @@ pub(crate) fn task(databases: DatabaseRegistry) -> Task {
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
         let db = tenant.db();
         let existing = db.read_latest().find::<Inbox>().count().await?;
         bench_seed::refuse_if_filled(u64::try_from(existing).unwrap_or(0), "inbox notifications")?;

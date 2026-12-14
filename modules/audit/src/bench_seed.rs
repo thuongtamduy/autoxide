@@ -9,6 +9,10 @@
 //!
 //! Thời gian rải đều trong [`SPAN_DAYS`] ngày trước lúc chạy, tăng dần theo số thứ tự (như chuỗi thật), nằm trong thời
 //! hạn lưu tối thiểu (12 tháng × 31 ngày, `crate::retention`): job `audit.purge` không xoá dòng nào lúc đo.
+//!
+//! Giới hạn: đầu chuỗi chỉ dời ở bước cuối. Lệnh dừng giữa chừng (lỗi, Ctrl-C) để lại các lô đã ghi sau đầu chuỗi: event
+//! thật kế tiếp đụng index unique `sequence` và ghi audit của khách đó kẹt — chỉ gieo database đo, dừng thì gieo lại
+//! từ database mới. Không chạy khi có máy chủ đang ghi vào database đó.
 
 use std::sync::Arc;
 
@@ -18,7 +22,7 @@ use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::{TimeUnit, Timestamp};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use serde_json::json;
 use uuid::Uuid;
@@ -40,7 +44,7 @@ const SETUP_ENTRIES: i64 = 1_000;
 pub(crate) const ENTRIES_KEY: &str = "audit.entries";
 pub(crate) const NOTE_SUBJECTS_KEY: &str = "audit.note_subjects";
 
-pub(crate) fn task(databases: DatabaseRegistry, keys: DataKeys) -> Task {
+pub(crate) fn task(databases: TenantDirectory, keys: DataKeys) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -56,7 +60,7 @@ pub(crate) fn task(databases: DatabaseRegistry, keys: DataKeys) -> Task {
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
     keys: DataKeys,
 }
 
@@ -64,7 +68,7 @@ struct Seed {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
         // Quyết định ghi hay không: đọc bản vừa commit, không đọc bản sao có thể trễ.
         let existing = tenant.db().read_latest().find::<AuditEntry>().count().await?;
         if existing > SETUP_ENTRIES {
@@ -461,7 +465,10 @@ mod tests {
             bench_seed::write_ids(&ids, USERS_KEY, &users).unwrap();
             bench_seed::write_ids(&ids, ADMINS_KEY, &[admin]).unwrap();
             let keys = (*app.api::<DataKeys>().unwrap()).clone();
-            let task = task(app.registry().clone(), keys.clone());
+            let task = task(
+                app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+                keys.clone(),
+            );
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=1500".to_owned(),

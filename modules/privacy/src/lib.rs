@@ -47,6 +47,14 @@ use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy
 
 use crate::service::PrivacyService;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "privacy.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up purposes, notices, consents, subject requests and breaches.",
+    );
+
 /// Module `privacy`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     PrivacyModule
@@ -77,7 +85,7 @@ impl Module for PrivacyModule {
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([reminders::schedule()])
-        .cross_tenant([reminders::REMIND_REASON])
+        .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
         // `privacy_controller` cũng không giữ: thông tin pháp nhân của chính khách, không phải hồ sơ luật bắt phải lưu.
@@ -154,7 +162,7 @@ impl Module for PrivacyModule {
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
         ))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::Consents>(service)

@@ -26,7 +26,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::search::word_key;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -65,7 +65,7 @@ const TYPES: &[(&str, &str)] = &[
     ("mp4", "video/mp4"),
 ];
 
-pub(crate) fn task(databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(databases: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -81,16 +81,16 @@ pub(crate) fn task(databases: DatabaseRegistry) -> Task {
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
         // Đếm cả file trong thùng rác: gieo chồng lên dữ liệu cũ sẽ trộn hai bộ dữ liệu.
-        let existing = tenant.db().read().find::<FileRow>().with_deleted().count().await?;
+        let existing = tenant.db().read_latest().find::<FileRow>().with_deleted().count().await?;
         bench_seed::refuse_if_filled(u64::try_from(existing).unwrap_or(u64::MAX), "files")?;
         // Khoá thiếu (khách phụ chưa có người dùng sinh ra) coi như rỗng; chỉ từ chối khi không có ai để sở hữu.
         let users = bench_seed::read_ids(&args.ids, bench_seed::USERS_KEY).unwrap_or_default();
@@ -289,7 +289,9 @@ mod tests {
             let users: Vec<Uuid> = (1..=20).map(|n| Uuid::from_u128(0xbe00 + n)).collect();
             bench_seed::write_ids(&ids, bench_seed::USERS_KEY, &users).unwrap();
             bench_seed::write_ids(&ids, bench_seed::ADMINS_KEY, &[Uuid::from_u128(0xada)]).unwrap();
-            let task = task(app.registry().clone());
+            let task = task(
+                app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+            );
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=1500".to_owned(),

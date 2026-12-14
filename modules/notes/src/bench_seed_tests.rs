@@ -28,7 +28,9 @@ async fn sinh_ghi_chu_doc_duoc_qua_rest_roi_tu_choi_lan_hai() {
         let users: Vec<Uuid> = (1..=20).map(|n| Uuid::from_u128(0xbe00 + n)).collect();
         bench_seed::write_ids(&ids, bench_seed::USERS_KEY, &users).unwrap();
         bench_seed::write_ids(&ids, bench_seed::ADMINS_KEY, &[Uuid::from_u128(0xada)]).unwrap();
-        let task = task(app.registry().clone());
+        let task = task(
+            app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+        );
         let raw = [
             format!("confirm={CONFIRM}"),
             "count=1500".to_owned(),

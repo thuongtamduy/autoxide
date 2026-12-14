@@ -20,9 +20,9 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
 /// Required value of the `confirm` parameter.
 pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";
@@ -89,9 +89,14 @@ impl SeedArgs {
         })
     }
 
-    /// Tenant to fill.
-    pub async fn tenant(&self, databases: &DatabaseRegistry) -> Result<TenantContext, Error> {
-        databases.tenant_by_slug(&self.tenant).await
+    /// Tenant to fill, opened by slug through the module's door to other tenants with the module's declared
+    /// cross-tenant `reason` (`<module>.bench_seed`, in `Manifest::cross_tenant`).
+    pub async fn tenant(
+        &self,
+        tenants: &TenantDirectory,
+        reason: &CrossTenant,
+    ) -> Result<TenantContext, Error> {
+        tenants.open_tenant_by_slug(&self.tenant, reason).await
     }
 }
 

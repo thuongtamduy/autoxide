@@ -15,7 +15,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -31,7 +31,7 @@ const SPREAD: Duration = Duration::from_hours(1);
 /// kết quả thì khoá không còn nghĩa).
 const LOCK: Duration = Duration::from_secs(60);
 
-pub(crate) fn task(registry: DatabaseRegistry) -> Task {
+pub(crate) fn task(registry: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -45,14 +45,14 @@ pub(crate) fn task(registry: DatabaseRegistry) -> Task {
 }
 
 struct Seed {
-    registry: DatabaseRegistry,
+    registry: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.registry).await?;
+        let tenant = args.tenant(&self.registry, &crate::BENCH_SEED).await?;
         let db = tenant.db();
         let existing = db.read_latest().find::<Row>().count().await?;
         bench_seed::refuse_if_filled(u64::try_from(existing).unwrap_or(0), "stored keys")?;
@@ -121,7 +121,9 @@ mod tests {
     async fn sinh_key_da_luu_phat_lai_duoc_roi_tu_choi_lan_hai() {
         TestDatabase::run(async |test| {
             let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
-            let task = task(app.registry().clone());
+            let task = task(
+                app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+            );
             let raw = [format!("confirm={CONFIRM}"), "count=1500".to_owned()];
             let report = task.run(&task.parse(&raw).unwrap()).await.unwrap();
             assert!(report.starts_with("Made 1500 stored"), "{report}");

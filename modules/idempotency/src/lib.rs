@@ -23,6 +23,14 @@ use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "idempotency.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up stored idempotency keys.",
+    );
+
 /// Module `idempotency`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     IdempotencyModule
@@ -45,7 +53,7 @@ impl Module for IdempotencyModule {
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([store::cleanup_schedule()])
-        .cross_tenant(cross_tenant::ALL)
+        .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
         // Tách / gộp khách: key là dữ liệu tạm, không chép.
         .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
         // Thân response lưu nguyên có thể chứa dữ liệu cá nhân. Khoá nằm dưới băm của (khách, user, API key) nên không
@@ -66,7 +74,7 @@ impl Module for IdempotencyModule {
         context.job(JobRegistration::new(store::CLEANUP, Arc::new(store::Cleanup)))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
         ))?;
         context.provide::<dyn IdempotencyStore>(Arc::new(store::Store::default()))
     }

@@ -24,7 +24,11 @@ async fn sinh_nhat_ky_thu_roi_tu_choi_chay_lan_hai() {
         bench_seed::write_ids(&ids, bench_seed::ADMINS_KEY, &admins).unwrap();
         let secrets = Arc::new(SecretKey::new(app.database().clone(), None));
         let log = Arc::new(MessageLog::new(secrets));
-        let task = task(app.registry().clone(), log.clone(), Later::ready(None));
+        let task = task(
+            app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+            log.clone(),
+            Later::ready(None),
+        );
         let raw = [
             format!("confirm={CONFIRM}"),
             "count=1500".to_owned(),

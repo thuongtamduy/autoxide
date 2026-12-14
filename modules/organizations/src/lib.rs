@@ -40,6 +40,14 @@ use autoxide_kernel::tenancy::TenantSeed;
 use crate::config::OrganizationsConfig;
 use crate::service::OrgService;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "organizations.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up organization units, groups and members.",
+    );
+
 /// Module `organizations`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     OrganizationsModule::default()
@@ -92,6 +100,7 @@ impl Module for OrganizationsModule {
         .org_settings(settings::all())
         .limits([service::UNITS_LIMIT])
         .permissions(permissions::all())
+        .cross_tenant([BENCH_SEED])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
     }

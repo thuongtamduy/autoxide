@@ -24,7 +24,7 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use serde_json::json;
 use uuid::Uuid;
@@ -55,7 +55,7 @@ const EVENTS: [(&str, &str); 5] = [
     ("auth.user_updated", "auth"),
 ];
 
-pub(crate) fn task(registry: DatabaseRegistry, secrets: SecretKey) -> Task {
+pub(crate) fn task(registry: TenantDirectory, secrets: SecretKey) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -71,7 +71,7 @@ pub(crate) fn task(registry: DatabaseRegistry, secrets: SecretKey) -> Task {
 }
 
 struct Seed {
-    registry: DatabaseRegistry,
+    registry: TenantDirectory,
     secrets: SecretKey,
 }
 
@@ -86,7 +86,7 @@ struct Target {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.registry).await?;
+        let tenant = args.tenant(&self.registry, &crate::BENCH_SEED).await?;
         let read = tenant.db().read_latest();
         let existing =
             read.find::<EndpointRow>().count().await? + read.find::<DeliveryRow>().count().await?;
@@ -340,7 +340,10 @@ mod tests {
                 .await
                 .unwrap();
             let secrets = app.api::<SecretKey>().unwrap();
-            let task = task(app.registry().clone(), secrets.as_ref().clone());
+            let task = task(
+                app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+                secrets.as_ref().clone(),
+            );
             let ids = std::env::temp_dir().join(format!("autoxide-bench-{}.json", Uuid::now_v7()));
             let raw = [
                 format!("confirm={CONFIRM}"),

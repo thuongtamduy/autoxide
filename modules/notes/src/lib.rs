@@ -55,6 +55,14 @@ use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::service::NoteService;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "notes.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up notes.",
+    );
+
 /// Module `notes`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     NotesModule
@@ -105,7 +113,7 @@ impl Module for NotesModule {
         .importers([import::NOTES_IMPORT])
         // Thùng rác: job dọn hằng ngày (kernel cài sẵn), với lý do xuyên khách của nó.
         .schedules([Trash::schedule(PURGE_TRASH)])
-        .cross_tenant([PURGE_TRASH_REASON])
+        .cross_tenant([PURGE_TRASH_REASON, BENCH_SEED])
         // Tách / gộp khách: mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
         // chức tách thành khách riêng, hay một khách gộp vào khách khác. Không khai thì kernel tự đoán theo cột và
         // ghi cảnh báo `relocation_policy_inferred` vào kế hoạch — module mẫu khai rõ để người chép theo thấy cách làm.
@@ -160,7 +168,7 @@ impl Module for NotesModule {
         // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
         ))?;
         context.provide::<dyn api::Notes>(service)
     }

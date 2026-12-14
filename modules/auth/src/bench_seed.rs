@@ -58,7 +58,7 @@ impl TaskRun for Seed {
             .await?;
         let admins: Vec<Uuid> = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UserRow>()
             // Hai dòng đủ biết khách đã có dữ liệu chưa; không đọc cả bảng của một database lớn.
             .limit(2)

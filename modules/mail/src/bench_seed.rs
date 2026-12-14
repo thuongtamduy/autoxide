@@ -18,7 +18,7 @@ use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs, id_at, moment_before};
 use uuid::Uuid;
 
@@ -46,7 +46,7 @@ const TEMPLATES: &[&str] = &[
 ];
 
 pub(crate) fn task(
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
     messages: Arc<MessageLog>,
     users: Later<dyn autoxide_auth::api::Users>,
 ) -> Task {
@@ -64,7 +64,7 @@ pub(crate) fn task(
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
     messages: Arc<MessageLog>,
     users: Later<dyn autoxide_auth::api::Users>,
 }
@@ -81,8 +81,8 @@ struct Recipient {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases).await?;
-        let read = tenant.db().read();
+        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
+        let read = tenant.db().read_latest();
         bench_seed::refuse_if_filled(
             u64::try_from(read.find::<MailMessage>().count().await?).unwrap_or(0),
             "mail log rows",

@@ -25,7 +25,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs, id_at, moment_before};
 use serde_json::json;
 use uuid::Uuid;
@@ -50,7 +50,7 @@ const SPAN_DAYS: i64 = 330;
 const SELF_CHANNELS: [&str; 3] = crate::consent::SELF_CHANNELS;
 const STAFF_CHANNELS: [&str; 4] = ["paper", "call", "sms", "email"];
 
-pub(crate) fn task(databases: DatabaseRegistry) -> Task {
+pub(crate) fn task(databases: TenantDirectory) -> Task {
     bench_seed::arguments().into_iter().fold(
         Task::new(
             "bench_seed",
@@ -66,7 +66,7 @@ pub(crate) fn task(databases: DatabaseRegistry) -> Task {
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
 }
 
 /// Chủ thể của các dòng: admin, người dùng, người không đăng nhập; nhân sự ghi thay.
@@ -119,8 +119,8 @@ struct Current {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases).await?;
-        let read = tenant.db().read();
+        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
+        let read = tenant.db().read_latest();
         let purposes = read.find::<Purpose>().count().await?;
         bench_seed::refuse_if_filled(u64::try_from(purposes).unwrap_or(0), "privacy purposes")?;
         let consents = read.find::<Consent>().count().await?;
@@ -535,7 +535,9 @@ mod tests {
                 (Uuid::from_u128(ADA), Uuid::from_u128(BOB), Uuid::from_u128(DPO));
             bench_seed::write_ids(&ids, bench_seed::USERS_KEY, &[ada, bob]).unwrap();
             bench_seed::write_ids(&ids, bench_seed::ADMINS_KEY, &[dpo]).unwrap();
-            let task = task(app.registry().clone());
+            let task = task(
+                app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())),
+            );
             let raw = [
                 format!("confirm={CONFIRM}"),
                 "count=1500".to_owned(),

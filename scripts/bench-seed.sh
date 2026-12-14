@@ -58,9 +58,13 @@ seed_tenant() {
     # Bảng đơn vị hành chính dùng chung mọi khách (không có tenant_id): gieo một lần.
     [ "$task" = address ] && [ "$part" -ne 1 ] && continue
     started=$(date +%s)
-    # Lệnh in cảnh báo cấu hình (chưa đặt SMTP…) ra stderr: chỉ giữ dòng kết quả.
-    "$BINARY" task "$task.bench_seed" confirm=yes-this-is-a-benchmark-database "ids=$ids" "tenant=$tenant" \
-      "count=$count" 2>/dev/null
+    # Lệnh in cảnh báo cấu hình (chưa đặt SMTP…) ra stderr: giữ vào file, chỉ in khi lệnh hỏng.
+    if ! "$BINARY" task "$task.bench_seed" confirm=yes-this-is-a-benchmark-database "ids=$ids" "tenant=$tenant" \
+      "count=$count" 2>bench-seed.err; then
+      echo "bench-seed: $task.bench_seed failed for tenant $tenant:" >&2
+      tail -20 bench-seed.err >&2
+      exit 1
+    fi
     echo "  ($tenant $task: $(( $(date +%s) - started )) s)"
   done
 }
@@ -68,7 +72,8 @@ seed_tenant() {
 started_all=$(date +%s)
 seed_tenant "${BENCH_TENANT:-default}" "$PWD/bench-ids.json" 1
 for n in $(seq 1 "$NEIGHBOURS"); do
-  "$BINARY" tenant create --slug "bench-n$n" --name "Neighbour $n" >/dev/null 2>&1
+  "$BINARY" tenant create --slug "bench-n$n" --name "Neighbour $n" >/dev/null 2>bench-seed.err \
+    || { echo "bench-seed: cannot create tenant bench-n$n:" >&2; tail -20 bench-seed.err >&2; exit 1; }
   seed_tenant "bench-n$n" "$PWD/bench-ids-n$n.json" 4
 done
 

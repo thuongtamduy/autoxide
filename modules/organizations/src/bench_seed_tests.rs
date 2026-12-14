@@ -55,7 +55,7 @@ async fn sinh_cay_hop_le_tao_them_nut_con_roi_tu_choi_lan_hai() {
         let ids = std::env::temp_dir().join(format!("autoxide-bench-{}.json", Uuid::now_v7()));
         bench_seed::write_ids(&ids, bench_seed::ADMINS_KEY, &[Uuid::from_u128(1)]).unwrap();
         let directory = app.api::<dyn OrgDirectory>().unwrap();
-        let task = task(app.registry().clone(), directory, 8);
+        let task = task(app.tenant_directory(&autoxide_kernel::module::Module::manifest(&crate::module())), directory, 8);
         let raw = [
             format!("confirm={CONFIRM}"),
             "count=1500".to_owned(),

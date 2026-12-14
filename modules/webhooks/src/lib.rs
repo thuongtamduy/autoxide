@@ -54,6 +54,14 @@ use crate::config::WebhooksConfig;
 use crate::delivery::{CLEANUP_KIND, SEND_KIND, Sender};
 use crate::service::WebhookService;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "webhooks.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up webhook endpoints, deliveries and attempts.",
+    );
+
 /// Module `webhooks`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     WebhooksModule::default()
@@ -87,6 +95,7 @@ impl Module for WebhooksModule {
         .limits([endpoint_limit::ENDPOINTS_LIMIT])
         .tenant_settings([health::PAUSE_AFTER])
         .permissions(permissions::all())
+        .cross_tenant([BENCH_SEED])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([Schedule::new(CLEANUP_KIND, CLEANUP_KIND, Duration::from_secs(24 * 3600))])
@@ -182,7 +191,7 @@ impl Module for WebhooksModule {
         ))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
             secrets.as_ref().clone(),
         ))?;
         context.tools(http::tools(service.clone()))?;

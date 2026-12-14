@@ -52,6 +52,14 @@ use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use crate::recorder::Recorder;
 use crate::service::AuditService;
 
+/// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
+/// danh sách lý do xuyên khách của module không đổi theo feature).
+pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "audit.bench_seed",
+        "The operator's benchmark seed command fills the tenant it names by short name with made-up audit log entries on its hash chain.",
+    );
+
 /// Module `audit`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
     AuditModule {
@@ -98,7 +106,7 @@ impl Module for AuditModule {
         // Mỗi lần xuất audit log để lại dấu vết (`events.rs`).
         .events(events::all())
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
-        .cross_tenant(cross_tenant::all())
+        .cross_tenant(cross_tenant::all().into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
@@ -155,7 +163,7 @@ impl Module for AuditModule {
         // Lệnh gieo dữ liệu đo: chỉ có khi bật feature `bench-seed` (bản phát hành không có).
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
-            context.kernel::<autoxide_kernel::unstable::tenancy::DatabaseRegistry>()?,
+            context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
             keys.clone(),
         ))?;
         let tenants: TenantDirectory = context.kernel()?;

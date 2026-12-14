@@ -20,7 +20,7 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::search::{fold, word_key};
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -67,7 +67,7 @@ const LEVELS: [Level; 4] = [
 ];
 
 pub(crate) fn task(
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
     directory: Arc<dyn OrgDirectory>,
     max_depth: u8,
 ) -> Task {
@@ -87,7 +87,7 @@ pub(crate) fn task(
 }
 
 struct Seed {
-    databases: DatabaseRegistry,
+    databases: TenantDirectory,
     directory: Arc<dyn OrgDirectory>,
     max_depth: u8,
 }
@@ -96,7 +96,7 @@ struct Seed {
 impl TaskRun for Seed {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let args = SeedArgs::parse(args, DEFAULT_COUNT)?;
-        let tenant = args.tenant(&self.databases).await?;
+        let tenant = args.tenant(&self.databases, &crate::BENCH_SEED).await?;
         {
             let db = tenant.db();
             let read = db.read_latest();
