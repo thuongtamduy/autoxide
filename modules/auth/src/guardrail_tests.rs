@@ -77,8 +77,10 @@ async fn rao_khach_con_chan_ca_admin_va_khach_chau() {
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
             control
-                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
                 .bind("up", up.id().as_uuid())
+                .bind("up_path", up.id().as_uuid())
+                .bind("own", down.id().as_uuid().simple().to_string())
                 .bind("down", down.id().as_uuid())
                 .execute()
                 .await
@@ -176,8 +178,10 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         let spinoff = app.tenant("spinoff").await.unwrap();
         let control = app.database();
         let tree = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
-        tree.sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+        tree.sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", parent.id().as_uuid())
+            .bind("parent_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("child", child.id().as_uuid())
             .execute()
             .await
@@ -268,8 +272,10 @@ async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await
@@ -431,8 +437,10 @@ async fn rao_bo_quyen_xem_nhu_thi_phien_dang_mo_dung() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await
@@ -488,8 +496,10 @@ async fn admin_khach_co_rao_uy_quyen_duoc_xuong_khach_con() {
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (up, down) in [(&grandpa, &parent), (&parent, &child)] {
             control
-                .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+                .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
                 .bind("up", up.id().as_uuid())
+                .bind("up_path", up.id().as_uuid())
+                .bind("own", down.id().as_uuid().simple().to_string())
                 .bind("down", down.id().as_uuid())
                 .execute()
                 .await
@@ -532,8 +542,10 @@ async fn tool_mcp_rao_quyen() {
         let child = app.tenant("child").await.unwrap();
         let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .sql("UPDATE kernel_tenants SET parent_id = :up, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :up_path) || :own WHERE id = :down")
             .bind("up", parent.id().as_uuid())
+            .bind("up_path", parent.id().as_uuid())
+            .bind("own", child.id().as_uuid().simple().to_string())
             .bind("down", child.id().as_uuid())
             .execute()
             .await

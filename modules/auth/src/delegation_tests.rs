@@ -486,8 +486,10 @@ async fn khach_nen_tang_khong_dung_duong_uy_quyen() {
         // `shop` là con của khách nền tảng.
         let control = autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", platform.id().as_uuid())
+            .bind("parent_path", platform.id().as_uuid())
+            .bind("own", setup.shop.id().as_uuid().simple().to_string())
             .bind("child", setup.shop.id().as_uuid())
             .execute()
             .await
@@ -592,8 +594,10 @@ async fn khach_giua_khong_thu_hoi_uy_quyen_cap_cho_chau() {
         let grandchild = chain.app.tenant("stranger").await.unwrap();
         let control = autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
         control
-            .sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :child")
+            .sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
             .bind("parent", chain.child.id().as_uuid())
+            .bind("parent_path", chain.child.id().as_uuid())
+            .bind("own", grandchild.id().as_uuid().simple().to_string())
             .bind("child", grandchild.id().as_uuid())
             .execute()
             .await
