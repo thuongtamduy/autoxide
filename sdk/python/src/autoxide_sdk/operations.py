@@ -551,9 +551,9 @@ class Operations:
     ) -> Page_MemberCountResponse:
         """`GET /api/v1/auth/memberships/counts`: Count the people of every organization unit.
 
-        Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
-        (`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
-        for showing a number next to each unit without reading every membership.
+        Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
+        it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
+        to each unit without reading every membership. A tenant without a tree has one unit, its root.
         """
         return cast(
             'Page_MemberCountResponse',
@@ -1387,9 +1387,10 @@ class Operations:
     ) -> Page_ChildTenantResponse:
         """`GET /api/v1/auth/delegations/tenants`: List the tenants below this one, to choose where a delegation goes.
 
-        Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
-        children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
-        list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
+        Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right
+        after its parent, the children of one parent by tenant id; `depth` says how far below
+        (`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —
+        nothing of their data.
         """
         return cast(
             'Page_ChildTenantResponse',

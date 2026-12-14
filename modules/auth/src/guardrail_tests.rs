@@ -588,7 +588,7 @@ async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
         let mailer: Arc<dyn Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
             .tenant("parent")
-            .tenant("child")
+            .child_tenant("child", "parent", false)
             .tenant("other")
             .provide::<dyn Mailer>(mailer)
             .module(crate::module())
@@ -598,15 +598,6 @@ async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
         let parent = app.tenant("parent").await.unwrap();
         let child = app.tenant("child").await.unwrap();
         let other = app.tenant("other").await.unwrap();
-        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        control
-            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
-            .bind("up", parent.id().as_uuid())
-            .bind("down", child.id().as_uuid())
-            .execute()
-            .await
-            .unwrap();
-        control.commit().await.unwrap();
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let outsider = admin_of(&services, &app, &other, "other").await;
         let boss = app.mcp(&mid).await.unwrap();

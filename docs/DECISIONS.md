@@ -657,8 +657,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
   (`x-permissions` và `Tool::requires` + `or_requires` — gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
-  `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn (kernel
-  `Tool` chỉ khai `requires` + một `or_requires`, nên REST nhận ba permission thì tool chỉ nhận hai).
+  `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
 
 ### Duyệt lệnh rủi ro khi agent gọi
 - **Lệnh rủi ro mang `x-approval: "agent"`:** mọi `DELETE`, lệnh có đuôi là động từ chạm tiền / không hoàn tác (`RISKY`
@@ -1518,8 +1517,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
-- **Tool `get_notification_branding` nhận `templates.read` hoặc `branding.manage`** (hẹp hơn REST, REST nhận thêm
-  `templates.manage`): tool chỉ khai tối đa hai permission thay thế; ngoại lệ `permission` của `mcp-parity`.
 
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa

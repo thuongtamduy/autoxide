@@ -10,7 +10,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
     Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
-use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
@@ -326,9 +326,9 @@ pub(crate) struct MemberCountResponse {
 
 /// Count the people of every organization unit.
 ///
-/// Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id
-/// (`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —
-/// for showing a number next to each unit without reading every membership.
+/// Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
+/// it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
+/// to each unit without reading every membership. A tenant without a tree has one unit, its root.
 #[endpoint(
     get,
     path = "/memberships/counts",
@@ -336,7 +336,7 @@ pub(crate) struct MemberCountResponse {
     operation_id = "count_memberships",
     params(NaturalOrderPageQuery),
     responses(
-        (status = 200, description = "One page of counts, one entry per unit, the root first.", body = Page<MemberCountResponse>),
+        (status = 200, description = "One page of counts, one entry per unit, by unit id.", body = Page<MemberCountResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
@@ -353,24 +353,14 @@ async fn count_memberships(
     member_count_page(&state, &tenant, &page).await
 }
 
-/// One page of the per-unit counts, the root first then by unit id.
-// Số người của mỗi nút tính trên cả cây trong một lượt (`total` của một nút cần người của mọi nút trên nó),
-// như giá trị tồn của `inventory`: phân trang trên kết quả trong bộ nhớ. Khoá:
-// `0` cho nút gốc, `1` + id cho nút khác — mỗi nút một dòng.
+/// One page of the per-unit counts, by unit id.
+// Trang keyset theo id nút (`OrgTree::units_page`); số người chỉ tính cho các nút của trang và tổ tiên của chúng.
 pub(crate) async fn member_count_page(
     state: &HttpState,
     tenant: &TenantContext,
     page: &PageRequest,
 ) -> Result<Page<MemberCountResponse>, Error> {
-    let root = autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid();
-    let counts = state.roles.member_counts(tenant).await?;
-    let counts: Vec<MemberCountResponse> =
-        counts.into_iter().map(MemberCountResponse::from).collect();
-    page_of(
-        counts,
-        |count| if count.org_id == root { "0".to_owned() } else { format!("1{}", count.org_id) },
-        page,
-    )
+    Ok(state.roles.member_counts_page(tenant, page).await?.map(MemberCountResponse::from))
 }
 
 impl From<crate::role::MemberCount> for MemberCountResponse {

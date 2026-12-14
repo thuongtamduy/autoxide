@@ -269,7 +269,12 @@ impl TenantRelocations {
         }
         let at = now();
         let tx = plane.begin_write().await?;
+        let parent_path = match options.keep_parent {
+            false => None,
+            true => crate::tenancy::admin::path_of(&tx, prepared.source.id).await?,
+        };
         tx.insert(TenantRow {
+            path: crate::tenancy::admin::tenant_path(parent_path.as_deref(), prepared.target_id),
             id: prepared.target_id,
             slug: options.slug.clone().unwrap_or_default(),
             name: options.name.clone().unwrap_or_default(),
@@ -387,13 +392,7 @@ impl TenantRelocations {
                 options.from_root = Some(self.root(source).await?);
                 options.to_root = Some(self.root(target).await?);
                 domains = self.move_domains(&control, source, target, None).await?;
-                control
-                    .update::<TenantRow>()
-                    .set(TenantRow::PARENT_ID, Some(target))
-                    .set(TenantRow::UPDATED_AT, now())
-                    .filter(TenantRow::PARENT_ID.eq(Some(source)))
-                    .exec()
-                    .await?;
+                adopt_children(&control, source, target).await?;
                 self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Merged)
                     .await?;
                 self.set_status(&control, &[target], &[TenantStatus::Moving], TenantStatus::Active)
@@ -725,4 +724,29 @@ impl Entity {
             .await?;
         Ok(())
     }
+}
+
+// Gộp khách: con của `source` thành con của `target`, và cả nhánh dưới chúng đổi đường dẫn (phần đầu là đường dẫn của
+// `source` thành của `target`), trong transaction của bước chuyển. Nhánh của một khách nhỏ (khách con của một khách),
+// nên đổi từng dòng; điều kiện chặn vòng (`target` nằm dưới `source`) đã kiểm ở bước chuẩn bị.
+async fn adopt_children<A: crate::db::Access>(
+    control: &crate::db::Tx<A>,
+    source: Uuid,
+    target: Uuid,
+) -> Result<(), Error> {
+    use crate::tenancy::admin::{below, path_of};
+    let missing = |id: Uuid| Error::internal(format!("relocation: tenant {id} has no row"));
+    let from = path_of(control, source).await?.ok_or_else(|| missing(source))?;
+    let to = path_of(control, target).await?.ok_or_else(|| missing(target))?;
+    let branch = control.find::<TenantRow>().filter(below(&from)).all().await?;
+    for row in branch {
+        let Some(rest) = row.path.strip_prefix(from.as_str()) else { continue };
+        let mut update = control.update::<TenantRow>().set(TenantRow::PATH, format!("{to}{rest}"));
+        if row.parent_id == Some(source) {
+            update =
+                update.set(TenantRow::PARENT_ID, Some(target)).set(TenantRow::UPDATED_AT, now());
+        }
+        update.filter(TenantRow::ID.eq(row.id)).exec().await?;
+    }
+    Ok(())
 }

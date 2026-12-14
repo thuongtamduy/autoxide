@@ -136,6 +136,9 @@ pub(crate) struct ChildTenantResponse {
     id: Uuid,
     /// The tenant right above it (this tenant for a direct child).
     parent_id: Uuid,
+    /// Levels below this tenant: 1 for a child, 2 for a grandchild…
+    #[schema(example = 1)]
+    depth: u32,
     #[schema(example = "store-hanoi")]
     slug: String,
     name: String,
@@ -146,9 +149,10 @@ pub(crate) struct ChildTenantResponse {
 
 /// List the tenants below this one, to choose where a delegation goes.
 ///
-/// Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their
-/// children, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole
-/// list); paged with `limit` / `cursor`. Only names and states — nothing of their data.
+/// Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right
+/// after its parent, the children of one parent by tenant id; `depth` says how far below
+/// (`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —
+/// nothing of their data.
 #[endpoint(
     get,
     path = "/delegations/tenants",
@@ -156,7 +160,7 @@ pub(crate) struct ChildTenantResponse {
     operation_id = "list_child_tenants",
     params(NaturalOrderPageQuery),
     responses(
-        (status = 200, description = "One page of the tenants below this one, level by level.", body = Page<ChildTenantResponse>),
+        (status = 200, description = "One page of the tenants below this one, in tree order.", body = Page<ChildTenantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.delegations.read` or `auth.delegations.manage`; code `permission_denied`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
@@ -182,29 +186,17 @@ pub(crate) async fn child_tenants(
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422.
     principal.require_any(&[&DELEGATIONS_READ, &DELEGATIONS_MANAGE])?;
     let page = page?;
-    // Cây khách đọc từng tầng (tối đa 16 tầng) trên sổ khách của mặt điều khiển; thứ tự (tầng, slug) chỉ biết
-    // sau khi đi hết các tầng trên, nên phân trang trong bộ nhớ (như tổ tiên của
-    // nút `organizations`). Khoá ổn định giữa hai request (cây đổi giữa chừng không làm trùng / sót các khách còn
-    // lại): tầng (2 chữ số) rồi slug — slug là duy nhất trên sổ khách.
-    let children = state.delegations.tenants.tenant_descendants(tenant.id()).await?;
-    let mut depths: std::collections::HashMap<Uuid, u32> =
-        std::collections::HashMap::from([(tenant.id().as_uuid(), 0)]);
-    let mut keyed: Vec<(String, ChildTenantResponse)> = Vec::with_capacity(children.len());
-    // Đi theo thứ tự tầng: tầng của cha đã biết khi gặp con.
-    for child in children {
-        let depth = depths.get(&child.parent_id.as_uuid()).copied().unwrap_or(0) + 1;
-        depths.insert(child.id.as_uuid(), depth);
-        let key = format!("{depth:02}\u{1f}{}", child.slug);
-        let response = ChildTenantResponse {
-            id: child.id.as_uuid(),
-            parent_id: child.parent_id.as_uuid(),
-            slug: child.slug,
-            name: child.name,
-            status: child.status,
-        };
-        keyed.push((key, response));
-    }
-    Ok(page_of(keyed, |(key, _)| key.clone(), &page)?.map(|(_, child)| child))
+    // Trang keyset trên index `(path, id)` của sổ khách ở database điều khiển: con cháu của khách là một khoảng liên
+    // tục của index, nên mỗi trang một câu dù cây sâu hay rộng.
+    let children = state.delegations.tenants.tenant_descendants_page(tenant.id(), &page).await?;
+    Ok(children.map(|child| ChildTenantResponse {
+        id: child.id.as_uuid(),
+        parent_id: child.parent_id.as_uuid(),
+        depth: child.depth,
+        slug: child.slug,
+        name: child.name,
+        status: child.status,
+    }))
 }
 
 /// Let holders of a role work in a child tenant.

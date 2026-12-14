@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use super::{OrgId, TenantContext, TenantId};
 use crate::error::{Error, ErrorKind};
+use crate::pagination::{Page, PageRequest, page_of};
 use crate::rows;
 
 pub(crate) mod unit {
@@ -79,6 +80,19 @@ pub(crate) mod closure {
 
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+// `kernel_org_units` qua lớp `db` (chỉ hai cột cần cho trang nút): `Find::page` cho trang keyset theo id, bộ lọc khách
+// do handle của khách tự thêm. Ánh xạ SeaORM ở trên vẫn là chỗ ghi cây.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_org_units", scope = tenant)]
+struct UnitRow {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: crate::db::TenantKey,
+}
+
+/// Most nodes [`OrgTree::ancestors_of`] puts in one statement (one bound value per node).
+const NODES_PER_STATEMENT: usize = 500;
 
 /// ID of the root node of tenant `tenant` (equal to the tenant's ID).
 pub const fn root_of(tenant: TenantId) -> OrgId {
@@ -442,28 +456,48 @@ impl OrgTree {
         Ok(())
     }
 
-    /// Every (ancestor, descendant) pair of the tenant's tree, including each node's self-pointing pair; lets
-    /// in-memory tree aggregation be computed with one statement (e.g. the number of staff at each node).
-    /// Row count = nodes × average depth.
-    pub async fn pairs<C: crate::db::Executor>(
+    /// One page of the units of `tenant`'s tree by unit id (`order=desc` reverses it), with the same keyset rules
+    /// as the rest of the API: for a figure per unit (people, records) computed one page at a time with
+    /// [`ancestors_of`](Self::ancestors_of). The root is a unit like the others; a tenant that has not built a tree
+    /// has one unit, its root. Read on the tenant's read handle.
+    pub async fn units_page(
+        tenant: &TenantContext,
+        page: &PageRequest,
+    ) -> Result<Page<OrgId>, Error> {
+        use crate::db::Queries as _;
+        let units = tenant.db().read().find::<UnitRow>().page(UnitRow::ID, page).await?;
+        // Khách chưa dựng cây không có dòng nào, kể cả gốc: trang đầu (chưa có con trỏ) là riêng nút gốc.
+        if units.data.is_empty() && page.cursor().is_none() {
+            return page_of(vec![root_of(tenant.id())], |id| id.to_string(), page);
+        }
+        Ok(units.map(|row| OrgId::from_uuid(row.id)))
+    }
+
+    /// The ancestors of each of `ids`, **including itself**: `(descendant, ancestor)` pairs, in no particular order.
+    /// A node not in the tree has none. One indexed statement per 500 nodes, so any number of nodes stays under the
+    /// databases' limit on bound values.
+    pub async fn ancestors_of<C: crate::db::Executor>(
         connection: &C,
         tenant: TenantId,
+        ids: &[OrgId],
     ) -> Result<Vec<(OrgId, OrgId)>, Error> {
         let connection = &crate::db::Via::of(connection);
-        let rows: Vec<(Uuid, Uuid)> = closure::Entity::find()
-            .select_only()
-            .column(closure::Column::AncestorId)
-            .column(closure::Column::DescendantId)
-            .filter(closure::Column::TenantId.eq(tenant.as_uuid()))
-            .into_tuple()
-            .all(connection)
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(ancestor, descendant)| {
-                (OrgId::from_uuid(ancestor), OrgId::from_uuid(descendant))
-            })
-            .collect())
+        let mut pairs = Vec::new();
+        for chunk in ids.chunks(NODES_PER_STATEMENT) {
+            let rows: Vec<(Uuid, Uuid)> = closure::Entity::find()
+                .select_only()
+                .column(closure::Column::DescendantId)
+                .column(closure::Column::AncestorId)
+                .filter(closure::Column::TenantId.eq(tenant.as_uuid()))
+                .filter(closure::Column::DescendantId.is_in(chunk.iter().map(OrgId::as_uuid)))
+                .into_tuple()
+                .all(connection)
+                .await?;
+            pairs.extend(rows.into_iter().map(|(descendant, ancestor)| {
+                (OrgId::from_uuid(descendant), OrgId::from_uuid(ancestor))
+            }));
+        }
+        Ok(pairs)
     }
 
     /// Every node in the branch of one of `roots` (including those nodes themselves), without duplicates; for

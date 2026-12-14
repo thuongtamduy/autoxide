@@ -926,6 +926,9 @@ class ChangePasswordRequest(TypedDict):
 class ChildTenantResponse(TypedDict):
     """A tenant below this one (a child, or a child of a child…)."""
 
+    #: Levels below this tenant: 1 for a child, 2 for a grandchild…
+    depth: int
+
     id: str
 
     name: str

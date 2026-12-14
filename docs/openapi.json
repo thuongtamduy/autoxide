@@ -2074,6 +2074,13 @@
       "ChildTenantResponse": {
         "description": "A tenant below this one (a child, or a child of a child…).",
         "properties": {
+          "depth": {
+            "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
+            "example": 1,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -2102,6 +2109,7 @@
         "required": [
           "id",
           "parent_id",
+          "depth",
           "slug",
           "name",
           "status"
@@ -19206,6 +19214,13 @@
             "items": {
               "description": "A tenant below this one (a child, or a child of a child…).",
               "properties": {
+                "depth": {
+                  "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
+                  "example": 1,
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -19234,6 +19249,7 @@
               "required": [
                 "id",
                 "parent_id",
+                "depth",
                 "slug",
                 "name",
                 "status"
@@ -35093,7 +35109,7 @@
     },
     "/api/v1/auth/delegations/tenants": {
       "get": {
-        "description": "Requires `auth.delegations.read` or `auth.delegations.manage`. Children first, then their\nchildren, each level sorted by slug; at most 16 levels down (`order=desc` reverses the whole\nlist); paged with `limit` / `cursor`. Only names and states — nothing of their data.",
+        "description": "Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right\nafter its parent, the children of one parent by tenant id; `depth` says how far below\n(`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —\nnothing of their data.",
         "operationId": "auth_list_child_tenants",
         "parameters": [
           {
@@ -35164,7 +35180,7 @@
                 }
               }
             },
-            "description": "One page of the tenants below this one, level by level."
+            "description": "One page of the tenants below this one, in tree order."
           },
           "401": {
             "content": {
@@ -41771,7 +41787,7 @@
     },
     "/api/v1/auth/memberships/counts": {
       "get": {
-        "description": "Requires `auth.users.read`. One entry per unit of the tree, the root first then by unit id\n(`order=desc` reverses it; paged with `limit` / `cursor`), including units nobody works in —\nfor showing a number next to each unit without reading every membership.",
+        "description": "Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses\nit; paged with `limit` / `cursor`), including units nobody works in — for showing a number next\nto each unit without reading every membership. A tenant without a tree has one unit, its root.",
         "operationId": "auth_count_memberships",
         "parameters": [
           {
@@ -41842,7 +41858,7 @@
                 }
               }
             },
-            "description": "One page of counts, one entry per unit, the root first."
+            "description": "One page of counts, one entry per unit, by unit id."
           },
           "401": {
             "content": {
@@ -69841,7 +69857,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.templates.read`; code `permission_denied`."
+            "description": "Missing all of `notifications.templates.read`, `notifications.templates.manage` and `notifications.branding.manage`; code `permission_denied`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

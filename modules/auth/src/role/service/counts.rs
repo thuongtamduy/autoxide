@@ -63,19 +63,38 @@ impl RoleService {
             .collect())
     }
 
-    /// Số người ở mỗi nút của cây: `direct` = người có membership ở chính nút, `total` = người có
-    /// membership ở nút hay ở một nút trên nó (cùng nghĩa với `inherited=true` của danh sách). Mỗi
-    /// người tính một lần dù có nhiều role. Mọi nút của cây (kể cả nút không có ai), nút gốc trước.
-    /// Hai câu: các cặp (nút, người) khác nhau, và các cặp tổ tiên – con cháu của cây.
-    pub(crate) async fn member_counts(
+    /// Một trang số người ở mỗi nút của cây, theo id nút (trang của [`OrgTree::units_page`]): `direct` = người có
+    /// membership ở chính nút, `total` = người có membership ở nút hay ở một nút trên nó (cùng nghĩa với
+    /// `inherited=true` của danh sách). Mỗi người tính một lần dù có nhiều role; nút không có ai cũng có dòng.
+    /// Ba câu, mọi câu chỉ chạm các nút của trang và tổ tiên của chúng: trang nút (khoá chính), tổ tiên
+    /// (index (tenant_id, descendant_id, depth) của closure), các cặp (nút, người) khác nhau ở những nút đó
+    /// (index (tenant_id, org_id, …)).
+    pub(crate) async fn member_counts_page(
         &self,
         tenant: &TenantContext,
-    ) -> Result<Vec<MemberCount>, Error> {
+        page: &PageRequest,
+    ) -> Result<Page<MemberCount>, Error> {
         use std::collections::{BTreeMap, BTreeSet};
         let connection = &tenant.db().read();
         let root = root_of(tenant.id()).as_uuid();
+        let units = OrgTree::units_page(tenant, page).await?;
+        // Tổ tiên (gồm chính nó) của từng nút trong trang; nút gốc luôn có, kể cả khi cây chưa được tạo.
+        let mut ancestors: BTreeMap<Uuid, BTreeSet<Uuid>> =
+            units.data.iter().map(|id| (id.as_uuid(), BTreeSet::from([id.as_uuid()]))).collect();
+        for (descendant, ancestor) in
+            OrgTree::ancestors_of(connection, tenant.id(), &units.data).await?
+        {
+            ancestors.entry(descendant.as_uuid()).or_default().insert(ancestor.as_uuid());
+        }
+        let wanted: BTreeSet<Uuid> = ancestors.values().flatten().copied().collect();
+        // Membership ở gốc có thể mang `org_id` rỗng (dữ liệu cũ): tính như ở gốc, như mọi chỗ đọc membership.
+        let mut at = Cond::any().with(UserRoleRow::ORG_ID.is_in(wanted.iter().copied().map(Some)));
+        if wanted.contains(&root) {
+            at = at.with(UserRoleRow::ORG_ID.is_null());
+        }
         let rows: Vec<(Option<Uuid>, Uuid)> = connection
             .find::<UserRoleRow>()
+            .filter(at)
             .select((UserRoleRow::ORG_ID, UserRoleRow::USER_ID))
             .group_by(UserRoleRow::ORG_ID)
             .group_by(UserRoleRow::USER_ID)
@@ -85,29 +104,21 @@ impl RoleService {
         for (org, user) in rows {
             people.entry(org.unwrap_or(root)).or_default().insert(user);
         }
-        let pairs = OrgTree::pairs(connection, tenant.id()).await?;
-        // Tổ tiên (gồm chính nó) của từng nút; nút gốc luôn có, kể cả khi cây chưa được tạo.
-        let mut ancestors: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::from([(root, vec![root])]);
-        for (ancestor, descendant) in pairs {
-            let list = ancestors.entry(descendant.as_uuid()).or_default();
-            if !list.contains(&ancestor.as_uuid()) {
-                list.push(ancestor.as_uuid());
+        Ok(units.map(|id| {
+            let org = id.as_uuid();
+            let reach: BTreeSet<&Uuid> = ancestors
+                .get(&org)
+                .into_iter()
+                .flatten()
+                .filter_map(|above| people.get(above))
+                .flatten()
+                .collect();
+            MemberCount {
+                org_id: org,
+                direct: people.get(&org).map_or(0, BTreeSet::len),
+                total: reach.len(),
             }
-        }
-        let mut counts: Vec<MemberCount> = ancestors
-            .iter()
-            .map(|(org, above)| {
-                let reach: BTreeSet<&Uuid> =
-                    above.iter().filter_map(|id| people.get(id)).flatten().collect();
-                MemberCount {
-                    org_id: *org,
-                    direct: people.get(org).map_or(0, BTreeSet::len),
-                    total: reach.len(),
-                }
-            })
-            .collect();
-        counts.sort_by_key(|count| (count.org_id != root, count.org_id));
-        Ok(counts)
+        }))
     }
 }
 

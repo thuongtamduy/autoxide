@@ -600,6 +600,48 @@ fn permission_thay_the() {
     );
 }
 
+/// Xác nhận lại (step-up) của tool như REST: chỉ đòi khi mọi permission người gọi đang có trong danh sách đều cần,
+/// không phụ thuộc thứ tự khai; người chỉ đọc gọi tool ghi bị từ chối dù có permission thay thế thứ ba.
+#[test]
+fn permission_thay_the_xac_nhan_lai_va_chi_doc() {
+    use autoxide_kernel::access::Risk;
+    use autoxide_kernel::unstable::access::{PermissionCatalog, StepUp};
+    let purge = Permission::new("notes.purge", "Purge notes.").with_risk(Risk::Destructive);
+    let own = Permission::new("notes.write_own", "Write own notes.");
+    let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
+    let tool =
+        Tool::new("edit", "x", noop).requires(NOTES_WRITE).or_requires(own).or_requires(purge);
+    let window = jiff::SignedDuration::from_mins(15);
+    let stale = || {
+        let at = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(20);
+        StepUp::new(Some(at), window)
+    };
+    let with = |names: &[&str]| {
+        Principal::new(Uuid::nil(), names.iter().map(|name| (*name).to_owned()))
+            .with_step_up(stale())
+    };
+    // Chỉ có permission thứ ba (Destructive), phiên cũ: phải xác nhận lại.
+    assert_eq!(tool.authorize(&with(&["notes.purge"])).unwrap_err().code(), "step_up_required");
+    // Có thêm một permission thường: đủ, dù permission Destructive đứng trước hay sau trong danh sách.
+    tool.authorize(&with(&["notes.purge", "notes.write_own"])).unwrap();
+    let reversed = Tool::new("edit", "x", noop).requires(purge).or_requires(own);
+    reversed.authorize(&with(&["notes.purge", "notes.write_own"])).unwrap();
+    // Người chỉ đọc: tool ghi bị từ chối trước mọi permission.
+    let catalog = PermissionCatalog::new(vec![("notes", vec![NOTES_WRITE, own, purge])]).unwrap();
+    let reader = Principal::new(Uuid::nil(), ["notes.purge".to_owned()]).read_only(&catalog);
+    assert_eq!(tool.authorize(&reader).unwrap_err().code(), "read_only_access");
+    // Chỉ khai `or_requires` (quên `requires`): vẫn cần một permission, không mở cho mọi người.
+    let forgot = Tool::new("edit", "x", noop).or_requires(own).or_requires(purge);
+    assert!(!forgot.allows(&Principal::new(Uuid::nil(), Vec::<String>::new())));
+    assert_eq!(
+        forgot.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
+        ["notes.write_own", "notes.purge"]
+    );
+    // Khai trùng permission chính: chỉ một lần.
+    let twice = Tool::new("edit", "x", noop).requires(own).or_requires(own);
+    assert_eq!(twice.permissions().count(), 1);
+}
+
 /// Tool cần duyệt: agent gọi thì bị từ chối `approval_required`, người thì chạy.
 #[tokio::test]
 async fn tool_can_duyet_tu_choi_agent() {

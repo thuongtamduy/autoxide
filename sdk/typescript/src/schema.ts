@@ -730,6 +730,8 @@ export type ChangePasswordRequest = {
 
 /** A tenant below this one (a child, or a child of a child…). */
 export type ChildTenantResponse = {
+  /** Levels below this tenant: 1 for a child, 2 for a grandchild… */
+  depth: number;
   id: string;
   name: string;
   /** The tenant right above it (this tenant for a direct child). */
@@ -6818,6 +6820,8 @@ export type Page_BreachResponse = {
 export type Page_ChildTenantResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Levels below this tenant: 1 for a child, 2 for a grandchild… */
+    depth: number;
     id: string;
     name: string;
     /** The tenant right above it (this tenant for a direct child). */

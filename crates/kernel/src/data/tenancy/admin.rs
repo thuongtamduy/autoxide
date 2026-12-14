@@ -172,6 +172,35 @@ pub(crate) struct TenantRow {
     pub updated_at: Timestamp,
     /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
     pub read_only: bool,
+    /// The ids of the tenant's ancestors, root first, then its own (see [`tenant_path`]).
+    pub path: String,
+}
+
+// Đường dẫn trong cây khách: id (32 chữ hex thường, không gạch) của từng tổ tiên từ gốc xuống, rồi id của chính khách,
+// nối liền. Mỗi đoạn dài cố định nên con cháu của khách có đường dẫn `P` là đúng các dòng có đường dẫn bắt đầu bằng
+// `P` và dài hơn: một khoảng liên tục của index `(path, id)` — trang keyset của con cháu không cần đi từng tầng.
+/// The path of tenant `id` under a parent whose path is `parent` (`None`: a tenant with no parent).
+pub(crate) fn tenant_path(parent: Option<&str>, id: Uuid) -> String {
+    format!("{}{}", parent.unwrap_or(""), id.simple())
+}
+
+/// Rows strictly below the tenant whose path is `path` (its descendants, not itself).
+pub(crate) fn below(path: &str) -> crate::db::Cond<TenantRow> {
+    // Khoảng `(path, path + "g")` cho index (mọi ký tự của đường dẫn là chữ hex, nhỏ hơn `g`); `starts_with_verbatim`
+    // giữ đúng nghĩa "bắt đầu bằng" dù collation của database có so chuỗi khác thứ tự byte.
+    crate::db::Cond::all()
+        .with(TenantRow::PATH.gt(path.to_owned()))
+        .with(TenantRow::PATH.lt(format!("{path}g")))
+        .with(TenantRow::PATH.starts_with_verbatim(path))
+}
+
+/// The path of tenant `id` as `handle` sees it; `None` when there is no such tenant.
+pub(crate) async fn path_of(
+    handle: &impl crate::db::Queries,
+    id: Uuid,
+) -> Result<Option<String>, Error> {
+    let row = handle.find::<TenantRow>().filter(TenantRow::ID.eq(id)).one().await?;
+    Ok(row.map(|row| row.path))
 }
 
 /// A row of `kernel_placements` (control plane): where tenants' data is kept.
@@ -426,6 +455,17 @@ impl TenantAdmin {
         }
         let now = now();
         let id = Uuid::now_v7();
+        // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
+        let tx = plane.begin_write().await?;
+        // Đường dẫn của cha đọc trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
+        let parent_path = match input.parent_id {
+            None => None,
+            Some(parent) => Some(
+                path_of(&tx, parent)
+                    .await?
+                    .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?,
+            ),
+        };
         let row = TenantRow {
             id,
             slug: slug.clone(),
@@ -436,9 +476,8 @@ impl TenantAdmin {
             created_at: now,
             updated_at: now,
             read_only: false,
+            path: tenant_path(parent_path.as_deref(), id),
         };
-        // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
-        let tx = plane.begin_write().await?;
         tx.insert(row).exec().await.map_err(|error| {
             if crate::db::is_unique_violation(&error) {
                 errors::tenant_slug_taken(&slug)

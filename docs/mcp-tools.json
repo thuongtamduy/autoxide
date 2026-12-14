@@ -5233,7 +5233,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants below this one (where a delegation can go): children first, then their children, each level by slug. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
+      "description": "List the tenants below this one (where a delegation can go), in tree order: each tenant right after its parent, `depth` levels below. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which page of a list in a natural order (name, unit).",
@@ -5277,6 +5277,13 @@
           "ChildTenantResponse": {
             "description": "A tenant below this one (a child, or a child of a child…).",
             "properties": {
+              "depth": {
+                "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
+                "example": 1,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -5302,6 +5309,7 @@
             "required": [
               "id",
               "parent_id",
+              "depth",
               "slug",
               "name",
               "status"

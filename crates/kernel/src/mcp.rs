@@ -316,17 +316,24 @@ impl Tool {
     /// Only people with `permission` can see and call the tool (a [`ScopedPermission`](crate::access::ScopedPermission)
     /// too: the service still checks the record's unit).
     pub fn requires(mut self, permission: impl Into<Permission>) -> Self {
-        self.permission = Some(permission.into());
+        let permission = permission.into();
+        self.alternatives.retain(|alternative| *alternative != permission);
+        self.permission = Some(permission);
         self
     }
 
     /// People with this `permission` (in place of the permission of [`requires`](Self::requires)) can also
     /// see and call the tool. Call it once per alternative, in the order the REST endpoint lists its
     /// permissions. Use when a narrower permission (e.g. "only my own entries") is enough to call it;
-    /// the service still checks the scope.
+    /// the service still checks the scope. Without [`requires`](Self::requires), the first call stands for it:
+    /// a tool declared only with `or_requires` still needs one of its permissions.
     pub fn or_requires(mut self, permission: impl Into<Permission>) -> Self {
         let permission = permission.into();
-        if !self.alternatives.contains(&permission) {
+        // Chưa có permission chính thì permission này làm permission chính: không có nhánh "không cần permission"
+        // nào vì quên `requires` (tool khi đó mở cho mọi người đã đăng nhập).
+        if self.permission.is_none() {
+            self.permission = Some(permission);
+        } else if self.permission != Some(permission) && !self.alternatives.contains(&permission) {
             self.alternatives.push(permission);
         }
         self
@@ -525,18 +532,18 @@ impl Tool {
         if principal.is_read_only() && !self.is_read_only() {
             return Err(crate::access::read_only_access());
         }
-        let Some(permission) = self.permission else { return Ok(()) };
-        if principal.has(&permission) {
-            return principal.require(&permission);
+        let permissions: Vec<Permission> = self.permissions().collect();
+        if permissions.is_empty() {
+            return Ok(());
         }
-        if let Some(alternative) =
-            self.alternatives.iter().find(|alternative| principal.has(alternative))
-        {
-            return principal.require(alternative);
+        // Có permission nào thì `require_any` trên MỌI permission đang có, như lớp kiểm của REST: chỉ đòi xác nhận lại
+        // khi mọi permission đang có đều cần, không phụ thuộc thứ tự khai.
+        if permissions.iter().any(|permission| principal.has(permission)) {
+            return principal.require_any(&permissions.iter().collect::<Vec<_>>());
         }
         // Thiếu hết: cùng lỗi như lớp kiểm của REST (một permission chỉ chờ bật MFA thì nói thẳng điều đó).
         let names =
-            self.permissions().map(|permission| permission.name().to_owned()).collect::<Vec<_>>();
+            permissions.iter().map(|permission| permission.name().to_owned()).collect::<Vec<_>>();
         principal.require_any_named(&names)
     }
 
