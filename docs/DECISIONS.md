@@ -1842,6 +1842,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   mọi test kèm doc-test. Danh sách test lạ thì đỏ (fail-closed).
 - **Build một lần, shard chạy:** archive nextest (`--only build`), shard tải về chạy; thư viện ngoài build `opt-level = 0`
   (`GATE_DEPS_OPT_LEVEL`) vì build ngắn bù được test chậm hơn; sccache (fail-open) và mold.
+- **Archive CI không giữ bảng dòng debuginfo** (`GATE_DEBUG`, mặc định `0` trên GitHub Actions): archive nhỏ hơn ~29%
+  (748 → 534 MiB, run 49178441334 so với 49178508479) nên mỗi shard tải nhanh hơn; panic vẫn báo file:dòng, chỉ backtrace
+  mất số dòng. Thời gian bước build chưa chứng minh được là nhanh hơn (nhiễu giữa các run lớn hơn mức chênh).
+- **Chạy tay không huỷ lẫn nhau:** nhóm `concurrency` của lần chạy tay có thêm `run_id`, để đo nhiều cấu hình cùng lúc.
 - **PR không chạm Rust** bỏ clippy, build, test ở mức bước (`scripts/rust-changed.sh`); nghi ngờ thì chạy.
 - **Job `plan`** quyết một lần job nào chạy; bỏ job bằng `if:` để không xin máy; không lọc bằng `paths:` ở trigger vì
   check bị kẹt. Check gộp (`ci-ok`…) chạy `always()`; bị huỷ vì có commit mới thì thoát 0 kèm notice.
