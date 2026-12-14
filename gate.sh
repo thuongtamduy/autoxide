@@ -63,8 +63,8 @@
 #   1. định dạng            cargo fmt --check
 #   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust);
 #                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel; gate nhanh:
-#                           bỏ khi thay đổi không chạm mã hai lần dựng thấy khác nhau hay tên mã đó dùng — `cargo xtask
-#                           release-clippy --needed-since`), và (gate đầy đủ) `cargo check --lib` mọi module một mình
+#                           bỏ khi bản dựng binary không thấy token nào đổi — `cargo xtask release-clippy
+#                           --needed-since`), và (gate đầy đủ) `cargo check --lib` mọi module một mình
 #                           (không `testing`, không `host`)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
@@ -458,13 +458,13 @@ if [ "$RUST_CHANGED" = true ]; then
   # Clippy `--workspace` luôn bật feature `testing` của kernel (testkit là thành viên workspace và khai nó), nên
   # code của binary hay module gọi API chỉ có khi `testing` vẫn qua bước trên. Dựng riêng binary như khi phát hành
   # (không dev-dependency, không `--all-targets`) để `testing` tắt thật.
-  # Gate nhanh: bỏ khi thay đổi không thể làm bước này đỏ mà bước trên xanh — hai lần dựng cùng mã, chỉ khác bộ feature;
-  # xtask so file đổi với vùng mã hai lần dựng thấy khác nhau (`#[cfg(feature …)]`, `cfg_attr`, `unstable_pub`…) và tên
-  # mà vùng đó khai hay dùng, rồi in lý do (`cargo xtask release-clippy --needed-since`, lý lẽ đầy đủ ở
-  # xtask/src/release_clippy.rs). Không chắc thì chạy; gate đầy đủ, `--pr` và CI luôn chạy.
+  # Gate nhanh: bỏ khi bản dựng binary không thấy token nào đổi so với mốc (chỉ comment / khoảng trắng, mã trong `cfg` sai
+  # ở bản binary như `cfg(test)` hay `feature = "testing"`, file không vào bản binary) — kết quả của nó khi đó như ở mốc
+  # (`cargo xtask release-clippy --needed-since`, lý lẽ ở xtask/src/release_clippy.rs). Không chắc thì chạy; gate đầy
+  # đủ, `--pr` và CI luôn chạy.
   if [ "$QUICK" = 1 ] && [ "$(cargo xtask release-clippy --needed-since "$BASE_REF")" = false ]; then
-    step "lint (cargo clippy -p autoxide): skipped, it cannot fail where the workspace clippy passed (reason above)"
-    SKIPPED+=("lint (cargo clippy -p autoxide): the change touches nothing the two builds see differently (reason above)")
+    step "lint (cargo clippy -p autoxide): skipped, the binary build sees the same code as at $BASE_REF (reason above)"
+    SKIPPED+=("lint (cargo clippy -p autoxide): no code the binary build compiles changed (reason above)")
   else
     step "lint (cargo clippy -p autoxide, release features: kernel \`testing\` off)"
     cargo clippy -p autoxide --locked -- -D warnings

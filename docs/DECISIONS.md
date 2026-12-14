@@ -1868,12 +1868,11 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   / lời gọi macro ngoài danh sách macro biểu thức (macro sinh được item), `{` trong `<…>` của chữ ký → chạy; lời gọi
   macro cấp item nằm nguyên trong khung. Sót gì thì CI bắt.
 - **Bỏ `cargo clippy -p autoxide`** (chỉ gate nhanh; gate đầy đủ, `--pr`, CI job `lint` luôn chạy) khi
-  `cargo xtask release-clippy --needed-since` in `false`: hai lần dựng cùng mã, chỉ khác bộ feature (đọc bằng
-  `cargo tree`). File của crate có feature khác (kernel, address) hay crate chúng dùng: chỉ bỏ khi bản binary không thấy
-  dòng mã nào đổi. Crate khác: bỏ khi không gọi tên item sau feature ở đúng vị trí. Lý lẽ: `xtask/src/release_clippy.rs`.
-  Vì: bước ~105 s mỗi gate nhanh. Giới hạn: bảo thủ — manifest, `Cargo.lock`, `build.rs`, proc-macro, `impl` trait /
-  `cfg_attr(…, derive)` sau feature → chạy; giả định mốc xanh và feature phía máy dựng không đổi mã proc-macro sinh ra.
-  Sót gì thì CI bắt.
+  `cargo xtask release-clippy --needed-since` in `false`: bản dựng binary không thấy token nào đổi so với mốc — chỉ đổi
+  comment thường / khoảng trắng, mã trong `cfg` sai ở bản binary (`cfg(test)`, `feature = "testing"`), file không vào bản
+  binary. Lý lẽ: `xtask/src/release_clippy.rs`. Vì: bước ~155 s mỗi gate nhanh.
+  Giới hạn: đổi mã thật (kể cả module) luôn chạy — so tên theo item sau feature đã thử và không chứng minh được an toàn
+  (kiểm độc lập: lint theo chỗ dùng, bí danh, hình dạng kiểu lan qua chữ ký). Giả định mốc xanh ở bước này.
 - **Gate chạy `regen --check --test-build`**: binary của bản build test (`cargo test --no-run --workspace`, đúng lệnh
   `test-affected` / `test-all`) nên bước test dùng lại artifact; `regen` và `regen --check` gõ tay vẫn dựng bản phát hành
   `-p autoxide`. Vì: bản riêng khác bộ feature, biên dịch lại gần như cả cây (~230 s mỗi gate nhanh sửa kernel).

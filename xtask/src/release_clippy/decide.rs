@@ -1,42 +1,37 @@
-//! Quyết định của `release-clippy --needed-since`: thay đổi có thể làm `cargo clippy -p autoxide` đỏ trong khi
-//! clippy cả workspace xanh không. Lý lẽ ở đầu `release_clippy.rs`; ở đây là cách làm.
+//! Quyết định của `release-clippy --needed-since`: bản dựng binary có thấy dòng mã nào đổi không. Lý lẽ ở đầu
+//! `release_clippy.rs`; ở đây là cách làm.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::gated::{self, Builds, GatedMod, Kind, Location, Shape};
-use super::items;
-use super::model::Model;
-use super::tree::Tree;
+use super::lines;
 use crate::affected::{Affected, touched};
 use crate::rust_tokens::{Token, spanned};
 use crate::workspace::Workspace;
 
-/// Một crate của bản dựng binary mà quyết định cần biết.
+/// Một crate trong workspace thuộc bản dựng binary.
 #[derive(Debug, Clone, Default)]
 pub struct Crate {
     pub name: String,
-    /// Thư mục: tương đối so với gốc repo (crate trong workspace) hay tuyệt đối (crate ngoài).
+    /// Thư mục, tương đối so với gốc repo.
     pub dir: String,
-    pub member: bool,
     pub proc_macro: bool,
     /// Bộ feature của từng bản dựng phía đích của crate, ở bản dựng binary và ở lần workspace.
     pub release: Vec<BTreeSet<String>>,
     pub workspace: Vec<BTreeSet<String>>,
     /// Feature không bật ở mọi bản dựng (hai lần dựng); rỗng: như nhau.
     pub differing: BTreeSet<String>,
-    /// Crate trong workspace mà mã gọi tới được crate này (dependency thường, không qua proc-macro), kể cả chính nó.
-    pub users: BTreeSet<String>,
 }
 
 impl Crate {
-    pub(super) fn builds(&self) -> Builds<'_> {
+    fn builds(&self) -> Builds<'_> {
         Builds { release: &self.release, workspace: &self.workspace, differing: &self.differing }
     }
 }
 
 /// Đọc mã nguồn (tách riêng để test không cần repo thật).
 pub trait Sources {
-    /// File `.rs` của crate (trừ `tests/`, `benches/`, `examples/` ở gốc crate), dạng đường dẫn [`Sources::read`] đọc.
+    /// File `.rs` của crate (trừ `tests/`, `benches/`, `examples/` ở gốc crate), đường dẫn tương đối so với gốc repo.
     fn files(&self, krate: &Crate) -> Vec<String>;
     /// Nội dung hiện tại của file.
     fn read(&self, path: &str) -> Option<String>;
@@ -71,8 +66,7 @@ fn decide(
         return Err("shared build files changed (Cargo.toml, Cargo.lock, toolchain, clippy.toml…)"
             .to_owned());
     }
-    let members: BTreeMap<&str, &Crate> =
-        crates.iter().filter(|c| c.member).map(|c| (c.name.as_str(), c)).collect();
+    let members: BTreeMap<&str, &Crate> = crates.iter().map(|c| (c.name.as_str(), c)).collect();
     let texts = Texts::read(crates, sources)?;
     let mut candidates: Vec<(&str, &Crate)> = Vec::new();
     for file in changed {
@@ -85,58 +79,30 @@ fn decide(
             }
         }
     }
-    // Crate có file đổi, và crate có feature khác mà chúng gọi tới được: phân tích cả crate.
-    let owners: BTreeSet<&str> = candidates.iter().map(|(_, owner)| owner.name.as_str()).collect();
-    let reached = |krate: &Crate| {
-        !krate.differing.is_empty() && owners.iter().any(|o| krate.users.contains(*o))
-    };
-    let mut scans: BTreeMap<&str, Scan> = BTreeMap::new();
-    for krate in crates.iter().filter(|k| owners.contains(k.name.as_str()) || reached(k)) {
-        scans.insert(&krate.name, Scan::new(krate, &texts, changed, sources)?);
-    }
-    let analyzed: Vec<(&str, &Crate)> = candidates
-        .into_iter()
-        .filter(|(file, owner)| {
-            !matches!(scans[owner.name.as_str()].mods.kind_of(file), Some(Kind::Absent { .. }))
-        })
-        .collect();
-    if analyzed.is_empty() {
-        return Ok(
-            "no Rust file of the binary build changed (only tests, test-only modules, benches, examples, embedded \
-             data, or crates the binary does not use)"
-                .to_owned(),
-        );
-    }
-    // `build.rs` của crate ngoài đổi được feature thành `cfg` khác (`cfg_aliases`…), không thấy ở mã nguồn.
-    let built = crates.iter().find(|k| {
-        !k.member && reached(k) && sources.read(&format!("{}/build.rs", k.dir)).is_some()
-    });
-    if let Some(krate) = built {
-        return Err(format!(
-            "{} has a build script and its features differ between the two builds",
-            krate.name
-        ));
-    }
-    let model = Model::build(crates, &scans, &texts, &reached)?;
-    for (file, owner) in &analyzed {
-        // Crate có feature khác (hay crate mà một crate như thế dùng): chỉ bỏ khi không đổi mã bản dựng binary thấy.
-        let comments_only = owner.users.iter().any(|user| {
-            crates.iter().any(|k| k.member && &k.name == user && !k.differing.is_empty())
-        });
-        model
-            .check(file, owner, comments_only, &scans[owner.name.as_str()], sources)
-            .map_err(|why| format!("{file}: {why}"))?;
-    }
-    let files: Vec<&str> =
-        analyzed.iter().map(|(file, _)| *file).collect::<BTreeSet<_>>().into_iter().collect();
-    Ok(format!(
-        "{} change no code the two builds see differently, and no name such code uses ({}); CI still runs this step",
-        files.join(", "),
-        if model.features.is_empty() {
-            "no feature differs".to_owned()
-        } else {
-            model.features.join(", ")
+    let mut scans: BTreeMap<&str, Mods> = BTreeMap::new();
+    for (_, owner) in &candidates {
+        if !scans.contains_key(owner.name.as_str()) {
+            scans.insert(&owner.name, Mods::scan(owner, &texts, changed, sources)?);
         }
+    }
+    let mut checked = BTreeSet::new();
+    for (file, owner) in &candidates {
+        let whole = scans[owner.name.as_str()].kind_of(file);
+        // File của mô-đun bản dựng binary không có (`#[cfg(test)] mod x;`…): không cần xem.
+        if whole == Some(Kind::Absent) {
+            continue;
+        }
+        check(file, owner, whole, sources).map_err(|why| format!("{file}: {why}"))?;
+        checked.insert(*file);
+    }
+    if checked.is_empty() {
+        return Ok("no Rust file of the binary build changed (only tests, test-only modules, benches, examples, \
+                   embedded data, or crates the binary does not use)"
+            .to_owned());
+    }
+    Ok(format!(
+        "{} change only comments, whitespace or code the binary build does not compile; CI still runs this step",
+        checked.into_iter().collect::<Vec<_>>().join(", ")
     ))
 }
 
@@ -173,8 +139,8 @@ fn classify(file: &str, owner: &Crate, texts: &Texts) -> Result<bool, String> {
     if rust {
         return Ok(true);
     }
-    // Dữ liệu (`include_str!`: bản dịch, JSON…) là hằng chuỗi, như nhau ở hai lần dựng — trừ khi có `include!` (nhúng
-    // MÃ Rust từ file).
+    // Dữ liệu (`include_str!`: bản dịch, JSON…) là hằng chuỗi, như nhau ở mốc và bây giờ với mọi đoạn mã — trừ khi
+    // có `include!` (nhúng MÃ Rust từ file).
     if texts.code_include {
         return Err(format!(
             "{file}: non-Rust file, and the binary build uses `include!` (code from a file)"
@@ -183,9 +149,75 @@ fn classify(file: &str, owner: &Crate, texts: &Texts) -> Result<bool, String> {
     Ok(false)
 }
 
-/// Mã hiện tại của mọi file `.rs` của crate trong workspace và crate có feature khác.
-pub(super) struct Texts {
-    pub(super) files: BTreeMap<String, Vec<(String, String)>>,
+/// `Ok` khi bản dựng binary không thấy dòng mã nào của `file` đổi; `Err(lý do)`. `whole`: loại vùng của cả file (file
+/// của mô-đun khai trong vùng "khác").
+fn check(
+    file: &str,
+    owner: &Crate,
+    whole: Option<Kind>,
+    sources: &dyn Sources,
+) -> Result<(), String> {
+    let old = sources.base(file).unwrap_or_default();
+    let new = sources.read(file).unwrap_or_default();
+    let builds = owner.builds();
+    let side = |text: &str| -> Result<(Vec<Token>, Shape), String> {
+        let tokens = spanned(text).ok_or("cannot split into tokens")?;
+        let shape = gated::analyze(&tokens, &builds, whole).ok_or("unbalanced brackets")?;
+        Ok((tokens, shape))
+    };
+    let (old_tokens, old_shape) = side(&old)?;
+    let (new_tokens, new_shape) = side(&new)?;
+    // Khoá của dòng: chữ cùng trạng thái (trong vùng "vắng" / "khác" hay không). Dòng giữ nguyên chữ mà vào / ra vùng
+    // (thêm / bỏ `#[cfg]`, dời ngoặc) thành dòng đổi ở cả hai bản.
+    let keyed = |text: &str, shape: &Shape| -> Vec<(bool, bool, String)> {
+        text.lines()
+            .enumerate()
+            .map(|(i, line)| {
+                let number = i + 1;
+                (
+                    inside(&shape.absent_lines, number),
+                    inside(&shape.differs_lines, number),
+                    line.to_owned(),
+                )
+            })
+            .collect()
+    };
+    let diff = lines::diff(&keyed(&old, &old_shape), &keyed(&new, &new_shape));
+    for (text, tokens, shape, changed) in [
+        (&old, &old_tokens, &old_shape, &diff.old_changed),
+        (&new, &new_tokens, &new_shape, &diff.new_changed),
+    ] {
+        let raw: Vec<&str> = text.lines().collect();
+        let with_tokens: BTreeSet<usize> =
+            tokens.iter().flat_map(|token| token.first_line..=token.last_line).collect();
+        for &line in changed.iter().filter(|&&line| !inside(&shape.absent_lines, line)) {
+            if inside(&shape.differs_lines, line) {
+                return Err(format!(
+                    "line {line} changes code or docs the two builds see differently"
+                ));
+            }
+            // Dòng trống hay comment thường (`//`) không vào bản dựng nào. Comment tài liệu (`///`, `//!`) là thuộc
+            // tính; dòng trong comment khối có thể là tài liệu (`/** … */`): tính là mã.
+            let text = raw.get(line - 1).map_or("", |l| l.trim());
+            let plain_comment =
+                text.starts_with("//") && !text.starts_with("///") && !text.starts_with("//!")
+                    || text.starts_with("////");
+            if with_tokens.contains(&line) || !(text.is_empty() || plain_comment) {
+                return Err(format!("line {line} changes code the binary build compiles"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn inside(ranges: &[(usize, usize)], line: usize) -> bool {
+    ranges.iter().any(|&(a, b)| a <= line && line <= b)
+}
+
+/// Mã hiện tại của mọi file `.rs` của các crate.
+struct Texts {
+    files: BTreeMap<String, Vec<(String, String)>>,
+    /// Có `include!` (nhúng MÃ Rust từ file).
     code_include: bool,
     /// Có `#[path = "../…"]`: mô-đun lấy file ngoài `src/`.
     path_up: bool,
@@ -194,7 +226,7 @@ pub(super) struct Texts {
 impl Texts {
     fn read(crates: &[Crate], sources: &dyn Sources) -> Result<Texts, String> {
         let mut files = BTreeMap::new();
-        for krate in crates.iter().filter(|k| k.member || !k.differing.is_empty()) {
+        for krate in crates {
             let mut texts = Vec::new();
             for file in sources.files(krate) {
                 let text = sources.read(&file).ok_or_else(|| format!("cannot read {file}"))?;
@@ -202,65 +234,52 @@ impl Texts {
             }
             files.insert(krate.name.clone(), texts);
         }
-        let code_include = crates.iter().filter(|k| k.member).any(|k| {
-            files[&k.name]
-                .iter()
-                .any(|(_, text)| text.contains("include!(") || text.contains("include! ("))
+        let all = || files.values().flatten().map(|(_, text)| text);
+        let code_include =
+            all().any(|text| text.contains("include!(") || text.contains("include! ("));
+        // Thừa cũng được: mọi `path` đứng trước `"..` (vài kiểu khoảng trắng).
+        let path_up = all().any(|text| {
+            text.match_indices("path").any(|(at, _)| {
+                text[at + 4..]
+                    .trim_start()
+                    .strip_prefix('=')
+                    .is_some_and(|rest| rest.trim_start().starts_with("\".."))
+            })
         });
-        let path_up = files
-            .values()
-            .flatten()
-            .any(|(_, text)| text.contains("path = \"..") || text.contains("path=\".."));
         Ok(Texts { files, code_include, path_up })
     }
 }
 
-/// Phân tích mọi file của một crate (bản hiện tại, cộng bản ở mốc của file đã đổi: tên bị xoá vẫn tính).
-pub(super) struct Scan {
-    pub(super) shapes: Vec<(String, Shape)>,
-    pub(super) mods: Mods,
+/// File của các mô-đun khai trong một vùng, với loại vùng.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Mods {
+    /// Đường dẫn bỏ `.rs`: file `<p>.rs` và mọi file dưới `<p>/`.
+    prefixes: BTreeMap<String, Kind>,
+    /// File đúng đường dẫn (`#[path]`).
+    exact: BTreeMap<String, Kind>,
+    /// Tên: mọi file tên `<tên>.rs` hay dưới thư mục `<tên>`, khi không biết chỗ. Luôn coi là vùng "khác" (không bao
+    /// giờ bỏ qua file nhờ nó: có thể trùng tên file thường).
+    names: BTreeSet<String>,
 }
 
-impl Scan {
-    fn new(
+impl Mods {
+    /// Mô-đun trong vùng của crate: phân tích mọi file (bản hiện tại, cộng bản ở mốc của file đã đổi — khai báo bị xoá
+    /// vẫn tính), lặp tới khi không thêm mô-đun nào.
+    fn scan(
         krate: &Crate,
         texts: &Texts,
         changed: &[String],
         sources: &dyn Sources,
-    ) -> Result<Scan, String> {
+    ) -> Result<Mods, String> {
         let mut all: Vec<(String, Vec<Token>)> = Vec::new();
         let current = texts.files.get(&krate.name).map(Vec::as_slice).unwrap_or_default();
         let old = changed
             .iter()
-            .filter(|file| {
-                krate.member
-                    && file.starts_with(&format!("{}/", krate.dir))
-                    && file.ends_with(".rs")
-            })
+            .filter(|file| file.starts_with(&format!("{}/", krate.dir)) && file.ends_with(".rs"))
             .filter_map(|file| Some((file.clone(), sources.base(file)?)));
         for (file, text) in current.iter().cloned().chain(old) {
             let tokens =
                 spanned(&text).ok_or_else(|| format!("{file}: cannot split into tokens"))?;
-            // `macro_rules!` đặt `#[cfg(feature = …)]` lên mã nó nhận (`cfg_rt!`): mã ở chỗ gọi vắng ở một bản mà
-            // không có `cfg` nào để thấy.
-            if krate.member && !krate.differing.is_empty() {
-                let tree =
-                    Tree::new(&tokens).ok_or_else(|| format!("{file}: unbalanced brackets"))?;
-                for (name, body) in items::macro_bodies(&tree) {
-                    let feature = body.windows(3).find(|w| {
-                        w[0].text == "feature"
-                            && w[1].text == "="
-                            && items::string_value(&w[2].text)
-                                .is_some_and(|f| krate.differing.contains(f))
-                    });
-                    if let Some(w) = feature {
-                        return Err(format!(
-                            "{file}: macro `{name}` puts a feature condition ({}) on the code it is given",
-                            w[2].text
-                        ));
-                    }
-                }
-            }
             all.push((file, tokens));
         }
         let builds = krate.builds();
@@ -274,26 +293,12 @@ impl Scan {
             }
             let found = Mods::of(&shapes);
             if found == mods {
-                return Ok(Scan { shapes, mods });
+                return Ok(mods);
             }
             mods = found;
         }
     }
-}
 
-/// File của các mô-đun khai trong một vùng, với loại vùng.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Mods {
-    /// Đường dẫn bỏ `.rs`: file `<p>.rs` và mọi file dưới `<p>/`.
-    prefixes: BTreeMap<String, Kind>,
-    /// File đúng đường dẫn (`#[path]`).
-    exact: BTreeMap<String, Kind>,
-    /// Tên: mọi file tên `<tên>.rs` hay dưới thư mục `<tên>`, khi không biết chỗ. Luôn coi là vùng "khác" (không bao
-    /// giờ bỏ qua file nhờ nó: có thể trùng tên file thường).
-    names: BTreeSet<String>,
-}
-
-impl Mods {
     /// `mod x;` ở `a/lib.rs`, `a/main.rs`, `a/mod.rs` là `a/x`; ở `a/b.rs` là `a/b/x`; `#[path = "p"]` ở `a/b.rs` là
     /// `a/p`.
     fn of(shapes: &[(String, Shape)]) -> Mods {
@@ -329,7 +334,7 @@ impl Mods {
     }
 
     /// Loại vùng của cả file (bảo thủ nhất khi nhiều mẫu khớp); `None`: file thường.
-    pub(super) fn kind_of(&self, file: &str) -> Option<Kind> {
+    fn kind_of(&self, file: &str) -> Option<Kind> {
         let stem = file.strip_suffix(".rs").unwrap_or(file);
         let by_prefix = self
             .prefixes
