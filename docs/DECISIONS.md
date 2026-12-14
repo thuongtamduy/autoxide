@@ -1296,7 +1296,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `limit_hold_missing` (mã đã bị lệnh sau trả, hay quá hạn) không báo lỗi — job đối soát sửa lệch.
 - **Chuỗi nút cha (`ancestors`) cho người xem được một nút** (chủ dự án, 14/12/2026): trả id, tên, loại của mọi nút cha
   để dựng đường dẫn "Công ty › Chi nhánh › Phòng"; chi tiết khác (cài đặt, địa chỉ, người phụ trách…) chỉ cho nút người
-  gọi được xem.
+  gọi được xem. Giá trị cài đặt hiệu lực ở nút người gọi xem được (kể cả phần kế thừa và `source_unit_id`) là của chính
+  nút đó, không tính là lộ; `OrgDirectory` không lọc theo quyền nên bên gọi chỉ đưa ra id / tên / loại của nút người xem
+  không đọc được.
 - **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.

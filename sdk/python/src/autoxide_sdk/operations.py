@@ -6542,14 +6542,16 @@ class Operations:
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
-    ) -> Page_UnitResponse:
-        """`GET /api/v1/organizations/units/{id}/ancestors`: List the units above an organization unit.
+    ) -> Page_UnitCrumb:
+        """`GET /api/v1/organizations/units/{id}/ancestors`: List the path above an organization unit.
 
-        Requires `organizations.units.read` covering the unit. Nearest first, ending with the root
-        (`order=desc`: from the root down); paged with `limit` / `cursor`.
+        Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`
+        of every unit above it, even those you cannot read, so you can show "Company › Branch › Department";
+        read a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root
+        down); paged with `limit` / `cursor`.
         """
         return cast(
-            'Page_UnitResponse',
+            'Page_UnitCrumb',
             self._call('get', '/api/v1/organizations/units/{id}/ancestors', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 

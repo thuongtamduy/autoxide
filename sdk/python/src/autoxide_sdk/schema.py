@@ -5817,6 +5817,10 @@ Page_TrashedFileResponse: TypeAlias = 'Page[TrashedFileResponse]'
 
 
 # One page of a list.
+Page_UnitCrumb: TypeAlias = 'Page[UnitCrumb]'
+
+
+# One page of a list.
 Page_UnitResponse: TypeAlias = 'Page[UnitResponse]'
 
 
@@ -8212,6 +8216,22 @@ class TrashedFileResponse(TypedDict):
     file: FileResponse
 
     trash: Trashed
+
+
+class UnitCrumb(TypedDict):
+    """One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+
+    Only identifies the unit. Status, code and the rest need read access to that unit itself
+    (`GET /units/{id}`).
+    """
+
+    #: Id of the unit.
+    id: str
+
+    name: str
+
+    #: Code of the unit type.
+    unit_type: str
 
 
 class UnitResponse(TypedDict):
