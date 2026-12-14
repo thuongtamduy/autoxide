@@ -91,7 +91,7 @@ impl ScheduledBackups {
     /// The run time limit of the `kernel.backup` job: [`BACKUP_TIMEOUT`] stretched by the rests of the pace, so a
     /// backup that copied in time at full speed still finishes when it rests between batches.
     pub fn timeout(&self) -> Duration {
-        BACKUP_TIMEOUT * 100 / u32::from(self.config.pace.as_percent())
+        BACKUP_TIMEOUT * 100 / u32::from(self.config.slowest_pace().as_percent())
     }
 
     /// How long the job still puts itself off after this process started; `None`: it may run now.
@@ -165,8 +165,9 @@ impl ScheduledBackups {
         // `autoxide backup` thì mặc định từ chối).
         // Chép có nghỉ giữa các lô (`AUTOXIDE_BACKUP_SPEED_PERCENT`): vẫn trong một snapshot nên bản backup nhất quán như
         // khi chép liền; chỉ nhường CPU và database cho request.
-        let of =
-            BackupOf::default().with_unowned(UnownedTables::LeaveOut).with_pace(self.config.pace);
+        let of = BackupOf::default()
+            .with_unowned(UnownedTables::LeaveOut)
+            .with_pace(self.config.pace_for(database.backend()));
         let work = write_backup_of(database, migrator, modules, files, &sink, &scratch, of);
         // Nhịp `heartbeat_at` chạy song song: lượt còn sống thì không bị coi là chết.
         let result = tokio::select! {

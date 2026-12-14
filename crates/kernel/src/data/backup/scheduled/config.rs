@@ -48,12 +48,12 @@ pub const FIRST_DELAY_MINUTES: Setting = Setting::new(
 pub const SPEED_PERCENT: Setting = Setting::new(
     "AUTOXIDE_BACKUP_SPEED_PERCENT",
     "Share of the time a scheduled backup spends copying rows (10 to 100); it rests the rest \
-     between batches, so the server keeps more CPU and database time for requests while the \
-     backup runs, and the backup takes about 100/this times as long (its time limit stretches the \
-     same way). `100`: no rest. \
-     `autoxide backup` always runs at full speed.",
-)
-.with_default("50");
+     between batches, so the server keeps more CPU for requests while the backup runs, and the \
+     backup takes about 100/this times as long (its time limit stretches the same way). Unset: 50 \
+     on SQLite, 100 (no rest) on PostgreSQL, where the cost to requests is the backup's open \
+     snapshot rather than CPU, and resting only keeps it open longer. `autoxide backup` always runs \
+     at full speed.",
+);
 
 /// Scheduled backup configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,8 +65,8 @@ pub struct BackupConfig {
     pub include_files: bool,
     /// Minutes a process waits after it starts before its first scheduled backup (before jitter and the cap).
     pub first_delay_minutes: u64,
-    /// How fast a scheduled backup copies.
-    pub pace: Pace,
+    /// How fast a scheduled backup copies; `None`: chosen by the kind of database ([`BackupConfig::pace_for`]).
+    pub pace: Option<Pace>,
 }
 
 impl Default for BackupConfig {
@@ -76,7 +76,7 @@ impl Default for BackupConfig {
             keep: 7,
             include_files: false,
             first_delay_minutes: 10,
-            pace: Pace::percent(50),
+            pace: None,
         }
     }
 }
@@ -91,13 +91,13 @@ impl BackupConfig {
         let include_files = reader.get_with(&INCLUDE_FILES, parse_bool);
         let first_delay =
             reader.get_with(&FIRST_DELAY_MINUTES, |raw| parse_in_range(raw, 0u64, 720));
-        let speed = reader.get_with(&SPEED_PERCENT, |raw| parse_in_range(raw, 10u8, 100));
+        let speed = reader.optional_with(&SPEED_PERCENT, |raw| parse_in_range(raw, 10u8, 100));
         Ok(BackupConfig {
             interval_hours: interval?,
             keep: keep?,
             include_files: include_files?,
             first_delay_minutes: first_delay?,
-            pace: Pace::percent(speed?),
+            pace: speed?.map(Pace::percent),
         })
     }
 
@@ -107,6 +107,23 @@ impl BackupConfig {
             Schedule::new(BACKUP_JOB, BACKUP_JOB, Duration::from_secs(self.interval_hours * 3600))
                 .on_control_only()
         })
+    }
+
+    /// The pace of a scheduled backup of a `backend` database: the configured one, else 50% on SQLite and full speed
+    /// on PostgreSQL.
+    pub fn pace_for(&self, backend: crate::config::DatabaseBackend) -> Pace {
+        // Đo trên bộ `large` (BENCH_SCALE=10): SQLite mất thông lượng ghi vì CPU của lượt chép, nghỉ 50% đưa về gần như
+        // không backup. Postgres mất vì snapshot mở (giữ `xmin`, dòng bị ghi liên tục không dọn được) — một snapshot
+        // rảnh không đọc gì cũng gây cùng mức giảm — nên nghỉ chỉ kéo dài lúc bị giảm, chép liền là ít hại nhất.
+        self.pace.unwrap_or(match backend {
+            crate::config::DatabaseBackend::Sqlite => Pace::percent(50),
+            crate::config::DatabaseBackend::Postgres => Pace::FULL,
+        })
+    }
+
+    /// The slowest pace a scheduled backup may run at, for its time limit.
+    pub(crate) fn slowest_pace(&self) -> Pace {
+        self.pace.unwrap_or(Pace::percent(50))
     }
 
     /// How long a process waits after it starts before its first scheduled backup: `first_delay_minutes` plus
@@ -137,5 +154,17 @@ mod tests {
         assert!(middle > Duration::from_secs(600) && middle < Duration::from_secs(750));
         assert_eq!(config(1, 720).first_wait(u16::MAX), Duration::from_secs(1800));
         assert_eq!(config(24, 0).first_wait(u16::MAX), Duration::ZERO);
+    }
+
+    // Không đặt: SQLite chép 50%, Postgres chép liền; đặt thì theo giá trị đặt ở cả hai.
+    #[test]
+    fn nhip_mac_dinh_theo_loai_database() {
+        use crate::config::DatabaseBackend::{Postgres, Sqlite};
+        let unset = BackupConfig::default();
+        assert_eq!(unset.pace_for(Sqlite), Pace::percent(50));
+        assert_eq!(unset.pace_for(Postgres), Pace::FULL);
+        let set = BackupConfig { pace: Some(Pace::percent(20)), ..BackupConfig::default() };
+        assert_eq!(set.pace_for(Sqlite), Pace::percent(20));
+        assert_eq!(set.pace_for(Postgres), Pace::percent(20));
     }
 }

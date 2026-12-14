@@ -406,8 +406,8 @@
       "tier": "stable"
     },
     {
-      "default": "50",
-      "description": "Share of the time a scheduled backup spends copying rows (10 to 100); it rests the rest between batches, so the server keeps more CPU and database time for requests while the backup runs, and the backup takes about 100/this times as long (its time limit stretches the same way). `100`: no rest. `autoxide backup` always runs at full speed.",
+      "default": null,
+      "description": "Share of the time a scheduled backup spends copying rows (10 to 100); it rests the rest between batches, so the server keeps more CPU for requests while the backup runs, and the backup takes about 100/this times as long (its time limit stretches the same way). Unset: 50 on SQLite, 100 (no rest) on PostgreSQL, where the cost to requests is the backup's open snapshot rather than CPU, and resting only keeps it open longer. `autoxide backup` always runs at full speed.",
       "name": "AUTOXIDE_BACKUP_SPEED_PERCENT",
       "old_names": [],
       "required": false,

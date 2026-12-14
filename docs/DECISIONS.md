@@ -1798,10 +1798,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Backup theo lịch nhường request** (chủ dự án 14/12/2026): tiến trình vừa khởi động hoãn job (`Deferred`, không tính
   lượt) `AUTOXIDE_BACKUP_FIRST_DELAY_MINUTES` (10) + jitter ≤ 1/4, tối đa nửa chu kỳ và không quá khoảng đó tính từ lúc
   job được xếp (khởi động lại liên tục vẫn có backup); chép theo lô 100 dòng, nghỉ giữa các lô (mỗi lần ≤ 2 s) cho đủ
-  `AUTOXIDE_BACKUP_SPEED_PERCENT` (50), giới hạn giờ của job giãn theo 100/%. `autoxide backup` / `upgrade --backup`
-  chép liền (`Pace::FULL`). Vì: backup đọc cả database chen lưu lượng thật làm giảm thông lượng ghi lúc máy chủ vừa lên.
-  Giới hạn: vẫn một snapshot (nhất quán như cũ), không keyset; snapshot và câu đọc mở lâu hơn ~100/% lần — Postgres giữ
-  `xmin` (vacuum chờ), `statement_timeout` của role có thể cắt bảng lớn; SQLite chưa checkpoint hết WAL trong lúc đó.
+  `AUTOXIDE_BACKUP_SPEED_PERCENT` (không đặt: SQLite 50, Postgres 100), giới hạn giờ của job giãn theo 100/%.
+  `autoxide backup` / `upgrade --backup` chép liền (`Pace::FULL`). Vì: backup chen lưu lượng thật làm giảm thông lượng ghi
+  lúc máy chủ vừa lên. Đo: SQLite mất vì CPU của lượt chép (nghỉ 50% gỡ được); Postgres mất vì snapshot mở giữ `xmin`
+  (một snapshot rảnh cũng giảm ngang), nghỉ chỉ kéo dài nó — nên Postgres chép liền.
+  Giới hạn: vẫn một snapshot (nhất quán như cũ), không keyset; trên Postgres lúc backup chạy vẫn giảm thông lượng ghi
+  dòng nóng; đặt % < 100 thì câu đọc mở lâu hơn (`statement_timeout` của role có thể cắt bảng lớn).
 - **RPO / RTO** chỉ ghi ở `docs/OPERATIONS.md`; diễn tập khôi phục là test e2e trong gate trên cả hai database.
 
 ### HTTP
