@@ -81,7 +81,7 @@ impl Subjects {
     /// Chủ thể của dòng thứ `index`, và có tài khoản không.
     fn pick(&self, index: u64, random: &mut Pseudo) -> (Uuid, bool) {
         let roll = random.below(100);
-        let chosen = if index % ADMIN_EVERY == 0 && !self.admins.is_empty() {
+        let chosen = if index.is_multiple_of(ADMIN_EVERY) && !self.admins.is_empty() {
             random.pick(&self.admins).map(|id| (*id, true))
         } else if roll < 60 && !self.users.is_empty() {
             random.pick(&self.users).map(|id| (*id, true))
@@ -409,7 +409,7 @@ async fn write_requests(
         if let Err(error) = crate::requests::plan(&mut request, rules.at(received), now) {
             failed.get_or_insert(error);
         }
-        if sample.len() < 100 && (index % ADMIN_EVERY == 0 || sample.len() < 50) {
+        if sample.len() < 100 && (index.is_multiple_of(ADMIN_EVERY) || sample.len() < 50) {
             sample.push(request.id);
         }
         request
@@ -474,8 +474,8 @@ async fn write_breaches(
     let severities = crate::breaches::SEVERITIES;
     bench_seed::insert_generated(&tenant.db(), BREACHES, |index| {
         let detected = moment_before(start + span, span, &mut random);
-        let special = index % 10 == 0;
-        let closed = index % 20 != 0;
+        let special = index.is_multiple_of(10);
+        let closed = !index.is_multiple_of(20);
         let mut breach = Breach {
             id: id_at(detected, &mut random),
             tenant_id: tenant_key,

@@ -166,7 +166,7 @@ fn message(
 ) -> MailMessage {
     let created = moment_before(now, Duration::from_hours(24 * 80), random);
     let roll = random.below(100);
-    let (to, copy) = if index % ADMIN_EVERY == 0 && !pools.admins.is_empty() {
+    let (to, copy) = if index.is_multiple_of(ADMIN_EVERY) && !pools.admins.is_empty() {
         (random.pick(pools.admins), "to")
     } else if roll < 80 && !pools.users.is_empty() {
         (random.pick(pools.users), "to")
@@ -224,7 +224,7 @@ fn bounce(
     random: &mut Pseudo,
 ) -> MailBounce {
     let mut row = blank_bounce(tenant, index, now);
-    if index % 4 == 0
+    if index.is_multiple_of(4)
         && let Some(user) = usize::try_from(index / 4).ok().and_then(|at| users.get(at))
     {
         row.address = user.address.clone();

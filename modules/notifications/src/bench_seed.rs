@@ -88,7 +88,7 @@ impl TaskRun for Seed {
         }
         let plan = Plan::new(args.count, &admins, &users, Timestamp::now());
         let mut samples = Vec::new();
-        let mut random = Pseudo::new(0x1AB0_C5);
+        let mut random = Pseudo::new(0x001A_B0C5);
         let tenant_key = TenantKey::new(tenant.id());
         bench_seed::insert_generated(&db, args.count, |index| {
             let row = plan.row(index, tenant_key, &mut random);
