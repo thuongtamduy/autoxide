@@ -417,6 +417,20 @@ pub(crate) fn task(service: Arc<AddressService>) -> Task {
 
 struct ImportTask(Arc<AddressService>);
 
+impl ImportTask {
+    /// Nhập `mappings.csv` (đọc, kiểm, nhập) và báo kết quả.
+    async fn mappings(
+        &self,
+        manifest: &crate::mapping::MappingManifest,
+        csv: &str,
+    ) -> Result<String, Error> {
+        let rows = crate::mapping::parse_mappings(csv)?;
+        let sha256 = autoxide_kernel::secret::sha256(csv);
+        let imported = self.0.import_mappings(manifest, &rows, &sha256).await?;
+        Ok(crate::mapping::report(&imported, &rows))
+    }
+}
+
 #[autoxide_kernel::async_trait]
 impl TaskRun for ImportTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
@@ -427,6 +441,10 @@ impl TaskRun for ImportTask {
                 let imported = self.0.import(&manifest, &parse(units)?, &sha256).await?;
                 lines.push(report(&manifest, &imported));
             }
+            // Bảng đổi cũ → mới: dữ liệu của chính bộ 2025-07-01, nhập sau các bộ danh mục.
+            let (manifest, csv) = crate::mapping::BUNDLED;
+            let manifest = serde_json::from_str(manifest).map_err(Error::internal)?;
+            lines.push(self.mappings(&manifest, csv).await?);
             return Ok(lines.join("\n"));
         };
         let path = std::path::PathBuf::from(path);
@@ -437,6 +455,15 @@ impl TaskRun for ImportTask {
                     .with_param("reason", error.to_string())
             })
         };
+        // Thư mục có `mappings.csv` là bảng đổi cũ → mới; không thì là bộ danh mục `units.csv`.
+        if path.join("mappings.csv").exists() {
+            let manifest = serde_json::from_str(&read("manifest.json")?).map_err(|error| {
+                Error::bad_request("address.import_unreadable", "Cannot read `{file}`: {reason}.")
+                    .with_param("file", "manifest.json")
+                    .with_param("reason", error.to_string())
+            })?;
+            return self.mappings(&manifest, &read("mappings.csv")?).await;
+        }
         let manifest: Manifest =
             serde_json::from_str(&read("manifest.json")?).map_err(|error| {
                 Error::bad_request("address.import_unreadable", "Cannot read `{file}`: {reason}.")

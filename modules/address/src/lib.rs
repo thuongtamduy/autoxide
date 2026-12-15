@@ -11,6 +11,7 @@ mod entity;
 mod events;
 mod http;
 mod import;
+mod mapping;
 mod migration;
 mod service;
 mod tools;
@@ -44,8 +45,18 @@ impl Module for AddressModule {
         // Module nền: không gói nào tắt được.
         .always_enabled()
         .migrations(migration::all)
-        .control_plane_tables(["address_dataset", "address_unit"])
-        .records([RecordInfo::of::<entity::Dataset>(), RecordInfo::of::<entity::Unit>()])
+        .control_plane_tables([
+            "address_dataset",
+            "address_unit",
+            "address_mapping_set",
+            "address_unit_mapping",
+        ])
+        .records([
+            RecordInfo::of::<entity::Dataset>(),
+            RecordInfo::of::<entity::Unit>(),
+            RecordInfo::of::<entity::MappingSet>(),
+            RecordInfo::of::<entity::UnitMapping>(),
+        ])
         .events(events::all())
         .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))

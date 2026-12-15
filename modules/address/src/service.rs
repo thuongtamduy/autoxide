@@ -9,7 +9,7 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::unstable::tenancy::TenantDirectory;
 
-use crate::api::{Address, AddressInput, AdministrativeUnit};
+use crate::api::{Address, AddressInput, AdministrativeUnit, UnitMapping};
 use crate::entity::{Dataset, Unit};
 
 /// Quốc gia có danh mục (chỉ Việt Nam).
@@ -330,6 +330,22 @@ impl crate::api::AdministrativeUnits for AddressService {
         as_of: Option<&str>,
     ) -> Result<Vec<AdministrativeUnit>, Error> {
         self.every_page(country, Some(province), as_of).await
+    }
+
+    async fn replacements(
+        &self,
+        country: &str,
+        old_commune: &str,
+        old_district: Option<&str>,
+        old_province: Option<&str>,
+    ) -> Result<Vec<UnitMapping>, Error> {
+        let filter = crate::mapping::MappingFilter {
+            old_province: old_province.map(str::to_owned),
+            old_district: old_district.map(str::to_owned),
+            old_commune: Some(old_commune.trim().to_owned()),
+            new_commune: None,
+        };
+        self.every_mapping(country, &filter).await
     }
 
     async fn validate(

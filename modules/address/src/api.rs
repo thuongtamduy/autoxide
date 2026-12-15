@@ -85,6 +85,42 @@ pub struct AdministrativeUnit {
     pub valid_to: Option<String>,
 }
 
+/// How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+/// split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
+#[non_exhaustive]
+pub struct UnitMapping {
+    /// Code of the old province.
+    #[schema(example = "01")]
+    pub old_province_code: String,
+    pub old_province_name: String,
+    /// Code of the old district (3 digits). Districts no longer exist.
+    #[schema(example = "001")]
+    pub old_district_code: String,
+    pub old_district_name: String,
+    /// Code of the old commune; `null` when the source names only the old district (an island district made
+    /// a special zone, or an area that had no commune). The source gives a few codes to two different communes
+    /// of one district: both are returned (tell them apart by name).
+    #[schema(example = "00004")]
+    pub old_commune_code: Option<String>,
+    pub old_commune_name: Option<String>,
+    /// Code of the new province.
+    #[schema(example = "01")]
+    pub new_province_code: String,
+    /// Code of the new commune, ward or special zone: look it up with the units endpoints.
+    #[schema(example = "00004")]
+    pub new_commune_code: String,
+    /// Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).
+    pub new_commune_name: String,
+    /// `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+    /// pairs of the same old unit).
+    #[schema(example = "whole")]
+    pub portion: String,
+    /// The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+    /// new unit. The source gives no ratios.
+    pub note: String,
+}
+
 /// Lookup of administrative units (published by the `address` module).
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
@@ -103,6 +139,16 @@ pub trait AdministrativeUnits: Send + Sync {
         province: &str,
         as_of: Option<&str>,
     ) -> Result<Vec<AdministrativeUnit>, Error>;
+    /// The units in force from 2025-07-01 that replace the old commune `old_commune` (a code from before that day),
+    /// one value per pair. `old_district` and `old_province` (codes) narrow the match when
+    /// you know them; a code that exists but not under them matches nothing. Nothing matches: `address.mapping_not_found`.
+    async fn replacements(
+        &self,
+        country: &str,
+        old_commune: &str,
+        old_district: Option<&str>,
+        old_province: Option<&str>,
+    ) -> Result<Vec<UnitMapping>, Error>;
     /// Validates an address as of day `as_of` (`YYYY-MM-DD`; `None`: today in Vietnam) and fills in names; errors
     /// get the prefix `field` (e.g. `address.` → `address.commune_code`). A bad `as_of` is an error on `as_of`.
     async fn validate(

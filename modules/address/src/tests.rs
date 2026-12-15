@@ -12,6 +12,8 @@ use crate::api::AddressInput;
 use crate::import::{Manifest, parse};
 use crate::service::AddressService;
 
+mod mapping;
+
 const FIRST: &str = "level,code,name,kind,parent_code
 1,01,Thành phố Hà Nội,city,
 1,79,Thành phố Hồ Chí Minh,city,

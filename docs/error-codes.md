@@ -279,6 +279,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="address.country_unsupported"></a>`address.country_unsupported` | [422](#status-422) | There is no list of administrative units for country `{country}` yet. |
 | <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
+| <a id="address.mapping_not_found"></a>`address.mapping_not_found` | [404](#status-404) | No old administrative unit matches the given codes. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
 ## Module `audit`

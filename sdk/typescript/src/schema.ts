@@ -8702,6 +8702,43 @@ export type Page_UnitCrumb = {
 };
 
 /** One page of a list. */
+export type Page_UnitMapping = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Code of the new commune, ward or special zone: look it up with the units endpoints. */
+    new_commune_code: string;
+    /** Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints). */
+    new_commune_name: string;
+    /** Code of the new province. */
+    new_province_code: string;
+    /**
+     * The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+     * new unit. The source gives no ratios.
+     */
+    note: string;
+    /**
+     * Code of the old commune; `null` when the source names only the old district (an island district made
+     * a special zone, or an area that had no commune). The source gives a few codes to two different communes
+     * of one district: both are returned (tell them apart by name).
+     */
+    old_commune_code?: string | null;
+    old_commune_name?: string | null;
+    /** Code of the old district (3 digits). Districts no longer exist. */
+    old_district_code: string;
+    old_district_name: string;
+    /** Code of the old province. */
+    old_province_code: string;
+    old_province_name: string;
+    /**
+     * `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+     * pairs of the same old unit).
+     */
+    portion: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_UnitResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -10882,6 +10919,42 @@ export type UnitCrumb = {
   unit_type: string;
 };
 
+/**
+ * How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+ * split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+ */
+export type UnitMapping = {
+  /** Code of the new commune, ward or special zone: look it up with the units endpoints. */
+  new_commune_code: string;
+  /** Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints). */
+  new_commune_name: string;
+  /** Code of the new province. */
+  new_province_code: string;
+  /**
+   * The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+   * new unit. The source gives no ratios.
+   */
+  note: string;
+  /**
+   * Code of the old commune; `null` when the source names only the old district (an island district made
+   * a special zone, or an area that had no commune). The source gives a few codes to two different communes
+   * of one district: both are returned (tell them apart by name).
+   */
+  old_commune_code?: string | null;
+  old_commune_name?: string | null;
+  /** Code of the old district (3 digits). Districts no longer exist. */
+  old_district_code: string;
+  old_district_name: string;
+  /** Code of the old province. */
+  old_province_code: string;
+  old_province_name: string;
+  /**
+   * `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+   * pairs of the same old unit).
+   */
+  portion: string;
+};
+
 /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
 export type UnitResponse = {
   /** Internal code, unique in the tenant when set. */
@@ -11489,6 +11562,20 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { code: string }; query: { country?: string; as_of?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AdministrativeUnit;
+        304: void;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/address/unit-mappings": {
+    /** Convert old administrative units to the new ones. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { country?: string; old_province?: string; old_district?: string; old_commune?: string; new_commune?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_UnitMapping;
         304: void;
         404: Problem;
         422: Problem;

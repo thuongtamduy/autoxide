@@ -15,3 +15,20 @@ the latest.
 The three 2026 sets are derived from `vn-2025/` and checked, unit by unit, against the statistics office's web service
 `https://danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx` (`DanhMucTinh`, `DanhMucPhuongXa`) queried on 2026-12-14 for the day
 each set takes effect (name, kind and province all equal). Codes are unchanged by these resolutions.
+
+## Old-to-new conversion table
+
+`vn-2025-mapping/` is not a list of units: `mappings.csv` holds one row per (old unit, new unit) pair for the
+reorganisation of 2025-07-01 (`old_province_code,old_province_name,old_district_code,old_district_name,old_commune_code,
+old_commune_name,new_province_code,new_commune_code,new_commune_name,portion,note`; 10,571 rows). It is converted, with
+no value edited by hand, from the statistics office's official workbook, sheet `Tổng hợp_không merge`:
+
+- source: `https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendo%C4%90VHCmoi_cu_final.xlsx`, downloaded 2026-12-15;
+- SHA-256 of the workbook: `213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2`;
+- conversion: whitespace collapsed; leading zeros restored on codes Excel stored as numbers; the code taken from the
+  brackets in province and district names; `portion` is `partial` when the source note says "một phần" (part), else
+  `whole`; a row with no old commune (an island district made a special zone, one area with no commune) keeps
+  `old_commune_code` empty and the source's description goes after the note.
+
+The same import command loads it (`autoxide task address.import`). Do not edit it once released: a new workbook
+becomes a new directory.

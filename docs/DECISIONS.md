@@ -1657,9 +1657,27 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thành, 3.321 đơn vị cấp xã. Chưa kiểm: nghị quyết nào khác sau 20/9/2026 (web service không báo thay đổi tới 14/12/2026).
 - **Bộ đầu `vn-2025` từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn
   bản gốc. Ba bộ 2026 lấy từ web service của Cục Thống kê (nguồn chính thức).
-- **Bảng đổi địa chỉ cũ → mới chưa có.** Cục Thống kê công bố bảng chuyển đổi chính thức dạng xlsx
-  (danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoiĐVHCmoi_cu_final.xlsx, ~10.600 dòng, gồm xã / huyện / tỉnh cũ); chưa làm
-  vì cần thêm bảng, migration và API mới — chờ chủ dự án giao.
+- **Bảng đổi địa chỉ cũ → mới** (`modules/address/data/vn-2025-mapping`: `manifest.json` + `mappings.csv`, 10.571 dòng,
+  1,28 MB nhúng binary) chuyển từ file xlsx chính thức của Cục Thống kê, sheet `Tổng hợp_không merge`
+  (danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoiĐVHCmoi_cu_final.xlsx, tải 15/12/2026, SHA-256
+  `213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2`; SHA-256 và nguồn ghi ở manifest). Chuyển bằng
+  script ngoài repo, không sửa tay giá trị nào: chỉ gộp khoảng trắng, đệm số 0 đầu cho mã bị Excel cắt, tách mã trong
+  ngoặc ở tên tỉnh / huyện, dòng không có xã cũ (4 đặc khu đảo, Thổ Châu, vùng bãi bồi Kim Đông) giữ mã xã cũ rỗng và
+  đưa mô tả của nguồn vào ghi chú. Mỗi dòng là một cặp (đơn vị cũ, đơn vị mới) nên quan hệ nhiều–nhiều nằm ở chính các
+  dòng (xã cũ tách → nhiều dòng cùng mã cũ; nhiều xã cũ gộp → nhiều dòng cùng mã mới), kèm `portion` (`whole` /
+  `partial`, suy ra từ chữ "phần" trong ghi chú) và `note` nguyên văn nguồn; nguồn không có tỷ lệ. Bảng `address_mapping_set`
+  (mỗi file nhập, SHA-256 của `mappings.csv`) và `address_unit_mapping`, migration `m0003`. Nhập cùng lệnh
+  `address.import` (không nêu `path` thì nhập luôn bảng đóng gói; thư mục có `mappings.csv` thì nhập bảng đổi): cùng SHA-256
+  thì bỏ qua, nội dung khác thì thay cả bảng trong một transaction (dữ liệu dẫn xuất từ một file, không có lịch sử từng
+  dòng). Tra: `GET /api/v1/address/unit-mappings` (lọc `old_province`, `old_district`, `old_commune`, `new_commune`),
+  tool `address.list_unit_mappings`, `AdministrativeUnits::replacements`; công khai như các endpoint danh mục; bộ lọc
+  không khớp → 404 `address.mapping_not_found`. Tên đơn vị mới là tên trong file nguồn (tên danh mục có thể khác dấu
+  thanh / dấu nháy), muốn tên hiện hành thì hỏi `units`. Đối chiếu (do AI rà 15/12/2026): cả 3.321 đơn vị mới trong
+  bảng có trong bộ `vn-2025`, cùng tỉnh và tên (bỏ dấu thanh, dấu nháy; có test); chưa đối chiếu từng dòng bảng với web
+  service `DMDVHC.asmx` (web service chỉ có danh mục, không có quan hệ cũ → mới). Lỗi của nguồn, giữ nguyên: ba mã xã cũ
+  gán cho hai xã khác tên trong cùng huyện (`00553` Cổ Bi / Đặng Xá, `01615` Hồng Quang / Mỹ Hưng, `02485` Công Đa / Phú
+  Thịnh) — tra theo mã trả cả hai, phân biệt bằng tên. Không có căn cứ pháp lý riêng: bảng là công cụ tra cứu của Cục
+  Thống kê, không thay văn bản gốc (QĐ 19/2025/QĐ-TTg).
 - **Nhập bộ đơn vị:** cùng ngày hiệu lực = đính chính (sửa tại chỗ, mở lại đơn vị đóng nhầm); bộ cũ hơn bộ đang dùng →
   409 `address.import_older`. Bộ đang dùng chọn theo `effective_from` rồi `imported_at`; "hôm nay" theo múi +07:00 cố
   định. Tool MCP `get_unit` cùng `search_units`, `validate_address`.
