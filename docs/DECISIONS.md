@@ -1618,15 +1618,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Người nhận theo permission (luật kiến trúc 7), tra bằng `PermissionHolders` của kernel: hạn yêu cầu của chủ thể dữ
   liệu → người giữ `privacy.requests.manage`, hạn báo vi phạm → `privacy.breaches.manage`, qua membership ở chính nút
   gốc của khách (`not_inherited`, kèm role toàn quyền), vì `privacy` đòi các permission này ở gốc (`require_at_root`):
-  permission không theo nút mà truy vấn tính thừa hưởng thì gồm cả grant ở chi nhánh, người đó nhận nhắc mà bị 403.
-  Với `auth`, người giữ role toàn quyền luôn có trong danh sách, nên quản trị viên vẫn nhận cùng người giữ quyền. Gửi từng người ngay trong lượt nhận event, không qua
-  job gửi theo nhóm, để biết chắc có người nhận trước khi bỏ đường dự phòng. Hạn luật định không được mất: không có bên
-  tra, permission không khai, không ai giữ, mọi người giữ đều bị bỏ (tài khoản vừa xoá), hay bên tra từ chối (khách tạm
-  khoá, khách đã xoá) thì rơi về `TenantAdmins`; lỗi tạm để event giao lại. Giao lại không gửi trùng (khoá tin mỗi
-  người theo ID event, cùng dạng với nhánh quản trị viên); riêng khi nhóm vừa đổi từ có người sang rỗng giữa hai lần
-  giao, quản trị viên nhận thêm một tin — thừa còn hơn mất hạn. Tên permission viết thẳng trong `notifications`
-  (không phụ thuộc phần riêng của `privacy`): đổi tên mà quên sửa thì rơi về quản trị viên kèm cảnh báo trong log.
-  Yêu cầu hỗ trợ của nền tảng vẫn gửi `TenantAdmins` (người duyệt là người giữ role mang mọi permission).
+  permission không theo nút mà truy vấn tính thừa hưởng thì gồm cả grant ở chi nhánh, người đó nhận nhắc mà bị 403. Với
+  `auth`, người giữ role toàn quyền luôn có trong danh sách, nên quản trị viên vẫn nhận cùng người giữ quyền. Gửi từng
+  người ngay trong lượt nhận event, không qua job gửi theo nhóm, để biết chắc có người nhận trước khi bỏ đường dự phòng.
+  Hạn luật định không được mất: không có bên tra, permission không khai, không ai giữ, mọi người giữ đều bị bỏ (tài
+  khoản vừa xoá), hay bên tra từ chối (khách tạm khoá, khách đã xoá) thì rơi về `TenantAdmins`; lỗi tạm để event giao
+  lại. Giao lại không gửi trùng (khoá tin mỗi người theo ID event, cùng dạng với nhánh quản trị viên); riêng khi nhóm
+  vừa đổi từ có người sang rỗng giữa hai lần giao, quản trị viên nhận thêm một tin — thừa còn hơn mất hạn. Tên
+  permission viết thẳng trong `notifications` (không phụ thuộc phần riêng của `privacy`): đổi tên mà quên sửa thì rơi về
+  quản trị viên kèm cảnh báo trong log. Yêu cầu hỗ trợ của nền tảng vẫn gửi `TenantAdmins` (người duyệt là người giữ
+  role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
+  event dùng chung quỹ thời gian của bộ phát.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
   không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp

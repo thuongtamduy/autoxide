@@ -17,7 +17,8 @@
 //! giữ đều bị bỏ (tài khoản vừa xoá…), hay bên tra từ chối (khách tạm khoá, khách đã xoá). Lỗi tạm (database, bảo
 //! trì) trả về để event giao lại. Giao lại không gửi trùng: khoá tin mỗi người `<event>:<id event>:<user id>`, cùng
 //! dạng với nhánh quản trị viên; riêng khi nhóm vừa đổi từ có người sang không ai giữa hai lần giao, quản trị viên
-//! nhận thêm một tin (thừa còn hơn mất hạn). Tối đa `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` người.
+//! nhận thêm một tin (thừa còn hơn mất hạn). Tối đa [`MAX_HOLDERS`] người (hay
+//! `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn).
 //!
 //! Yêu cầu hỗ trợ (`auth.support_access_requested`) vẫn gửi mọi quản trị viên của khách: người duyệt được là người giữ
 //! role mang mọi permission.
@@ -54,6 +55,10 @@ pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
 const REQUESTS_MANAGE: &str = "privacy.requests.manage";
 /// Permission của module `privacy` cho người ghi nhận và báo vi phạm dữ liệu cá nhân.
 const BREACHES_MANAGE: &str = "privacy.breaches.manage";
+/// Trần số người giữ quyền nhận một nhắc hạn (thấp hơn nữa nếu `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` thấp hơn).
+/// Gửi ngay trong lượt nhận event, mà mọi bên nhận một event dùng chung quỹ thời gian của bộ phát: giữ nhỏ để không
+/// làm trễ webhook / audit. Người xử lý dữ liệu cá nhân của một khách thường chỉ vài người.
+const MAX_HOLDERS: u32 = 100;
 
 /// Mốc thời gian trong payload (RFC 3339) viết cho người đọc: `2026-12-10 08:00` (UTC); đọc không được thì để nguyên.
 fn readable(value: &Value) -> String {
@@ -176,7 +181,7 @@ async fn to_holders(
     // `require_at_root` của `privacy` cho qua. Không `not_inherited` thì permission không theo nút (như của `privacy`)
     // tính cả grant ở chi nhánh — người đó nhận nhắc mà mở yêu cầu thì bị 403.
     let query = HolderQuery::new(declared, root_of(tenant.id())).not_inherited();
-    let max = service.config.group_max_recipients;
+    let max = service.config.group_max_recipients.min(MAX_HOLDERS);
     let mut reached: u32 = 0;
     let mut delivered = false;
     let mut request = PageRequest::first(PAGE.min(max), Order::Asc);
@@ -229,7 +234,7 @@ async fn to_holders(
             tracing::warn!(
                 permission,
                 max,
-                "privacy deadline reminder stopped at AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS"
+                "privacy deadline reminder stopped at its most holders"
             );
             return Ok(delivered);
         }

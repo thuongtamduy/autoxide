@@ -188,9 +188,10 @@ Sent on events of the official modules, in the event's tenant only; an event del
   being admin does not get the support request.
 - Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), each one directly (no
   background group send). Only grants from a membership at the tenant's root count, as `privacy` checks them there; with
-  `auth`, holders of the full-access role are always among them. Every admin gets them instead when no module lists holders, nobody holds the permission,
-  every holder is skipped (deleted account), or the lookup is refused (suspended tenant), so a legal deadline is never
-  dropped. At most `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` holders get one.
+  `auth`, holders of the full-access role are always among them. Every admin gets them instead when no module lists
+  holders, nobody holds the permission, every holder is skipped (deleted account), or the lookup is refused (suspended
+  tenant), so a legal deadline is never dropped. At most 100 holders get one (fewer when
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` is lower).
 - These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`
   are [server-only](#server-only-kinds): nobody can fake a "password changed" email or a platform notice with their
   own link.
