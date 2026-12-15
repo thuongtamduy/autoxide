@@ -400,7 +400,21 @@ async fn replay_refresh(app: &TestApp, email: &str, password: &str, agent: &str)
     assert_eq!(status, StatusCode::OK);
     let (status, _, _) = call(app, "POST", "/refresh", None, Some(refresh)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    settle(app).await;
+}
+
+/// Đặt mọi event `name` của khách về CÙNG một mốc trước khi giao: khoá chống trùng theo giờ của thư lấy giờ từ
+/// `occurred_at`, nên test "một thư mỗi giờ" không đỏ khi các event rơi hai bên mốc xx:00.
+pub(crate) async fn pin_event_time(tenant: &TenantContext, name: &str) {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE auth_events SET occurred_at = :at WHERE tenant_id = :tenant AND name = :name")
+        .bind("at", Timestamp::now())
+        .bind("name", name.to_owned())
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -412,6 +426,9 @@ async fn nhieu_phien_dung_lai_token_toi_da_mot_thu_moi_gio() {
         for agent in ["one", "two", "three"] {
             replay_refresh(&app, "ada@example.com", PASSWORD, agent).await;
         }
+        // Ghi đủ ba event rồi mới giao, cùng một mốc giờ.
+        pin_event_time(&services.tenant, "auth.refresh_token_reused").await;
+        settle(&app).await;
         one(&take(&services), "A session of your account was ended for safety");
     })
     .await
@@ -432,6 +449,7 @@ async fn tai_khoan_tu_dang_ky_chua_xac_minh_khong_nhan_thu_canh_bao() {
         // Kẻ đăng ký bằng địa chỉ người khác không dùng được cảnh báo để bắn thư (kèm chữ tự chọn) tới đó.
         replay_refresh(&app, "victim@example.com", password, "Verify at https://evil.example")
             .await;
+        settle(&app).await;
         assert!(take_for(&services, "victim@example.com").is_empty());
     })
     .await

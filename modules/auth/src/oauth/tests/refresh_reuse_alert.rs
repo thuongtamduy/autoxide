@@ -144,6 +144,12 @@ async fn nhieu_client_dung_lai_trong_mot_gio_mot_thu() {
             assert_eq!(form(&app, "/oauth/token", &pairs).await.0, StatusCode::BAD_REQUEST);
         }
         assert_eq!(reuse_events(&services).await, 2);
+        // Cùng một mốc giờ cho cả hai event trước khi giao: khoá chống trùng theo giờ không bị mốc xx:00 cắt đôi.
+        crate::security_mail_tests::pin_event_time(
+            &services.tenant,
+            "auth.oauth_refresh_token_reused",
+        )
+        .await;
         settle(&app).await;
         let mails: Vec<_> = take(&services).into_iter().filter(|m| m.subject == SUBJECT).collect();
         assert_eq!(mails.len(), 1);
