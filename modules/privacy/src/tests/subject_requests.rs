@@ -392,13 +392,26 @@ async fn tran_yeu_cau_mo_khi_gui_dong_thoi() {
         }
         let body = json!({"token": token, "kind": "access"});
         let send = || submit(&app, None, body.clone());
-        let (a, b, c, d, e, f, g, h, i, j) =
-            tokio::join!(send(), send(), send(), send(), send(), send(), send(), send(), send(), send());
+        let (a, b, c, d, e, f, g, h, i, j) = tokio::join!(
+            send(),
+            send(),
+            send(),
+            send(),
+            send(),
+            send(),
+            send(),
+            send(),
+            send(),
+            send()
+        );
         let answers = [a, b, c, d, e, f, g, h, i, j];
         let created = answers.iter().filter(|(status, _)| *status == StatusCode::CREATED).count();
         let limited = answers
             .iter()
-            .filter(|answer| code(answer) == (StatusCode::TOO_MANY_REQUESTS, Some("privacy.too_many_open_requests")))
+            .filter(|answer| {
+                code(answer)
+                    == (StatusCode::TOO_MANY_REQUESTS, Some("privacy.too_many_open_requests"))
+            })
             .count();
         assert_eq!((created, limited), (1, 9), "{answers:?}");
         let (_, listed) = rest(&app, "GET", &format!("/requests?user_id={id}"), "dpo", None).await;
@@ -433,7 +446,10 @@ async fn xoa_chu_the_dong_thoi_voi_gui_yeu_cau() {
         }
         let (_, listed) = rest(&app, "GET", &format!("/requests?user_id={id}"), "dpo", None).await;
         let rows = listed["data"].as_array().unwrap();
-        assert!(rows.iter().all(|row| row["closed_at"].is_string() && row["status"] == "cancelled"), "{listed}");
+        assert!(
+            rows.iter().all(|row| row["closed_at"].is_string() && row["status"] == "cancelled"),
+            "{listed}"
+        );
     })
     .await
     .unwrap();

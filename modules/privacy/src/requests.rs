@@ -116,8 +116,11 @@ impl PrivacyService {
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
         let received = past_moment(&mut problems, "received_at", input.received_at, now());
-        let by =
-            Submitter { actor: Actor::from(principal), user_id: Some(principal.user_id()), open_cap: None };
+        let by = Submitter {
+            actor: Actor::from(principal),
+            user_id: Some(principal.user_id()),
+            open_cap: None,
+        };
         self.insert_request(
             tenant,
             by,

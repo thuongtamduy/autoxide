@@ -140,7 +140,8 @@ impl PrivacyService {
             return Err(invalid_token());
         }
         // Trần đếm trong transaction ghi, sau khi khoá dòng chủ thể (index `(tenant_id, user_id, id)`).
-        let by = Submitter { actor: Actor::public(), user_id: None, open_cap: Some(MAX_OPEN_BY_LINK) };
+        let by =
+            Submitter { actor: Actor::public(), user_id: None, open_cap: Some(MAX_OPEN_BY_LINK) };
         let request = self
             .insert_request(tenant, by, subject_id, input, LINK_CHANNEL, now(), Vec::new())
             .await;

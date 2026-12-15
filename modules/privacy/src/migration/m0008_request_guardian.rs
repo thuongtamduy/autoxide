@@ -17,7 +17,8 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .add_column(schema::string_len_null("guardian_relation", 20)),
         );
         plan.alter_table(
-            Alter::table("privacy_request").add_column(schema::string_len_null("guardian_name", 200)),
+            Alter::table("privacy_request")
+                .add_column(schema::string_len_null("guardian_name", 200)),
         );
     }
 
