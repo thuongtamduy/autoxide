@@ -1,9 +1,9 @@
 //! "Node X is in the branch of one of these nodes", as every permission decision reads it.
 //!
 //! The tenant's root is a unit of the tenant even before an organization tree is built (`OrgTree::contains`), but
-//! the closure table has no row for it until then. A grant of depth `subtree` at the root — or a node fence at the
-//! root — must still reach the root itself, as it does once the tree exists. Only the root is special: a node that
-//! is not in the tree is in no branch, not even its own.
+//! the closure table has no row for it until then. A grant of depth `subtree` at the root must still reach the root
+//! itself, as it does once the tree exists. Only the root is special: a node that is not in the tree is in no branch,
+//! not even its own. (A node fence at the root never gets here: `Principal::fence` drops it.)
 
 use sea_orm::sea_query::{Condition, Expr, ExprTrait as _};
 

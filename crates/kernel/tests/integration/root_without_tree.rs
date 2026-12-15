@@ -1,7 +1,7 @@
 //! Khách CHƯA dựng cây tổ chức (bảng closure chưa có cả dòng của gốc): grant `subtree` ở gốc phủ chính gốc — như
 //! `unit` / `own` / `tenant` ở gốc, và như sau khi dựng cây. Không rộng hơn: nút bịa, gốc của khách khác, `subtree` ở
-//! một nút không phải gốc vẫn bị từ chối; danh sách (điều kiện SQL) khớp kiểm từng bản ghi. Rào nút của API key ở
-//! gốc cũng vậy. Chạy trên cả SQLite và Postgres.
+//! một nút không phải gốc vẫn bị từ chối; danh sách (điều kiện SQL) khớp kiểm từng bản ghi. Chạy trên cả SQLite và
+//! Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -117,7 +117,7 @@ async fn subtree_o_goc_phu_goc_khi_chua_dung_cay() {
             both(&principal, &at_root, &format!("{scope:?} ở gốc")).await;
             assert!(principal.reaches(&read, root).await.unwrap(), "{scope:?}: làm việc ở gốc");
             assert!(!principal.reaches(&read, bogus).await.unwrap(), "{scope:?}: nút bịa");
-            // Rào nút của API key ở gốc: không cắt gì thêm.
+            // Rào nút của API key ở gốc (`fence()` bỏ qua rào ở gốc): không cắt gì thêm.
             let fenced = principal.clone().with_fence(root);
             both(&fenced, &at_root, &format!("{scope:?} ở gốc, rào ở gốc")).await;
             assert_eq!(fenced.default_unit(&read, &READ).await.unwrap(), root, "{scope:?}");
@@ -128,10 +128,6 @@ async fn subtree_o_goc_phu_goc_khi_chua_dung_cay() {
                 .await
                 .is_ok()
         );
-
-        // Toàn khách với rào ở gốc: chỉ bản ghi ở gốc (nút bịa, gốc của khách khác ngoài rào).
-        let whole = holding(user, root, Scope::Tenant).with_fence(root);
-        both(&whole, &at_root, "tenant, rào ở gốc").await;
 
         // Không mở rộng: `subtree` ở nút bịa hay ở gốc của khách khác không phủ gì, kể cả gốc của khách này.
         for org in [bogus, other_root] {

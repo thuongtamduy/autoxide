@@ -932,8 +932,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Luật quyền trên bản ghi viết MỘT lần trong `Reach`:** SQL cho danh sách và kiểm từng bản ghi sinh từ nó; test ngẫu
   nhiên đòi hai đường khớp nhau trên cả hai database.
 - **Nút gốc nằm trong nhánh của chính nó kể cả khi khách chưa dựng cây** (`security/access/branch.rs`): grant `subtree`
-  ở gốc, và rào nút của API key ở gốc, phủ chính gốc dù bảng closure chưa có dòng nào — như `unit` / `own` / `tenant`
-  ở gốc, và như sau khi dựng cây. Mọi đường quyết trong `access` (kiểm từng bản ghi, điều kiện SQL của danh sách,
+  ở gốc phủ chính gốc dù bảng closure chưa có dòng nào — như `unit` / `own` / `tenant` ở gốc, và như sau khi dựng
+  cây. Mọi đường quyết trong `access` (kiểm từng bản ghi, điều kiện SQL của danh sách,
   `reaches`, `default_unit`, `bounded_by`, chia sẻ) tra nhánh qua đây; `PermissionHolders` của `auth` coi chuỗi cha
   của gốc chưa dựng cây là chính gốc. Chỉ gốc được ngoại lệ: nút không có trong cây vẫn không nằm trong nhánh nào,
   kể cả của chính nó; gốc của khách khác không phải gốc. `OrgTree::is_within` giữ nghĩa tra closure thuần.

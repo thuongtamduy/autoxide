@@ -1,6 +1,5 @@
 //! Thư khi token của phiên đã kết thúc bị gửi lại, và khi dùng một mã dự phòng — SQLite và Postgres.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 
 use super::*;
@@ -134,7 +133,7 @@ async fn token_da_het_han_khong_canh_bao() {
 }
 
 #[tokio::test]
-async fn dung_lai_roi_gui_token_moi_nhat_chung_mot_thu() {
+async fn dung_lai_roi_gui_token_moi_nhat_moi_loai_mot_thu() {
     TestDatabase::run(async |test| {
         let (app, services) = app(test).await;
         let first = login(&app).await;
@@ -149,8 +148,10 @@ async fn dung_lai_roi_gui_token_moi_nhat_chung_mot_thu() {
         assert_eq!(refused(&app, &newest).await, "auth.invalid_refresh_token");
         settle(&app).await;
         assert_eq!(revoked_events(&services).await, 1);
-        // Hai event, một thư mỗi giờ (cùng khoá chống trùng).
-        one(&take(&services), "A session of your account was ended for safety");
+        // Mỗi loại một khoá chống trùng: thư "phiên đã kết thúc" không chặn thư "dùng lại token" nặng hơn.
+        let mut subjects: Vec<String> = take(&services).into_iter().map(|m| m.subject).collect();
+        subjects.sort();
+        assert_eq!(subjects, ["A session of your account was ended for safety", ENDED]);
     })
     .await
     .unwrap();

@@ -8,7 +8,7 @@ use super::super::*;
 use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
 use crate::migration::{Migrator, ModuleMigrations};
-use crate::tenancy::TenantContext;
+use crate::tenancy::{OrgTree, TenantContext};
 use crate::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
 
