@@ -48,8 +48,9 @@ kinds cannot require consent; plain transactional kinds never ask.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
    address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
    at most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
-3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind and `dedupe_key` returns
-   the same messages and sends nothing new: retry safely.
+3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and `dedupe_key`
+   returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
+   notification (`tenant_admins` counts as its own recipient).
 4. The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
    provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
    mark it `failed` with an `error_code`; `POST /messages/{id}/retry` sends it again.
@@ -138,8 +139,8 @@ With `notifications.send` alone a manual notification reaches only users of the 
 a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.send_external` (403
 `permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`;
 each filter `status`, `kind`, `channel`, `user_id` alone follows its own index, while combined filters have no index of
-their own and read more rows), `POST /messages/{id}/retry` (`notifications.send`, plus `notifications.send_external`
-for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
+their own and read more rows), `POST /messages/{id}/retry` (`notifications.send` and `notifications.messages.read`, plus
+`notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
 

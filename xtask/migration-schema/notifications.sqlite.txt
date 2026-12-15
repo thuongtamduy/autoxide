@@ -359,7 +359,7 @@
     column reason varchar(32) NOT NULL DEFAULT 'activity'
     column deliver_after timestamp_with_timezone_text NULL
     column mail_extras text NULL
-    column recipient_key varchar(400) NOT NULL DEFAULT ''
+    column recipient_key varchar(64) NOT NULL DEFAULT ''
     UNIQUE index (auto) (id)
     UNIQUE index notifications_messages_recipient_dedupe_idx (tenant_id, kind, dedupe_key, recipient_key, channel)
     index notifications_messages_channel_page_idx (tenant_id, channel, id)

@@ -73327,7 +73327,7 @@
     },
     "/api/v1/notifications/messages/{id}/retry": {
       "post": {
-        "description": "Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or\nwith `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
+        "description": "Requires `notifications.send` and `notifications.messages.read` (the answer is the send log row), plus\n`notifications.send_external` for a message sent by hand to a raw address or with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
         "operationId": "notifications_retry_notification_message",
         "parameters": [
           {
@@ -73395,7 +73395,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`."
+            "description": "Missing `notifications.send` or `notifications.messages.read`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`."
           },
           "404": {
             "content": {

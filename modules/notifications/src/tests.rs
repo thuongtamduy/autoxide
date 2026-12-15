@@ -201,6 +201,7 @@ async fn fixture_site(
         .user("alice", 2, &[])
         .user("settings", 4, &["kernel.settings.manage"])
         .user("staff", 3, &["notifications.platform_notices.send"])
+        .user("sender", 5, &["notifications.send"])
         .provide::<dyn Users>(users)
         .provide::<dyn TenantAdmins>(admins)
         .provide::<dyn Mailer>(mailer)

@@ -359,7 +359,7 @@
     column reason character varying(32) NOT NULL DEFAULT 'activity'::character varying
     column deliver_after timestamp with time zone NULL
     column mail_extras text NULL
-    column recipient_key character varying(400) NOT NULL DEFAULT ''::character varying
+    column recipient_key character varying(64) NOT NULL DEFAULT ''::character varying
     UNIQUE index (auto) (id)
     UNIQUE index notifications_messages_recipient_dedupe_idx (tenant_id, kind, dedupe_key, recipient_key, channel)
     index notifications_messages_channel_page_idx (tenant_id, channel, id)

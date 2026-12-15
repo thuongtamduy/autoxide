@@ -6101,8 +6101,8 @@ class Operations:
     ) -> NotificationMessage:
         """`POST /api/v1/notifications/messages/{id}/retry`: Send a failed message again.
 
-        Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
-        with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
+        Requires `notifications.send` and `notifications.messages.read` (the answer is the send log row), plus
+        `notifications.send_external` for a message sent by hand to a raw address or with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
         back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
         returned unchanged, so calling again is harmless.
         """

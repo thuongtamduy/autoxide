@@ -33,7 +33,8 @@ pub(crate) struct Message {
     pub provider_reference: Option<String>,
     pub error_code: Option<String>,
     pub dedupe_key: String,
-    /// Người nhận đã chuẩn hoá (`user:<id>`, `email:<địa chỉ>`, `phone:<E.164>`): khoá chống trùng chỉ duy nhất trong
+    /// Người nhận đã chuẩn hoá (`user:<id>`, `email:<SHA-256 của địa chỉ>`, `phone:<SHA-256 của số E.164>` — không giữ
+    /// địa chỉ, vì cột này không bị dọn theo hạn lưu): khoá chống trùng chỉ duy nhất trong
     /// một (loại, người nhận) — tin của người này không làm yêu cầu tới người khác bị coi là "đã gửi" (không dò được ai
     /// đã nhận khoá nào). Rỗng ở tin ghi trước cột này.
     pub recipient_key: String,

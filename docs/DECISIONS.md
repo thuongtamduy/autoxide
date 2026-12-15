@@ -1661,8 +1661,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
   giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
 - **Khoá chống trùng duy nhất theo loại tin và người nhận** (`(tenant_id, kind, dedupe_key, recipient_key, channel)`,
-  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:<địa chỉ viết thường>` / `phone:<E.164>`).
-  Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá `~admins:<khoá>` (tiền tố `~` người gọi không đặt được).
+  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + SHA-256 của địa chỉ đã
+  chuẩn hoá — không giữ địa chỉ vì cột không bị dọn theo hạn lưu). Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
+  `~admins:<khoá>` (tiền tố `~` người gọi không đặt được). Giới hạn mỗi giờ của tin gửi nhiều người (`~admins`, `~group`)
+  đếm ở ngăn riêng mỗi cách chọn (nếu chung ngăn với gửi thẳng thì `throttled` lộ ai trong nhóm; đổi lại một người có thể
+  nhận tới 3 lần trần mỗi giờ). `POST /messages/{id}/retry` cần thêm `notifications.messages.read` (kết quả là dòng nhật
+  ký có người nhận và địa chỉ: chỉ `send` thì gửi `tenant_admins` rồi gửi lại từng tin là đọc được email quản trị viên).
   Vì: khoá do bên gọi đặt; chung không gian giữa các loại thì tin loại này (kể cả loại máy tự gửi) bị coi là đã gửi; chung
   giữa các người nhận / cách chọn người nhận thì kết quả lộ tin của người khác — dò được ai là quản trị viên
   (`tenant_admins` khoá `K` rồi `user_id = X` khoá `K:X`) hay ai đã nhận một khoá. Kết quả một yêu cầu chỉ phụ thuộc tin

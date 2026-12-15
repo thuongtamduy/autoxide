@@ -379,8 +379,8 @@ async fn get_message(
 
 /// Send a failed message again.
 ///
-/// Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
-/// with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
+/// Requires `notifications.send` and `notifications.messages.read` (the answer is the send log row), plus
+/// `notifications.send_external` for a message sent by hand to a raw address or with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
 /// back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
 /// returned unchanged, so calling again is harmless.
 #[endpoint(
@@ -392,7 +392,7 @@ async fn get_message(
     responses(
         (status = 200, description = "The message, queued again.", body = Data<MessageResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing `notifications.send` or `notifications.messages.read`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such message; code `notifications.message_not_found`.", body = Problem),
         (status = 409, description = "The message was sent, skipped or canceled (`notifications.message_not_retryable`), or its last attempt is still finishing (`notifications.message_busy`, try again).", body = Problem),
         (status = 422, description = "A message sent by hand of a kind only the server sends (`automatic` on `kind`).", body = Problem),

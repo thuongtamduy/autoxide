@@ -154,3 +154,151 @@ async fn dong_thoi_cung_khoa_nhieu_nguoi_nhan() {
     .await
     .unwrap();
 }
+
+/// Người chỉ có `notifications.send` không gửi lại được tin (kết quả là cả dòng nhật ký: người nhận, địa chỉ): gửi
+/// `tenant_admins` rồi gửi lại từng tin không lộ ai là quản trị viên. REST và MCP.
+#[tokio::test]
+async fn gui_lai_can_quyen_doc_nhat_ky() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let (status, answer) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "sender",
+            Some(body(json!({"tenant_admins": true}), "r")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let id = answer["data"]["message_ids"][0].as_str().unwrap().to_owned();
+        let (status, problem) =
+            call(&fx.app, "POST", &format!("/messages/{id}/retry"), "sender", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(problem["code"], "permission_denied", "{problem}");
+        assert!(!problem.to_string().contains("admin@example.com"), "{problem}");
+        let client = fx.app.mcp("sender").await.unwrap();
+        let answer = client
+            .call_tool(autoxide_testkit::tool("notifications.retry_message", json!({"id": id})))
+            .await;
+        assert!(
+            answer.as_ref().is_err() || answer.as_ref().unwrap().is_error == Some(true),
+            "{answer:?}"
+        );
+        assert!(!format!("{answer:?}").contains("admin@example.com"), "{answer:?}");
+        let (status, _) =
+            call(&fx.app, "POST", &format!("/messages/{id}/retry"), "admin", None).await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Giới hạn mỗi giờ không dò được: lần gửi `tenant_admins` đếm ở ngăn riêng, nên gửi cho quản trị viên tới trần rồi gửi
+/// `user_id = X` không làm X bị `throttled` (và ngược lại).
+#[tokio::test]
+async fn gioi_han_moi_gio_khong_do_duoc_quan_tri_vien() {
+    TestDatabase::run(async |test| {
+        let fx = fixture_with(test, "2").await;
+        let skipped = |answer: &Value| answer["data"]["skipped"].to_string();
+        for key in ["t1", "t2"] {
+            let (_, answer) = call(
+                &fx.app,
+                "POST",
+                "/messages",
+                "admin",
+                Some(body(json!({"tenant_admins": true}), key)),
+            )
+            .await;
+            assert!(!skipped(&answer).contains("throttled"), "{answer}");
+        }
+        let (_, admin) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"user_id": ADMIN}), "u1")),
+        )
+        .await;
+        let (_, alice) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"user_id": ALICE}), "u1")),
+        )
+        .await;
+        assert_eq!(skipped(&admin), skipped(&alice), "{admin} / {alice}");
+        assert!(!skipped(&admin).contains("throttled"), "{admin}");
+        // Ngược lại: X tới trần bằng tin gửi thẳng, lần gửi cho quản trị viên không lộ ai đã tới trần.
+        let _ = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"user_id": ADMIN}), "u2")),
+        )
+        .await;
+        let (_, over) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"user_id": ADMIN}), "u3")),
+        )
+        .await;
+        assert!(skipped(&over).contains("throttled"), "trần vẫn áp cho gửi thẳng: {over}");
+        let (_, admins) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"tenant_admins": true}), "t3")),
+        )
+        .await;
+        assert!(
+            skipped(&admins).contains("throttled"),
+            "ngăn riêng của tenant_admins cũng có trần: {admins}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Số điện thoại viết khác nhau là cùng người nhận; khoá `~admins:…` người gọi không đặt được; cột `recipient_key`
+/// không giữ địa chỉ (không bị dọn theo hạn lưu như `address`).
+#[tokio::test]
+async fn khoa_nguoi_nhan_chuan_hoa_va_khong_giu_dia_chi() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let _ = send(&fx, json!({"phone": "0912345678"}), "ph").await;
+        let _ = send(&fx, json!({"phone": "+84 912 345 678"}), "ph").await;
+        let _ = send(&fx, json!({"email": "Client@Example.com"}), "ph").await;
+        let rows = all_tenants(fx.app.database())
+            .read_latest()
+            .find::<crate::entity::Message>()
+            .filter(crate::entity::Message::DEDUPE_KEY.eq("ph".to_owned()))
+            .all()
+            .await
+            .unwrap();
+        let phones = rows.iter().filter(|row| row.recipient_key.starts_with("phone:")).count();
+        assert_eq!(phones, SHIPPED.channels.len(), "{rows:?}");
+        assert!(
+            rows.iter()
+                .all(|row| !row.recipient_key.contains("example")
+                    && !row.recipient_key.contains("912")),
+            "{rows:?}"
+        );
+        let (status, problem) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"user_id": ADMIN}), "~admins:k")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(problem.to_string().contains("reserved"), "{problem}");
+    })
+    .await
+    .unwrap();
+}

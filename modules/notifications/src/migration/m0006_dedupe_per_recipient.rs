@@ -1,5 +1,5 @@
 //! Chống trùng theo người nhận: cột `notifications_messages.recipient_key` (người nhận đã chuẩn hoá: `user:<id>`,
-//! `email:<địa chỉ>`, `phone:<E.164>`) và khoá unique `(tenant_id, kind, dedupe_key, recipient_key, channel)` thay
+//! `email:<SHA-256 của địa chỉ>`, `phone:<SHA-256 của số E.164>`; không giữ địa chỉ vì cột không bị dọn theo hạn lưu) và khoá unique `(tenant_id, kind, dedupe_key, recipient_key, channel)` thay
 //! `(tenant_id, kind, dedupe_key, channel)`.
 //!
 //! Vì sao: khoá do người gọi đặt; chung một không gian cho mọi người nhận thì kết quả của một yêu cầu phụ thuộc vào
@@ -24,7 +24,7 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn up(&self, plan: &mut Plan) {
         plan.alter_table(
-            Alter::table(TABLE).add_column(schema::string_len("recipient_key", 400).default("")),
+            Alter::table(TABLE).add_column(schema::string_len("recipient_key", 64).default("")),
         );
         plan.create_index(
             Index::unique("notifications_messages_recipient_dedupe_idx")

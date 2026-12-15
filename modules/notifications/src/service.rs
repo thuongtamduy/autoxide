@@ -233,18 +233,34 @@ pub(crate) fn user_key(user: Uuid) -> String {
     format!("user:{user}")
 }
 
-/// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164); `None` khi địa chỉ sai dạng hay
-/// là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
+/// Khoá người nhận của địa chỉ thô đã chuẩn hoá: chỉ giữ bản băm (SHA-256), không giữ địa chỉ — cột `recipient_key`
+/// không bị dọn theo hạn lưu như `address`, nên không được chứa dữ liệu cá nhân đọc thẳng được.
+fn address_key(scheme: &str, normalized: &str) -> String {
+    format!("{scheme}:{}", autoxide_kernel::secret::sha256(normalized))
+}
+
+/// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164; địa chỉ chỉ giữ bản băm); `None`
+/// khi địa chỉ sai dạng hay là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
 pub(crate) fn recipient_key(recipient: &Recipient) -> Option<String> {
     match recipient {
         Recipient::User(id) => Some(user_key(*id)),
         Recipient::Email(raw) => {
             let email = raw.trim().to_lowercase();
-            autoxide_kernel::unstable::email::is_valid(&email).then(|| format!("email:{email}"))
+            autoxide_kernel::unstable::email::is_valid(&email).then(|| address_key("email", &email))
         }
         Recipient::Phone(raw) => PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE)
-            .map(|phone| format!("phone:{}", phone.as_str())),
+            .map(|phone| address_key("phone", phone.as_str())),
         Recipient::TenantAdmins | Recipient::Holders(_) => None,
+    }
+}
+
+/// Khoá đếm giới hạn mỗi giờ của một tin. Tin của lần gửi cho nhiều người (khoá `~admins:…`, `~group:…`) đếm ở ngăn
+/// riêng của cách chọn đó: nếu chung ngăn với tin gửi thẳng, người gọi gửi cho nhóm đủ số lần rồi gửi `user_id = X`
+/// sẽ thấy `throttled` đúng khi X ở trong nhóm (dò được ai là quản trị viên / ai giữ quyền).
+fn throttle_key(dedupe_key: &str, recipient_key: &str) -> String {
+    match dedupe_key.strip_prefix('~').and_then(|rest| rest.split_once(':')) {
+        Some((selection, _)) => format!("~{selection}|{recipient_key}"),
+        None => recipient_key.to_owned(),
     }
 }
 
@@ -377,7 +393,7 @@ impl NotificationsService {
                 }
                 Resolved {
                     user_id: None,
-                    recipient_key: format!("email:{email}"),
+                    recipient_key: address_key("email", &email),
                     email: Some(email),
                     phone: None,
                     locale: None,
@@ -395,7 +411,7 @@ impl NotificationsService {
                 let phone = phone.as_str().to_owned();
                 Resolved {
                     user_id: None,
-                    recipient_key: format!("phone:{phone}"),
+                    recipient_key: address_key("phone", &phone),
                     email: None,
                     phone: Some(phone),
                     locale: None,
@@ -594,7 +610,11 @@ impl NotificationsService {
         // Giới hạn mỗi giờ chỉ đếm khi có kênh sẽ gửi; tin bảo mật không bị giới hạn.
         if !security
             && plans.iter().any(|plan| plan.skip.is_none())
-            && !self.throttle.hit(tenant, &who.recipient_key).await?.is_allowed()
+            && !self
+                .throttle
+                .hit(tenant, &throttle_key(&notification.dedupe_key, &who.recipient_key))
+                .await?
+                .is_allowed()
         {
             for plan in plans.iter_mut().filter(|plan| plan.skip.is_none()) {
                 plan.skip = Some(SkipReason::Throttled);
