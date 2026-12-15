@@ -66,15 +66,16 @@ fn auth() -> Emitter {
     }
 }
 
-// Cùng tên với permission thật của `privacy` (module giả khai lại để danh mục permission có chúng). Mô tả mượn của
-// permission `notifications` (đã có bản dịch): test không khai bản dịch riêng cho câu của module khác.
-fn requests_manage() -> Permission {
-    Permission::new("privacy.requests.manage", crate::permissions::SEND.description())
-}
-
-fn breaches_manage() -> Permission {
-    Permission::new("privacy.breaches.manage", crate::permissions::SEND_GROUP.description())
-}
+// Cùng tên với permission thật của `privacy` (module giả khai lại để danh mục permission có chúng). Mô tả chép câu
+// của permission `notifications` (đã có bản dịch): test không khai bản dịch riêng cho câu của module khác.
+const REQUESTS_MANAGE: Permission = Permission::new(
+    "privacy.requests.manage",
+    "Send security and transactional notifications of a declared kind to people of the tenant.",
+);
+const BREACHES_MANAGE: Permission = Permission::new(
+    "privacy.breaches.manage",
+    "Platform staff: send a notice to the admins of every tenant (in-app and email).",
+);
 
 fn privacy() -> Emitter {
     Emitter {
@@ -83,7 +84,7 @@ fn privacy() -> Emitter {
             EventInfo::new("privacy.request_deadline", "A request deadline.").about_tenant(),
             EventInfo::new("privacy.breach_deadline", "A breach deadline.").about_tenant(),
         ],
-        permissions: vec![requests_manage(), breaches_manage()],
+        permissions: vec![REQUESTS_MANAGE, BREACHES_MANAGE],
     }
 }
 
@@ -403,7 +404,7 @@ fn many_holders(app: &TestApp, directory: &Shared, holders: &FakeHolders, count:
     let mut map = directory.0.write().unwrap();
     let people = map.entry(tenant).or_default();
     for n in 1000..1000 + count {
-        hold_at_root(holders, tenant, &requests_manage(), n);
+        hold_at_root(holders, tenant, &REQUESTS_MANAGE, n);
         people.push(user(n, &format!("holder{n}@example.com")));
     }
 }
@@ -473,16 +474,16 @@ async fn han_privacy_chi_toi_nguoi_giu_permission() {
             setup_with(test, Some(recording.clone() as Arc<dyn PermissionHolders>), None).await;
         let tenant = app.default_tenant();
         let other = app.tenant("other").await.unwrap();
-        hold_at_root(&holders, tenant.id(), &requests_manage(), 3);
-        hold_at_root(&holders, tenant.id(), &breaches_manage(), 4);
+        hold_at_root(&holders, tenant.id(), &REQUESTS_MANAGE, 3);
+        hold_at_root(&holders, tenant.id(), &BREACHES_MANAGE, 4);
         // Người giữ cùng permission ở khách khác: không bao giờ nhận tin của khách này.
-        hold_at_root(&holders, other.id(), &requests_manage(), 12);
-        hold_at_root(&holders, other.id(), &breaches_manage(), 12);
+        hold_at_root(&holders, other.id(), &REQUESTS_MANAGE, 12);
+        hold_at_root(&holders, other.id(), &BREACHES_MANAGE, 12);
         // Grant ở một nhánh (không phải gốc) không đủ: `privacy` đòi quyền ở gốc. `FakeHolders` không mô phỏng cây (chỉ
         // khớp đúng nút được hỏi), nên phần kiểm thật là câu hỏi gửi bên tra (`Recording`, bên dưới).
         holders.hold(
             tenant.id(),
-            &requests_manage(),
+            &REQUESTS_MANAGE,
             OrgId::from_uuid(Uuid::now_v7()),
             Uuid::from_u128(2),
             HolderKind::Person,
@@ -558,10 +559,10 @@ async fn han_privacy_khong_ai_giu_permission_thi_quan_tri_vien_nhan() {
         let tenant = app.default_tenant();
         let other = app.tenant("other").await.unwrap();
         // Chỉ người xử lý yêu cầu; không ai giữ quyền xử lý vi phạm ở khách này (khách khác có, không tính).
-        hold_at_root(&holders, tenant.id(), &requests_manage(), 3);
-        hold_at_root(&holders, other.id(), &breaches_manage(), 12);
+        hold_at_root(&holders, tenant.id(), &REQUESTS_MANAGE, 3);
+        hold_at_root(&holders, other.id(), &BREACHES_MANAGE, 12);
         // Người giữ quyền mà tài khoản đã xoá (không còn trong danh bạ): bị bỏ, không tính là đã có người nhận.
-        hold_at_root(&holders, tenant.id(), &breaches_manage(), 99);
+        hold_at_root(&holders, tenant.id(), &BREACHES_MANAGE, 99);
         let breach = Uuid::now_v7();
         record(
             &tenant,
@@ -616,7 +617,7 @@ impl PermissionHolders for Refusing {
     {
         let nobody =
             autoxide_kernel::access::Principal::new(Uuid::from_u128(98), Vec::<String>::new());
-        nobody.require(&requests_manage())?;
+        nobody.require(&REQUESTS_MANAGE)?;
         Err(Error::internal("a principal without permissions passed a permission check"))
     }
 }
