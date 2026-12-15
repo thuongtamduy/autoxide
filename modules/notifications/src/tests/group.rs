@@ -7,7 +7,7 @@
 use super::*;
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
-use autoxide_kernel::unstable::access::{HolderKind, PermissionHolders};
+use autoxide_kernel::unstable::access::{HolderKind, MemberQuery, PermissionHolders};
 use autoxide_privacy::api::Consents;
 use autoxide_testkit::FakeHolders;
 
@@ -613,29 +613,57 @@ async fn gui_thanh_vien_don_vi_quyen_va_nhanh_duoi() {
         let (status, answer) =
             call(&fx.app, "POST", "/messages/group", "branch", Some(below.clone())).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-        // Đơn vị không có: người có quyền cả khách nhận 404.
-        let (status, answer) = call(
-            &fx.app,
-            "POST",
-            "/messages/group",
-            "boss",
-            Some(members_body(OrgId::from_uuid(Uuid::now_v7()), "ghost")),
-        )
-        .await;
-        assert!(
-            matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN),
-            "{status} {answer}"
-        );
+        // Đơn vị không có, đơn vị thật của khách khác, gốc của khách khác: cả người có quyền cả khách lẫn người có
+        // quyền ở A đều bị từ chối ở bước kiểm quyền (trước khi tra người), không có số người nào.
+        let other = fx.app.tenant("other").await.unwrap();
+        let foreign = OrgId::from_uuid(Uuid::now_v7());
+        let write = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        let other_root = OrgTree::insert_root(&write, other.id()).await.unwrap();
+        OrgTree::insert(&write, other.id(), foreign, other_root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        join(&holders, other.id(), foreign, 20..22);
+        join(&holders, DEFAULT_TENANT, foreign, 20..22);
+        let ghost = OrgId::from_uuid(Uuid::now_v7());
+        for unit in [ghost, foreign, other_root] {
+            for who in ["boss", "branch"] {
+                let (status, answer) = call(
+                    &fx.app,
+                    "POST",
+                    "/messages/group",
+                    who,
+                    Some(members_body(unit, "ghost")),
+                )
+                .await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{who} {unit:?}: {answer}");
+                assert!(answer.get("data").is_none(), "{answer}");
+            }
+        }
+        assert_eq!(holders.last_member_query(), None, "không tra người trước khi kiểm quyền");
         let (status, answer) =
             call(&fx.app, "POST", "/messages/group", "branch", Some(members_body(fx.units.a, "a")))
                 .await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
         assert_eq!(answer["data"], json!({"recipients": 3, "queued": true}), "{answer}");
         assert!(!answer.to_string().contains(&Uuid::from_u128(10).to_string()));
+        assert_eq!(holders.last_member_query(), Some(MemberQuery::new(fx.units.a)));
+        // Quyền ở gốc: kèm nhánh dưới, câu hỏi tới bên tra mang `including_below`.
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(below)).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
-        // Tool MCP: cùng quyền, cùng kết quả.
+        assert_eq!(answer["data"]["recipients"], 3, "{answer}");
+        assert_eq!(
+            holders.last_member_query(),
+            Some(MemberQuery::new(fx.units.a).including_below())
+        );
+        // Tool MCP: cùng quyền, cùng kết quả; người có quyền ở A không với tới khách khác.
         let client = fx.app.mcp("branch").await.unwrap();
+        let foreign_tool = client
+            .call_tool(autoxide_testkit::tool(
+                "notifications.send_group_notification",
+                members_body(foreign, "tf"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(foreign_tool.is_error, Some(true), "{foreign_tool:?}");
         let refused = client
             .call_tool(autoxide_testkit::tool(
                 "notifications.send_group_notification",
@@ -660,6 +688,8 @@ async fn gui_thanh_vien_don_vi_quyen_va_nhanh_duoi() {
         assert_eq!(sent_to(&inbox, "a"), a);
         assert_eq!(sent_to(&inbox, "ta"), a);
         assert!(sent_to(&inbox, "b").is_empty() && sent_to(&inbox, "tb").is_empty());
+        assert_eq!(sent_to(&inbox, "below"), a);
+        assert!(sent_to(&inbox, "ghost").is_empty() && sent_to(&inbox, "tf").is_empty());
         assert!(inbox.iter().all(|row| row.user_id != Some(Uuid::from_u128(2))));
         assert!(inbox.iter().all(|row| row.user_id != Some(Uuid::from_u128(15))));
     })
@@ -693,6 +723,18 @@ async fn gui_thanh_vien_chon_nhom_sai_tran_va_hai_khach() {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
         assert_eq!(answer["errors"][0]["field"], "permission", "{answer}");
         assert_eq!(answer["errors"][0]["code"], "required", "{answer}");
+        // Rust: cờ `members` đặt tay cùng một permission → lỗi rõ, không lặng lẽ bỏ permission.
+        let mut mixed = HolderGroup::members(fx.units.a.as_uuid());
+        mixed.permission = HELD.to_owned();
+        let error = fx
+            .notifier
+            .notify(
+                DEFAULT_TENANT,
+                Notification::new(WAITING.key(), Recipient::Holders(mixed), json!({}), "mixed"),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "validation_failed");
         // Vượt trần lúc xếp hàng.
         join(&holders, DEFAULT_TENANT, fx.units.a, 10..71);
         let (status, answer) =

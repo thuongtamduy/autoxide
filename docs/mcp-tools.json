@@ -30946,10 +30946,10 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count; `include_below`: units below count too, needs `notifications.send_group` at the tenant's root). Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count), or, with `members: true` and no `permission`, to every member of the unit (accounts given a role there). `include_below`: units below count too, needs `notifications.send_group` at the tenant's root. Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A notification to everyone who holds a permission at a unit.",
+        "description": "A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of\n`permission` and `members: true`.",
         "maxProperties": 1000,
         "properties": {
           "dedupe_key": {
@@ -30958,11 +30958,11 @@
             "type": "string"
           },
           "include_below": {
-            "description": "`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.",
+            "description": "`true`: grants held at units below the unit count too (with `members`: members of units below the unit).\nNeeds `notifications.send_group` at the tenant's root.",
             "type": "boolean"
           },
           "include_inherited": {
-            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.",
+            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.\nOnly with `permission`.",
             "type": [
               "boolean",
               "null"
@@ -30987,15 +30987,22 @@
               "null"
             ]
           },
+          "members": {
+            "description": "`true`: the recipients are the members of the unit (every account given a role at the unit, whatever the\nrole grants) instead of the holders of `permission`. Default `false`.",
+            "type": "boolean"
+          },
           "params": {
             "description": "Values for the `{name}` places of the text (display text only).",
             "maxProperties": 1000,
             "type": "object"
           },
           "permission": {
-            "description": "The permission the recipients hold, e.g. `orders.approve`.",
+            "description": "The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.",
             "example": "orders.approve",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "unit_id": {
             "description": "Id of the unit of the organization tree (the tenant's root unit for the whole tenant).",
@@ -31005,7 +31012,6 @@
         },
         "required": [
           "kind",
-          "permission",
           "unit_id",
           "dedupe_key"
         ],
@@ -31022,7 +31028,7 @@
                 "type": "boolean"
               },
               "recipients": {
-                "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+                "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"

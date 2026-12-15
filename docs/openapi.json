@@ -7464,7 +7464,7 @@
                 "type": "boolean"
               },
               "recipients": {
-                "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+                "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -16923,7 +16923,7 @@
             "type": "boolean"
           },
           "recipients": {
-            "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+            "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -16937,7 +16937,7 @@
       },
       "NotificationGroupRequest": {
         "additionalProperties": false,
-        "description": "A notification to everyone who holds a permission at a unit.",
+        "description": "A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of\n`permission` and `members: true`.",
         "properties": {
           "dedupe_key": {
             "description": "Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a\nperson never gets two messages of one send.",
@@ -16946,11 +16946,11 @@
             "x-autoxide-untrusted": true
           },
           "include_below": {
-            "description": "`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.",
+            "description": "`true`: grants held at units below the unit count too (with `members`: members of units below the unit).\nNeeds `notifications.send_group` at the tenant's root.",
             "type": "boolean"
           },
           "include_inherited": {
-            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.",
+            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.\nOnly with `permission`.",
             "type": [
               "boolean",
               "null"
@@ -16978,14 +16978,21 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "members": {
+            "description": "`true`: the recipients are the members of the unit (every account given a role at the unit, whatever the\nrole grants) instead of the holders of `permission`. Default `false`.",
+            "type": "boolean"
+          },
           "params": {
             "description": "Values for the `{name}` places of the text (display text only).",
             "type": "object"
           },
           "permission": {
-            "description": "The permission the recipients hold, e.g. `orders.approve`.",
+            "description": "The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.",
             "example": "orders.approve",
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "unit_id": {
@@ -16996,7 +17003,6 @@
         },
         "required": [
           "kind",
-          "permission",
           "unit_id",
           "dedupe_key"
         ],
@@ -73206,7 +73212,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), a kind the server sends by itself (`automatic` on `kind`), an unknown permission (`unknown` on `permission`), more people than `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (`notifications.group_too_large`), no module on the server lists permission holders (`notifications.group_unavailable`), or an invalid value (every problem in `errors`)."
+            "description": "Unknown kind (`notifications.kind_unknown`), a kind the server sends by itself (`automatic` on `kind`), an unknown permission (`unknown` on `permission`), neither or both of `permission` and `members` (`required` / `invalid` on `permission`), `include_inherited` with `members` (`invalid` on `include_inherited`), more people than `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (`notifications.group_too_large`), no module on the server lists permission holders (`notifications.group_unavailable`), or an invalid value (every problem in `errors`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -73223,7 +73229,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Send a notification to everyone who holds a permission at a unit.",
+        "summary": "Send a notification to everyone who holds a permission at a unit, or to every member of a unit.",
         "tags": [
           "notifications"
         ],

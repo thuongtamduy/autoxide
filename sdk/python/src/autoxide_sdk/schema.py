@@ -4902,22 +4902,26 @@ class NotificationGroupQueued(TypedDict):
     #: send goes on with its own group).
     queued: bool
 
-    #: How many people held the permission when the send was queued (the people themselves are never listed).
+    #: How many people were in the group when the send was queued (the people themselves are never listed).
     recipients: int
 
 
 class NotificationGroupRequest(TypedDict):
-    """A notification to everyone who holds a permission at a unit."""
+    """A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of
+    `permission` and `members: true`.
+    """
 
     #: Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
     #: person never gets two messages of one send.
     dedupe_key: str
 
-    #: `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+    #: `true`: grants held at units below the unit count too (with `members`: members of units below the unit).
+    #: Needs `notifications.send_group` at the tenant's root.
     include_below: NotRequired[bool]
 
     #: `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
     #: is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+    #: Only with `permission`.
     include_inherited: NotRequired[bool | None]
 
     #: Key of a declared kind (`GET /kinds`).
@@ -4929,11 +4933,15 @@ class NotificationGroupRequest(TypedDict):
     #: `en` or `vi`; default the language of each recipient, else English.
     locale: NotRequired[str | None]
 
+    #: `true`: the recipients are the members of the unit (every account given a role at the unit, whatever the
+    #: role grants) instead of the holders of `permission`. Default `false`.
+    members: NotRequired[bool]
+
     #: Values for the `{name}` places of the text (display text only).
     params: NotRequired[dict[str, Any]]
 
-    #: The permission the recipients hold, e.g. `orders.approve`.
-    permission: str
+    #: The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.
+    permission: NotRequired[str | None]
 
     #: Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
     unit_id: str

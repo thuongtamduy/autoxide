@@ -2757,7 +2757,7 @@ export type Data_NotificationGroupQueued = {
      * send goes on with its own group).
      */
     queued: boolean;
-    /** How many people held the permission when the send was queued (the people themselves are never listed). */
+    /** How many people were in the group when the send was queued (the people themselves are never listed). */
     recipients: number;
   };
 };
@@ -6104,22 +6104,29 @@ export type NotificationGroupQueued = {
    * send goes on with its own group).
    */
   queued: boolean;
-  /** How many people held the permission when the send was queued (the people themselves are never listed). */
+  /** How many people were in the group when the send was queued (the people themselves are never listed). */
   recipients: number;
 };
 
-/** A notification to everyone who holds a permission at a unit. */
+/**
+ * A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of
+ * `permission` and `members: true`.
+ */
 export type NotificationGroupRequest = {
   /**
    * Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
    * person never gets two messages of one send.
    */
   dedupe_key: string;
-  /** `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root. */
+  /**
+   * `true`: grants held at units below the unit count too (with `members`: members of units below the unit).
+   * Needs `notifications.send_group` at the tenant's root.
+   */
   include_below?: boolean;
   /**
    * `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
    * is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+   * Only with `permission`.
    */
   include_inherited?: boolean | null;
   /** Key of a declared kind (`GET /kinds`). */
@@ -6128,10 +6135,15 @@ export type NotificationGroupRequest = {
   link?: string | null;
   /** `en` or `vi`; default the language of each recipient, else English. */
   locale?: string | null;
+  /**
+   * `true`: the recipients are the members of the unit (every account given a role at the unit, whatever the
+   * role grants) instead of the holders of `permission`. Default `false`.
+   */
+  members?: boolean;
   /** Values for the `{name}` places of the text (display text only). */
   params?: Record<string, unknown>;
-  /** The permission the recipients hold, e.g. `orders.approve`. */
-  permission: string;
+  /** The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`. */
+  permission?: string | null;
   /** Id of the unit of the organization tree (the tenant's root unit for the whole tenant). */
   unit_id: string;
 };
@@ -16637,7 +16649,7 @@ export interface paths {
     };
   };
   "/api/v1/notifications/messages/group": {
-    /** Send a notification to everyone who holds a permission at a unit. */
+    /** Send a notification to everyone who holds a permission at a unit, or to every member of a unit. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
       requestBody: NotificationGroupRequest;

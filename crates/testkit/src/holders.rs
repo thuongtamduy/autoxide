@@ -18,7 +18,7 @@ use uuid::Uuid;
 /// pages by user id like the real provider. It never fails: no 404 for an unknown unit, no `tenant_suspended`.
 ///
 /// [`FakeHolders::join`] says "this account is a member of this unit"; a members query matches the members at
-/// exactly its unit, whatever `below` says, like holders.
+/// exactly its unit, whatever `below` says, like holders — [`FakeHolders::last_member_query`] shows what was asked.
 ///
 /// ```
 /// use autoxide_kernel::access::Permission;
@@ -35,6 +35,7 @@ use uuid::Uuid;
 pub struct FakeHolders {
     entries: Mutex<Vec<Entry>>,
     members: Mutex<Vec<Member>>,
+    last_member_query: Mutex<Option<MemberQuery>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -94,6 +95,11 @@ impl FakeHolders {
         if !known {
             members.push(Member { tenant, unit, holder: Holder::new(user_id, kind) });
         }
+    }
+
+    /// The last query [`PermissionHolders::members`] was called with, if any.
+    pub fn last_member_query(&self) -> Option<MemberQuery> {
+        *self.last_member_query.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Account `user_id` of tenant `tenant` no longer holds anything nor is a member anywhere (locked, deleted).
@@ -156,6 +162,8 @@ impl PermissionHolders for FakeHolders {
         query: &MemberQuery,
         page: &PageRequest,
     ) -> Result<Page<Holder>, Error> {
+        *self.last_member_query.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(*query);
         let found: Vec<Holder> = self
             .members
             .lock()
@@ -253,6 +261,10 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(all.data.len(), 2);
+            assert_eq!(
+                holders.last_member_query(),
+                Some(MemberQuery::new(root).with_service_accounts())
+            );
             holders.forget(DEFAULT_TENANT, person);
             let left = holders.members(&tenant, &MemberQuery::new(root), &first).await.unwrap();
             assert!(left.data.is_empty());

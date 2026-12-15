@@ -7960,7 +7960,7 @@ type Mutation {
 		idempotency_key: String!,		input: NotificationTemplateRollbackRequestInput!
 	): NotificationTemplateVersion
 	"""
-	Send a notification to everyone who holds a permission at a unit.
+	Send a notification to everyone who holds a permission at a unit, or to every member of a unit.
 	
 	Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
 	root). The people are looked up and sent to in the background, page by page; each one gets the message on the
@@ -9704,13 +9704,14 @@ type NotificationGroupQueued {
 	"""
 	queued: Boolean
 	"""
-	How many people held the permission when the send was queued (the people themselves are never listed).
+	How many people were in the group when the send was queued (the people themselves are never listed).
 	"""
 	recipients: Int64
 }
 
 """
-A notification to everyone who holds a permission at a unit.
+A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of
+`permission` and `members: true`.
 """
 input NotificationGroupRequestInput {
 	"""
@@ -9719,12 +9720,14 @@ input NotificationGroupRequestInput {
 	"""
 	dedupe_key: String!
 	"""
-	`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+	`true`: grants held at units below the unit count too (with `members`: members of units below the unit).
+	Needs `notifications.send_group` at the tenant's root.
 	"""
 	include_below: Boolean
 	"""
 	`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
 	is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+	Only with `permission`.
 	"""
 	include_inherited: Boolean
 	"""
@@ -9740,13 +9743,18 @@ input NotificationGroupRequestInput {
 	"""
 	locale: String
 	"""
+	`true`: the recipients are the members of the unit (every account given a role at the unit, whatever the
+	role grants) instead of the holders of `permission`. Default `false`.
+	"""
+	members: Boolean
+	"""
 	Values for the `{name}` places of the text (display text only).
 	"""
 	params: JSON
 	"""
-	The permission the recipients hold, e.g. `orders.approve`.
+	The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.
 	"""
-	permission: String!
+	permission: String
 	"""
 	Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
 	"""

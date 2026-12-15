@@ -275,7 +275,7 @@ pub enum Recipient {
     /// Every active administrator of the tenant (platform notifications to the tenant).
     TenantAdmins,
     /// Every person who holds a permission at a unit of the organization tree ("everyone who approves orders at
-    /// branch A"). Expanded in a background job, page by page, when the messages are written — `notify` returns an
+    /// branch A"), or every member of a unit ([`HolderGroup::members`]: "everyone in department B"). Expanded in a background job, page by page, when the messages are written — `notify` returns an
     /// empty [`Outcome`] at once. Each person gets their own messages (under a key the server makes, so no caller can set it) and goes
     /// through the same preferences, quiet hours and consent as a [`Recipient::User`]. More holders than
     /// `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` → `notifications.group_too_large`; a server without a module
@@ -307,7 +307,8 @@ pub struct HolderGroup {
     /// count too). Default `false`.
     pub below: bool,
     /// The group is every member of `unit` (an account with a membership there), not the holders of
-    /// `permission`; `permission` and `inherited` are then unused. Set by [`HolderGroup::members`].
+    /// `permission`. Set by [`HolderGroup::members`]; with `members`, a non-empty `permission` is refused
+    /// (validation error, `invalid` on `permission`) and `inherited` is unused.
     pub members: bool,
 }
 

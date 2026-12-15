@@ -200,6 +200,14 @@ impl NotificationsService {
         };
         let holders = self.holders.as_ref().ok_or_else(group_unavailable)?;
         let permission = if group.members {
+            // Cờ `members` đặt tay trên một nhóm theo permission: nói rõ thay vì lặng lẽ bỏ permission.
+            if !group.permission.is_empty() {
+                return Err(Error::validation(vec![FieldError::new(
+                    "permission",
+                    "invalid",
+                    "must be left out when `members` is true",
+                )]));
+            }
             None
         } else {
             Some(self.declared_permission(&group.permission).ok_or_else(permission_unknown)?)

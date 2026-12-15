@@ -6135,7 +6135,7 @@ class Operations:
         body: NotificationGroupRequest,
         idempotency_key: str | None = None,
     ) -> NotificationGroupQueued:
-        """`POST /api/v1/notifications/messages/group`: Send a notification to everyone who holds a permission at a unit.
+        """`POST /api/v1/notifications/messages/group`: Send a notification to everyone who holds a permission at a unit, or to every member of a unit.
 
         Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
         root). The people are looked up and sent to in the background, page by page; each one gets the message on the

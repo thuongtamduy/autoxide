@@ -147,15 +147,18 @@ never twice; `category` `transactional` (admins may turn it off) or `security`.
 
 `POST /messages/group` (MCP `send_group_notification`, `Recipient::Holders(HolderGroup)` for modules): everyone who
 holds `permission` at the unit `unit_id` — by default exactly those the permission check at that unit lets through
-(`include_inherited: false`: only grants held at the unit; `include_below: true`: grants anywhere below it too). Needs
+(`include_inherited: false`: only grants held at the unit; `include_below: true`: grants anywhere below it too). With
+`members: true` and no `permission` (`HolderGroup::members`), the group is every member of the unit instead: each account
+given a role at the unit, whatever the role grants (`include_below: true`: at any unit below it too). Needs
 `notifications.send` and the unit-scoped `notifications.send_group` at that unit (at the tenant's root with
-`include_below`). Service accounts are never included. Needs a module that lists permission holders (`auth`), else 422
+`include_below`). Service accounts are never included. Needs a module that lists permission holders and members (`auth`), else 422
 `notifications.group_unavailable`. The answer is 202 with only `recipients` (the group's size) and `queued` (`false`
 when this kind and `dedupe_key` were sent before); the people are never listed. More than
 `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (1000) people → 422 `notifications.group_too_large`; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (reserved for the keys of each person's
-messages).
+messages). A `dedupe_key` is one send of the kind, whatever the group: reusing it with another permission, unit or
+`members` queues nothing new.
 
 Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
 [`mcp-tools.json`](mcp-tools.json)), except publishing, unpublishing and rolling back a template, which stay REST only
