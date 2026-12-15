@@ -174,8 +174,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
-| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
-| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
+| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` at the tenant's root, else every admin | in-app, email |
+| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` at the tenant's root, else every admin | in-app, email |
 | `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
 | `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |
 | `mail.address_suppressed` | `notifications.mail_suppressed` | every admin of the tenant (once per UTC hour; not for a manual suppression) | in-app, email |
@@ -184,8 +184,12 @@ Sent on events of the official modules, in the event's tenant only; an event del
   held, so a legal deadline, access request or malware is not missed.
 - Incident notices carry ids and reason codes only (the webhook's `scheme://host`, the scanner's threat name), never an
   email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
-- "Every admin" = active users holding the `admin` role; a person holding only the `privacy.*` or
-  `auth.support_access.approve` permissions without being admin does not get them.
+- "Every admin" = active users holding the `admin` role; a person holding only `auth.support_access.approve` without
+  being admin does not get the support request.
+- Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), sent as a
+  [group](#sending-to-a-group) in the background. Every admin gets them instead when no module lists holders, nobody
+  holds the permission, or the lookup is refused (group over `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`), so a
+  legal deadline is never dropped.
 - These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`
   are [server-only](#server-only-kinds): nobody can fake a "password changed" email or a platform notice with their
   own link.

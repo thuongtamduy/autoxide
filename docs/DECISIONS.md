@@ -1610,13 +1610,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ hiện tại của tài khoản.
 - **Event hộp thư realtime chỉ mang ID và trạng thái**, vì bảng event giữ 7 ngày còn nội dung tin để REST trả (xoá tài
   khoản xoá được).
-- **Nhắc hạn `privacy.*`** tới quản trị, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
+- **Nhắc hạn `privacy.*`** tới người giữ permission xử lý việc đó, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
   Căn cứ hạn (do AI rà 10/12/2026; như mục `privacy` bên dưới — Luật 91/2025/QH15 Điều 23 khoản 1: báo cơ quan chậm nhất
   72 giờ từ khi phát hiện; NĐ 356/2025/NĐ-CP Điều 5 khoản 2–5: hạn phản hồi / thực hiện yêu cầu, Điều 29: báo chủ thể 72
   giờ; đối chiếu thêm bản NĐ 356 trên vbpl.moj.gov.vn và bản tóm tắt của PwC / EY 01–03/2026, không thấy văn bản sửa các
   thời hạn này).
-  Giới hạn: người nhận là `TenantAdmins` vì `auth::api` chưa có trait tra người giữ một permission; có trait đó thì đổi
-  sang người giữ `privacy.*` / `auth.support_access.approve`.
+  Người nhận theo permission (luật kiến trúc 7), tra bằng `PermissionHolders` của kernel (`Recipient::Holders`): hạn
+  yêu cầu của chủ thể dữ liệu → người giữ `privacy.requests.manage`, hạn báo vi phạm → `privacy.breaches.manage`, ở
+  nút gốc của khách (tính cả grant thừa hưởng), vì `privacy` đòi các permission này ở gốc. Hạn luật định không được mất:
+  không có bên tra người giữ quyền, không ai giữ, hay bên tra từ chối (nhóm quá trần, permission không khai, khách chưa
+  có nút gốc) thì rơi về `TenantAdmins`; lỗi khác để event giao lại. Giao lại không gửi trùng (khoá job theo ID event,
+  khoá tin từng người); riêng khi nhóm vừa đổi từ có người sang rỗng giữa hai lần giao, quản trị viên nhận thêm một tin —
+  thừa còn hơn mất hạn. Yêu cầu hỗ trợ của nền tảng vẫn gửi `TenantAdmins` (người duyệt là người giữ role mang mọi
+  permission).
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
   không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp

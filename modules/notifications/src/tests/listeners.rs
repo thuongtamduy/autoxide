@@ -1,11 +1,16 @@
 //! Tin cho event của `auth` và `privacy` (module giả chỉ khai event): đổi mật khẩu → mail bảo mật tới chính chủ, tài
-//! khoản đã xoá thì bỏ qua; hạn yêu cầu chủ thể dữ liệu / báo vi phạm → quản trị viên của đúng khách nhận (không sang
-//! khách khác); nhân sự xin vào dữ liệu → quản trị viên nhận một tin mỗi yêu cầu. Event giao lại không sinh tin thứ hai.
-//! Chạy trên SQLite và Postgres.
+//! khoản đã xoá thì bỏ qua; hạn yêu cầu chủ thể dữ liệu / báo vi phạm → người giữ `privacy.requests.manage` /
+//! `privacy.breaches.manage` ở gốc của đúng khách nhận (người giữ quyền giả là `FakeHolders`), không ai giữ hay không có
+//! bên tra người giữ quyền thì quản trị viên nhận (không sang khách khác); nhân sự xin vào dữ liệu → quản trị viên nhận
+//! một tin mỗi yêu cầu. Event giao lại không sinh tin thứ hai. Chạy trên SQLite và Postgres.
 
 use super::*;
 
+use autoxide_kernel::access::Permission;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
+use autoxide_kernel::tenancy::{OrgId, root_of};
+use autoxide_kernel::unstable::access::{HolderKind, PermissionHolders};
+use autoxide_testkit::FakeHolders;
 
 use crate::listeners;
 use crate::service::NotificationsService;
@@ -15,12 +20,13 @@ use autoxide_kernel::module::{Manifest, Module};
 struct Emitter {
     name: &'static str,
     events: Vec<EventInfo>,
+    permissions: Vec<Permission>,
 }
 
 impl Module for Emitter {
     fn manifest(&self) -> Manifest {
         let name = self.name;
-        Manifest::new(name, "").events(self.events.clone()).migrations(move || {
+        Manifest::new(name, "").events(self.events.clone()).permissions(self.permissions.clone()).migrations(move || {
             vec![autoxide_testkit::migration(
                 "m0001_events",
                 move |plan| {
@@ -51,8 +57,15 @@ fn auth() -> Emitter {
             EventInfo::new("auth.support_access_requested", "Platform staff asked to enter.")
                 .about_tenant(),
         ],
+        permissions: Vec::new(),
     }
 }
+
+// Cùng tên với permission thật của `privacy` (module giả khai lại để danh mục permission có chúng).
+const REQUESTS_MANAGE: Permission =
+    Permission::new("privacy.requests.manage", "Handle data subject requests.");
+const BREACHES_MANAGE: Permission =
+    Permission::new("privacy.breaches.manage", "Record and report personal data breaches.");
 
 fn privacy() -> Emitter {
     Emitter {
@@ -61,6 +74,7 @@ fn privacy() -> Emitter {
             EventInfo::new("privacy.request_deadline", "A request deadline.").about_tenant(),
             EventInfo::new("privacy.breach_deadline", "A breach deadline.").about_tenant(),
         ],
+        permissions: vec![REQUESTS_MANAGE, BREACHES_MANAGE],
     }
 }
 
@@ -108,8 +122,14 @@ struct Setup {
     mails: Arc<FakeMailer>,
 }
 
-/// Khách mặc định: quản trị viên 1, người thường 2 (Alice); khách `other`: quản trị viên 11.
+/// Khách mặc định: quản trị viên 1, người thường 2 (Alice), người xử lý yêu cầu 3 (`dpo`), người xử lý vi phạm 4
+/// (`breach`); khách `other`: quản trị viên 11, người xử lý yêu cầu 12 (`dpo-other`). Không có bên tra người giữ quyền.
 async fn setup(test: &TestDatabase) -> Setup {
+    setup_with(test, None).await
+}
+
+/// Như [`setup`], với bên tra người giữ quyền `holders` (nếu có).
+async fn setup_with(test: &TestDatabase, holders: Option<Arc<FakeHolders>>) -> Setup {
     let mails = Arc::new(FakeMailer::new());
     let mailer: Arc<dyn Mailer> = mails.clone();
     // Danh bạ tra theo ID khách, mà ID khách `other` chỉ có sau khi app dựng xong: điền sau, qua một ô dùng chung.
@@ -117,14 +137,22 @@ async fn setup(test: &TestDatabase) -> Setup {
     let shared = Shared(directory.clone());
     let users: Arc<dyn Users> = Arc::new(shared.clone());
     let admins: Arc<dyn TenantAdmins> = Arc::new(shared);
-    let app = TestApp::builder(test)
+    let mut builder = TestApp::builder(test)
         .tenant("other")
         .user("admin", 1, &[])
         .user("alice", 2, &[])
+        .user("dpo", 3, &[])
+        .user("breach", 4, &[])
         .user_in("other", "admin-other", 11, &[])
+        .user_in("other", "dpo-other", 12, &[])
         .provide::<dyn Users>(users)
         .provide::<dyn TenantAdmins>(admins)
-        .provide::<dyn Mailer>(mailer)
+        .provide::<dyn Mailer>(mailer);
+    if let Some(holders) = holders {
+        let provided: Arc<dyn PermissionHolders> = holders;
+        builder = builder.provide::<dyn PermissionHolders>(provided);
+    }
+    let app = builder
         .module(auth())
         .module(crate::module())
         .module(privacy())
@@ -135,9 +163,17 @@ async fn setup(test: &TestDatabase) -> Setup {
     let mut map = directory.write().unwrap();
     map.insert(
         app.default_tenant().id(),
-        vec![user(1, "admin@example.com"), user(2, "alice@example.com")],
+        vec![
+            user(1, "admin@example.com"),
+            user(2, "alice@example.com"),
+            user(3, "dpo@example.com"),
+            user(4, "breach@example.com"),
+        ],
     );
-    map.insert(other.id(), vec![user(11, "admin-other@example.com")]);
+    map.insert(
+        other.id(),
+        vec![user(11, "admin-other@example.com"), user(12, "dpo-other@example.com")],
+    );
     drop(map);
     Setup { app, mails }
 }
@@ -325,6 +361,124 @@ async fn han_privacy_cua_khach_khac_chi_toi_khach_do() {
         assert_eq!(mails_to(&mails, "admin-other@example.com").len(), 1);
         assert!(inbox(&app, "admin").await.is_empty());
         assert!(mails_to(&mails, "admin@example.com").is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// `user` của khách `tenant` giữ `permission` ở gốc của khách đó.
+fn hold_at_root(holders: &FakeHolders, tenant: TenantId, permission: &Permission, user: u128) {
+    holders.hold(tenant, permission, root_of(tenant), Uuid::from_u128(user), HolderKind::Person);
+}
+
+#[tokio::test]
+async fn han_privacy_chi_toi_nguoi_giu_permission() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let Setup { app, mails } = setup_with(test, Some(holders.clone())).await;
+        let tenant = app.default_tenant();
+        let other = app.tenant("other").await.unwrap();
+        hold_at_root(&holders, tenant.id(), &REQUESTS_MANAGE, 3);
+        hold_at_root(&holders, tenant.id(), &BREACHES_MANAGE, 4);
+        // Người giữ cùng permission ở khách khác: không bao giờ nhận tin của khách này.
+        hold_at_root(&holders, other.id(), &REQUESTS_MANAGE, 12);
+        hold_at_root(&holders, other.id(), &BREACHES_MANAGE, 12);
+        // Grant ở một nhánh (không phải gốc) không đủ: `privacy` đòi quyền ở gốc.
+        holders.hold(
+            tenant.id(),
+            &REQUESTS_MANAGE,
+            OrgId::from_uuid(Uuid::now_v7()),
+            Uuid::from_u128(2),
+            HolderKind::Person,
+        );
+        let (request, breach) = (Uuid::now_v7(), Uuid::now_v7());
+        let due = "2026-12-12T08:30:00Z";
+        record(
+            &tenant,
+            "privacy",
+            None,
+            &Raw::<2>(json!({"id": request, "due_at": due, "overdue": true})),
+        )
+        .await;
+        record(
+            &tenant,
+            "privacy",
+            None,
+            &Raw::<3>(json!({"id": breach, "due_at": due, "overdue": false})),
+        )
+        .await;
+        deliver(&app).await;
+
+        let requests = inbox(&app, "dpo").await;
+        assert_eq!(requests.len(), 1, "{requests:?}");
+        assert_eq!(requests[0]["title"], "A data subject request is overdue");
+        assert_eq!(requests[0]["reason"], "role");
+        assert!(requests[0]["body"].as_str().unwrap().contains(&request.to_string()));
+        let breaches = inbox(&app, "breach").await;
+        assert_eq!(breaches.len(), 1, "{breaches:?}");
+        assert_eq!(breaches[0]["title"], "A personal data breach must be reported soon");
+        assert_eq!(mails_to(&mails, "dpo@example.com").len(), 1);
+        assert_eq!(mails_to(&mails, "breach@example.com").len(), 1);
+        // Quản trị viên (không giữ permission), người giữ ở nhánh, khách khác: không nhận.
+        for who in ["admin", "alice", "admin-other", "dpo-other"] {
+            assert!(inbox(&app, who).await.is_empty(), "{who}");
+        }
+        assert_eq!(mails.sent().len(), 2, "{:?}", mails.sent());
+
+        // Cùng một event giao hai lần: một tin mỗi kênh.
+        let event = Delivered::new(
+            tenant.clone(),
+            "privacy",
+            "privacy.request_deadline",
+            json!({"id": request, "due_at": due, "overdue": false}),
+        );
+        twice(&app, &event).await;
+        assert_eq!(inbox(&app, "dpo").await.len(), 2, "delivered twice: one new item");
+        assert_eq!(mails_to(&mails, "dpo@example.com").len(), 2);
+        assert!(inbox(&app, "admin").await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn han_privacy_khong_ai_giu_permission_thi_quan_tri_vien_nhan() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let Setup { app, mails } = setup_with(test, Some(holders.clone())).await;
+        let tenant = app.default_tenant();
+        let other = app.tenant("other").await.unwrap();
+        // Chỉ người xử lý yêu cầu; không ai giữ quyền xử lý vi phạm ở khách này (khách khác có, không tính).
+        hold_at_root(&holders, tenant.id(), &REQUESTS_MANAGE, 3);
+        hold_at_root(&holders, other.id(), &BREACHES_MANAGE, 12);
+        let breach = Uuid::now_v7();
+        record(
+            &tenant,
+            "privacy",
+            None,
+            &Raw::<3>(json!({"id": breach, "due_at": "2026-12-12T08:30:00Z", "overdue": true})),
+        )
+        .await;
+        deliver(&app).await;
+
+        let rows = inbox(&app, "admin").await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["title"], "A personal data breach notification is overdue");
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+        for who in ["dpo", "alice", "admin-other", "dpo-other"] {
+            assert!(inbox(&app, who).await.is_empty(), "{who}");
+        }
+
+        // Giao lại cùng event: quản trị viên vẫn một tin mỗi event.
+        let event = Delivered::new(
+            tenant.clone(),
+            "privacy",
+            "privacy.breach_deadline",
+            json!({"id": breach, "due_at": "2026-12-12T08:30:00Z", "overdue": true}),
+        );
+        twice(&app, &event).await;
+        assert_eq!(inbox(&app, "admin").await.len(), 2, "delivered twice: one new item");
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 2);
     })
     .await
     .unwrap();
