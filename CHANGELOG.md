@@ -8,6 +8,95 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-15
+
+### Added
+
+- Module `address`: conversion table from the administrative units before 2025-07-01 (province, district, commune) to the
+  units in force from that day, from the statistics office's official file (10,571 old-to-new pairs, shipped with the
+  server). `GET /api/v1/address/unit-mappings` (filters `old_province`, `old_district`, `old_commune`, `new_commune`),
+  MCP tool `address.list_unit_mappings` and `AdministrativeUnits::replacements` for other modules; a commune split over
+  several new ones or merged into one gives one item per pair. Run `autoxide task address.import` to load it.
+- Module `files`: a file can be attached to a record of another module (`autoxide_files::api::Attachments`, record
+  key `<module>.<kind>:<id>`). The owning module checks access to its record, then lists and opens the record's files;
+  attaching also needs the right to see the file. `GET /api/v1/files` and the MCP tool `list_files` take
+  `attached_to` to list, among the files you may see, those attached to one record. A record's removal (its
+  `Removed` lifecycle event, or `detach_record`) detaches its files. Events `files.file_attached`, `files.file_detached`.
+- Module `files`: permanent public share links (`permanent: true`, no `expires_at`), for profile pictures and product
+  images, need the new permission `files.share_permanent` as well as `files.share`; they work until revoked. Without
+  `max_downloads`, their downloads are not counted (no write or audit event per view).
+- Module `notifications`: send a notification to everyone who holds a permission at an organization unit ("everyone
+  who approves orders at branch A"): `POST /api/v1/notifications/messages/group`, MCP tool
+  `send_group_notification`, and `Recipient::Holders(HolderGroup)` for other modules. Needs `notifications.send` and
+  the new unit-scoped permission `notifications.send_group` at that unit (at the tenant's root to include the units
+  below). The people are looked up in a background job page by page; each goes through their own preferences, quiet
+  hours and consent, never gets the same send twice, and is never listed back (only the count). A `dedupe_key` may no
+  longer start with `~` (kept for keys the server makes). At most
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` people (default 1000) per send (`notifications.group_too_large`); without
+  a module that lists permission holders (`auth`) the send is refused (`notifications.group_unavailable`).
+- Kernel (experimental, `unstable::access`): `PermissionHolders` lists, one keyset page at a time, the accounts that
+  hold a permission at an organization unit — exactly those for whom the permission check at that unit passes, with
+  options for grants held only at the unit or anywhere below it. Module `auth` provides it; `autoxide-testkit` has
+  `FakeHolders` for module tests.
+- Module `privacy`: consent of people without an account. A subject is an email address, phone number, contact id or
+  user id (`POST /api/v1/privacy/subjects/resolve`); emails and phone numbers are normalized and kept only as a
+  per-tenant keyed hash, never returned. Staff record and read their consents under `/api/v1/privacy/subjects/{id}`,
+  export them and erase them (`privacy.subject_erased`); other modules use `api::SubjectConsents`. A signed token puts a
+  withdrawal link in mails (`POST /api/v1/privacy/withdrawals`, no sign-in, can only withdraw). MCP tools mirror the
+  endpoints.
+- Module `privacy`: children's consent (Law 91/2025/QH15 Article 24, Decree 330/2026/ND-CP Article 60). With a birth
+  date recorded (`PUT /api/v1/privacy/subjects/{id}/birth-date`), a child's consent counts only with a parent's or
+  guardian's (`guardian` on the consent), and from the age set by law with the child's own as well. The age thresholds
+  are rules with an effective date (`children` in `GET /api/v1/privacy/rules`). A withdrawal by anyone ends both
+  consents. Consent answers show `requires`, `guardian_granted` and the history shows `party`.
+- Module `privacy`: `privacy.consent_recorded` now carries `subject_id`, `subject_kind` and `party`; `user_id` is
+  `null` for a person without an account.
+
+### Changed
+
+- Module `address`: the shipped Vietnamese list now follows the 2026 changes, as dated lists imported oldest first by
+  `autoxide task address.import`: Đồng Nai becomes a city and 10 of its communes become wards (2026-04-30, NQ
+  237/NQ-UBTVQH16 and 30/2026/QH16), Quảng Ninh becomes a city (2026-09-01, NQ 36/2026/QH16), Bắc Ninh becomes a city and
+  12 of its communes become wards (2026-09-20, NQ 388/NQ-UBTVQH16 and 39/2026/QH16). Codes are unchanged; only names and
+  `kind` change, and `as_of` returns the earlier names before each date. Run `autoxide task address.import` again to
+  pick them up.
+- Module `files`: when a user account is deleted, the files that user uploaded and that are attached to a record of
+  another module are kept for the record's owner, with `owner_id` cleared (`null`); their other files are deleted as
+  before. `owner_id` of a file and of the `files.*` event payloads, and `expires_at` of a share link, can now be `null`.
+
+### Fixed
+
+- Kernel: in a tenant that has not built an organization tree yet, a grant of depth `subtree` at the tenant's root
+  now covers the root itself, as `unit`, `own` and `tenant` there already did and as it does once the tree exists,
+  both in per-record checks and in list filters. `PermissionHolders` of module `auth` lists those holders too. Nothing
+  else widens: a `subtree` grant at a unit that is not in the tree still covers nothing.
+
+### Security
+
+- Module `auth`: when a refresh token of a session that was already ended (from the session list, by a password
+  change, by an administrator…) and not yet expired is sent again, event `auth.revoked_refresh_token_used` is recorded
+  and the account owner gets a security mail (at most one per account per hour). Nothing is recorded when the session
+  ended because the holder of its live token signed out with it. Using a recovery code records
+  `auth.recovery_code_used` (`after.remaining`) and mails the owner. The client still gets
+  `auth.invalid_refresh_token`; a refresh that loses a race with sign-out or revocation now gets it too, instead of
+  `auth.refresh_token_reused`. Migration `m0008_refresh_signed_out` adds `signed_out` to `auth_refresh_token`.
+- Module `auth`: the account owner gets a security mail (English or Vietnamese) when two-step sign-in is turned on
+  or off, recovery codes are replaced, a passkey is added, an API key is created, an outside sign-in (OIDC) is
+  linked, or a used refresh token is sent again. Mail is sent after the change commits, once per event (at most one
+  refresh-token mail per account per hour), never to a self-registered account with an unverified email, and never
+  carries a token, code or API key. Event `auth.refresh_token_reused` now carries `after.session_id`;
+  `auth.mfa_disabled` is recorded only when confirmed two-step sign-in is removed and carries `after.locked_out`.
+- Module `notifications`: a notification link is now checked strictly. A relative link must be a clean path
+  (`/orders/1`: no `//` or `\` at the start, no `\` anywhere, no control characters, no encoded `/` or `\` first),
+  so `/\evil.com` can no longer redirect a reader to another site. An absolute link must be `https` and point to
+  the host of `AUTOXIDE_HTTP_PUBLIC_URL` or a host listed in the new `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`.
+- Module `notifications`: a relative link is joined with the site address in email, digest, SMS and push, so
+  the recipient gets a working link; the in-app inbox keeps the relative link.
+- Module `organizations`: `GET /units/{id}/ancestors` and the MCP tool `list_unit_ancestors` returned every field of
+  each unit above, so someone allowed to read one department saw the details (code, status, status reason, timestamps)
+  of all its parents. They now return only `id`, `name` and `unit_type` of each parent (enough for a path such as
+  "Company › Branch › Department"); read a unit itself for the rest.
+
 ## [0.0.6] - 2026-12-14
 
 ### Added
@@ -1003,7 +1092,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/thuongtamduy/autoxide/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/thuongtamduy/autoxide/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/thuongtamduy/autoxide/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/thuongtamduy/autoxide/compare/v0.0.3...v0.0.4
