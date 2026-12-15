@@ -56,6 +56,11 @@ impl Links {
         if raw_authority.map(str::to_ascii_lowercase).as_deref() != Some(authority.as_str()) {
             return false;
         }
+        // Phần đường dẫn sau host cũng phải ổn định khi chuẩn hoá (`https://site/..//evil.com`).
+        let rest = link.split_once("://").map_or("", |(_, rest)| rest);
+        if !path_ok(rest.find(['/', '?', '#']).map_or("", |at| &rest[at..])) {
+            return false;
+        }
         self.allowed
             .iter()
             .any(|(allowed_scheme, allowed)| *allowed_scheme == scheme && *allowed == authority)
@@ -93,22 +98,13 @@ fn clean_path(link: &str) -> bool {
     if bytes.first() != Some(&b'/')
         || link.contains('\\')
         || link.chars().any(|c| c.is_control() || c.is_whitespace() || invisible(c))
-        || has_dot_segment(link)
+        || !link.is_ascii()
+        || !path_ok(link)
     {
         return false;
     }
-    match bytes.get(1) {
-        Some(b'/') => false,
-        Some(b'%') => {
-            // Ký tự đầu của đường dẫn mà viết dạng `%XX` không được là `/`, `\`, khoảng trắng hay điều khiển
-            // (`/%09/evil.com` giải mã ra `/<tab>/evil.com`, trình duyệt bỏ tab thành `//evil.com`).
-            match link.get(2..4).and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                Some(byte) => byte > b' ' && byte != 0x7f && byte != b'/' && byte != b'\\',
-                None => false,
-            }
-        }
-        _ => true,
-    }
+    // Ký tự thứ hai không phải `/` (`//host` là địa chỉ khác); dạng `%2f` / `%5c` do `path_ok` chặn.
+    bytes.get(1) != Some(&b'/')
 }
 
 /// Ký tự vô hình hay đảo chiều hiển thị (nhóm Cf): link in nguyên văn trong email / SMS, RLO làm nó trông như trỏ chỗ khác.
@@ -116,11 +112,24 @@ fn invisible(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
-/// Đoạn `.` / `..` (kể cả `%2e`) trong phần đường dẫn: trình duyệt và router chuẩn hoá chúng, `/.//evil.com` thành
-/// `//evil.com`.
-fn has_dot_segment(link: &str) -> bool {
-    let path = link.split(['?', '#']).next().unwrap_or("");
-    path.split('/').any(|segment| {
+/// Phần đường dẫn (trước `?` / `#`) của link, đã qua kiểm ở trên, phải ổn định khi bên nhận chuẩn hoá nó: không đoạn
+/// `.` / `..` (kể cả `%2e`), và không `%XX` giải ra `/`, `\\`, khoảng trắng hay điều khiển — nơi giải mã một lần rồi
+/// chuẩn hoá sẽ biến `/a%2f..%2f%2fevil.com` hay `/x/.%09.//evil.com` thành `//evil.com`.
+fn path_ok(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or("");
+    let bytes = path.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let byte = path.get(at + 1..at + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            match byte {
+                Some(byte) if byte > b' ' && byte != 0x7f && byte != b'/' && byte != b'\\' => {}
+                _ => return false,
+            }
+        }
+        at += 1;
+    }
+    !path.split('/').any(|segment| {
         let segment = segment.to_ascii_lowercase().replace("%2e", ".");
         segment == "." || segment == ".."
     })
@@ -176,7 +185,9 @@ mod tests {
         for ok in [
             "/orders/1",
             "/",
-            "/a?b=c#d",
+            "/a?b=c&next=%2Forders#d",
+            "/orders/%E1%BA%A1",
+            "/a.b/c..d/.hidden",
             "https://app.example.com/x",
             "HTTPS://APP.EXAMPLE.COM/x",
             "https://partner.example/pay",
@@ -195,6 +206,14 @@ mod tests {
             "/%5cevil.com",
             "/%2Fevil.com",
             "/%09/evil.com",
+            "/a%2f..%2f%2fevil.com",
+            "/%2e%2e%2f%2fevil.com",
+            "/x/..%5c%5cevil.com",
+            "/x/.%09.//evil.com",
+            "/%zz",
+            "/caf\u{e9}",
+            "https://app.example.com/..//evil.com",
+            "https://app.example.com/a%2f..%2f%2fevil.com",
             "/.//evil.com",
             "/x/..//evil.com",
             "/%2e//evil.com",
