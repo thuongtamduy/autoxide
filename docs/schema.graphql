@@ -7917,8 +7917,8 @@ type Mutation {
 	"""
 	Send a failed message again.
 	
-	Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
-	with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
+	Requires `notifications.send` and `notifications.messages.read` (the answer is the send log row), plus
+	`notifications.send_external` for a message sent by hand to a raw address or with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
 	back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
 	returned unchanged, so calling again is harmless.
 	
@@ -9687,7 +9687,8 @@ input NotificationEmailRequestInput {
 	"""
 	cc: [String]
 	"""
-	Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+	Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+	key sends nothing new.
 	"""
 	dedupe_key: String!
 	"""
@@ -10156,8 +10157,9 @@ A notification to send.
 """
 input NotificationRequestInput {
 	"""
-	Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-	key with another kind is a new notification.
+	Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+	key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+	recipient) is a new notification.
 	"""
 	dedupe_key: String!
 	"""

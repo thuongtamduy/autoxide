@@ -211,20 +211,63 @@ fn outcome_of(rows: &[Message]) -> Outcome {
     outcome
 }
 
-/// Các dòng tin của một thông báo (theo loại và khoá chống trùng: khoá chỉ duy nhất trong một loại), đọc trong
-/// transaction ghi.
+/// Các dòng tin của một thông báo (theo loại, người nhận và khoá chống trùng: khoá chỉ duy nhất trong một loại và một
+/// người nhận), đọc trong transaction ghi.
 async fn messages_of(
     transaction: &TenantTx,
     kind: &str,
+    recipient_key: &str,
     dedupe_key: &str,
 ) -> Result<Vec<Message>, Error> {
     transaction
         .find::<Message>()
         .filter(Message::KIND.eq(kind.to_owned()))
         .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+        .filter(Message::RECIPIENT_KEY.eq(recipient_key.to_owned()))
         .all()
         .await
 }
+
+/// Khoá người nhận của người dùng `user` (cột `recipient_key`, khoá giới hạn mỗi giờ).
+pub(crate) fn user_key(user: Uuid) -> String {
+    format!("user:{user}")
+}
+
+/// Khoá người nhận của địa chỉ thô đã chuẩn hoá: chỉ giữ bản băm (SHA-256), không giữ địa chỉ đọc thẳng được; quá hạn
+/// lưu job dọn (`crate::purge`) thay bản băm bằng `purged:<id>` (băm số điện thoại dò ngược được).
+fn address_key(scheme: &str, normalized: &str) -> String {
+    format!("{scheme}:{}", autoxide_kernel::secret::sha256(normalized))
+}
+
+/// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164; địa chỉ chỉ giữ bản băm); `None`
+/// khi địa chỉ sai dạng hay là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
+pub(crate) fn recipient_key(recipient: &Recipient) -> Option<String> {
+    match recipient {
+        Recipient::User(id) => Some(user_key(*id)),
+        Recipient::Email(raw) => {
+            let email = raw.trim().to_lowercase();
+            autoxide_kernel::unstable::email::is_valid(&email).then(|| address_key("email", &email))
+        }
+        Recipient::Phone(raw) => PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE)
+            .map(|phone| address_key("phone", phone.as_str())),
+        Recipient::TenantAdmins | Recipient::Holders(_) => None,
+    }
+}
+
+/// Khoá đếm giới hạn mỗi giờ của một tin. Tin của lần gửi cho nhiều người (khoá `~admins:…`, `~group:…`) đếm ở ngăn
+/// riêng của cách chọn đó: nếu chung ngăn với tin gửi thẳng, người gọi gửi cho nhóm đủ số lần rồi gửi `user_id = X`
+/// sẽ thấy `throttled` đúng khi X ở trong nhóm (dò được ai là quản trị viên / ai giữ quyền).
+fn throttle_key(dedupe_key: &str, recipient_key: &str) -> String {
+    match dedupe_key.strip_prefix('~').and_then(|rest| rest.split_once(':')) {
+        Some((selection, _)) => format!("~{selection}|{recipient_key}"),
+        None => recipient_key.to_owned(),
+    }
+}
+
+/// Tiền tố khoá chống trùng của tin từng quản trị viên trong lần gửi `tenant_admins`. Bắt đầu bằng `~` (người gọi không
+/// đặt được), nên yêu cầu `user_id` / `email` / `phone` không bao giờ trùng khoá với tin của lần gửi cho quản trị viên:
+/// kết quả của chúng không lộ ai là quản trị viên, và chúng không làm quản trị viên lỡ lần gửi `tenant_admins`.
+const ADMINS_KEY_PREFIX: &str = "~admins:";
 
 /// Người nhận đã tra: người dùng (nếu có), email, số, ngôn ngữ ưa thích.
 pub(crate) struct Resolved {
@@ -234,8 +277,9 @@ pub(crate) struct Resolved {
     locale: Option<String>,
     /// Múi giờ của tài khoản (giờ yên lặng, gom tin hằng ngày).
     time_zone: Option<String>,
-    /// Khoá đếm giới hạn số tin mỗi giờ.
-    throttle_key: String,
+    /// Người nhận đã chuẩn hoá ([`recipient_key`]): khoá đếm giới hạn số tin mỗi giờ và phần người nhận của khoá chống
+    /// trùng.
+    pub(crate) recipient_key: String,
 }
 
 /// Một kênh đã quyết: địa chỉ và trạng thái ban đầu.
@@ -296,7 +340,7 @@ impl NotificationsService {
         if notification.recipient != Recipient::TenantAdmins {
             return self.notify_one(tenant, &kind, notification, None).await;
         }
-        // Mỗi quản trị viên một thông báo, khoá chống trùng riêng: chạy lại không gửi trùng ai.
+        // Mỗi quản trị viên một thông báo (khoá chống trùng theo người nhận): chạy lại không gửi trùng ai.
         let mut outcome = Outcome::default();
         let Some(admins) = &self.admins else {
             return Ok(outcome);
@@ -304,7 +348,7 @@ impl NotificationsService {
         for admin in admins.admins(tenant).await? {
             let mut one = notification.clone();
             one.recipient = Recipient::User(admin.id);
-            one.dedupe_key = format!("{}:{}", notification.dedupe_key, admin.id);
+            one.dedupe_key = format!("{ADMINS_KEY_PREFIX}{}", notification.dedupe_key);
             let got = self.notify_one(tenant, &kind, one, None).await?;
             outcome.message_ids.extend(got.message_ids);
             outcome.skipped.extend(got.skipped);
@@ -335,7 +379,7 @@ impl NotificationsService {
                     phone: None,
                     locale,
                     time_zone,
-                    throttle_key: format!("user:{id}"),
+                    recipient_key: user_key(*id),
                 }
             }
             Recipient::Email(raw) => {
@@ -349,7 +393,7 @@ impl NotificationsService {
                 }
                 Resolved {
                     user_id: None,
-                    throttle_key: format!("email:{email}"),
+                    recipient_key: address_key("email", &email),
                     email: Some(email),
                     phone: None,
                     locale: None,
@@ -367,7 +411,7 @@ impl NotificationsService {
                 let phone = phone.as_str().to_owned();
                 Resolved {
                     user_id: None,
-                    throttle_key: format!("phone:{phone}"),
+                    recipient_key: address_key("phone", &phone),
                     email: None,
                     phone: Some(phone),
                     locale: None,
@@ -439,12 +483,13 @@ impl NotificationsService {
         }
     }
 
-    /// Kết quả của thông báo loại `kind` mang khoá `dedupe_key` đã ghi trước đó, nếu có (`read_latest`: thấy cả tin vừa
-    /// ghi bởi lần gọi trước, không giữ write lock).
+    /// Kết quả của thông báo loại `kind` tới người nhận `recipient_key` mang khoá `dedupe_key` đã ghi trước đó, nếu có
+    /// (`read_latest`: thấy cả tin vừa ghi bởi lần gọi trước, không giữ write lock).
     pub(crate) async fn existing_outcome(
         &self,
         tenant: &TenantContext,
         kind: &str,
+        recipient_key: &str,
         dedupe_key: &str,
     ) -> Result<Option<Outcome>, Error> {
         let rows = tenant
@@ -453,6 +498,7 @@ impl NotificationsService {
             .find::<Message>()
             .filter(Message::KIND.eq(kind.to_owned()))
             .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+            .filter(Message::RECIPIENT_KEY.eq(recipient_key.to_owned()))
             .all()
             .await?;
         Ok((!rows.is_empty()).then(|| outcome_of(&rows)))
@@ -478,21 +524,24 @@ impl NotificationsService {
         notification: Notification,
         manual: Option<&ManualEmail>,
     ) -> Result<Outcome, Error> {
-        // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
-        let existing = {
+        // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
+        // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
+        if let Some(recipient_key) = recipient_key(&notification.recipient) {
             let transaction = tenant.db().begin_write().await?;
-            let rows = messages_of(&transaction, kind.key(), &notification.dedupe_key).await?;
+            let rows =
+                messages_of(&transaction, kind.key(), &recipient_key, &notification.dedupe_key)
+                    .await?;
             transaction.commit().await?;
-            rows
-        };
-        if !existing.is_empty() {
-            return Ok(outcome_of(&existing));
+            if !rows.is_empty() {
+                return Ok(outcome_of(&rows));
+            }
         }
         let dedupe_key = notification.dedupe_key.clone();
         let prepared = self.prepare(tenant, kind, notification, manual).await?;
+        let recipient_key = prepared.who.recipient_key.clone();
         let transaction = tenant.db().begin_write().await?;
         self.write_prepared(&transaction, tenant, prepared, manual).await?;
-        let rows = messages_of(&transaction, kind.key(), &dedupe_key).await?;
+        let rows = messages_of(&transaction, kind.key(), &recipient_key, &dedupe_key).await?;
         transaction.commit().await?;
         Ok(outcome_of(&rows))
     }
@@ -561,7 +610,11 @@ impl NotificationsService {
         // Giới hạn mỗi giờ chỉ đếm khi có kênh sẽ gửi; tin bảo mật không bị giới hạn.
         if !security
             && plans.iter().any(|plan| plan.skip.is_none())
-            && !self.throttle.hit(tenant, &who.throttle_key).await?.is_allowed()
+            && !self
+                .throttle
+                .hit(tenant, &throttle_key(&notification.dedupe_key, &who.recipient_key))
+                .await?
+                .is_allowed()
         {
             for plan in plans.iter_mut().filter(|plan| plan.skip.is_none()) {
                 plan.skip = Some(SkipReason::Throttled);
@@ -659,6 +712,7 @@ impl NotificationsService {
                         _ => None,
                     },
                     dedupe_key: notification.dedupe_key.clone(),
+                    recipient_key: who.recipient_key.clone(),
                     created_at: at,
                     sent_at: None,
                     deliver_after: plan.after,
@@ -672,6 +726,7 @@ impl NotificationsService {
                     Message::TENANT_ID.key(),
                     Message::KIND.key(),
                     Message::DEDUPE_KEY.key(),
+                    Message::RECIPIENT_KEY.key(),
                     Message::CHANNEL.key(),
                 ])
                 .exec()

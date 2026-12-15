@@ -1694,9 +1694,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   approval của kernel gắn theo endpoint. Nội dung dựng một lần lúc nhận yêu cầu và gửi đúng bản đó (kể cả thử lại), để
   sửa mẫu sau khi duyệt không đổi được thư. Giới hạn và quyền đọc file kiểm qua `autoxide_mail::api::MailCheck` (một chỗ
   giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
-- **Khoá chống trùng duy nhất theo loại tin** (`(tenant_id, kind, dedupe_key, channel)`, migration
-  `m0003_dedupe_per_kind`): khoá do bên gọi đặt, nên chung một không gian cho mọi loại thì tin loại này giữ trước khoá
-  của loại khác (kể cả loại máy tự gửi) làm tin đó bị coi là đã gửi.
+- **Khoá chống trùng duy nhất theo loại tin và người nhận** (`(tenant_id, kind, dedupe_key, recipient_key, channel)`,
+  migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + SHA-256 của địa chỉ đã
+  chuẩn hoá; quá hạn lưu job dọn thay khoá băm thành `purged:<id tin>` vì băm số điện thoại dò ngược được). Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
+  `~admins:<khoá>` (tiền tố `~` người gọi không đặt được). Giới hạn mỗi giờ của tin gửi nhiều người (`~admins`, `~group`)
+  đếm ở ngăn riêng mỗi cách chọn (nếu chung ngăn với gửi thẳng thì `throttled` lộ ai trong nhóm; đổi lại một người có thể
+  nhận tới 3 lần trần mỗi giờ). `POST /messages/{id}/retry` cần thêm `notifications.messages.read` (kết quả là dòng nhật
+  ký có người nhận và địa chỉ: chỉ `send` thì gửi `tenant_admins` rồi gửi lại từng tin là đọc được email quản trị viên).
+  Vì: khoá do bên gọi đặt; chung không gian giữa các loại thì tin loại này (kể cả loại máy tự gửi) bị coi là đã gửi; chung
+  giữa các người nhận / cách chọn người nhận thì kết quả lộ tin của người khác — dò được ai là quản trị viên
+  (`tenant_admins` khoá `K` rồi `user_id = X` khoá `K:X`) hay ai đã nhận một khoá. Kết quả một yêu cầu chỉ phụ thuộc tin
+  trước đó của chính (loại, người nhận / `tenant_admins`, khoá); gọi lại y hệt vẫn không gửi trùng.
+  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần; gửi
+  lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
 - **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
   `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
   `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
@@ -1725,8 +1735,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trả `queued: false`. Lỗi của riêng một người (tài khoản vừa xoá…) thì bỏ người đó, lỗi tạm thời (500 / 503) thì cả
   trang thử lại. Bên cung cấp không trả `total` → lỗi nội bộ (không kiểm được trần). Giới hạn: khoá job chỉ giữ 7 ngày sau khi
   job xong, nên gửi lại cùng loại + khoá đúng lúc khoá trang đầu đã hết mà khoá trang sau còn thì chuỗi trang dừng
-  sớm (không ai nhận trùng; chỉ người mới vào nhóm có thể bị sót); luồng `TenantAdmins` có sẵn vẫn dùng khoá
-  `<khoá>:<id quản trị>` người gọi tự đặt được (dò được ai là quản trị viên) — để đợt khác. **Trần** `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`
+  sớm (không ai nhận trùng; chỉ người mới vào nhóm có thể bị sót). **Trần** `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`
   (mặc định 1000): quá trần lúc xếp → 422 `notifications.group_too_large` (cách đơn giản, người gọi biết ngay); nhóm
   lớn lên sau đó thì job dừng ở trần (log cảnh báo, không có bảng trạng thái). Không có bên cung cấp → 422
   `notifications.group_unavailable`. Tài khoản dịch vụ không bao giờ nhận. Giới hạn: job không kiểm lại quyền người

@@ -30785,7 +30785,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a `failed` message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a kind only the server sends is refused (422, error `automatic` on `kind`). A manual message to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
+      "description": "Send a `failed` message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a kind only the server sends is refused (422, error `automatic` on `kind`). Also needs `notifications.messages.read` (the answer is the send log row). A manual message to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which message to send again.",
@@ -31063,14 +31063,14 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a `dedupe_key`: retrying with it (same kind and recipient) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to send (flat fields: give exactly one recipient).",
         "maxProperties": 1000,
         "properties": {
           "dedupe_key": {
-            "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
+            "description": "Required, unique within the kind and recipient: retrying with the same kind, recipient and key sends nothing new.",
             "type": "string"
           },
           "email": {
@@ -31220,7 +31220,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
@@ -31252,7 +31252,7 @@
             "type": "array"
           },
           "dedupe_key": {
-            "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
+            "description": "Required, unique within the kind and recipient: retrying with the same kind, recipient and key sends nothing new.",
             "type": "string"
           },
           "email": {

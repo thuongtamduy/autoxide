@@ -1,10 +1,10 @@
 //! Dọn theo hạn lưu (job `notifications.purge`, chạy hằng ngày, một job cho cả database): xoá địa chỉ, tham số, cc /
-//! bcc / đính kèm của nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
+//! bcc / đính kèm và khoá người nhận của địa chỉ thô trong nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
 //! lưu (`saved`) được giữ. Chạy lại vô hại: chỉ so cột thời gian của từng dòng.
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::AllTenants;
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -18,6 +18,9 @@ pub(crate) const PURGE: &str = "notifications.purge";
 /// Số ngày giữ tin người nhận đã đánh dấu xong, tính từ lúc đánh dấu.
 pub(crate) const DONE_RETENTION_DAYS: i64 = 90;
 
+/// Số dòng mỗi lô (một transaction) khi thay khoá người nhận của địa chỉ thô quá hạn; test dùng lô nhỏ để đi qua nhiều lô.
+const PURGE_BATCH: u64 = if cfg!(test) { 2 } else { 500 };
+
 /// Số dòng job đã đổi.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Purged {
@@ -27,6 +30,8 @@ pub(crate) struct Purged {
     pub expired: u64,
     /// Tin đã xong quá hạn giữ.
     pub done: u64,
+    /// Tin gửi tới địa chỉ thô đã thay khoá người nhận (bản băm) bằng `purged:<id>`.
+    pub rekeyed: u64,
 }
 
 impl NotificationsService {
@@ -76,8 +81,48 @@ async fn purge(
             .exec()
             .await?;
         transaction.commit().await?;
-        Ok(Purged { blanked, expired, done })
+        let rekeyed =
+            rekey_raw_recipients(sweep, at - Duration::from_days(config.retention_days)).await?;
+        Ok(Purged { blanked, expired, done, rekeyed })
     }
+}
+
+/// Khoá người nhận của địa chỉ thô (bản băm email / số điện thoại — băm số điện thoại dò ngược được) cũng là dữ liệu
+/// cá nhân: quá hạn thì thay bằng `purged:<id tin>` (duy nhất từng dòng, nên không đụng khoá unique
+/// `(tenant_id, kind, dedupe_key, recipient_key, channel)`; chuỗi rỗng chung thì hai dòng cùng khoá sẽ trùng). Lọc theo
+/// tiền tố, không theo `address`: dòng kênh bị bỏ qua không có địa chỉ nhưng vẫn mang khoá. Mỗi lô một transaction
+/// ngắn (không giữ khoá ghi của cả database suốt lượt dọn), đi tiếp theo `id` (keyset); dừng giữa chừng thì lượt sau làm
+/// tiếp. Gửi lại cùng yêu cầu sau hạn lưu thì gửi thêm một lần (không còn gì để nhận ra người nhận cũ).
+async fn rekey_raw_recipients(sweep: AllTenants<'_>, cutoff: Timestamp) -> Result<u64, Error> {
+    let mut rekeyed = 0;
+    for prefix in ["email:", "phone:"] {
+        let mut after = None;
+        loop {
+            let transaction = sweep.begin_write().await?;
+            let mut query = transaction
+                .find::<Message>()
+                .filter(Message::CREATED_AT.lt(cutoff))
+                .filter(Message::RECIPIENT_KEY.starts_with_verbatim(prefix));
+            if let Some(after) = after {
+                query = query.filter(Message::ID.gt(after));
+            }
+            let rows = query.order_asc(Message::ID).limit(PURGE_BATCH).all().await?;
+            for row in &rows {
+                rekeyed += transaction
+                    .update::<Message>()
+                    .set(Message::RECIPIENT_KEY, format!("purged:{}", row.id))
+                    .filter(Message::ID.eq(row.id))
+                    .exec()
+                    .await?;
+            }
+            transaction.commit().await?;
+            match rows.last() {
+                Some(last) if (rows.len() as u64) == PURGE_BATCH => after = Some(last.id),
+                _ => break,
+            }
+        }
+    }
+    Ok(rekeyed)
 }
 
 /// Job dọn theo hạn khi module đang tắt (chế độ nghỉ; `DormantContext::retention_job`): cùng việc với
@@ -88,8 +133,8 @@ pub(crate) struct DormantPurgeJob(pub NotificationsConfig);
 impl JobHandler for DormantPurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::PURGE)?;
-        let Purged { blanked, expired, done } = purge(&self.0, sweep, now()).await?;
-        tracing::info!(blanked, expired, done, "notifications purged (module turned off)");
+        let Purged { blanked, expired, done, rekeyed } = purge(&self.0, sweep, now()).await?;
+        tracing::info!(blanked, expired, done, rekeyed, "notifications purged (module turned off)");
         Ok(())
     }
 }
@@ -101,8 +146,8 @@ pub(crate) struct PurgeJob(pub Arc<NotificationsService>);
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&crate::cross_tenant::PURGE)?;
-        let Purged { blanked, expired, done } = self.0.purge(sweep, now()).await?;
-        tracing::info!(blanked, expired, done, "notifications purged");
+        let Purged { blanked, expired, done, rekeyed } = self.0.purge(sweep, now()).await?;
+        tracing::info!(blanked, expired, done, rekeyed, "notifications purged");
         Ok(())
     }
 }

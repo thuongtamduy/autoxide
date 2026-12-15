@@ -163,9 +163,13 @@ impl NotificationsService {
         }
         // Người nhận: email sai dạng hay người dùng không có trong khách cũng là lỗi đầu vào.
         let mut to = None;
+        let mut recipient_key = None;
         if let Some(recipient) = &recipient {
             match self.resolve(tenant, recipient).await {
-                Ok(found) => to = found.email,
+                Ok(found) => {
+                    recipient_key = Some(found.recipient_key.clone());
+                    to = found.email;
+                }
                 Err(error) if error.kind() == ErrorKind::Validation => {
                     if error.fields().is_empty() {
                         problems.push(FieldError::new(
@@ -180,9 +184,17 @@ impl NotificationsService {
                 Err(error) => return Err(error),
             }
         }
+        // Chỉ tin trước đó tới CHÍNH người nhận này (cùng loại, cùng khoá) được trả lại: không dò được người khác.
         if problems.is_empty()
-            && let Some(outcome) =
-                self.existing_outcome(tenant, &notification.kind, &notification.dedupe_key).await?
+            && let Some(recipient_key) = &recipient_key
+            && let Some(outcome) = self
+                .existing_outcome(
+                    tenant,
+                    &notification.kind,
+                    recipient_key,
+                    &notification.dedupe_key,
+                )
+                .await?
         {
             return Ok(outcome);
         }
@@ -244,6 +256,7 @@ impl NotificationsService {
             provider_reference: None,
             error_code: None,
             dedupe_key: String::new(),
+            recipient_key: String::new(),
             created_at: crate::service::now(),
             sent_at: None,
             deliver_after: None,

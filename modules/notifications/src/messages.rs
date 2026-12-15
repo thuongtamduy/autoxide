@@ -144,7 +144,9 @@ impl NotificationsService {
 
     /// Gửi lại một tin `failed` (vd sau khi khách sửa cấu hình nhà cung cấp): tin về `queued`, thêm job gửi mới.
     /// Tin còn đang chờ (`queued`, `batched`) trả nguyên (gọi lại vô hại); tin đã xong khác →
-    /// `notifications.message_not_retryable`. Cần `notifications.send`, kiểm TRƯỚC khi tra tin.
+    /// `notifications.message_not_retryable`. Cần `notifications.send` và `notifications.messages.read`, kiểm TRƯỚC khi
+    /// tra tin: kết quả là cả dòng nhật ký gửi (người nhận, địa chỉ) — chỉ `send` thì gửi `tenant_admins` rồi gửi lại
+    /// từng tin là đọc được ai là quản trị viên và email của họ.
     pub(crate) async fn retry_message(
         &self,
         tenant: &TenantContext,
@@ -152,6 +154,7 @@ impl NotificationsService {
         id: Uuid,
     ) -> Result<Message, Error> {
         principal.require(&SEND)?;
+        principal.require(&MESSAGES_READ)?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<Message>()

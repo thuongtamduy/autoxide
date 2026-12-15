@@ -16968,7 +16968,7 @@
             "type": "array"
           },
           "dedupe_key": {
-            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new.",
+            "description": "Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same\nkey sends nothing new.",
             "example": "invoice-123",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -17663,7 +17663,7 @@
         "description": "A notification to send.",
         "properties": {
           "dedupe_key": {
-            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same\nkey with another kind is a new notification.",
+            "description": "Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same\nkey sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own\nrecipient) is a new notification.",
             "example": "order-123-shipped",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -73592,7 +73592,7 @@
     },
     "/api/v1/notifications/messages/{id}/retry": {
       "post": {
-        "description": "Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or\nwith `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
+        "description": "Requires `notifications.send` and `notifications.messages.read` (the answer is the send log row), plus\n`notifications.send_external` for a message sent by hand to a raw address or with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes\nback to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is\nreturned unchanged, so calling again is harmless.",
         "operationId": "notifications_retry_notification_message",
         "parameters": [
           {
@@ -73660,7 +73660,7 @@
                 }
               }
             },
-            "description": "Missing `notifications.send`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`."
+            "description": "Missing `notifications.send` or `notifications.messages.read`, or `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`; code `permission_denied`."
           },
           "404": {
             "content": {
