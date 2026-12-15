@@ -256,7 +256,6 @@ impl<R: Record, K: super::value::UuidKey> Col<R, K> {
 }
 
 impl<R: Record> Col<R, Uuid> {
-
     // `other OR column IN (câu con trên bảng của kernel)` với gợi ý tách cho trang (`Cond::either`): câu con chọn
     // đúng một cột tên `key`; bộ lọc khách và nguồn gốc như `in_kernel_sub`.
     pub(crate) fn or_in_kernel_sub(

@@ -50,6 +50,9 @@ mod guardrail_account_tests;
 mod guardrail_tests;
 #[cfg(test)]
 mod hardening_tests;
+mod holders;
+#[cfg(test)]
+mod holders_tests;
 mod http;
 mod invitation;
 mod links;
@@ -97,9 +100,6 @@ mod reset;
 mod resource;
 #[cfg(test)]
 mod revocation_reads_tests;
-mod holders;
-#[cfg(test)]
-mod holders_tests;
 mod role;
 mod sandbox;
 mod scim;

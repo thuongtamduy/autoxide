@@ -135,42 +135,48 @@ mod tests {
     #[tokio::test]
     async fn tra_theo_nut_loai_bo_tai_khoan_dich_vu_va_phan_trang() {
         crate::TestDatabase::run(async |test| {
-        let holders = FakeHolders::new();
-        let root = root_of(DEFAULT_TENANT);
-        let (first, second, robot) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        holders.hold(DEFAULT_TENANT, &APPROVE, root, second, HolderKind::Person);
-        holders.hold(DEFAULT_TENANT, &APPROVE, root, first, HolderKind::Person);
-        holders.hold(DEFAULT_TENANT, &APPROVE, root, robot, HolderKind::Service);
-        holders.hold(
-            DEFAULT_TENANT,
-            &APPROVE,
-            OrgId::from_uuid(Uuid::now_v7()),
-            Uuid::now_v7(),
-            HolderKind::Person,
-        );
-        let database = test.connect().await.unwrap();
-        let tenant = TenantContext::default_on(database);
-        let query = HolderQuery::new(APPROVE, root);
-        let page =
-            holders.holders(&tenant, &query, &PageRequest::first(1, Order::Asc)).await.unwrap();
-        assert_eq!(page.data, vec![Holder::new(first, HolderKind::Person)]);
-        let cursor = page.pagination.next_cursor.expect("còn trang sau");
-        assert!(!cursor.is_empty());
-        let rest = holders
-            .holders(&tenant, &query, &PageRequest::first(10, Order::Asc).after(first))
-            .await
-            .unwrap();
-        assert_eq!(rest.data, vec![Holder::new(second, HolderKind::Person)]);
-        assert!(rest.pagination.next_cursor.is_none());
-        let all = holders
-            .holders(&tenant, &query.with_service_accounts(), &PageRequest::first(10, Order::Asc))
-            .await
-            .unwrap();
-        assert_eq!(all.data.len(), 3);
-        holders.forget(DEFAULT_TENANT, first);
-        let left =
-            holders.holders(&tenant, &query, &PageRequest::first(10, Order::Asc)).await.unwrap();
-        assert_eq!(left.data, vec![Holder::new(second, HolderKind::Person)]);
+            let holders = FakeHolders::new();
+            let root = root_of(DEFAULT_TENANT);
+            let (first, second, robot) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+            holders.hold(DEFAULT_TENANT, &APPROVE, root, second, HolderKind::Person);
+            holders.hold(DEFAULT_TENANT, &APPROVE, root, first, HolderKind::Person);
+            holders.hold(DEFAULT_TENANT, &APPROVE, root, robot, HolderKind::Service);
+            holders.hold(
+                DEFAULT_TENANT,
+                &APPROVE,
+                OrgId::from_uuid(Uuid::now_v7()),
+                Uuid::now_v7(),
+                HolderKind::Person,
+            );
+            let database = test.connect().await.unwrap();
+            let tenant = TenantContext::default_on(database);
+            let query = HolderQuery::new(APPROVE, root);
+            let page =
+                holders.holders(&tenant, &query, &PageRequest::first(1, Order::Asc)).await.unwrap();
+            assert_eq!(page.data, vec![Holder::new(first, HolderKind::Person)]);
+            let cursor = page.pagination.next_cursor.expect("còn trang sau");
+            assert!(!cursor.is_empty());
+            let rest = holders
+                .holders(&tenant, &query, &PageRequest::first(10, Order::Asc).after(first))
+                .await
+                .unwrap();
+            assert_eq!(rest.data, vec![Holder::new(second, HolderKind::Person)]);
+            assert!(rest.pagination.next_cursor.is_none());
+            let all = holders
+                .holders(
+                    &tenant,
+                    &query.with_service_accounts(),
+                    &PageRequest::first(10, Order::Asc),
+                )
+                .await
+                .unwrap();
+            assert_eq!(all.data.len(), 3);
+            holders.forget(DEFAULT_TENANT, first);
+            let left = holders
+                .holders(&tenant, &query, &PageRequest::first(10, Order::Asc))
+                .await
+                .unwrap();
+            assert_eq!(left.data, vec![Holder::new(second, HolderKind::Person)]);
         })
         .await
         .unwrap();

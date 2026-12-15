@@ -158,8 +158,8 @@ fn reaches<H: Handle<Access = InTenant>>(
     let role_in = |sub: Sub<RolePermissionRow>| UserRoleRow::ROLE_ID.in_sub(sub);
     let admin = || UserRoleRow::ROLE_ID.in_sub(full_access(read));
     // Ở chính nút: mọi độ sâu tới được nút của membership (`own` trên đích không có chủ như `unit`).
-    let mut reach =
-        Cond::any().with(Cond::all().with(role_in(granting(read, name))).with(at(&[query.unit], root)));
+    let mut reach = Cond::any()
+        .with(Cond::all().with(role_in(granting(read, name))).with(at(&[query.unit], root)));
     if query.unit == root || query.inherited {
         reach = reach.with(admin());
     }
@@ -183,11 +183,11 @@ fn reaches<H: Handle<Access = InTenant>>(
         }
     }
     if query.below {
-        reach = reach.with(
-            Cond::all()
-                .with(role_in(granting(read, name)))
-                .with(OrgTree::subtree(tenant, &[query.unit], UserRoleRow::ORG_ID)),
-        );
+        reach = reach.with(Cond::all().with(role_in(granting(read, name))).with(OrgTree::subtree(
+            tenant,
+            &[query.unit],
+            UserRoleRow::ORG_ID,
+        )));
     }
     reach
 }
