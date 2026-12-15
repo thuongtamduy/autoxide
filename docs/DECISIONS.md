@@ -1000,7 +1000,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   này, không người dùng cuối / tài khoản khoá, tài khoản dịch vụ chỉ khi hỏi; nút không có → 404; khách không phục vụ →
   lỗi). Vì: "thành viên" là chỗ người được xếp trong cây, không phải quyền; membership là nơi duy nhất mô hình điều đó
   (`organizations` chỉ có nút và nhóm nút, không có người). Thêm hàm vào trait có sẵn thay vì trait mới: module dùng đã
-  khai `optional::<dyn PermissionHolders>`, không phải khai thêm. Truy vấn: kiểm nút (closure) rồi một câu trang trên
+  khai `optional::<dyn PermissionHolders>`, không phải khai thêm. `members` không có cài mặc định trên trait: mặc định "không hỗ trợ" để bên cung cấp quên
+  cài vẫn biên dịch, lỗi chỉ lộ lúc chạy; 0.x không giữ tương thích nên bên cài ngoài repo thêm hàm là đủ. Truy vấn: kiểm nút (closure) rồi một câu trang trên
   `auth_user` theo id, câu con membership theo index `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (auth
   m0009, chỉ đọc index); cả nhánh dùng câu con closure không kèm `OR` chính nút (nút đã có dòng closure của chính nó) để
   Postgres giữ index. Postgres với nút ít membership đọc tập khớp từ index rồi sắp (tập của nút, không phải cả khách).
