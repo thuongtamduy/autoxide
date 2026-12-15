@@ -62,14 +62,16 @@ impl Identifier {
             }
         };
         identifier.ok_or_else(|| {
-            let expected = match kind {
-                EMAIL => "must be an email address",
-                PHONE => {
-                    "must be a phone number in international format: `+`, then the country code and number (8 to 15 digits)"
-                }
-                _ => "must be an id (UUID)",
+            let problem = match kind {
+                EMAIL => FieldError::new("value", "format", "must be an email address"),
+                PHONE => FieldError::new(
+                    "value",
+                    "format",
+                    "must be a phone number in international format: `+`, then the country code and number (8 to 15 digits)",
+                ),
+                _ => FieldError::new("value", "format", "must be an id (UUID)"),
             };
-            Error::validation(vec![FieldError::new("value", "format", expected)])
+            Error::validation(vec![problem])
         })
     }
 
