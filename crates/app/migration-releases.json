@@ -6,7 +6,8 @@
     "0.0.4",
     "0.0.5",
     "0.0.6",
-    "0.0.7"
+    "0.0.7",
+    "0.0.8"
   ],
   "introduced": {
     "address/m0001_create_address": "0.0.1",
@@ -25,6 +26,7 @@
     "auth/m0006_delegation_role_index": "0.0.5",
     "auth/m0007_role_permission_index": "0.0.7",
     "auth/m0008_refresh_signed_out": "0.0.7",
+    "auth/m0009_membership_unit_user_index": "0.0.8",
     "files/h0001_jobs_dead_letter_idx": "0.0.5",
     "files/m0001_create_files": "0.0.1",
     "files/m0002_tenant_list_index": "0.0.3",
@@ -50,6 +52,7 @@
     "notifications/m0003_dedupe_per_kind": "0.0.4",
     "notifications/m0004_message_list_indexes": "0.0.5",
     "notifications/m0005_unread_count_index": "0.0.6",
+    "notifications/m0006_dedupe_per_recipient": "0.0.8",
     "organizations/m0001_create_organizations": "0.0.1",
     "organizations/m0002_unit_quota_slots": "0.0.4",
     "privacy/h0001_jobs_dead_letter_idx": "0.0.5",
@@ -60,6 +63,7 @@
     "privacy/m0005_request_evidence": "0.0.5",
     "privacy/m0006_request_lift": "0.0.5",
     "privacy/m0007_subjects": "0.0.7",
+    "privacy/m0008_request_guardian": "0.0.8",
     "webhooks/h0001_jobs_dead_letter_idx": "0.0.5",
     "webhooks/m0001_create_webhooks": "0.0.1",
     "webhooks/m0002_endpoint_load": "0.0.3",

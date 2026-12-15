@@ -8,6 +8,54 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-15
+
+### Added
+
+- Module `notifications`: a group notification can go to every member of a unit instead of the holders
+  of a permission: `POST /api/v1/notifications/messages/group` and the MCP tool `send_group_notification`
+  take `members: true` (without `permission`), with `include_below` for the whole branch; Rust callers use
+  `HolderGroup::members(unit)`. Same permission rule (`notifications.send_group` at the unit, at the root with
+  `include_below`), same `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` limit; only the number of people is returned.
+- Kernel (experimental tier): `PermissionHolders::members` with `MemberQuery` lists the members of a unit (accounts
+  with a membership there, optionally below); module `auth` provides it, `autoxide-testkit`'s `FakeHolders::join`
+  fakes it. Module `auth` adds the index `auth_user_role_org_user_idx`.
+- Module `privacy`: data subjects without an account can make requests (see, correct, delete…) through a link mailed
+  to them: `GET /api/v1/privacy/subjects/{id}/request-token` (or `SubjectConsents::request_token`) gives a signed
+  token valid 30 days, and the public `POST /api/v1/privacy/subject-requests` records the request with the same legal
+  deadlines and reminders. Staff record requests received in person or on paper for them with `POST /requests`.
+  A child's request names the parent or guardian making it (`guardian`), except to withdraw consent, restrict or
+  object. Erasing a subject closes their open requests.
+
+### Changed
+
+- Module `notifications`: reminders of `privacy` statutory deadlines now go to the people who hold the permission that
+  handles them through a membership at the tenant's root (`privacy.requests.manage` for data subject requests,
+  `privacy.breaches.manage` for breaches), found through `PermissionHolders`. When nobody holds it, or no module lists
+  permission holders, every tenant admin gets the reminder as before.
+
+### Security
+
+- Module `notifications`: the `dedupe_key` of a sent notification is now unique per kind **and recipient**
+  (migration `m0006_dedupe_per_recipient`, column `notifications_messages.recipient_key`). Before, a caller
+  with `notifications.send` could tell who the tenant admins are, or who already got a key, by reusing a
+  key for another recipient (`tenant_admins` with key `K`, then `user_id = X` with key `K:X`, returned the
+  old message only when X was an admin). Retrying the same request with the same key still sends nothing new;
+  the same key to another recipient is now a new notification. REST, MCP and manual email alike. Raw
+  addresses are kept only as a SHA-256 hash in `recipient_key`, replaced by the retention purge like `address`.
+- Module `notifications`: `POST /messages/{id}/retry` and the MCP tool `notifications.retry_message` now also need
+  `notifications.messages.read`, since the answer is the send log row (recipient and address); with only
+  `notifications.send`, retrying the messages of a `tenant_admins` send revealed the admins' email addresses.
+- Module `notifications`: the hourly per-recipient limit counts `tenant_admins` and group sends apart from direct
+  sends, so a `throttled` skip no longer tells whether a user is an admin or in a group.
+- Module `notifications`: a group send's `dedupe_key` is now unique per kind and group (permission or
+  `members`, unit, `include_inherited`, `include_below`). Before, the same kind and key sent to another group
+  answered `queued: false` and sent nothing, which told the caller that someone had used that key for some group.
+  Repeating, after upgrading from 0.0.7, exactly a group send made with 0.0.7 sends it to the group once more.
+- Module `auth`: when a used refresh token of an MCP / OAuth client is sent again, the approval is revoked as before
+  and now also records `auth.oauth_refresh_token_reused` and mails the person who approved the client (the client's
+  name, never the token; at most one mail per person per hour). The client still gets a plain `invalid_grant`.
+
 ## [0.0.7] - 2026-12-15
 
 ### Added
@@ -1092,7 +1140,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/thuongtamduy/autoxide/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/thuongtamduy/autoxide/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/thuongtamduy/autoxide/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/thuongtamduy/autoxide/compare/v0.0.4...v0.0.5
