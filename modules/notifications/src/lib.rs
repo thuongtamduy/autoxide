@@ -23,7 +23,9 @@ mod delivery;
 mod digest;
 mod entity;
 mod events;
+mod group;
 mod http_admin;
+mod http_group;
 mod http_inbox;
 mod http_me;
 mod http_schedule;
@@ -52,6 +54,7 @@ mod service;
 mod templates;
 mod tools;
 mod tools_admin;
+mod tools_group;
 mod tools_inbox;
 mod tools_me;
 
@@ -117,6 +120,8 @@ impl Module for NotificationsModule {
         .records(entity::all())
         .retention(self.retention())
         .permissions(permissions::all())
+        // Gửi theo nhóm người giữ quyền: có `auth` thì dùng, không thì gửi theo nhóm báo lỗi.
+        .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()
         .events(events::all())
         .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
@@ -154,6 +159,8 @@ impl Module for NotificationsModule {
                 .map(|key| (*key).clone()),
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
+            holders: context.optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()?,
+            permissions: context.permissions().clone(),
             tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
             mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
@@ -197,7 +204,8 @@ impl Module for NotificationsModule {
                 .merge(http_inbox::routes(service.clone()))
                 .merge(http_schedule::routes(service.clone()))
                 .merge(http_templates::routes(service.clone()))
-                .merge(http_admin::routes(service.clone())),
+                .merge(http_admin::routes(service.clone()))
+                .merge(http_group::routes(service.clone())),
         )?;
         context.tools(tools::all(&service))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
@@ -210,6 +218,10 @@ impl Module for NotificationsModule {
         context.job(JobRegistration::new(
             crate::service::SendDigest::KIND,
             Arc::new(digest::DigestJob(service.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            group::GroupSend::KIND,
+            Arc::new(group::GroupSendRunner(service.clone())),
         ))?;
         context
             .job(JobRegistration::new(purge::PURGE, Arc::new(purge::PurgeJob(service.clone()))))?;

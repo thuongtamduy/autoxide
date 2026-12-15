@@ -124,5 +124,8 @@
   "text:Settings": "Cài đặt",
   "text:Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.": "Có người yêu cầu gửi email thông báo kèm bản sao hay đính kèm (`message_id`, `kind`, số người nhận `to`, `cc` và `bcc`, `attachments`, `skipped`). Không bao giờ mang địa chỉ.",
   "text:The branding of the tenant's HTML emails changed.": "Thương hiệu của mail HTML của khách đã đổi.",
-  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`)."
+  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`).",
+  "field:is not a permission declared by a module of this server": "không phải permission do module nào trên máy chủ này khai",
+  "notifications.group_unavailable": "Gửi tới mọi người giữ một permission cần module liệt kê người giữ permission (`auth`); máy chủ này không có. Hãy gửi cho từng người bằng `user_id`.",
+  "notifications.group_too_large": "Nhóm này có {count} người; một thông báo chỉ tới được tối đa {max} người (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Chọn đơn vị nhỏ hơn, bỏ quyền kế thừa hay quyền ở nút dưới, hoặc chia nhỏ lần gửi."
 }

@@ -89,6 +89,10 @@ pub(crate) struct NotificationsService {
     pub secret: Option<SecretKey>,
     pub users: Option<Arc<dyn Users>>,
     pub admins: Option<Arc<dyn TenantAdmins>>,
+    /// Ai giữ permission X ở đơn vị Y (module `auth`); không có thì gửi theo nhóm báo lỗi (`crate::group`).
+    pub holders: Option<Arc<dyn autoxide_kernel::unstable::access::PermissionHolders>>,
+    /// Danh mục permission của mọi module: đổi tên permission người gọi nêu thành khai báo của nó.
+    pub permissions: autoxide_kernel::access::PermissionCatalog,
     pub tenants: Option<Arc<TenantAdmin>>,
     pub mailer: Option<Arc<dyn Mailer>>,
     pub sms: Option<Arc<dyn SmsSender>>,
@@ -133,7 +137,7 @@ pub(crate) fn message_not_found() -> Error {
 }
 
 /// Thông báo có giá trị hợp lệ: khoá chống trùng, link, tham số.
-fn check_notification(
+pub(crate) fn check_notification(
     links: &crate::link::Links,
     notification: &Notification,
 ) -> Result<(), Error> {
@@ -237,6 +241,19 @@ struct Planned {
     digest_at: Option<Timestamp>,
 }
 
+/// Một người nhận đã quyết kênh (phần đọc của `notify_one`), chờ ghi trong transaction.
+pub(crate) struct Prepared {
+    kind: NotificationKind,
+    notification: Notification,
+    who: Resolved,
+    plans: Vec<Planned>,
+    schedule: Option<crate::schedule::Schedule>,
+    params: String,
+    locale: &'static str,
+    /// Nội dung email gửi tay đã dựng (JSON lưu, có dùng mẫu mặc định thay mẫu hỏng không).
+    snapshot: Option<(String, bool)>,
+}
+
 impl NotificationsService {
     /// Ngữ cảnh của khách `id` mà module khác nêu khi gọi `Notifier::notify`.
     pub(crate) async fn tenant(
@@ -259,9 +276,14 @@ impl NotificationsService {
         if notification.reason.is_none() {
             notification.reason = Some(match (kind.category, &notification.recipient) {
                 (Category::Security, _) => Reason::Security,
-                (_, Recipient::TenantAdmins) => Reason::Role,
+                (_, Recipient::TenantAdmins | Recipient::Holders(_)) => Reason::Role,
                 _ => Reason::Activity,
             });
+        }
+        // Nhóm người giữ quyền: mở trong job nền (`crate::group`), kết quả rỗng.
+        if matches!(notification.recipient, Recipient::Holders(_)) {
+            self.queue_group(tenant, &kind, notification).await?;
+            return Ok(Outcome::default());
         }
         if notification.recipient != Recipient::TenantAdmins {
             return self.notify_one(tenant, &kind, notification, None).await;
@@ -344,8 +366,8 @@ impl NotificationsService {
                     time_zone: None,
                 }
             }
-            Recipient::TenantAdmins => {
-                return Err(Error::internal("tenant admins are expanded before"));
+            Recipient::TenantAdmins | Recipient::Holders(_) => {
+                return Err(Error::internal("groups of recipients are expanded before"));
             }
         })
     }
@@ -448,7 +470,6 @@ impl NotificationsService {
         notification: Notification,
         manual: Option<&ManualEmail>,
     ) -> Result<Outcome, Error> {
-        let extras = manual.map(|manual| &manual.extras);
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước.
         let existing = {
             let transaction = tenant.db().begin_write().await?;
@@ -459,6 +480,25 @@ impl NotificationsService {
         if !existing.is_empty() {
             return Ok(outcome_of(&existing));
         }
+        let dedupe_key = notification.dedupe_key.clone();
+        let prepared = self.prepare(tenant, kind, notification, manual).await?;
+        let transaction = tenant.db().begin_write().await?;
+        self.write_prepared(&transaction, tenant, prepared, manual).await?;
+        let rows = messages_of(&transaction, kind.key(), &dedupe_key).await?;
+        transaction.commit().await?;
+        Ok(outcome_of(&rows))
+    }
+
+    /// Phần đọc của một người nhận (NGOÀI transaction ghi): tra người nhận, đồng ý, tuỳ chọn, giới hạn mỗi giờ, lịch
+    /// gửi, nội dung chụp của email gửi tay. Ghi bằng [`Self::write_prepared`].
+    pub(crate) async fn prepare(
+        &self,
+        tenant: &TenantContext,
+        kind: &NotificationKind,
+        notification: Notification,
+        manual: Option<&ManualEmail>,
+    ) -> Result<Prepared, Error> {
+        let extras = manual.map(|manual| &manual.extras);
         let who = self.resolve(tenant, &notification.recipient).await?;
         let consented = self.consent_allows(tenant, kind, who.user_id).await?;
         if !consented {
@@ -555,12 +595,26 @@ impl NotificationsService {
                 snapshot = Some((stored, fallback));
             }
         }
-        let transaction = tenant.db().begin_write().await?;
+        Ok(Prepared { kind: *kind, notification, who, plans, schedule, params, locale, snapshot })
+    }
+
+    /// Phần ghi của một người nhận, trong `transaction` của bên gọi (một người, hay cả một trang người nhận của
+    /// lần gửi theo nhóm): dòng tin (trùng khoá thì bỏ qua) và job gửi.
+    pub(crate) async fn write_prepared(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        prepared: Prepared,
+        manual: Option<&ManualEmail>,
+    ) -> Result<(), Error> {
+        let Prepared { kind, notification, who, mut plans, schedule, params, locale, snapshot } =
+            prepared;
+        let kind = &kind;
         // Tin gom: giữ khoá gom của người nhận (job gom giữ cùng khoá khi đọc tin `batched`) rồi tính lượt gom.
         if let (Some(user), Some(schedule)) = (who.user_id, &schedule)
             && plans.iter().any(|plan| plan.digest_at.is_some())
         {
-            crate::digest::lock_digest(&transaction, user).await?;
+            crate::digest::lock_digest(transaction, user).await?;
             let digest = schedule.next_digest(now());
             for plan in plans.iter_mut().filter(|plan| plan.digest_at.is_some()) {
                 plan.digest_at = digest;
@@ -618,7 +672,7 @@ impl NotificationsService {
             if let Some(manual) = manual
                 && inserted > 0
             {
-                manual.record(&self.outbox, &transaction, tenant, kind, id, plan.skip).await?;
+                manual.record(&self.outbox, transaction, tenant, kind, id, plan.skip).await?;
             }
             if inserted == 0 || plan.skip.is_some() {
                 continue;
@@ -629,7 +683,7 @@ impl NotificationsService {
                 (Some(digest_at), Some(user)) => {
                     self.jobs
                         .enqueue(
-                            &transaction,
+                            transaction,
                             tenant,
                             &SendDigest { user_id: user, message_id: id },
                             EnqueueOptions::default()
@@ -641,7 +695,7 @@ impl NotificationsService {
                 _ => {
                     self.jobs
                         .enqueue(
-                            &transaction,
+                            transaction,
                             tenant,
                             &Deliver { message_id: id },
                             deliver_options(id, plan.after),
@@ -650,9 +704,7 @@ impl NotificationsService {
                 }
             }
         }
-        let rows = messages_of(&transaction, kind.key(), &notification.dedupe_key).await?;
-        transaction.commit().await?;
-        Ok(outcome_of(&rows))
+        Ok(())
     }
 
     /// Tham số của mẫu từ JSON đã lưu: chữ giữ nguyên, số và đúng / sai thành chữ.
