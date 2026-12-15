@@ -107,7 +107,7 @@ pub(crate) struct SendRequest {
     #[serde(default)]
     #[schema(value_type = Object)]
     params: Value,
-    /// Page opened from the notification: an http(s) URL or a path.
+    /// Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: Option<String>,
     /// `en` or `vi`; default the language of the user, else English.
     locale: Option<String>,
@@ -180,7 +180,7 @@ pub(crate) struct SendEmailRequest {
     #[serde(default)]
     #[schema(value_type = Object)]
     params: Value,
-    /// Page opened from the notification: an http(s) URL or a path.
+    /// Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: Option<String>,
     /// `en` or `vi`; default the language of the user, else English.
     locale: Option<String>,
@@ -420,7 +420,7 @@ pub(crate) struct PlatformNoticeRequest {
     title: String,
     /// Text of the notice.
     body: String,
-    /// Page opened from the notice: an http(s) URL or a path.
+    /// Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: Option<String>,
 }
 

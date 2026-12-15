@@ -23,12 +23,22 @@ pub(crate) const PER_RECIPIENT_PER_HOUR: Setting = Setting::new(
 )
 .with_default("20");
 
+pub(crate) const LINK_HOSTS: Setting = Setting::new(
+    "AUTOXIDE_NOTIFICATIONS_LINK_HOSTS",
+    "Extra hosts a notification link may point to, comma-separated (`host` or `host:port`, https only), besides \
+     the host of AUTOXIDE_HTTP_PUBLIC_URL. Links are otherwise a path starting with `/` (joined with the site \
+     address in email and push). A link to any other host is rejected.",
+)
+.with_example("shop.example.com,pay.example.com");
+
 /// Cấu hình đã đọc.
 #[derive(Debug, Clone)]
 pub(crate) struct NotificationsConfig {
     pub retention_days: i64,
     pub inbox_retention_days: i64,
     pub per_recipient_per_hour: u32,
+    /// Host (ngoài host của site) mà link tuyệt đối trong thông báo được trỏ tới.
+    pub link_hosts: Vec<String>,
 }
 
 impl Default for NotificationsConfig {
@@ -37,6 +47,7 @@ impl Default for NotificationsConfig {
             retention_days: 90,
             inbox_retention_days: 180,
             per_recipient_per_hour: 20,
+            link_hosts: Vec::new(),
         }
     }
 }
@@ -46,9 +57,17 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
     let inbox = reader.get_with(&INBOX_RETENTION_DAYS, |raw| parse_in_range(raw, 1i64, 3650));
     let per_hour =
         reader.get_with(&PER_RECIPIENT_PER_HOUR, |raw| parse_in_range(raw, 1u32, 10_000));
+    let link_hosts = reader.optional_with(&LINK_HOSTS, |raw| {
+        raw.split(',')
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(crate::link::parse_host)
+            .collect::<Result<Vec<_>, _>>()
+    });
     Ok(NotificationsConfig {
         retention_days: retention?,
         inbox_retention_days: inbox?,
         per_recipient_per_hour: per_hour?,
+        link_hosts: link_hosts?.unwrap_or_default(),
     })
 }

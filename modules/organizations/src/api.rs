@@ -100,6 +100,8 @@ impl EffectiveSetting {
 }
 
 /// Lookup of nodes in the organization tree.
+///
+/// NOT filtered by permission: never show a node the viewer cannot read beyond its `id`, `name` and `unit_type`.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[autoxide_kernel::async_trait]

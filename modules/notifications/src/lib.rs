@@ -32,6 +32,7 @@ mod inbox;
 mod incidents;
 mod kernel_events;
 mod layout;
+mod link;
 mod listeners;
 mod mail_extras;
 mod manual_email;
@@ -167,6 +168,17 @@ impl Module for NotificationsModule {
                 .require::<autoxide_kernel::unstable::template::TemplateEngine>()
                 .map(|engine| (*engine).clone())
                 .unwrap_or_default(),
+            links: link::Links::new(
+                context
+                    .require::<autoxide_kernel::unstable::public_url::PublicUrl>()
+                    .ok()
+                    .and_then(|url| url.base().ok().map(str::to_owned)),
+                context
+                    .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+                    .map(|links| (*links).clone())
+                    .unwrap_or_default(),
+                &self.config.link_hosts,
+            ),
             test_throttle: Throttle::new(
                 "notifications",
                 TEST_SENDS_PER_HOUR,

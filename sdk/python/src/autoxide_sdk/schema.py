@@ -4788,7 +4788,7 @@ class NotificationEmailRequest(TypedDict):
     #: Key of a declared kind that has the `email` channel (`GET /kinds`).
     kind: str
 
-    #: Page opened from the notification: an http(s) URL or a path.
+    #: Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: NotRequired[str | None]
 
     #: `en` or `vi`; default the language of the user, else English.
@@ -5052,7 +5052,7 @@ class NotificationRequest(TypedDict):
     #: Key of a declared kind (`GET /kinds`).
     kind: str
 
-    #: Page opened from the notification: an http(s) URL or a path.
+    #: Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: NotRequired[str | None]
 
     #: `en` or `vi`; default the language of the user, else English.
@@ -5817,6 +5817,10 @@ Page_TrashedFileResponse: TypeAlias = 'Page[TrashedFileResponse]'
 
 
 # One page of a list.
+Page_UnitCrumb: TypeAlias = 'Page[UnitCrumb]'
+
+
+# One page of a list.
 Page_UnitResponse: TypeAlias = 'Page[UnitResponse]'
 
 
@@ -6058,7 +6062,7 @@ class PlatformNoticeRequest(TypedDict):
     #: `transactional` (admins may turn it off) or `security` (always delivered).
     category: str
 
-    #: Page opened from the notice: an http(s) URL or a path.
+    #: Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: NotRequired[str | None]
 
     #: Title of the notice (inbox title, email subject).
@@ -8212,6 +8216,23 @@ class TrashedFileResponse(TypedDict):
     file: FileResponse
 
     trash: Trashed
+
+
+class UnitCrumb(TypedDict):
+    """One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+
+    Only identifies the unit. Status, code and the rest need read access to that unit itself
+    (`GET /units/{id}`).
+    """
+
+    #: Id of the unit.
+    id: str
+
+    #: Name of the unit.
+    name: str
+
+    #: Code of the unit type.
+    unit_type: str
 
 
 class UnitResponse(TypedDict):

@@ -16550,7 +16550,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
-            "description": "Page opened from the notification: an http(s) URL or a path.",
+            "description": "Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -17152,7 +17152,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
-            "description": "Page opened from the notification: an http(s) URL or a path.",
+            "description": "Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -25046,6 +25046,51 @@
         ],
         "type": "object"
       },
+      "Page_UnitCrumb": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One step of the path from the root to a unit (for a breadcrumb such as \"Company › Branch › Department\").\n\nOnly identifies the unit. Status, code and the rest need read access to that unit itself\n(`GET /units/{id}`).",
+              "properties": {
+                "id": {
+                  "description": "Id of the unit.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Name of the unit.",
+                  "example": "Region North",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "unit_type": {
+                  "description": "Code of the unit type.",
+                  "example": "region",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "unit_type",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_UnitResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -26025,7 +26070,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
-            "description": "Page opened from the notice: an http(s) URL or a path.",
+            "description": "Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -30828,6 +30873,34 @@
         "required": [
           "file",
           "trash"
+        ],
+        "type": "object"
+      },
+      "UnitCrumb": {
+        "description": "One step of the path from the root to a unit (for a breadcrumb such as \"Company › Branch › Department\").\n\nOnly identifies the unit. Status, code and the rest need read access to that unit itself\n(`GET /units/{id}`).",
+        "properties": {
+          "id": {
+            "description": "Id of the unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the unit.",
+            "example": "Region North",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "unit_type": {
+            "description": "Code of the unit type.",
+            "example": "region",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "unit_type",
+          "name"
         ],
         "type": "object"
       },
@@ -76005,7 +76078,7 @@
     },
     "/api/v1/organizations/units/{id}/ancestors": {
       "get": {
-        "description": "Requires `organizations.units.read` covering the unit. Nearest first, ending with the root\n(`order=desc`: from the root down); paged with `limit` / `cursor`.",
+        "description": "Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`\nof every unit above it, even those you cannot read, so you can show \"Company › Branch › Department\";\nread a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root\ndown); paged with `limit` / `cursor`.",
         "operationId": "organizations_list_unit_ancestors",
         "parameters": [
           {
@@ -76082,7 +76155,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_UnitResponse"
+                  "$ref": "#/components/schemas/Page_UnitCrumb"
                 }
               }
             },
@@ -76143,7 +76216,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List the units above an organization unit.",
+        "summary": "List the path above an organization unit.",
         "tags": [
           "organizations"
         ],

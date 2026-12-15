@@ -24,6 +24,9 @@ use crate::mail_extras::{EmailContent, MailExtras, MailExtrasRequest};
 use crate::permissions::SEND;
 use crate::service::{NotificationsService, notification_problems};
 
+/// `error_code` của tin email gửi tay mang link không còn hợp lệ (lưu từ bản cũ): nội dung đã chụp không bóc link ra được
+/// nên không gửi; lỗi vĩnh viễn.
+const LINK_INVALID: &str = "notifications.link_invalid";
 /// `error_code` của tin email gửi tay mà cột `mail_extras` không đọc được (sửa tay): lỗi vĩnh viễn, không thử lại.
 const EXTRAS_UNREADABLE: &str = "notifications.mail_extras_unreadable";
 
@@ -142,7 +145,7 @@ impl NotificationsService {
             dedupe_key: request.dedupe_key,
             reason: Some(Reason::Manual),
         };
-        problems.extend(notification_problems(&notification));
+        problems.extend(notification_problems(&self.links, &notification));
         let extras = MailExtras::from_request(request.extras, principal, &mut problems);
         // Loại tin cần đồng ý: chỉ kiểm được đồng ý của người nhận chính (tài khoản), không của địa chỉ bản sao.
         if let Some(kind) = &kind
@@ -265,6 +268,10 @@ impl NotificationsService {
         let Some(address) = &row.address else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
+        // Nội dung đã chụp từ bản cũ có thể mang link không còn hợp lệ; không bóc được khỏi nội dung nên không gửi.
+        if row.link.as_deref().is_some_and(|link| !self.links.valid(link)) {
+            return Ok(Sent::Failed(LINK_INVALID.to_owned()));
+        }
         let Ok(mut extras) = MailExtras::load(row.mail_extras.as_deref()) else {
             return Ok(Sent::Failed(EXTRAS_UNREADABLE.to_owned()));
         };

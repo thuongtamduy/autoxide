@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::http::{
-    CreateUnitTypeRequest, UnitResponse, UnitTypeResponse, UpdateUnitTypeRequest,
-    unit_ancestors_page,
+    CreateUnitTypeRequest, UnitCrumb, UnitTypeResponse, UpdateUnitTypeRequest, unit_ancestors_page,
 };
 use crate::permissions::{TYPES_MANAGE, UNITS_READ};
 use crate::service::OrgService;
@@ -94,14 +93,14 @@ pub(crate) fn all(service: &Arc<OrgService>) -> Vec<Tool> {
     vec![
         Tool::new(
             "list_unit_ancestors",
-            "List the units above an organization unit in your scope, nearest first and ending \
-             with the root (`order` desc: from the root down); empty for the root. Follow \
+            "List the path above an organization unit in your scope as `id`, `name` and `unit_type` \
+             only (other fields need read access to that unit), nearest first and ending with the root (`order` desc: from the root down); empty for the root. Follow \
              `pagination.next_cursor`.",
             move |tenant: TenantContext, principal: Principal, input: AncestorsInput| {
                 let service = ancestors.clone();
                 async move {
                     let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
-                    let found: Page<UnitResponse> =
+                    let found: Page<UnitCrumb> =
                         unit_ancestors_page(&service, &tenant, &principal, input.id, &page).await?;
                     Ok::<_, Error>(found)
                 }

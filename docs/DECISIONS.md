@@ -423,8 +423,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `docs/BENCHMARKS.md`.
 - **Không phân biệt dấu, tính trong Rust**: khoá tìm lưu `search::fold`, khoá chặn trùng `search::normalize`; không
   `LOWER` của SQL — để hai database cho cùng kết quả.
-- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `unstable::search::{starts_with, contains, escape_like}`; lọc phân
-  biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
+- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains` / `Col::starts_with` của `db` (kernel tự thoát `%`,
+  `_`, `\`); lọc phân biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
 - **Chỉ mục "chứa" sau trait `TextIndex`** (SQLite FTS5 `trigram`, Postgres GIN `gin_trgm_ops`), chỉ trên cột `fold`;
   chỉ mục chỉ thu hẹp, `LIKE` vẫn quyết. Vì: giữ "chứa chuỗi con" — `tsvector` / FTS5 `unicode61` chỉ khớp nguyên từ,
   Postgres không có cấu hình tiếng Việt. Bảng module lớn thì mở `TextIndex` cho chính cột đó, không chuyển sang
@@ -1319,7 +1319,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `limit_hold_missing` (mã đã bị lệnh sau trả, hay quá hạn) không báo lỗi — job đối soát sửa lệch.
 - **Chuỗi nút cha (`ancestors`) cho người xem được một nút** (chủ dự án, 14/12/2026): trả id, tên, loại của mọi nút cha
   để dựng đường dẫn "Công ty › Chi nhánh › Phòng"; chi tiết khác (cài đặt, địa chỉ, người phụ trách…) chỉ cho nút người
-  gọi được xem.
+  gọi được xem. Giá trị cài đặt hiệu lực ở nút người gọi xem được (kể cả phần kế thừa và `source_unit_id`) là của chính
+  nút đó, không tính là lộ; `OrgDirectory` không lọc theo quyền nên bên gọi chỉ đưa ra id / tên / loại của nút người xem
+  không đọc được.
 - **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
@@ -1529,6 +1531,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thời hạn này).
   Giới hạn: người nhận là `TenantAdmins` vì `auth::api` chưa có trait tra người giữ một permission; có trait đó thì đổi
   sang người giữ `privacy.*` / `auth.support_access.approve`.
+- **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
+  không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, không `%2f` / `%5c` ngay sau `/`). Link tuyệt đối
+  chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp
+  đúng host và cổng, không user-info); `http` chỉ nhận đúng địa chỉ site khi site chạy `http` (máy phát triển). Host riêng
+  của từng khách không có trong danh sách: khách dùng link tương đối. Email, mail tổng hợp, SMS và push ghép link tương
+  đối với địa chỉ site (`kernel.public_url` của khách, không có thì `AUTOXIDE_HTTP_PUBLIC_URL`); chưa biết địa chỉ site
+  thì bỏ link (cảnh báo log) thay vì gửi link cụt. Hộp thư trong ứng dụng giữ link tương đối. Link đã lưu từ bản
+  cũ (luật lỏng hơn) được kiểm lại lúc gửi ra và lúc đọc hộp thư: không còn hợp lệ thì bỏ link. Link tuyệt đối chỉ nhận dạng
+  chuẩn ASCII `<scheme>://<host[:port]>`.
 - **Loại máy chủ tự gửi không gửi tay được**, vì câu chữ nói như hệ thống: gửi tay được thì người giữ
   `notifications.send` giả được tin bảo mật kèm link lừa đảo.
 - **Loại tin cần đồng ý** (`NotificationKind::requires_consent(<mục đích privacy>)`, chỉ cho loại `transactional`): gửi
@@ -1584,7 +1595,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
-- **Dữ liệu từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn bản gốc.
+- **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
+  `vn-2026-09-20`), mỗi bộ đủ mọi đơn vị tại ngày đó; `address.import` không nêu `path` nhập hết theo thứ tự ngày, bộ đã
+  nhập thì bỏ qua. Bộ đã phát hành không sửa; đổi danh mục thì thêm bộ mới ở cuối. Mã đơn vị không đổi nghĩa: xã lên
+  phường và tỉnh lên thành phố giữ mã, chỉ đổi tên và loại từ ngày hiệu lực (`as_of` trả tên cũ trước ngày đó). Vì: nhập
+  một bộ gộp sẽ đẩy cả ba thay đổi về cùng một ngày và sai lịch sử.
+  Căn cứ (do AI rà 14/12/2026): NQ 237/NQ-UBTVQH16 ngày 14/4/2026 (UBTVQH, thành lập 10 phường Đồng Nai trên cơ sở nguyên
+  trạng 10 xã cùng tên, Điều 1; hiệu lực 30/4/2026, Điều 2) — đã đọc bản gốc PDF
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/4/nq-237.pdf; vanban.chinhphu.vn/?docid=217876&pageid=27160); NQ 36/2026/QH16
+  ngày 24/8/2026 (thành lập thành phố Quảng Ninh trên toàn bộ tỉnh Quảng Ninh, Điều 1; hiệu lực 01/9/2026, Điều 2) và NQ
+  39/2026/QH16 ngày 24/8/2026 (thành phố Bắc Ninh; hiệu lực 20/9/2026) — đã đọc bản gốc PDF ký số
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/9/nq36.nqtl_tpqn_0001_1.signed.pdf, …/nq39.nqtl_tpbn_0001.signed.pdf);
+  NQ 388/NQ-UBTVQH16 ngày 04/8/2026 (12 phường Bắc Ninh trên cơ sở nguyên trạng 12 xã; hiệu lực 20/9/2026) — chỉ đọc
+  trang Công báo số 495 (congbao.chinhphu.vn/van-ban/nghi-quyet-so-388-nq-ubtvqh16-470313.htm: số, ngày, hiệu lực) và
+  tin báo, chưa đọc điều khoản; NQ 30/2026/QH16 (thành phố Đồng Nai, hiệu lực 30/4/2026) — đọc bản "toàn văn" đăng trên
+  xaydungchinhsach.chinhphu.vn, chưa đọc PDF ký số. Công văn 1123 của Cục Thống kê (2026) không tìm được bản gốc, không
+  dùng làm căn cứ: danh sách đơn vị lấy từ web service chính thức của Cục Thống kê
+  (danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx, hỏi ngày 14/12/2026 cho từng ngày hiệu lực; mỗi bộ khớp từng đơn vị về tên,
+  loại, tỉnh; mã không đổi). Các nghị quyết trên chỉ đổi tên và loại, không gộp hay tách đơn vị; tổng vẫn 34 tỉnh /
+  thành, 3.321 đơn vị cấp xã. Chưa kiểm: nghị quyết nào khác sau 20/9/2026 (web service không báo thay đổi tới 14/12/2026).
+- **Bộ đầu `vn-2025` từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn
+  bản gốc. Ba bộ 2026 lấy từ web service của Cục Thống kê (nguồn chính thức).
+- **Bảng đổi địa chỉ cũ → mới chưa có.** Cục Thống kê công bố bảng chuyển đổi chính thức dạng xlsx
+  (danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoiĐVHCmoi_cu_final.xlsx, ~10.600 dòng, gồm xã / huyện / tỉnh cũ); chưa làm
+  vì cần thêm bảng, migration và API mới — chờ chủ dự án giao.
 - **Nhập bộ đơn vị:** cùng ngày hiệu lực = đính chính (sửa tại chỗ, mở lại đơn vị đóng nhầm); bộ cũ hơn bộ đang dùng →
   409 `address.import_older`. Bộ đang dùng chọn theo `effective_from` rồi `imported_at`; "hôm nay" theo múi +07:00 cố
   định. Tool MCP `get_unit` cùng `search_units`, `validate_address`.

@@ -5,7 +5,7 @@ use super::*;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 
 /// Cho mọi job `kind` đang chờ chạy ngay (job hẹn giờ trong tương lai: giờ yên lặng, lượt gom).
-async fn make_due(app: &TestApp, kind: &str) {
+pub(super) async fn make_due(app: &TestApp, kind: &str) {
     let transaction = all_tenants(app.database()).begin_write().await.unwrap();
     transaction
         .sql("UPDATE notifications_jobs SET run_at = :now WHERE kind = :kind AND completed_at IS NULL")

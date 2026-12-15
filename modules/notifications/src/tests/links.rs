@@ -1,0 +1,176 @@
+//! Link của thông báo, cả SQLite và Postgres: link nguy hiểm bị từ chối ở mọi cửa vào (API Rust, REST); link tương
+//! đối đổi thành link đầy đủ trong email và mail tổng hợp, còn hộp thư trong ứng dụng giữ nguyên link tương đối.
+
+use super::*;
+use autoxide_kernel::unstable::db::SqlQueries as _;
+
+fn with_link(link: &str, key: &str) -> Notification {
+    to_alice(&SHIPPED, key).link(link)
+}
+
+#[tokio::test]
+async fn link_nguy_hiem_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        for (index, bad) in [
+            "/\\evil.com",
+            "//evil.com",
+            "/%5Cevil.com",
+            "/%2fevil.com",
+            "/%09/evil.com",
+            "/a%2f..%2f%2fevil.com",
+            "/x/.%09.//evil.com",
+            "https://app.example.test/..//evil.com",
+            "/.//evil.com",
+            "/x/%2e%2e//evil.com",
+            "/\u{202e}abc",
+            "/%0a/evil.com",
+            "javascript:alert(1)",
+            "https://evil.com/x",
+            "https://app.example.test/x",
+            "http://shop.example/x",
+            "http://app.example.test@evil.com/x",
+            "/a\nb",
+            "/a\u{7}b",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let error = fx
+                .notifier
+                .notify(DEFAULT_TENANT, with_link(bad, &format!("bad-{index}")))
+                .await
+                .expect_err(bad);
+            assert_eq!(error.code(), "validation_failed", "{bad:?}: {error:?}");
+        }
+        // Qua REST: cùng luật, lỗi trỏ đúng trường `link`.
+        let body = json!({
+            "kind": SHIPPED.key(),
+            "recipient": {"email": "x@example.com"},
+            "params": {"code": "DH001"},
+            "link": "/\\evil.com",
+            "dedupe_key": "rest-bad",
+        });
+        let (status, problem) = call(&fx.app, "POST", "/messages", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "link", "{problem}");
+        // Không tin nào được ghi.
+        assert!(statuses(&fx.app, "bad-0").await.is_empty());
+        assert!(fx.mails.sent().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn link_hop_le_duoc_nhan() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        for (index, good) in
+            ["/orders/DH001", "http://app.example.test/orders/1", "https://shop.example/orders/1"]
+                .into_iter()
+                .enumerate()
+        {
+            fx.notifier
+                .notify(DEFAULT_TENANT, with_link(good, &format!("good-{index}")))
+                .await
+                .unwrap_or_else(|error| panic!("{good}: {error:?}"));
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn link_tuong_doi_thanh_link_day_du_trong_email_con_hop_thu_giu_nguyen() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.notifier
+            .notify(DEFAULT_TENANT, with_link("/orders/DH001?tab=1", "rel-1"))
+            .await
+            .unwrap();
+        run_jobs(&fx.app).await;
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(mail.text.contains("http://app.example.test/orders/DH001?tab=1"), "{}", mail.text);
+        let html = mail.html.unwrap();
+        assert!(html.contains("href=\"http://app.example.test/orders/DH001?tab=1\""), "{html}");
+        assert!(!html.contains("href=\"/orders"), "{html}");
+        // Hộp thư trong ứng dụng: link tương đối (giao diện tự ghép với địa chỉ của nó).
+        let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
+        assert_eq!(inbox["data"][0]["link"], "/orders/DH001?tab=1", "{inbox}");
+        // Link tuyệt đối giữ nguyên.
+        fx.notifier
+            .notify(DEFAULT_TENANT, with_link("https://shop.example/orders/1", "abs-1"))
+            .await
+            .unwrap();
+        run_jobs(&fx.app).await;
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(mail.text.contains("https://shop.example/orders/1"), "{}", mail.text);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn mail_tong_hop_co_link_day_du() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let (status, _) = call(
+            &fx.app,
+            "PUT",
+            "/me/delivery-settings",
+            "alice",
+            Some(json!({"digest": "hourly"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/DH002", "dg-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        super::schedule::make_due(&fx.app, "notifications.digest").await;
+        run_jobs(&fx.app).await;
+        let summary = fx.mails.sent().pop().unwrap();
+        assert!(summary.text.contains("http://app.example.test/orders/DH002"), "{}", summary.text);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chạy `UPDATE` thẳng lên bảng (mô phỏng dòng lưu bởi bản cũ, lúc luật link còn lỏng).
+async fn raw_update(app: &TestApp, statement: &str, link: &str) {
+    let transaction = all_tenants(app.database()).begin_write().await.unwrap();
+    transaction.sql(statement).bind("link", link.to_owned()).execute().await.unwrap();
+    transaction.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn link_luu_tu_ban_cu_khong_ra_ngoai_va_khong_vao_hop_thu() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let digest = json!({"digest": "hourly"});
+        call(&fx.app, "PUT", "/me/delivery-settings", "alice", Some(digest)).await;
+        // Tin hợp lệ, rồi đổi link trong database thành link bản cũ từng nhận.
+        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/DH001", "old-1")).await.unwrap();
+        raw_update(
+            &fx.app,
+            "UPDATE notifications_messages SET link = :link WHERE dedupe_key = 'old-1'",
+            "https://evil.com/phish",
+        )
+        .await;
+        run_jobs(&fx.app).await;
+        super::schedule::make_due(&fx.app, "notifications.digest").await;
+        run_jobs(&fx.app).await;
+        assert!(!fx.mails.sent().is_empty(), "phải có mail để kiểm");
+        for mail in fx.mails.sent() {
+            assert!(!mail.text.contains("evil.com"), "{}", mail.text);
+            assert!(!mail.html.unwrap_or_default().contains("evil.com"));
+        }
+        let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
+        assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
+        // Dòng hộp thư cũ mang `/\evil.com`: đọc ra không còn link.
+        raw_update(&fx.app, "UPDATE notifications_inbox SET link = :link", "/\\evil.com").await;
+        let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
+        assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
+    })
+    .await
+    .unwrap();
+}

@@ -1279,6 +1279,15 @@
       "tier": "advanced"
     },
     {
+      "default": null,
+      "description": "Extra hosts a notification link may point to, comma-separated (`host` or `host:port`, https only), besides the host of AUTOXIDE_HTTP_PUBLIC_URL. Links are otherwise a path starting with `/` (joined with the site address in email and push). A link to any other host is rejected.",
+      "name": "AUTOXIDE_NOTIFICATIONS_LINK_HOSTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "20",
       "description": "Transactional notifications one recipient may get per hour (1 to 10000); more are skipped with reason `throttled`. Security notifications are never limited.",
       "name": "AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR",
