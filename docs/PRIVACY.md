@@ -82,8 +82,9 @@ entered by staff.
   the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
   (`404 privacy.subject_not_found`); the same email registers a new subject. `privacy.subject_erased` tells modules to
   delete what they keep about the `contact_id`. Users are exported and erased through their account instead
-  (`409 privacy.subject_is_user`).
-- Data subject requests (`/requests`) are still for users only.
+  (`409 privacy.subject_is_user`). Erasing a subject also closes their open requests like an account deletion
+  (evidence `{"subject_erased": {"by": …}}`).
+- Requests without an account: see [Data subject requests](#data-subject-requests).
 
 ## Children
 
@@ -106,14 +107,31 @@ consent as well. Both thresholds are rules with an effective date: see `children
 - A withdrawal by anyone (the child, the guardian, a withdrawal link) ends both consents (Law 91/2025, Article 24,
   clause 3). Ask again for every consent required. A `restrict` / `object` request is lifted for a purpose only once
   every consent required was given again after it.
+- A request for a child is made by the parent or guardian (Law 91/2025, Article 24, clause 2: the legal
+  representative exercises the child's rights): `guardian` on every way to make a request, else
+  `409 privacy.guardian_required` — except `withdraw_consent`, `restrict` and `object`, which only stop processing
+  and are accepted from the child too. `guardian` for an adult: `409 privacy.not_a_child`.
 - Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
   Their status is decided by a court, so no age rule can capture it.
 
 ## Data subject requests
 
-A person sends `POST /me/requests` (`access`, `provide`, `rectify`, `delete`, `restrict`, `object`,
-`withdraw_consent`, `protect`); staff record other channels with `POST /requests` (`received_at` may be past). Two
-deadlines per request (Decree 356/2025, Article 5):
+Every data subject has these rights, with or without an account (Law 91/2025, Article 4). Three ways in, same
+deadlines and reminders:
+
+- A signed-in user sends `POST /me/requests` (`access`, `provide`, `rectify`, `delete`, `restrict`, `object`,
+  `withdraw_consent`, `protect`).
+- A person **without an account** uses a link mailed to their own address: its token comes from
+  `GET /subjects/{id}/request-token` (`privacy.requests.manage`, MCP `privacy.get_subject_request_token`) or
+  `SubjectConsents::request_token`; the page behind the link sends it with the request to the public
+  `POST /subject-requests` (channel `link`). The token is signed per tenant and valid 30 days. The endpoint takes no
+  email or phone number, and a forged token, another tenant's, or one of an erased subject all answer the same
+  `400 privacy.invalid_request_token` (`privacy.request_token_expired` once expired), so nobody can probe which
+  subjects exist. At most 5 open link requests per subject (`429 privacy.too_many_open_requests`).
+- Staff record a request received in person, on paper, by phone or mail with `POST /requests` (`received_at` may be
+  past), for a user id or the id of a subject without an account (`POST /subjects/resolve`).
+
+Two deadlines per request (Decree 356/2025, Article 5):
 
 | Kind | First answer | Carry out | With processors / third parties | One extension, at most |
 | --- | --- | --- | --- | --- |
@@ -250,7 +268,8 @@ version of a dossier copies the previous version, not the profile.
 
 Hourly job `privacy.remind` records `privacy.request_deadline` / `privacy.breach_deadline` events before a deadline
 (48 hours for requests, 24 for breaches) and when it passes (`overdue: true`); they reach the audit log, webhooks and
-other listeners, and `notifications` sends them to tenant admins ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)).
+other listeners, and `notifications` sends them to the holders of `privacy.requests.manage` / `privacy.breaches.manage`, or to
+tenant admins when nobody holds them ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)).
 
 ## Permissions
 

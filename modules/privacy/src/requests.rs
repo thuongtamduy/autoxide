@@ -24,9 +24,10 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::consent::{ConsentInput, Party, REQUEST_CHANNEL, STAFF_CHANNELS};
-use crate::entity::{ConsentState, Purpose, Request};
+use crate::consent::{ConsentInput, GUARDIAN_RELATIONS, Party, REQUEST_CHANNEL, STAFF_CHANNELS};
+use crate::entity::{Purpose, Request};
 use crate::events::{self, RequestSnapshot};
+use crate::intake::{Submitter, check_representative};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
 use crate::purposes::purpose_not_found;
 use crate::rules::{KINDS, RuleVersion, add_working_days};
@@ -35,6 +36,8 @@ use crate::service::{
     staff, text,
 };
 
+/// Kênh của yêu cầu chính chủ gửi khi đã đăng nhập.
+const SELF_CHANNEL: &str = "self";
 pub(crate) const RECEIVED: &str = "received";
 pub(crate) const IN_PROGRESS: &str = "in_progress";
 pub(crate) const COMPLETED: &str = "completed";
@@ -48,9 +51,6 @@ pub(crate) const STATUSES: [&str; 6] =
 
 /// Loại yêu cầu mà bản xuất dữ liệu trả lời.
 const EXPORT_KINDS: [&str; 2] = ["access", "provide"];
-/// Câu kết quả của mọi yêu cầu của người đã xoá tài khoản (thay kết quả tự do bị xoá), cho người đọc; logic dựa vào cột
-/// `subject_deleted_at`.
-const ACCOUNT_DELETED: &str = "The account and its data were deleted.";
 
 /// Một yêu cầu mới.
 #[derive(Debug, Clone)]
@@ -58,11 +58,14 @@ pub(crate) struct NewRequest {
     pub kind: String,
     pub details: String,
     pub purpose_id: Option<Uuid>,
+    /// Cha, mẹ hay người giám hộ gửi thay trẻ em; `None`: chính chủ thể.
+    pub guardian: Option<crate::api::Guardian>,
 }
 
 /// Yêu cầu nhân sự ghi thay (nhận qua thư, giấy, điện thoại…).
 #[derive(Debug, Clone)]
 pub(crate) struct ReceivedRequest {
+    /// ID người dùng hay ID chủ thể không tài khoản (`POST /privacy/subjects/resolve`).
     pub user_id: Uuid,
     pub request: NewRequest,
     pub channel: String,
@@ -96,7 +99,9 @@ impl PrivacyService {
     ) -> Result<Request, Error> {
         require_person(principal)?;
         let at = now();
-        self.insert_request(tenant, principal, principal.user_id(), input, "self", at, Vec::new())
+        let actor = Actor::from(principal);
+        let by = Submitter { actor, user_id: Some(principal.user_id()), open_cap: None };
+        self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
             .await
     }
 
@@ -111,9 +116,14 @@ impl PrivacyService {
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
         let received = past_moment(&mut problems, "received_at", input.received_at, now());
+        let by = Submitter {
+            actor: Actor::from(principal),
+            user_id: Some(principal.user_id()),
+            open_cap: None,
+        };
         self.insert_request(
             tenant,
-            principal,
+            by,
             input.user_id,
             input.request,
             &input.channel,
@@ -123,11 +133,13 @@ impl PrivacyService {
         .await
     }
 
+    /// Ghi một yêu cầu mới của chủ thể `user_id` (người dùng hay chủ thể không tài khoản) cùng event, trong một
+    /// transaction. Chủ thể đã xoá: 404. Trẻ em theo ngày sinh đã ghi: xem [`check_representative`].
     #[allow(clippy::too_many_arguments)]
-    async fn insert_request(
+    pub(crate) async fn insert_request(
         &self,
         tenant: &TenantContext,
-        principal: &Principal,
+        by: Submitter,
         user_id: Uuid,
         input: NewRequest,
         channel: &str,
@@ -136,9 +148,49 @@ impl PrivacyService {
     ) -> Result<Request, Error> {
         one_of(&mut problems, "kind", &input.kind, &KINDS);
         let details = text(&mut problems, "details", &input.details, 0, 5000);
+        if let Some(guardian) = &input.guardian {
+            one_of(&mut problems, "guardian.relation", &guardian.relation, &GUARDIAN_RELATIONS);
+            text(&mut problems, "guardian.name", &guardian.name, 1, 200);
+        }
         invalid(problems)?;
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
+        // yêu cầu mở thì khoá ghi: các lần gửi cùng lúc cho một chủ thể xếp hàng, đếm rồi ghi không vượt trần.
+        let subject = match by.open_cap {
+            Some(_) => {
+                transaction
+                    .find::<crate::entity::Subject>()
+                    .filter(crate::entity::Subject::SUBJECT_ID.eq(user_id))
+                    .for_update()
+                    .one()
+                    .await?
+            }
+            None => crate::subjects::subject_for_share(&transaction, user_id).await?,
+        };
+        if subject.as_ref().is_some_and(|subject| subject.erased_at.is_some()) {
+            return Err(crate::subjects::subject_not_found(user_id));
+        }
+        if let Some(cap) = by.open_cap {
+            let open = transaction
+                .find::<Request>()
+                .filter(Request::USER_ID.eq(user_id))
+                .filter(Request::CLOSED_AT.is_null())
+                .filter(Request::CHANNEL.eq(channel.to_owned()))
+                .count()
+                .await?;
+            if open >= cap {
+                return Err(Error::too_many_requests(
+                    "privacy.too_many_open_requests",
+                    "You already have {max} open requests. Wait for an answer to them before making another.",
+                )
+                .with_param("max", cap));
+            }
+        }
+        // Tuổi lúc NHẬN yêu cầu (nhân sự được ghi lùi ngày nhận): người đại diện là người đại diện khi đó.
+        let birth_date = subject.and_then(|subject| subject.birth_date);
+        let requires = crate::children::requires_at(&self.rules, birth_date, received_at);
+        check_representative(requires, &input.kind, input.guardian.is_some(), user_id)?;
         // Mục đích nêu trong yêu cầu phải có thật.
         if let Some(purpose) = input.purpose_id {
             let found = transaction.find::<Purpose>().filter(Purpose::ID.eq(purpose)).one().await?;
@@ -153,7 +205,7 @@ impl PrivacyService {
             details,
             purpose_id: input.purpose_id,
             channel: channel.to_owned(),
-            submitted_by: Some(principal.user_id()),
+            submitted_by: by.user_id,
             received_at,
             respond_by: received_at,
             due_at: received_at,
@@ -173,6 +225,8 @@ impl PrivacyService {
             lifted_by: None,
             lift_reason: None,
             subject_deleted_at: None,
+            guardian_relation: input.guardian.as_ref().map(|guardian| guardian.relation.clone()),
+            guardian_name: input.guardian.map(|guardian| guardian.name.trim().to_owned()),
         };
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -180,7 +234,7 @@ impl PrivacyService {
         transaction.insert(request.clone()).exec().await?;
         let event = events::RequestSubmitted(Change::created(RequestSnapshot::from(&request)));
         let subject = events::request_subject(request.id);
-        let actor = Actor::from(principal);
+        let actor = by.actor;
         self.outbox.record(&transaction, tenant, actor, subject.clone(), &event).await?;
         // Hạn chế / phản đối có hiệu lực ngay: báo module đang xử lý định kỳ dừng lại.
         crate::restrictions::record_restricted(&self.outbox, &transaction, tenant, actor, &request)
@@ -524,14 +578,14 @@ impl PrivacyService {
         self.outbox.record(transaction, tenant, Actor::from(principal), subject, &event).await
     }
 
-    /// Tài khoản `user_id` đã bị xoá (event `event_id`): xem [`forget_user`].
+    /// Tài khoản `user_id` đã bị xoá (event `event_id`): xem [`crate::forget::forget_user`].
     pub(crate) async fn forget_user(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         event_id: Uuid,
     ) -> Result<(), Error> {
-        forget_user(Some(&self.outbox), tenant, user_id, event_id).await
+        crate::forget::forget_user(Some(&self.outbox), tenant, user_id, event_id).await
     }
 }
 
@@ -544,93 +598,6 @@ fn entries(part: &Value) -> usize {
         Value::Object(fields) => fields.values().map(entries).sum(),
         _ => 1,
     }
-}
-
-/// Tài khoản `user_id` đã bị xoá: đóng yêu cầu còn mở của họ (yêu cầu xoá `completed`, còn lại `cancelled`), xoá nội
-/// dung tự do của mọi yêu cầu của họ, bỏ trạng thái đồng ý hiện tại. `outbox`: `None` khi module đang tắt (chế độ
-/// "nghỉ" — không có outbox để ghi event, dữ liệu vẫn được xử lý như khi bật).
-pub(crate) async fn forget_user(
-    outbox: Option<&autoxide_kernel::event::Outbox>,
-    tenant: &TenantContext,
-    user_id: Uuid,
-    event_id: Uuid,
-) -> Result<(), Error> {
-    let transaction = tenant.db().begin_write().await?;
-    let open = transaction
-        .find::<Request>()
-        .filter(Request::USER_ID.eq(user_id))
-        .filter(Request::CLOSED_AT.is_null())
-        .for_update()
-        .all()
-        .await?;
-    let at = now();
-    // Nội dung tự do có thể mang dữ liệu cá nhân: xoá ở MỌI yêu cầu của người đó (chi tiết, lý do gia hạn, kết quả, lý
-    // do gỡ hạn chế); kết quả thay bằng câu cố định [`ACCOUNT_DELETED`] cho người đọc; `subject_deleted_at` ghi lúc
-    // chủ thể không còn (giữ lần đầu khi event tới lại). Dòng yêu cầu (loại, mốc thời gian) giữ làm bằng chứng đã xử lý
-    // đúng hạn.
-    transaction
-        .update::<Request>()
-        .set(Request::DETAILS, String::new())
-        .set(Request::EXTENSION_REASON, None::<String>)
-        .set(Request::RESOLUTION, Some(ACCOUNT_DELETED.to_owned()))
-        .set(Request::LIFT_REASON, None::<String>)
-        .filter(Request::USER_ID.eq(user_id))
-        .exec()
-        .await?;
-    transaction
-        .update::<Request>()
-        .set(Request::SUBJECT_DELETED_AT, Some(at))
-        .filter(Request::USER_ID.eq(user_id))
-        .filter(Request::SUBJECT_DELETED_AT.is_null())
-        .exec()
-        .await?;
-    for before in &open {
-        let mut after = before.clone();
-        // Yêu cầu xoá: đã thực hiện qua đúng đường xoá tài khoản. Yêu cầu khác: không còn đối tượng — huỷ, không
-        // ghi là đã làm.
-        after.status = if before.kind == "delete" { COMPLETED } else { CANCELLED }.to_owned();
-        after.resolution = Some(ACCOUNT_DELETED.to_owned());
-        if before.kind == "delete" {
-            // Bằng chứng: event xoá tài khoản (audit log giữ nó) đã đóng yêu cầu.
-            after.evidence = Some(json!({"account_deleted": {"event_id": event_id}}).to_string());
-        }
-        after.closed_at = Some(at);
-        after.responded_at = after.responded_at.or(Some(at));
-        after.remind_at = None;
-        after.updated_at = at;
-        transaction
-            .update::<Request>()
-            .set(Request::STATUS, after.status.clone())
-            .set(Request::RESOLUTION, after.resolution.clone())
-            .set(Request::CLOSED_AT, after.closed_at)
-            .set(Request::RESPONDED_AT, after.responded_at)
-            .set(Request::REMIND_AT, None::<Timestamp>)
-            .set(Request::UPDATED_AT, at)
-            .set(Request::EVIDENCE, after.evidence.clone())
-            .filter(Request::ID.eq(before.id))
-            .exec()
-            .await?;
-        let change = Change::updated(RequestSnapshot::from(before), RequestSnapshot::from(&after));
-        if let Some(outbox) = outbox {
-            let event = events::RequestUpdated(change);
-            let subject = events::request_subject(before.id);
-            outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
-            let status = after.status.as_str();
-            crate::restrictions::record_resumed(
-                outbox,
-                &transaction,
-                tenant,
-                Actor::system(),
-                before,
-                status,
-            )
-            .await?;
-        }
-    }
-    transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(user_id)).exec().await?;
-    transaction.commit().await?;
-    tracing::info!(user_id = %user_id, closed = open.len(), "privacy data of a deleted user handled");
-    Ok(())
 }
 
 /// Đặt hạn phản hồi, hạn thực hiện (theo loại, bên thứ ba, gia hạn) và lần nhắc kế tiếp của `request`.

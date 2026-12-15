@@ -29,7 +29,7 @@ pub(crate) struct RequestIdInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecordRequestInput {
-    /// The data subject.
+    /// The data subject: a user id, or the id of a subject without an account (`resolve_subject`).
     user_id: Uuid,
     /// `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
     kind: String,
@@ -42,6 +42,11 @@ pub(crate) struct RecordRequestInput {
     channel: String,
     /// When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
     received_at: Option<Timestamp>,
+    /// A parent or guardian made the request for a child: `parent`, `guardian` or `court_appointed`; omitted: the
+    /// person themselves. Required for a child, except to withdraw consent, restrict or object.
+    guardian_relation: Option<String>,
+    /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
+    guardian_name: Option<String>,
 }
 
 /// Changes to an open request; omitted fields stay as they are.
@@ -104,8 +109,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .for_any_signed_in(),
         Tool::new(
             "record_privacy_request",
-            "Record a request a data subject made on another channel (letter, paper form, phone); deadlines count \
-             from `received_at`.",
+            "Record a request a data subject with or without an account made on another channel (in person, letter, \
+             paper form, phone), or a parent or guardian for a child; deadlines count from `received_at`.",
             move |tenant: TenantContext, principal: Principal, input: RecordRequestInput| {
                 let service = record.clone();
                 async move {
@@ -115,6 +120,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             kind: input.kind,
                             details: input.details,
                             purpose_id: input.purpose_id,
+                            guardian: super::guardian(input.guardian_relation, input.guardian_name),
                         },
                         channel: input.channel,
                         received_at: input.received_at,

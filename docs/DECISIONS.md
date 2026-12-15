@@ -1179,6 +1179,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không vào khách khác.
 - **Client:** CIMD là đường chính; DCR deprecated, tắt được. Chỉ public client, `authorization_code` + PKCE `S256`.
   Code / refresh token dùng lại → thu hồi grant, không ân hạn.
+- **Refresh token OAuth đã xoay vòng bị gửi lại → cảnh báo người duyệt** (`auth.oauth_refresh_token_reused` + thư
+  `security_mail.rs`): event ghi cùng transaction với lần thu hồi grant (`auth.oauth_revoked`, `refresh_reused`), chỉ
+  khi chính lượt đó thu hồi (`revoke_in` trả `true`) — nhiều lượt dùng lại đồng thời ra một event. Event mang
+  `grant_id`, `client_id`, `client_host`, `client_name`, không token; thư nêu tên client (chữ tự khai, qua `clip`) và
+  host của `client_id` (`-` với client đăng ký động); tối đa một thư mỗi người mỗi giờ (khoá riêng). Client nhận
+  `invalid_grant` y như token lạ.
+  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây);
+  token của grant ĐÃ bị thu hồi trước đó (thu hồi xoá token, nên gửi lại trông như token lạ — muốn báo thì phải giữ
+  dòng token, cần migration).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng
@@ -1610,13 +1619,26 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ hiện tại của tài khoản.
 - **Event hộp thư realtime chỉ mang ID và trạng thái**, vì bảng event giữ 7 ngày còn nội dung tin để REST trả (xoá tài
   khoản xoá được).
-- **Nhắc hạn `privacy.*`** tới quản trị, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
+- **Nhắc hạn `privacy.*`** tới người giữ permission xử lý việc đó, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
   Căn cứ hạn (do AI rà 10/12/2026; như mục `privacy` bên dưới — Luật 91/2025/QH15 Điều 23 khoản 1: báo cơ quan chậm nhất
   72 giờ từ khi phát hiện; NĐ 356/2025/NĐ-CP Điều 5 khoản 2–5: hạn phản hồi / thực hiện yêu cầu, Điều 29: báo chủ thể 72
   giờ; đối chiếu thêm bản NĐ 356 trên vbpl.moj.gov.vn và bản tóm tắt của PwC / EY 01–03/2026, không thấy văn bản sửa các
   thời hạn này).
-  Giới hạn: người nhận là `TenantAdmins` vì `auth::api` chưa có trait tra người giữ một permission; có trait đó thì đổi
-  sang người giữ `privacy.*` / `auth.support_access.approve`.
+  Người nhận theo permission (luật kiến trúc 7), tra bằng `PermissionHolders` của kernel: hạn yêu cầu của chủ thể dữ
+  liệu → người giữ `privacy.requests.manage`, hạn báo vi phạm → `privacy.breaches.manage`, qua membership ở chính nút
+  gốc của khách (`not_inherited`, kèm role toàn quyền), vì `privacy` đòi các permission này ở gốc (`require_at_root`):
+  permission không theo nút mà truy vấn tính thừa hưởng thì gồm cả grant ở chi nhánh, người đó nhận nhắc mà bị 403. Với
+  `auth`, người giữ role toàn quyền luôn có trong danh sách, nên quản trị viên vẫn nhận cùng người giữ quyền. Gửi từng
+  người ngay trong lượt nhận event, không qua job gửi theo nhóm, để biết chắc có người nhận trước khi bỏ đường dự phòng.
+  Hạn luật định không được mất: không có bên tra, permission không khai, không ai giữ, mọi người giữ đều bị bỏ (tài
+  khoản vừa xoá), hay bên tra từ chối (khách tạm khoá, khách đã xoá) thì rơi về `TenantAdmins`; lỗi tạm để event giao
+  lại. Giao lại không gửi trùng (khoá tin mỗi người theo ID event, cùng dạng với nhánh quản trị viên); riêng khi nhóm
+  vừa đổi từ có người sang rỗng giữa hai lần giao, quản trị viên nhận thêm một tin — thừa còn hơn mất hạn. Tên
+  permission viết thẳng trong `notifications` (không phụ thuộc phần riêng của `privacy`): đổi tên mà quên sửa thì rơi về
+  quản trị viên kèm cảnh báo trong log. Yêu cầu hỗ trợ của nền tảng vẫn gửi `TenantAdmins` (người duyệt là người giữ
+  role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
+  event dùng chung quỹ thời gian của bộ phát.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
   không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp
@@ -1800,10 +1822,40 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
   chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
   Không chạm kernel.
-  Giới hạn: yêu cầu của chủ thể (`/requests`) vẫn chỉ cho người dùng; bản xuất / xoá xuyên module (`PersonalData`) chỉ
+  Giới hạn: bản xuất / xoá xuyên module (`PersonalData`) chỉ
   theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
   `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
   (`+840912…` khác `+84912…`).
+- **Yêu cầu của chủ thể không có tài khoản** (chủ dự án, 14/12/2026: mọi chủ thể, không chỉ người dùng). Ba đường,
+  cùng hạn luật định và nhắc hạn: người dùng tự gửi (`/me/requests`); link trong thư — token ký HMAC theo khách
+  (`r1.<chủ thể>.<hết hạn>.<HMAC>`, khoá dẫn xuất riêng, không mở được bằng token rút), phát cho nhân sự có
+  `privacy.requests.manage` (`GET /subjects/{id}/request-token`) hay module khác (`SubjectConsents::request_token`),
+  gửi tới `POST /privacy/subject-requests` công khai, kênh `link`; nhân sự ghi thay yêu cầu nhận trực tiếp / giấy tờ
+  (`POST /requests` với ID chủ thể). Token CÓ hạn 30 ngày (khác token rút không hạn): nó mở yêu cầu xem / xoá, nên thư
+  cũ bị chuyển tiếp không dùng mãi được; bên kiểm soát vẫn xác minh trước khi trả dữ liệu, kênh trả lời là địa chỉ đã
+  nhận link. Không dò được chủ thể: endpoint không nhận email / số điện thoại; token sai, của khách khác, của chủ thể
+  chưa có / đã xoá trả cùng một lỗi `privacy.invalid_request_token`; chống lạm dụng: cần token do bên kiểm soát phát,
+  tối đa 5 yêu cầu còn mở qua link mỗi chủ thể (429; đếm trong transaction ghi sau khi khoá ghi dòng chủ thể, nên
+  lệnh gửi cùng lúc xếp hàng, không vượt trần), cộng giới hạn theo IP chung. Không phát token cho người dùng
+  (`409 privacy.subject_is_user`: đăng nhập để gửi). Trẻ em (theo ngày sinh đã ghi, mọi tuổi dưới 16, tuổi tính lúc nhận yêu cầu): yêu cầu nêu
+  cha, mẹ / người giám hộ gửi thay (`guardian`, cột `guardian_relation` / `guardian_name`, migration
+  `m0008_request_guardian`), thiếu thì `409 privacy.guardian_required` — trừ `withdraw_consent` / `restrict` /
+  `object` (chỉ làm dừng xử lý: nhận cả khi trẻ tự gửi, hướng an toàn cho chủ thể, như link rút); người thành niên kèm
+  `guardian` thì `409 privacy.not_a_child`. Áp cho cả ba đường. Tên người gửi thay không vào event (chỉ quan hệ); xoá
+  cùng nội dung tự do. Xoá chủ thể không tài khoản đóng yêu cầu còn mở của họ như xoá tài khoản (xoá `completed`, bằng
+  chứng `{"subject_erased": {"by"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
+  Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972
+  (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf) Điều 2 (chủ thể là mọi
+  người có dữ liệu được xử lý), Điều 4 khoản 1 (quyền), khoản 4 (không gây khó khăn, cản trở việc thực hiện quyền),
+  khoản 5 (thực hiện trong thời hạn Chính phủ quy định), Điều 24 khoản 2 (trẻ em: người đại diện theo pháp luật thay mặt
+  thực hiện các quyền của chủ thể); NĐ 356/2025/NĐ-CP bản ký số gốc
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 3–4 đọc bản quét) Điều 5 khoản 1 (bên kiểm
+  soát xây dựng quy trình, thủ tục, biểu mẫu để chủ thể thực hiện quyền), khoản 2–4 (thời hạn, không đổi — bảng
+  `rules/vn.json`); tìm văn bản sửa Điều 5 sau NĐ 392/2026: không thấy; Bộ luật Dân sự 2015 Điều 136 (như mục trẻ em).
+  Giới hạn: không có trang tự phục vụ "nhập email để nhận link" — cần gửi thư, `privacy` không phụ thuộc `mail`; khách
+  tự gửi link (hay module gửi thư dùng `request_token`). Người cầm token không xem được trạng thái yêu cầu (nhân sự trả
+  lời qua địa chỉ đã nhận link). Không xác minh người tự xưng là cha mẹ ở đường link — nhân sự xác minh trước khi
+  thực hiện, như mọi yêu cầu.
 - **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
   thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
   cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan

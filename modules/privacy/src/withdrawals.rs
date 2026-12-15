@@ -226,4 +226,12 @@ impl crate::api::SubjectConsents for PrivacyService {
         let subject_id = crate::api::SubjectConsents::subject_id(self, tenant, subject).await?;
         PrivacyService::withdrawal_token(self, tenant, subject_id, purpose.id).await
     }
+
+    async fn request_token(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+    ) -> Result<String, Error> {
+        Ok(self.request_token_by_module(tenant, subject).await?.token)
+    }
 }

@@ -181,7 +181,8 @@ pub(crate) async fn revoke_grant(
 }
 
 /// Thu hồi một grant trong transaction của bên gọi: đánh dấu, xoá mọi token của nó, ghi event (một lần); grant con
-/// của nó cũng vậy.
+/// của nó cũng vậy. `true` khi chính câu này thu hồi grant `id` (chưa bị thu hồi trước đó): bên gọi dựa vào đó để chỉ
+/// một trong nhiều lượt đồng thời ghi event đi kèm (cảnh báo dùng lại).
 pub(crate) async fn revoke_in(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -189,8 +190,8 @@ pub(crate) async fn revoke_in(
     actor: Actor,
     id: Uuid,
     reason: &'static str,
-) -> Result<(), Error> {
-    revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
+) -> Result<bool, Error> {
+    let revoked = revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
     // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được.
     // Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
     // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
@@ -206,7 +207,7 @@ pub(crate) async fn revoke_in(
     for child in children {
         revoke_one(transaction, tenant, outbox, actor, child, "parent_revoked").await?;
     }
-    Ok(())
+    Ok(revoked)
 }
 
 /// Thu hồi mọi grant còn hiệu lực của người dùng `user_id` trong transaction của bên gọi (khoá, xoá, lấy lại tài
@@ -233,7 +234,7 @@ pub(crate) async fn revoke_user_grants_in(
     Ok(())
 }
 
-/// Thu hồi đúng một grant (không xét con): đánh dấu, xoá token, ghi event (một lần).
+/// Thu hồi đúng một grant (không xét con): đánh dấu, xoá token, ghi event (một lần). `true` khi câu này thu hồi.
 async fn revoke_one(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -241,7 +242,7 @@ async fn revoke_one(
     actor: Actor,
     id: Uuid,
     reason: &'static str,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let updated = transaction
         .update::<GrantRow>()
         .set(GrantRow::REVOKED_AT, Some(Timestamp::now()))
@@ -253,7 +254,7 @@ async fn revoke_one(
     if updated == 1 {
         outbox.record(transaction, tenant, actor, subject(id), &revoked_event(id, reason)).await?;
     }
-    Ok(())
+    Ok(updated == 1)
 }
 
 /// Event `auth.oauth_revoked` của grant `id`.

@@ -85,7 +85,7 @@ impl Module for Notes {
 
 /// Bộ xác thực đổi được giữa chừng: token → người gọi (gỡ token = thu hồi, thay người gọi = đổi quyền).
 #[derive(Default)]
-struct Tokens(Mutex<HashMap<String, Principal>>, Mutex<Option<u16>>, AtomicUsize);
+struct Tokens(Mutex<HashMap<String, Principal>>, Mutex<Option<u16>>, AtomicUsize, AtomicUsize);
 
 impl Tokens {
     fn set(&self, token: &str, permissions: &[&str]) {
@@ -105,6 +105,7 @@ impl Authenticator for Tokens {
         authorization: Option<&str>,
         _: &TenantHint,
     ) -> Result<Principal, Error> {
+        self.3.fetch_add(1, Ordering::SeqCst);
         // Lỗi đặt sẵn (giả bộ đếm theo key cạn hay database trục trặc).
         match *self.1.lock().unwrap() {
             Some(429) => {
@@ -185,6 +186,33 @@ async fn read(body: &mut Body, wait: Duration) -> (Vec<String>, bool) {
     (names, closed)
 }
 
+/// Số lần bộ xác thực đã được gọi (lần mở stream + mỗi lần xét lại), đếm ngay đầu `authenticate`.
+fn calls(server: &Server) -> usize {
+    server.tokens.3.load(Ordering::SeqCst)
+}
+
+/// Chờ tới khi stream gọi bộ xác thực thêm một lần sau thời điểm gọi hàm này (nên thấy mọi thay đổi quyền đã đặt
+/// trước đó). Test chạy trên runtime một luồng và `authenticate` không `await` bên trong: lúc test thấy bộ đếm tăng
+/// thì kết nối đã xử lý xong kết quả lần xét lại đó (task kia chỉ nhả quyền ở chỗ `await` kế tiếp).
+async fn wait_recheck(server: &Server) {
+    let base = calls(server);
+    wait_until(|| calls(server) > base).await;
+}
+
+/// Đọc cho tới khi đủ `count` event (hay stream đóng); trần 30 giây chỉ để test không treo.
+async fn read_events(body: &mut Body, count: usize) -> (Vec<String>, bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let mut names = Vec::new();
+    loop {
+        let (more, closed) = read(body, Duration::from_millis(100)).await;
+        names.extend(more);
+        if names.len() >= count || closed {
+            return (names, closed);
+        }
+        assert!(tokio::time::Instant::now() < deadline, "the events never arrived");
+    }
+}
+
 /// Chờ `condition` đúng, tối đa 30 giây (trần chỉ để test không treo; không phải mốc cần đạt).
 async fn wait_until(condition: impl Fn() -> bool) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -200,15 +228,16 @@ async fn sse_go_quyen_thi_thoi_gui_thu_hoi_token_thi_dong() {
         let server = server(test).await;
         let mut stream = server.open("ada").await;
         server.record(&SecretCreated { title: "before".into() }).await;
-        let (names, closed) = read(&mut stream, Duration::from_millis(1500)).await;
+        let (names, closed) = read_events(&mut stream, 1).await;
         assert_eq!((names, closed), (vec!["notes.secret_created".to_owned()], false));
 
         // Gỡ `notes.secrets_read`: sau một chu kỳ xét lại, event bí mật không tới nữa, event thường vẫn tới.
         server.tokens.set("ada", &["notes.read"]);
-        tokio::time::sleep(Duration::from_millis(2500)).await;
+        wait_recheck(&server).await;
         server.record(&SecretCreated { title: "after".into() }).await;
         server.record(&NoteCreated { title: "plain".into() }).await;
-        let (names, closed) = read(&mut stream, Duration::from_millis(1500)).await;
+        // Event tới theo thứ tự ghi: thấy `plain` mà không có `secret_created` đi trước nghĩa là bí mật đã bị lọc.
+        let (names, closed) = read_events(&mut stream, 1).await;
         assert_eq!((names, closed), (vec!["notes.note_created".to_owned()], false));
 
         // Thu hồi token: stream đóng trong vài giây (nối lại thì 401).
@@ -242,9 +271,11 @@ async fn sse_xet_lai_gap_429_thi_dong() {
         let server = server(test).await;
         let mut stream = server.open("ada").await;
         *server.tokens.1.lock().unwrap() = Some(429);
-        // Đóng ngay ở lần xét lại đầu (≤ 1 chu kỳ + chút), không phải sau trần lỗi tạm (3 chu kỳ).
-        let (_, closed) = read(&mut stream, Duration::from_millis(1800)).await;
+        // Đóng ngay ở lần xét lại đầu, không phải sau trần lỗi tạm (3 chu kỳ): kiểm bằng số lần gọi, không bằng giờ.
+        let before = calls(&server);
+        let (_, closed) = read(&mut stream, Duration::from_secs(30)).await;
         assert!(closed, "a rate-limited recheck closes the stream");
+        assert_eq!(calls(&server) - before, 1, "the stream must close at the first failed recheck");
     })
     .await
     .unwrap();
@@ -286,10 +317,11 @@ async fn sse_khung_dang_cho_theo_bo_loc_moi() {
         // Không đọc: poller (100 ms) phát, kết nối xếp khung vào bộ đệm.
         server.record(&SecretCreated { title: "queued secret".into() }).await;
         server.record(&NoteCreated { title: "queued plain".into() }).await;
+        // Chưa có móc quan sát bộ đệm của kết nối (cần sửa code sản phẩm), nên còn chờ poller (100 ms) bằng giờ.
         tokio::time::sleep(Duration::from_millis(600)).await;
         server.tokens.set("ada", &["notes.read"]);
-        tokio::time::sleep(Duration::from_millis(2500)).await;
-        let (names, closed) = read(&mut stream, Duration::from_millis(1000)).await;
+        wait_recheck(&server).await;
+        let (names, closed) = read_events(&mut stream, 1).await;
         assert_eq!((names, closed), (vec!["notes.note_created".to_owned()], false));
     })
     .await
@@ -304,10 +336,11 @@ async fn sse_thu_hoi_thi_khong_gui_khung_dang_cho() {
         let mut stream = server.open("ada").await;
         server.record(&NoteCreated { title: "queued".into() }).await;
         server.record(&SecretCreated { title: "queued secret".into() }).await;
+        // Chưa có móc quan sát bộ đệm của kết nối (cần sửa code sản phẩm), nên còn chờ poller (100 ms) bằng giờ.
         tokio::time::sleep(Duration::from_millis(600)).await;
         server.tokens.0.lock().unwrap().remove("ada");
-        tokio::time::sleep(Duration::from_millis(2500)).await;
-        let (names, closed) = read(&mut stream, Duration::from_secs(3)).await;
+        wait_recheck(&server).await;
+        let (names, closed) = read(&mut stream, Duration::from_secs(30)).await;
         assert_eq!((names, closed), (Vec::<String>::new(), true));
     })
     .await

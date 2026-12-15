@@ -402,6 +402,8 @@ async fn write_requests(
             lifted_by: None,
             lift_reason: None,
             subject_deleted_at: None,
+            guardian_relation: None,
+            guardian_name: None,
         };
         if open {
             if random.below(2) == 0 {

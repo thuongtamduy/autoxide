@@ -106,7 +106,7 @@ Needs the person's own signed-in session; an API key or OAuth token gets `403 au
 
 - The person: `GET` / `DELETE /api/v1/auth/me/oauth-grants[/{id}]`. Administrators: `GET /api/v1/auth/oauth-grants` with `auth.oauth_grants.read` or `auth.oauth_grants.manage`, `DELETE /api/v1/auth/oauth-grants/{id}` with `auth.oauth_grants.manage` (MCP: `auth.list_oauth_grants`, `auth.revoke_oauth_grant`). Both need a signed-in session in the person's own tenant. The client: `POST /api/v1/auth/oauth/revoke`.
 - Automatic: locking, disabling or deleting the account, account recovery, a password change that ends other sessions, "sign out everywhere". Automation rules created through a client pause.
-- Audit events `auth.oauth_granted`, `auth.oauth_revoked`; every change through a client records which client acted for whom.
+- Audit events `auth.oauth_granted`, `auth.oauth_revoked`; `auth.oauth_refresh_token_reused` when a used refresh token is sent again (the approval is revoked and the person who approved it gets a mail). Every change through a client records which client acted for whom.
 
 ### OAuth problems
 
