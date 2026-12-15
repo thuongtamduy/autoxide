@@ -19,6 +19,7 @@
   "files.download_link_expired": "Địa chỉ tải xuống này đã hết hạn. Lấy địa chỉ mới bằng `GET /api/v1/files/{id}/download-url`.",
   "files.download_link_invalid": "Địa chỉ tải xuống này không hợp lệ. Lấy địa chỉ mới bằng `GET /api/v1/files/{id}/download-url`.",
   "files.file_not_found": "Không có file `{id}`.",
+  "files.file_unowned": "Không khôi phục được file `{id}`: tài khoản người tải lên đã bị xoá và không bản ghi nào còn giữ file. File nằm trong thùng rác tới khi bị xoá vĩnh viễn.",
   "files.infected": "File `{id}` có virus và đã bị cách ly: không tải xuống được.",
   "files.part_mismatch": "Phần {number} không khớp: {detail}. Hãy gửi lại phần đó tới cùng địa chỉ.",
   "files.part_too_large": "Phần này lớn hơn {max} byte, mức lớn nhất máy chủ này nhận cho một phần.",

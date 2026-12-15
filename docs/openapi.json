@@ -56201,6 +56201,16 @@
             },
             "description": "No file with this id in the trash that you may see; code `files.file_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The uploader's account was deleted and no record holds the file any more; code `files.file_unowned`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },

@@ -1483,7 +1483,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `files.share_permanent` (`SensitiveData`), cùng đường tải, header, thu hồi như link thường — không có đường truy cập
   thứ hai. Link không hạn không giới hạn lượt thì không ghi lượt tải / event mỗi lần tải (ảnh nhúng trên trang công
   khai: mỗi lần xem là một lần ghi trên cùng một dòng và một event, ai cũng làm đầy audit log được); tạo / thu hồi
-  vẫn ghi. Database ghi hạn của nó là 9000-01-01 (cột `expires_at` giữ NOT NULL vì đổi sang NULL buộc dựng lại bảng
+  vẫn ghi. Link (có hạn hay không) gắn với file, không với quyền còn lại của người tạo: người tạo mất `files.share` /
+  `files.share_permanent` thì link vẫn chạy tới khi bị thu hồi (người xem được file thu hồi được), file vào thùng rác
+  hay tài khoản người tạo bị xoá (xoá mọi link người đó tạo) — như link chia sẻ của Google Drive. Database ghi hạn của
+  nó là 9000-01-01 (cột `expires_at` giữ NOT NULL vì đổi sang NULL buộc dựng lại bảng
   trên SQLite; 9999-12-31 thì sqlx đọc từ Postgres báo tràn), API / event trả `expires_at: null`. Database chỉ giữ
   SHA-256 của token (256 bit ngẫu nhiên, không cần Argon2). Link sai / khách khác 404 như nhau.
 - **Gắn file vào bản ghi của module khác** (`api::Attachments`, bảng `files_attachments`, khoá bản ghi
@@ -1510,8 +1513,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từ của tổ chức về người đó thì gắn vào bản ghi riêng của nó (hợp đồng, hồ sơ có ID riêng), không gắn vào khoá mang
   ID người dùng. Lệnh gắn chạy song song với việc xoá: mỗi lô file
   được khoá và đọc lại liên kết; file sẽ xoá vào thùng rác trước khi xoá nội dung, nên không lệnh gắn nào nhận nó nữa.
-  Bảng liên kết không giữ ai gắn (event ghi người làm). Giới hạn: người quản lý khôi phục file đúng lúc nội dung của
-  nó đang bị xoá thì dòng được giữ nhưng nội dung đã mất (thao tác tay trong khe vài giây). Không thêm `org_id`: quyền của `files` là toàn khách (chủ
+  Bảng liên kết không giữ ai gắn (event ghi người làm). Người quản lý khôi phục / gắn file đúng lúc nội dung của nó
+  đang bị xoá: dòng và liên kết vẫn bị xoá (nội dung đã mất, file vẫn của người đã xoá). Liên kết tới bản ghi mang ID
+  người đó được gỡ lại trong từng lô (lệnh gắn chạy song song không giữ được file cá nhân). Mọi đường (gắn, gỡ, xoá
+  tài khoản, dọn thùng rác) khoá dòng file theo ID tăng dần TRƯỚC dòng liên kết, nên không khoá chéo trên Postgres.
+  UUID trong khoá bản ghi lưu một dạng (chữ thường, có gạch nối), nên khớp "bản ghi mang ID người đó" chỉ cần một dạng;
+  câu khớp đuôi quét bảng liên kết của khách — chấp nhận vì chỉ chạy khi xoá tài khoản. Việc gỡ đó chạy cả đầu lẫn
+  cuối lượt xoá; lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn vào bản ghi của người
+  đã xoá (ghi trong hợp đồng `api::Attachments`). File không chủ vào thùng rác vì không bản ghi nào giữ thì không
+  khôi phục được (`files.file_unowned`, 409): nó chỉ được sống khi một bản ghi giữ. Không thêm `org_id`: quyền của `files` là toàn khách (chủ
   file / `files.manage`), cột `org_id` không có luật phạm vi đi kèm chỉ là nhãn; file "thuộc tổ chức" được nói qua bản
   ghi nó gắn vào, bản ghi mang tổ chức.
   Căn cứ (do AI rà 15/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân — Luật 91/2025/QH15, NĐ

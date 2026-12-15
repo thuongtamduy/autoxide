@@ -101,7 +101,10 @@ const RECORD_ID_MAX: usize = 128;
 /// (`auth.user`, `organizations.unit`, `notes.note`).
 ///
 /// - `<module>` and `<kind>`: a lowercase letter, then lowercase letters, digits or `_`.
-/// - `<id>`: 1 to 128 characters among ASCII letters, digits, `-`, `_` and `.` (a UUID, a number, a slug).
+/// - `<id>`: 1 to 128 characters among ASCII letters, digits, `-`, `_` and `.` (a UUID, a number, a slug). A UUID is
+///   stored in one form, lowercase with hyphens, so every spelling of it names the same record; so is any id of 32
+///   hex digits, which reads as a UUID ([`id`](Self::id) then returns the hyphenated form).
+/// - The whole key, after that, is at most 200 characters.
 ///
 /// ```
 /// use autoxide_files::api::RecordKey;
@@ -110,6 +113,7 @@ const RECORD_ID_MAX: usize = 128;
 /// assert_eq!(key.as_str(), "orders.order:0190a5b2-0000-7000-8000-000000000001");
 /// assert_eq!(RecordKey::parse(key.as_str()).unwrap(), key);
 /// assert!(RecordKey::parse("orders:1").is_err());
+/// assert_eq!(RecordKey::parse("orders.order:0190A5B2000070008000000000000001").unwrap(), key);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RecordKey {
@@ -140,9 +144,6 @@ impl RecordKey {
     }
 
     fn check(key: &str) -> Option<Self> {
-        if key.len() > RECORD_KEY_MAX {
-            return None;
-        }
         let (kind, id) = key.split_once(':')?;
         let (module, name) = kind.split_once('.')?;
         let name_ok = |part: &str| {
@@ -151,8 +152,19 @@ impl RecordKey {
         };
         let id_ok = (1..=RECORD_ID_MAX).contains(&id.len())
             && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        (name_ok(module) && name_ok(name) && id_ok)
-            .then(|| RecordKey { key: key.to_owned(), split: kind.len() })
+        if !(name_ok(module) && name_ok(name) && id_ok) {
+            return None;
+        }
+        // Một UUID chỉ có một cách viết trong khoá (chữ thường, có gạch nối): cùng bản ghi luôn cùng khoá, dù module
+        // gọi viết hoa hay viết liền.
+        let id = match Uuid::try_parse(id) {
+            Ok(uuid) => uuid.hyphenated().to_string(),
+            Err(_) => id.to_owned(),
+        };
+        // Độ dài kiểm SAU khi chuẩn hoá (UUID viết liền dài thêm 4 ký tự): cột `record` là `varchar(200)`, Postgres từ
+        // chối chuỗi dài hơn còn SQLite thì nhận — kiểm ở đây để hai database cùng một kết quả.
+        let key = format!("{kind}:{id}");
+        (key.len() <= RECORD_KEY_MAX).then_some(RecordKey { key, split: kind.len() })
     }
 
     /// The whole key, `<module>.<kind>:<id>`.
@@ -198,7 +210,10 @@ impl std::fmt::Display for RecordKey {
 ///   [`detach_record`](Self::detach_record) (the owning module's duty: otherwise its files stay attached). A
 ///   module that declares a [`ResourceChange::Removed`](autoxide_kernel::unstable::resource::ResourceChange)
 ///   lifecycle event for its kind gets this done by `files` when the event is delivered. The files stay with their
-///   uploaders; a file whose uploader's account was deleted and that no record holds any more goes to the trash.
+///   uploaders; a file whose uploader's account was deleted and that no record holds any more goes to the trash
+///   (and cannot be restored: `files.file_unowned`).
+/// - Do not attach files to a record of a deleted user (a key whose id is that user's id): `files` removes such links
+///   while it erases the account, but cannot stop one made after.
 /// - A file attached to a record is kept when its uploader's account is deleted: it belongs to the record's
 ///   owner. Its `owner_id` is cleared (the file no longer points to the deleted person). Links to any record whose
 ///   id is the deleted user's id (`auth.user:<id>`, `hr.employee:<id>`) are removed first: a file held only there is
