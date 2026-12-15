@@ -33,6 +33,7 @@ use crate::api::{
 
 mod consent;
 mod dedupe;
+mod dedupe_probe;
 mod email;
 mod emergency;
 mod group;

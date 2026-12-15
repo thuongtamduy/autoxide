@@ -24,6 +24,7 @@ fn message(tenant: Uuid, key: &str, created_at: Timestamp) -> Message {
         provider_reference: None,
         error_code: None,
         dedupe_key: key.to_owned(),
+        recipient_key: String::new(),
         created_at,
         sent_at: Some(created_at),
         deliver_after: None,

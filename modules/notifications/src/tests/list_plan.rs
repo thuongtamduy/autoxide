@@ -46,6 +46,7 @@ async fn nhat_ky_va_hop_thu_di_theo_index_khong_sap_lai() {
             provider_reference: None,
             error_code: None,
             dedupe_key: format!("key-{index}"),
+            recipient_key: String::new(),
             created_at: now,
             sent_at: None,
             deliver_after: None,

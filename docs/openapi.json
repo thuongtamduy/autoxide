@@ -16872,7 +16872,7 @@
             "type": "array"
           },
           "dedupe_key": {
-            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new.",
+            "description": "Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same\nkey sends nothing new.",
             "example": "invoice-123",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -17561,7 +17561,7 @@
         "description": "A notification to send.",
         "properties": {
           "dedupe_key": {
-            "description": "Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same\nkey with another kind is a new notification.",
+            "description": "Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same\nkey sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own\nrecipient) is a new notification.",
             "example": "order-123-shipped",
             "type": "string",
             "x-autoxide-untrusted": true

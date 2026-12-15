@@ -6083,7 +6083,10 @@ export type NotificationEmailRequest = {
   bcc?: string[];
   /** Copy recipients (email addresses), shown to every recipient. */
   cc?: string[];
-  /** Required, unique within the kind: sending the same kind again with the same key sends nothing new. */
+  /**
+   * Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+   * key sends nothing new.
+   */
   dedupe_key: string;
   /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
   kind: string;
@@ -6323,8 +6326,9 @@ export type NotificationRecipient = {
 /** A notification to send. */
 export type NotificationRequest = {
   /**
-   * Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-   * key with another kind is a new notification.
+   * Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+   * key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+   * recipient) is a new notification.
    */
   dedupe_key: string;
   /** Key of a declared kind (`GET /kinds`). */

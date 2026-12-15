@@ -9669,7 +9669,8 @@ input NotificationEmailRequestInput {
 	"""
 	cc: [String]
 	"""
-	Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+	Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+	key sends nothing new.
 	"""
 	dedupe_key: String!
 	"""
@@ -10130,8 +10131,9 @@ A notification to send.
 """
 input NotificationRequestInput {
 	"""
-	Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-	key with another kind is a new notification.
+	Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+	key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+	recipient) is a new notification.
 	"""
 	dedupe_key: String!
 	"""

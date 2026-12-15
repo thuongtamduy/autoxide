@@ -111,8 +111,9 @@ pub(crate) struct SendRequest {
     link: Option<String>,
     /// `en` or `vi`; default the language of the user, else English.
     locale: Option<String>,
-    /// Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-    /// key with another kind is a new notification.
+    /// Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+    /// key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+    /// recipient) is a new notification.
     #[schema(example = "order-123-shipped")]
     dedupe_key: String,
 }
@@ -184,7 +185,8 @@ pub(crate) struct SendEmailRequest {
     link: Option<String>,
     /// `en` or `vi`; default the language of the user, else English.
     locale: Option<String>,
-    /// Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+    /// Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+    /// key sends nothing new.
     #[schema(example = "invoice-123")]
     dedupe_key: String,
 }
