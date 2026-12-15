@@ -35,6 +35,7 @@ mod consent;
 mod dedupe;
 mod email;
 mod emergency;
+mod group;
 mod inbox;
 mod incidents;
 mod latest;

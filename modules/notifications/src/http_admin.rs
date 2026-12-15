@@ -133,7 +133,7 @@ pub(crate) struct SendRequest {
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a raw `email` or `phone` recipient; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`).", body = Problem),
+        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`; a `dedupe_key` starting with `~` is `reserved`).", body = Problem),
     )
 )]
 async fn send_notification(
@@ -213,7 +213,7 @@ pub(crate) struct SendEmailRequest {
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
+        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key` (`reserved` when it starts with `~`), `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
         (status = 503, description = "Attachments given but the `files` module is not running; code `notifications.attachments_unavailable`.", body = Problem),
     )
 )]

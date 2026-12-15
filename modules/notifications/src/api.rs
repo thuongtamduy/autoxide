@@ -54,7 +54,7 @@ impl Category {
 ///
 /// The sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the
 /// recipient: `security` for security kinds, `role` for
-/// [`Recipient::TenantAdmins`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.
+/// [`Recipient::TenantAdmins`] and [`Recipient::Holders`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = NotificationReason)]
@@ -274,6 +274,57 @@ pub enum Recipient {
     Phone(String),
     /// Every active administrator of the tenant (platform notifications to the tenant).
     TenantAdmins,
+    /// Every person who holds a permission at a unit of the organization tree ("everyone who approves orders at
+    /// branch A"). Expanded in a background job, page by page, when the messages are written — `notify` returns an
+    /// empty [`Outcome`] at once. Each person gets their own messages (under a key the server makes, so no caller can set it) and goes
+    /// through the same preferences, quiet hours and consent as a [`Recipient::User`]. More holders than
+    /// `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` → `notifications.group_too_large`; a server without a module
+    /// that lists permission holders (`auth`) → `notifications.group_unavailable`.
+    Holders(HolderGroup),
+}
+
+/// The people a [`Recipient::Holders`] notification goes to: the holders of a permission at a unit, with the same
+/// options as the kernel's `PermissionHolders` query. Service accounts are never included.
+///
+/// ```
+/// use autoxide_notifications::api::HolderGroup;
+///
+/// let branch = uuid::Uuid::now_v7();
+/// let group = HolderGroup::new("orders.approve", branch).not_inherited();
+/// assert!(!group.inherited);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct HolderGroup {
+    /// A permission some enabled module declares (`orders.approve`).
+    pub permission: String,
+    /// The unit of the organization tree (the tenant's root unit for the whole tenant).
+    pub unit: Uuid,
+    /// Grants inherited from the unit's ancestors (depth `subtree` / `tenant`) count. Default `true`.
+    pub inherited: bool,
+    /// Grants held at units below `unit` count too. Default `false`.
+    pub below: bool,
+}
+
+impl HolderGroup {
+    /// Everyone for whom the check of `permission` at `unit` passes.
+    pub fn new(permission: impl Into<String>, unit: Uuid) -> Self {
+        HolderGroup { permission: permission.into(), unit, inherited: true, below: false }
+    }
+
+    /// Only grants that come from a membership at the unit itself.
+    #[must_use]
+    pub fn not_inherited(mut self) -> Self {
+        self.inherited = false;
+        self
+    }
+
+    /// Also grants that come from a membership at any unit below the unit.
+    #[must_use]
+    pub fn including_below(mut self) -> Self {
+        self.below = true;
+        self
+    }
 }
 
 /// A notification to send.

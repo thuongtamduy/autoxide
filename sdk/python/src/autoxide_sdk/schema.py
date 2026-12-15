@@ -2147,6 +2147,13 @@ class Data_NotificationDeviceToken(TypedDict):
     data: NotificationDeviceToken
 
 
+class Data_NotificationGroupQueued(TypedDict):
+    """Envelope of a single result."""
+
+    #: A queued group notification.
+    data: NotificationGroupQueued
+
+
 class Data_NotificationInboxItem(TypedDict):
     """Envelope of a single result."""
 
@@ -4886,6 +4893,50 @@ class NotificationEmailRequest(TypedDict):
 
     #: Exactly one of `user_id` or `email`.
     recipient: NotificationRecipient
+
+
+class NotificationGroupQueued(TypedDict):
+    """A queued group notification."""
+
+    #: `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+    #: send goes on with its own group).
+    queued: bool
+
+    #: How many people held the permission when the send was queued (the people themselves are never listed).
+    recipients: int
+
+
+class NotificationGroupRequest(TypedDict):
+    """A notification to everyone who holds a permission at a unit."""
+
+    #: Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
+    #: person never gets two messages of one send.
+    dedupe_key: str
+
+    #: `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+    include_below: NotRequired[bool]
+
+    #: `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
+    #: is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+    include_inherited: NotRequired[bool | None]
+
+    #: Key of a declared kind (`GET /kinds`).
+    kind: str
+
+    #: Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
+    link: NotRequired[str | None]
+
+    #: `en` or `vi`; default the language of each recipient, else English.
+    locale: NotRequired[str | None]
+
+    #: Values for the `{name}` places of the text (display text only).
+    params: NotRequired[dict[str, Any]]
+
+    #: The permission the recipients hold, e.g. `orders.approve`.
+    permission: str
+
+    #: Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
+    unit_id: str
 
 
 class NotificationInboxItem(TypedDict):

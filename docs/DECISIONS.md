@@ -1650,6 +1650,28 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mẫu), vì câu chữ là `{title}` / `{body}` tuỳ ý của nền tảng.
 - **Gỡ kênh đẩy khi mất truy cập:** `auth.access_revoked` lý do `locked_out` / `recovered` thì `notifications` xoá push
   subscription và device token của người đó (người lạ có thể đã giữ tài khoản, không để tin tiếp tục tới thiết bị cũ).
+- **Gửi theo nhóm người giữ permission** (`Recipient::Holders`, `POST /messages/group`, tool `send_group_notification`;
+  tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
+  `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
+  (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
+  kernel chưa có cách hỏi "quyền này phủ cả cây con không". Permission riêng vì số người nhận lộ "bao nhiêu người có
+  quyền gì ở đâu"; REST / MCP / GraphQL chỉ trả số, không bao giờ trả danh sách. Lúc nhận yêu cầu chỉ kiểm (permission
+  có trong danh mục, một câu đếm `total`) rồi xếp job; job mở từng trang 50 người theo user id, phần đọc của từng người
+  như gửi cho một người (tuỳ chọn, giờ yên lặng, đồng ý, giới hạn mỗi giờ), rồi ghi cả trang cùng job trang kế trong
+  một transaction. Chống trùng: mỗi lần gửi có mã = băm (SHA-256, 32 hex) của loại + khoá; tin của từng người
+  mang khoá `~group:<mã>:<user id>` (khoá duy nhất của bảng tin), job đầu `unique_key` `group:<mã>`, job trang kế
+  `group:<mã>:<số trang>` — độ dài cố định (job queue giới hạn 200 ký tự), và người gọi không đặt được khoá bắt đầu
+  bằng `~` (nếu đặt được thì dò ra ai có trong nhóm hay chặn trước một người khỏi lần gửi). Gọi lại cùng loại + khoá
+  trả `queued: false`. Lỗi của riêng một người (tài khoản vừa xoá…) thì bỏ người đó, lỗi tạm thời (500 / 503) thì cả
+  trang thử lại. Bên cung cấp không trả `total` → lỗi nội bộ (không kiểm được trần). Giới hạn: khoá job chỉ giữ 7 ngày sau khi
+  job xong, nên gửi lại cùng loại + khoá đúng lúc khoá trang đầu đã hết mà khoá trang sau còn thì chuỗi trang dừng
+  sớm (không ai nhận trùng; chỉ người mới vào nhóm có thể bị sót); luồng `TenantAdmins` có sẵn vẫn dùng khoá
+  `<khoá>:<id quản trị>` người gọi tự đặt được (dò được ai là quản trị viên) — để đợt khác. **Trần** `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`
+  (mặc định 1000): quá trần lúc xếp → 422 `notifications.group_too_large` (cách đơn giản, người gọi biết ngay); nhóm
+  lớn lên sau đó thì job dừng ở trần (log cảnh báo, không có bảng trạng thái). Không có bên cung cấp → 422
+  `notifications.group_unavailable`. Tài khoản dịch vụ không bao giờ nhận. Giới hạn: job không kiểm lại quyền người
+  gọi (như mọi tin đã xếp hàng); "mọi thành viên đơn vị Y" chưa làm — `PermissionHolders` bắt buộc nêu permission, cần
+  kernel thêm truy vấn thành viên.
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
