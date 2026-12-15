@@ -174,8 +174,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
-| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` at the tenant's root, else every admin | in-app, email |
-| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` at the tenant's root, else every admin | in-app, email |
+| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
+| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` through a root membership, else every admin | in-app, email |
 | `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
 | `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |
 | `mail.address_suppressed` | `notifications.mail_suppressed` | every admin of the tenant (once per UTC hour; not for a manual suppression) | in-app, email |
@@ -187,7 +187,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 - "Every admin" = active users holding the `admin` role; a person holding only `auth.support_access.approve` without
   being admin does not get the support request.
 - Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), each one directly (no
-  background group send). Every admin gets them instead when no module lists holders, nobody holds the permission,
+  background group send). Only grants from a membership at the tenant's root count, as `privacy` checks them there; with
+  `auth`, holders of the full-access role are always among them. Every admin gets them instead when no module lists holders, nobody holds the permission,
   every holder is skipped (deleted account), or the lookup is refused (suspended tenant), so a legal deadline is never
   dropped. At most `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` holders get one.
 - These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`

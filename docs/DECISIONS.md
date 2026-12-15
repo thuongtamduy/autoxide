@@ -1616,8 +1616,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giờ; đối chiếu thêm bản NĐ 356 trên vbpl.moj.gov.vn và bản tóm tắt của PwC / EY 01–03/2026, không thấy văn bản sửa các
   thời hạn này).
   Người nhận theo permission (luật kiến trúc 7), tra bằng `PermissionHolders` của kernel: hạn yêu cầu của chủ thể dữ
-  liệu → người giữ `privacy.requests.manage`, hạn báo vi phạm → `privacy.breaches.manage`, ở nút gốc của khách (tính
-  cả grant thừa hưởng), vì `privacy` đòi các permission này ở gốc. Gửi từng người ngay trong lượt nhận event, không qua
+  liệu → người giữ `privacy.requests.manage`, hạn báo vi phạm → `privacy.breaches.manage`, qua membership ở chính nút
+  gốc của khách (`not_inherited`, kèm role toàn quyền), vì `privacy` đòi các permission này ở gốc (`require_at_root`):
+  permission không theo nút mà truy vấn tính thừa hưởng thì gồm cả grant ở chi nhánh, người đó nhận nhắc mà bị 403.
+  Với `auth`, người giữ role toàn quyền luôn có trong danh sách, nên quản trị viên vẫn nhận cùng người giữ quyền. Gửi từng người ngay trong lượt nhận event, không qua
   job gửi theo nhóm, để biết chắc có người nhận trước khi bỏ đường dự phòng. Hạn luật định không được mất: không có bên
   tra, permission không khai, không ai giữ, mọi người giữ đều bị bỏ (tài khoản vừa xoá), hay bên tra từ chối (khách tạm
   khoá, khách đã xoá) thì rơi về `TenantAdmins`; lỗi tạm để event giao lại. Giao lại không gửi trùng (khoá tin mỗi

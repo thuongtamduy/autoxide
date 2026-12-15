@@ -8,8 +8,9 @@
 //! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
 //!
 //! Người nhận nhắc hạn `privacy` chọn theo permission, không theo role (luật kiến trúc 7): người giữ
-//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) ở nút
-//! gốc của khách — `privacy` đòi các permission này ở gốc (`require_at_root`), nên đúng những người xử lý được việc đó.
+//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) qua
+//! membership ở chính nút gốc của khách (`HolderQuery::not_inherited`, kèm role toàn quyền) — `privacy` đòi các
+//! permission này ở gốc (`require_at_root`), grant ở chi nhánh không đủ, nên đúng những người xử lý được việc đó.
 //! Tra qua trait kernel `PermissionHolders` (`auth` cung cấp), gửi từng người ngay trong lượt nhận event (không qua job
 //! nền, để biết chắc có người nhận). Hạn luật định không bao giờ được mất, nên rơi về mọi quản trị viên của khách
 //! (`Recipient::TenantAdmins`) khi: không có bên tra người giữ quyền, permission không còn khai, không ai giữ, mọi người
@@ -171,12 +172,14 @@ async fn to_holders(
         );
         return Ok(false);
     };
-    // Gốc của khách (ID = ID khách), tính cả grant thừa hưởng: đúng những người `require_at_root` của `privacy` cho qua.
-    let query = HolderQuery::new(declared, root_of(tenant.id()));
+    // Gốc của khách (ID = ID khách), chỉ grant từ membership ở chính gốc (và role toàn quyền): đúng những người
+    // `require_at_root` của `privacy` cho qua. Không `not_inherited` thì permission không theo nút (như của `privacy`)
+    // tính cả grant ở chi nhánh — người đó nhận nhắc mà mở yêu cầu thì bị 403.
+    let query = HolderQuery::new(declared, root_of(tenant.id())).not_inherited();
     let max = service.config.group_max_recipients;
     let mut reached: u32 = 0;
     let mut delivered = false;
-    let mut request = PageRequest::first(PAGE, Order::Asc);
+    let mut request = PageRequest::first(PAGE.min(max), Order::Asc);
     loop {
         let page = match holders.holders(tenant, &query, &request).await {
             Ok(page) => page,
@@ -209,7 +212,11 @@ async fn to_holders(
                 Err(error)
                     if matches!(error.kind(), ErrorKind::Validation | ErrorKind::NotFound) =>
                 {
-                    tracing::warn!(user_id = %holder.user_id, code = error.code(), "privacy deadline reminder skipped a holder");
+                    tracing::warn!(
+                        user_id = %holder.user_id,
+                        code = error.code(),
+                        "privacy deadline reminder skipped a holder"
+                    );
                 }
                 Err(error) => return Err(error),
             }
@@ -226,7 +233,7 @@ async fn to_holders(
             );
             return Ok(delivered);
         }
-        request = PageRequest::first(PAGE, Order::Asc).after(last.user_id);
+        request = PageRequest::first(PAGE.min(max - reached), Order::Asc).after(last.user_id);
     }
 }
 
