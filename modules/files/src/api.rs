@@ -164,7 +164,7 @@ impl RecordKey {
         // Độ dài kiểm SAU khi chuẩn hoá (UUID viết liền dài thêm 4 ký tự): cột `record` là `varchar(200)`, Postgres từ
         // chối chuỗi dài hơn còn SQLite thì nhận — kiểm ở đây để hai database cùng một kết quả.
         let key = format!("{kind}:{id}");
-        (key.len() <= RECORD_KEY_MAX).then(|| RecordKey { key, split: kind.len() })
+        (key.len() <= RECORD_KEY_MAX).then_some(RecordKey { key, split: kind.len() })
     }
 
     /// The whole key, `<module>.<kind>:<id>`.
