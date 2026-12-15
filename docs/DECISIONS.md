@@ -834,7 +834,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
   Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
-  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản: module khác nghe event.
+  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản khi bị khoá: module khác nghe event.
+- **Thư cảnh báo bảo mật tới chủ tài khoản** (`security_mail.rs`) khi bật / tắt TOTP (quản trị viên tắt: thư riêng),
+  thay mã dự phòng, thêm passkey, tạo API key (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc
+  tự đăng ký bằng chính nhà cung cấp đó), dùng lại refresh token. Đổi mật khẩu có thư của `notifications`, đổi email
+  báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
+  không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
+  `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
+  từng phiên không làm ngập hộp thư). Thư không mang token, mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
+  tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
+  ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
+  bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật. Giới hạn: số điện thoại trong tên vẫn
+  có thể bị trình đọc thư biến thành link gọi.
+  `User-Agent` không vào thư (client tự khai); chỉ mã quốc gia hai chữ. Không thư cho tài khoản bị khoá, đã xoá, tài
+  khoản dịch vụ, và tài khoản tự đăng ký chưa xác minh email (không thì ai cũng dùng địa chỉ người khác để bắn thư
+  "cảnh báo" tới đó). Người nhận đọc `read_latest`.
+  `auth.mfa_disabled` chỉ ghi khi TOTP ĐÃ xác nhận bị gỡ, đếm bằng số dòng của chính câu xoá (xoá bản chưa xác nhận
+  trước, rồi xoá và đếm phần còn lại — không kiểm rồi xoá), dưới khoá dòng người dùng như `start_totp` /
+  `confirm_totp`, nên lần cài / xác nhận chen giữa không làm mất hay làm giả event. Gỡ trong lúc
+  khoá mọi cửa vào mang `after.locked_out = true` và không có thư (chủ không tự tắt, mật khẩu cũng đã bị gỡ).
+  Giới hạn: event không mang IP / thiết bị (core không lưu IP), nên "từ đâu" chỉ là quốc gia lúc mở phiên trong thư
+  dùng lại refresh token; thư khác chỉ tới danh sách phiên. Hai tab làm mới cùng lúc cũng ra thư dùng lại token (lời
+  thư nêu khả năng này). Không thư cho: token đã thu hồi bị thử lại, duyệt key đang chờ, dùng mã dự phòng; key tài
+  khoản dịch vụ do nhân sự nền tảng (quyền hỗ trợ) tạo (người tạo ở khách khác). Người chưa đặt ngôn ngữ nhận tiếng
+  Anh (event không mang ngôn ngữ của request).
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục

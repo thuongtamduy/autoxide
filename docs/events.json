@@ -1813,24 +1813,11 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "Two-step sign-in was turned off, by the user or by an administrator.",
+      "description": "Two-step sign-in was turned off, by the user or by an administrator, or removed while the account was locked out (`after.locked_out`).",
       "module": "auth",
       "name": "auth.mfa_disabled",
       "payload": {
         "$defs": {
-          "ByAdministrator": {
-            "description": "Who turned something off.",
-            "properties": {
-              "by_administrator": {
-                "description": "`true` when an administrator (or the server operator) did it, `false` when the user did.",
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "by_administrator"
-            ],
-            "type": "object"
-          },
           "MfaMethod": {
             "description": "A two-step sign-in method.",
             "properties": {
@@ -1844,14 +1831,32 @@
               "method"
             ],
             "type": "object"
+          },
+          "MfaTurnedOff": {
+            "description": "Who turned two-step sign-in off, and whether it went with locking the account out.",
+            "properties": {
+              "by_administrator": {
+                "description": "`true` when an administrator (or the server operator) did it, `false` otherwise.",
+                "type": "boolean"
+              },
+              "locked_out": {
+                "description": "`true` when it was removed while every way into the account was cut (the mailbox owner claimed an unverified\naccount, or SCIM took over or re-addressed it); no \"two-step sign-in turned off\" security mail is sent for it.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "by_administrator",
+              "locked_out"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `auth.mfa_disabled`.",
         "properties": {
           "after": {
-            "$ref": "#/$defs/ByAdministrator",
-            "description": "Who turned it off."
+            "$ref": "#/$defs/MfaTurnedOff",
+            "description": "Who turned it off, and why."
           },
           "before": {
             "$ref": "#/$defs/MfaMethod",
@@ -2863,12 +2868,37 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A used refresh token was sent again; the session was ended in case it was stolen.",
+      "description": "A used refresh token was sent again; the session (`after.session_id`) was ended in case it was stolen.",
       "module": "auth",
       "name": "auth.refresh_token_reused",
       "payload": {
+        "$defs": {
+          "EndedSession": {
+            "description": "A session ended from the session list, or one that reached its lifetime.",
+            "properties": {
+              "session_id": {
+                "description": "The session's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `auth.refresh_token_reused`: empty (`{}`); the subject names the user.",
+        "description": "Payload of `auth.refresh_token_reused`; the subject names the user.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/EndedSession",
+            "description": "The session that was ended because one of its refresh tokens was sent again."
+          }
+        },
+        "required": [
+          "after"
+        ],
         "title": "RefreshTokenReused",
         "type": "object"
       },

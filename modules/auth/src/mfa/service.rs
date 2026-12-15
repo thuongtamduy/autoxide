@@ -414,12 +414,14 @@ impl MfaService {
         by_admin: bool,
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
-        let removed =
-            transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+        // Khoá dòng người dùng trước, như `start_totp` / `confirm_totp` / khoá tài khoản: mọi lần ghi TOTP của một người
+        // chạy lần lượt, nên "có TOTP đã xác nhận bị gỡ" không lệch vì một lần cài / xác nhận chen giữa hai câu xoá.
+        crate::user::lock_row_in(&transaction, user_id).await?;
+        // Chỉ TOTP đã xác nhận mới là "đã bật": gỡ bản đang bật dở không ghi event (không sinh thư cảnh báo).
+        let enabled = super::cascade::delete_all(&transaction, user_id).await?;
         recovery::remove(&transaction, user_id).await?;
-        // Chưa bật thì không có gì thay đổi: không ghi event.
-        if removed > 0 {
-            let event = super::cascade::disabled(by_admin);
+        if enabled {
+            let event = super::cascade::disabled(by_admin, false);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }

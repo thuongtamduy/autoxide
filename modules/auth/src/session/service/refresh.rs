@@ -197,7 +197,10 @@ impl SessionService {
         let ended = async {
             let transaction = tenant.db().begin_write().await?;
             revoke_family_locked(&transaction, row.user_id, row.family_id).await?;
-            let event = events::RefreshTokenReused::default();
+            // Mang ID phiên: thư cảnh báo tới chủ tài khoản nêu quốc gia lúc mở phiên đó.
+            let event = events::RefreshTokenReused {
+                after: events::EndedSession { session_id: row.family_id },
+            };
             let subject = events::user_subject(row.user_id);
             self.outbox
                 .record(&transaction, tenant, Actor::user(row.user_id), subject, &event)
