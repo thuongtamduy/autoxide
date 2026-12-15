@@ -133,12 +133,8 @@ impl CurrentConsent {
 /// dùng do chính khách này đăng (mục đích chuyển sang từ khách đã gộp thì chưa — Luật 91/2025 Điều 9 khoản 2 điểm b);
 /// và người đó đồng ý với một phiên bản chưa bị thay bởi thông báo đổi trọng yếu hay lần đổi khoá
 /// (`consent_from_version` — Điều 9 khoản 2: đồng ý chỉ có hiệu lực khi biết rõ loại dữ liệu, mục đích, bên kiểm soát,
-/// quyền). Quy tắc của người thành niên; trẻ em xem [`counts_for`].
-pub(crate) fn counts(purpose: &Purpose, state: &ConsentState) -> bool {
-    counts_for(purpose, state, Requires::Subject)
-}
-
-/// [`counts`] cho đúng những bên `requires` đòi: trẻ em cần đồng ý của cha mẹ / người giám hộ, từ một độ tuổi thêm
+/// quyền).
+/// Áp cho đúng những bên `requires` đòi: trẻ em cần đồng ý của cha mẹ / người giám hộ, từ một độ tuổi thêm
 /// đồng ý của chính trẻ (`children.rs`). Mỗi câu trả lời cần có phải là đồng ý cho một phiên bản còn tính.
 pub(crate) fn counts_for(purpose: &Purpose, state: &ConsentState, requires: Requires) -> bool {
     let valid = |granted: bool, version: Option<i32>| {
