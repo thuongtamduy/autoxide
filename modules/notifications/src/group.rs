@@ -112,6 +112,16 @@ pub(crate) fn member_key(send: &str, user: Uuid) -> String {
     format!("~group:{send}:{user}")
 }
 
+/// Lỗi của chính nhóm: cờ `members` cùng một permission (đặt tay trên `HolderGroup`, hay REST / MCP gửi cả hai) — nói
+/// rõ thay vì lặng lẽ bỏ permission.
+fn group_problems(group: &HolderGroup) -> Vec<FieldError> {
+    if group.members && !group.permission.is_empty() {
+        vec![FieldError::new("permission", "invalid", "must be left out when `members` is true")]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Một trang người của nhóm: thành viên của đơn vị (`permission` `None`), hay người giữ `permission`.
 async fn group_page(
     holders: &dyn PermissionHolders,
@@ -157,6 +167,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         mut notification: Notification,
+        mut problems: Vec<FieldError>,
     ) -> Result<(u64, bool), Error> {
         principal.require(&SEND)?;
         principal.may_attempt(&SEND_GROUP)?;
@@ -176,13 +187,19 @@ impl NotificationsService {
                 )
                 .await?;
         }
+        problems.extend(group_problems(group));
         notification.reason = Some(Reason::Manual);
         let kind =
             self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
         if kind.is_server_only() {
             return Err(crate::registry::server_only_refused());
         }
-        crate::service::check_notification(&self.links, &notification)?;
+        // Lỗi chọn nhóm (từ thân yêu cầu và trên `HolderGroup`) cùng lỗi giá trị của thông báo: một lần 422, sau khi
+        // kiểm quyền (người không có quyền nhận 403, không biết gì về thân yêu cầu).
+        problems.extend(crate::service::notification_problems(&self.links, &notification));
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
         self.queue_group(tenant, &kind, notification).await
     }
 
@@ -200,13 +217,9 @@ impl NotificationsService {
         };
         let holders = self.holders.as_ref().ok_or_else(group_unavailable)?;
         let permission = if group.members {
-            // Cờ `members` đặt tay trên một nhóm theo permission: nói rõ thay vì lặng lẽ bỏ permission.
-            if !group.permission.is_empty() {
-                return Err(Error::validation(vec![FieldError::new(
-                    "permission",
-                    "invalid",
-                    "must be left out when `members` is true",
-                )]));
+            let problems = group_problems(group);
+            if !problems.is_empty() {
+                return Err(Error::validation(problems));
             }
             None
         } else {

@@ -1733,7 +1733,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không kèm `permission` — có cả hai, thiếu cả hai, hay `include_inherited` với `members` → 422 báo mọi lỗi một lần):
   cùng quyền người gọi (ở đơn vị; `include_below` ở gốc), cùng trần, cùng job / khoá chống trùng (job mang
   `members: true`, `permission` rỗng; job cũ thiếu trường thì là người giữ quyền). Chọn bằng cờ thêm vào `HolderGroup`
-  thay vì biến thể `Recipient` mới: luồng `Recipient::Holders` (xếp job, lý do `role`) dùng lại nguyên vẹn.
+  thay vì biến thể `Recipient` mới: luồng `Recipient::Holders` (xếp job, lý do `role`) dùng lại nguyên vẹn. Lỗi chọn
+  nhóm báo cùng lỗi giá trị trong một lần 422, sau bước kiểm quyền. Giới hạn: job `members` do bản cũ nhận (triển khai
+  cuốn chiếu) đọc thành permission rỗng và bị bỏ (log cảnh báo); nhóm thành viên ở gốc khách là quét cả khách (kế hoạch
+  truy vấn chỉ kiểm cho nút không phải gốc).
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.

@@ -396,6 +396,16 @@ impl PermissionHolders for Recording {
         self.queries.lock().unwrap().push(*query);
         self.inner.holders(tenant, query, page).await
     }
+
+    async fn members(
+        &self,
+        tenant: &TenantContext,
+        query: &autoxide_kernel::unstable::access::MemberQuery,
+        page: &autoxide_kernel::pagination::PageRequest,
+    ) -> Result<autoxide_kernel::pagination::Page<autoxide_kernel::unstable::access::Holder>, Error>
+    {
+        self.inner.members(tenant, query, page).await
+    }
 }
 
 /// `count` người giữ `privacy.requests.manage` ở gốc khách mặc định (user 1000…), có trong danh bạ.
@@ -612,6 +622,19 @@ impl PermissionHolders for Refusing {
         &self,
         _tenant: &TenantContext,
         _query: &HolderQuery,
+        _page: &autoxide_kernel::pagination::PageRequest,
+    ) -> Result<autoxide_kernel::pagination::Page<autoxide_kernel::unstable::access::Holder>, Error>
+    {
+        let nobody =
+            autoxide_kernel::access::Principal::new(Uuid::from_u128(98), Vec::<String>::new());
+        nobody.require(&REQUESTS_MANAGE)?;
+        Err(Error::internal("a principal without permissions passed a permission check"))
+    }
+
+    async fn members(
+        &self,
+        _tenant: &TenantContext,
+        _query: &autoxide_kernel::unstable::access::MemberQuery,
         _page: &autoxide_kernel::pagination::PageRequest,
     ) -> Result<autoxide_kernel::pagination::Page<autoxide_kernel::unstable::access::Holder>, Error>
     {

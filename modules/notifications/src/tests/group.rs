@@ -707,6 +707,11 @@ async fn gui_thanh_vien_chon_nhom_sai_tran_va_hai_khach() {
         let mut both = members_body(fx.units.a, "both");
         both["permission"] = json!(HELD);
         both["include_inherited"] = json!(false);
+        both["dedupe_key"] = json!("~both");
+        // Người không có quyền: 403, không biết gì về lỗi của thân yêu cầu.
+        let (status, answer) =
+            call(&fx.app, "POST", "/messages/group", "sender", Some(both.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(both)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
         let fields: Vec<&str> = answer["errors"]
@@ -715,7 +720,7 @@ async fn gui_thanh_vien_chon_nhom_sai_tran_va_hai_khach() {
             .iter()
             .filter_map(|e| e["field"].as_str())
             .collect();
-        assert_eq!(fields, vec!["permission", "include_inherited"], "{answer}");
+        assert_eq!(fields, vec!["include_inherited", "permission", "dedupe_key"], "{answer}");
         let mut neither = members_body(fx.units.a, "neither");
         neither["members"] = json!(false);
         let (status, answer) =

@@ -62,18 +62,12 @@ pub(crate) struct GroupRequest {
 }
 
 impl GroupRequest {
-    /// Thành thông báo; chọn nhóm sai (thiếu cả hai, có cả hai, `include_inherited` với `members`) thì 422, mọi lỗi
-    /// báo một lần.
-    pub(crate) fn into_notification(self) -> Result<Notification, Error> {
+    /// Thành thông báo, kèm lỗi chọn nhóm mà chỉ thân yêu cầu thấy được (thiếu cả `permission` lẫn `members`,
+    /// `include_inherited` với `members`). Service báo chúng cùng mọi lỗi khác trong MỘT lần 422, sau khi kiểm quyền
+    /// (`NotificationsService::send_group`); "có cả hai" do service tự thấy trên `HolderGroup`.
+    pub(crate) fn into_notification(self) -> (Notification, Vec<FieldError>) {
         let mut problems = Vec::new();
         if self.members {
-            if self.permission.is_some() {
-                problems.push(FieldError::new(
-                    "permission",
-                    "invalid",
-                    "must be left out when `members` is true",
-                ));
-            }
             if self.include_inherited.is_some() {
                 problems.push(FieldError::new(
                     "include_inherited",
@@ -88,12 +82,15 @@ impl GroupRequest {
                 "is required unless `members` is true (send to every member of the unit)",
             ));
         }
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
         let mut group = match self.permission {
-            Some(permission) => HolderGroup::new(permission, self.unit_id),
-            None => HolderGroup::members(self.unit_id),
+            Some(permission) if !self.members => HolderGroup::new(permission, self.unit_id),
+            permission => {
+                let mut group = HolderGroup::members(self.unit_id);
+                // Thiếu cả hai: không phải nhóm thành viên (đã báo `required` ở trên).
+                group.members = self.members;
+                group.permission = permission.unwrap_or_default();
+                group
+            }
         };
         if self.include_inherited == Some(false) {
             group = group.not_inherited();
@@ -101,7 +98,7 @@ impl GroupRequest {
         if self.include_below {
             group = group.including_below();
         }
-        Ok(Notification {
+        let notification = Notification {
             kind: self.kind,
             recipient: Recipient::Holders(group),
             params: self.params,
@@ -109,7 +106,8 @@ impl GroupRequest {
             locale: self.locale,
             dedupe_key: self.dedupe_key,
             reason: None,
-        })
+        };
+        (notification, problems)
     }
 }
 
@@ -140,7 +138,7 @@ pub(crate) struct GroupQueued {
         (status = 202, description = "Queued; `recipients` is the size of the group now.", body = Data<GroupQueued>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send` or `notifications.send_group` (`permission_denied`), or `notifications.send_group` not held at that unit, or not at the root with `include_below` (`org_out_of_scope`).", body = Problem),
-        (status = 404, description = "No such unit in the tenant (`org_not_found`).", body = Problem),
+        (status = 404, description = "With `include_below`: no such unit in the tenant (`org_not_found`). Without it, a unit outside the caller's scope, including one that does not exist, is 403 `org_out_of_scope`.", body = Problem),
         (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind the server sends by itself (`automatic` on `kind`), an unknown permission (`unknown` on `permission`), neither or both of `permission` and `members` (`required` / `invalid` on `permission`), `include_inherited` with `members` (`invalid` on `include_inherited`), more people than `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (`notifications.group_too_large`), no module on the server lists permission holders (`notifications.group_unavailable`), or an invalid value (every problem in `errors`).", body = Problem),
     )
 )]
@@ -150,7 +148,8 @@ async fn send_group_notification(
     principal: Principal,
     ValidJson(input): ValidJson<GroupRequest>,
 ) -> Result<Accepted<GroupQueued>, Error> {
+    let (notification, problems) = input.into_notification();
     let (recipients, queued) =
-        service.send_group(&tenant, &principal, input.into_notification()?).await?;
+        service.send_group(&tenant, &principal, notification, problems).await?;
     Ok(Accepted(GroupQueued { recipients, queued }))
 }

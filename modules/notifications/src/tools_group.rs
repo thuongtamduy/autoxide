@@ -25,8 +25,9 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: GroupRequest| {
                 let service = send.clone();
                 async move {
+                    let (notification, problems) = input.into_notification();
                     let (recipients, queued) =
-                        service.send_group(&tenant, &principal, input.into_notification()?).await?;
+                        service.send_group(&tenant, &principal, notification, problems).await?;
                     Ok::<GroupQueued, Error>(GroupQueued { recipients, queued })
                 }
             },
