@@ -528,7 +528,8 @@ impl OrgTree {
     /// The `db` layer's condition "column `column` is a node in the branch of one of `roots`", the same subquery
     /// as [`subtree_condition_on`](Self::subtree_condition_on): `query.filter(OrgTree::subtree(&tenant, &roots,
     /// Row::ORG_ID))`. It carries `tenant`: a query of another tenant's handle refuses it. The column may be
-    /// nullable (`Option<Uuid>`): a row whose unit is `NULL` is in no branch.
+    /// nullable (`Option<Uuid>`): a row whose unit is `NULL` is in no branch — and, as in SQL, not outside one either:
+    /// `!OrgTree::subtree(…)` drops `NULL` rows too, so add `column.is_null()` yourself when they must stay.
     pub fn subtree<R: crate::db::Record, K: crate::data::db::value::UuidKey>(
         tenant: &super::TenantContext,
         roots: &[OrgId],

@@ -89,10 +89,12 @@ pub enum HolderKind {
 pub struct Holder {
     /// The account's user id in the tenant asked about.
     pub user_id: Uuid,
+    /// Person or service account.
     pub kind: HolderKind,
 }
 
 impl Holder {
+    /// A holder `user_id` of kind `kind` (for providers and test fakes).
     pub const fn new(user_id: Uuid, kind: HolderKind) -> Self {
         Holder { user_id, kind }
     }
@@ -105,8 +107,10 @@ impl Holder {
 ///
 /// Contract of every provider:
 ///
-/// - **Same rule as the permission check.** An account is listed if and only if the check described by the
-///   [`HolderQuery`] passes for it when it acts on its own outside a request: deny wins, the tenant's guardrail
+/// - **Same rule as the permission check.** For a permission some enabled module declares, an account is listed if
+///   and only if the check described by the [`HolderQuery`] passes for it when it acts on its own outside a request
+///   (whether the permission is scoped is read from the declaration, not from the value passed): deny wins, the
+///   tenant's guardrail
 ///   applies, a role requiring two-step sign-in counts only once the account has turned it on, an eligible role
 ///   only while an activation runs.
 /// - **Conditions only known at call time count as met**: the IP range and time window of a membership, and
@@ -115,7 +119,7 @@ impl Holder {
 ///   platform support grant (they have no account here), never end users (no permissions), never locked or
 ///   deleted accounts. A tenant that is not serving (suspended, maintenance) is an error, as for a request.
 /// - A unit that is not a unit of `tenant` is 404 `org_not_found`. A permission no enabled module declares is
-///   held by nobody.
+///   held by nobody (no route or tool of the program checks it).
 /// - Pages are keyset pages ordered by user id (`limit`, `cursor`, `order`, optional `total`), read from the
 ///   latest committed state (someone who just lost the permission is not listed).
 //

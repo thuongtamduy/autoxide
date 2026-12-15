@@ -13,7 +13,7 @@ use uuid::Uuid;
 /// Holders a test sets up by hand: [`FakeHolders::hold`] says "this account holds this permission at this unit". It
 /// does not model the organization tree: a query matches the entries at exactly its unit, whatever `inherited` /
 /// `below` say — put an entry at every unit the test asks about. `service_accounts` is honoured, and pages are keyset
-/// pages by user id like the real provider.
+/// pages by user id like the real provider. It never fails: no 404 for an unknown unit, no `tenant_suspended`.
 ///
 /// ```
 /// use autoxide_kernel::access::Permission;
