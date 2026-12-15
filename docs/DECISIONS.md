@@ -866,7 +866,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vẫn báo khi phiên kết thúc từ danh sách phiên, đổi mật khẩu, quản trị viên, khoá tài khoản (thư không gửi cho tài
   khoản bị khoá), phát hiện dùng lại. Client nhận cùng lỗi `auth.invalid_refresh_token` như trước; ghi event lỗi thì
   chỉ log (client vẫn 401). Refresh thua cuộc đua với lệnh thu hồi / đăng xuất trả `auth.invalid_refresh_token`, không
-  coi là dùng lại. Thư "dùng lại" và thư "phiên đã kết thúc" mỗi loại một khoá chống trùng (tối đa một thư mỗi loại
+  coi là dùng lại (thu hồi không do đăng xuất thì vẫn báo như trên). Logout quyết `signed_out` theo dòng đọc lại sau
+  khi khoá dòng người dùng. Thư "dùng lại" và thư "phiên đã kết thúc" mỗi loại một khoá chống trùng (tối đa một thư mỗi loại
   mỗi giờ): thư nhẹ đến trước không chặn thư nặng.
   Vì: tab cũ làm mới sau khi đăng xuất là chuyện thường, báo thì thành thư rác; token hết hạn thì có thu hồi hay không
   cũng vô dụng (thiết bị để lâu). Thiết bị của chính người dùng sau khi đổi mật khẩu / "đăng xuất mọi nơi" vẫn ra thư —

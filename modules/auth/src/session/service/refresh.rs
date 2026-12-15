@@ -46,8 +46,15 @@ impl SessionService {
             if !row.signed_out && row.expires_at > now {
                 // Phiên quá hạn tuyệt đối (khách vừa siết hạn, `expire_family`): kết thúc theo chính sách, không phải
                 // dấu hiệu bị đánh cắp.
-                let (_, max) = self.session_limits(tenant).await?;
-                if session_started(&row) + max > now {
+                // Đọc hạn lỗi: coi như chưa quá hạn (báo thừa hơn bỏ sót), client vẫn nhận 401.
+                let within = match self.session_limits(tenant).await {
+                    Ok((_, max)) => session_started(&row) + max > now,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "could not read the session lifetime");
+                        true
+                    }
+                };
+                if within {
                     self.revoked_token_used(tenant, &row).await;
                 }
             }
@@ -119,7 +126,12 @@ impl SessionService {
                 .filter(RefreshTokenRow::ID.eq(row.id))
                 .one()
                 .await?;
-            if fresh.is_some_and(|fresh| fresh.used_at.is_none()) {
+            if let Some(fresh) = fresh.filter(|fresh| fresh.used_at.is_none()) {
+                // Bị thu hồi đúng lúc này mà không phải do người giữ token đăng xuất: báo như mọi lần gửi token của phiên
+                // đã kết thúc (hạn tuyệt đối đã kiểm ở trên).
+                if fresh.revoked_at.is_some() && !fresh.signed_out {
+                    self.revoked_token_used(tenant, &fresh).await;
+                }
                 return Err(invalid_refresh_token());
             }
             return Err(self.reuse_detected(tenant, &row).await);

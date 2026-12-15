@@ -1,7 +1,5 @@
 //! Thư khi token của phiên đã kết thúc bị gửi lại, và khi dùng một mã dự phòng — SQLite và Postgres.
 
-use autoxide_kernel::unstable::db::SqlQueries as _;
-
 use super::*;
 use crate::session::entity::RefreshTokenRow;
 
@@ -22,22 +20,6 @@ async fn refused(app: &TestApp, token: &str) -> String {
     let (status, _, refused) = call(app, "POST", "/refresh", None, Some(body)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
     refused["code"].as_str().unwrap_or_default().to_owned()
-}
-
-/// Số event `auth.revoked_refresh_token_used` đã ghi trong khách mặc định.
-async fn revoked_events(services: &Services) -> usize {
-    let rows: Vec<(String,)> = services
-        .tenant
-        .db()
-        .read_latest()
-        .sql(
-            "SELECT name FROM auth_events WHERE tenant_id = :tenant \
-             AND name = 'auth.revoked_refresh_token_used'",
-        )
-        .all()
-        .await
-        .unwrap();
-    rows.len()
 }
 
 /// Kết thúc mọi phiên của ada như quản trị viên (không phải đăng xuất bằng chính token).

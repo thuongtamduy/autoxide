@@ -33,8 +33,15 @@ impl SessionService {
             // không phải dấu hiệu bị đánh cắp. Đăng xuất bằng token đã đổi rồi (`used_at`) hay đã thu hồi thì không:
             // người cầm token cũ không được tắt cảnh báo cho token đang sống của chủ. `revoke_family` chỉ đụng dòng
             // chưa thu hồi: phiên đã bị thu hồi theo đường khác (quản trị viên, đổi mật khẩu) giữ nguyên.
-            let signed_out = row.used_at.is_none() && row.revoked_at.is_none();
             lock_user(&transaction, row.user_id).await?;
+            // Đọc lại SAU khoá: một lượt refresh vừa commit (Postgres) có thể đã đổi token này.
+            let current = transaction
+                .find::<RefreshTokenRow>()
+                .filter(RefreshTokenRow::ID.eq(row.id))
+                .one()
+                .await?;
+            let signed_out = current
+                .is_some_and(|current| current.used_at.is_none() && current.revoked_at.is_none());
             revoke_family(&transaction, row.family_id, signed_out).await?;
             let event = events::SignedOut::default();
             let subject = events::user_subject(row.user_id);
