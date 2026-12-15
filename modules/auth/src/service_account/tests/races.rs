@@ -150,7 +150,13 @@ async fn migration_doi_key_service_cu_cua_nguoi_that() {
         ])
         .unwrap();
         // Lùi tới trước `m0003_service_accounts` (các migration sau nó lùi trước).
-        let reverted = migrator.down(&services.database, "auth", 4).await.unwrap();
+        // Số bước lùi tính từ danh sách: thêm migration mới không làm test này sai.
+        let all = crate::migration::all();
+        let at = all.iter().position(|step| step.name() == "m0003_service_accounts").unwrap();
+        let reverted = migrator
+            .down(&services.database, "auth", u32::try_from(all.len() - at).unwrap())
+            .await
+            .unwrap();
         assert_eq!(reverted.last().unwrap().name, "m0003_service_accounts");
         migrator.up(&services.database).await.unwrap();
         let row = tenant
