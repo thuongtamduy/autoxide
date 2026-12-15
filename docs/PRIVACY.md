@@ -242,7 +242,8 @@ version of a dossier copies the previous version, not the profile.
   purpose shows `inherited: true` and takes no new consent until the receiver publishes its own notice version. A
   `key` declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
   being merged (`PATCH /purposes/{id}`). The legal-entity profile does not move: the receiving tenant keeps its own.
-  Subjects move too, so a user's birth date follows them; an email or phone subject is hashed with the merged tenant's
+  Subjects move too, so a user's birth date follows them on a merge. On a **split** subjects stay with the source
+  tenant: record the birth date of a child again in the new tenant, or they count as an adult there; an email or phone subject is hashed with the merged tenant's
   key and is not found again by its value (a new lookup registers a new subject, with no consent).
 
 ## Reminders

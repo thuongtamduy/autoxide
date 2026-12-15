@@ -1754,6 +1754,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   sinh đã ghi. Rút của bất kỳ ai (trẻ, người đại diện, link) đặt cả hai về `false`; hạn chế / phản đối chỉ gỡ khi MỌI
   bên bắt buộc đồng ý lại sau nó. 16–17 tuổi tính là thành niên với dữ liệu cá nhân: Luật 91 dùng "trẻ em" (Luật Trẻ em
   Điều 1: dưới 16), không dùng "người chưa thành niên" của Bộ luật Dân sự Điều 21.
+  Giới hạn (thêm): tách khách thì `privacy_subject` ở lại khách nguồn — khách mới phải ghi lại ngày sinh của trẻ
+  (`copy_on_split` chép cả chủ thể email của khách nguồn, không hợp); người giám hộ RÚT đồng ý của người thành niên vẫn
+  được ghi (chỉ đồng ý bị chặn) — hướng an toàn cho chủ thể.
   Vì: Luật chỉ đòi đồng ý kép khi công bố đời tư, NĐ 330 phạt mọi xử lý thiếu đồng ý kép từ đủ 7 tuổi — theo văn bản
   chặt hơn, áp cho cả bản quy định 01/01/2026 (Luật Trẻ em Điều 6 khoản 11 đã cấm công bố khi thiếu đồng ý kép).
   Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 Điều 24 khoản 2, 3 (Công báo số 971+972; Luật không
