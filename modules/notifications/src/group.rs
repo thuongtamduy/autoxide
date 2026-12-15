@@ -94,11 +94,23 @@ impl Job for GroupSend {
     const KIND: &'static str = "notifications.group_send";
 }
 
-/// Mã của lần gửi theo nhóm loại `kind` khoá `dedupe_key`: 32 ký tự hex (băm), nên khoá job / khoá tin dựng từ nó
-/// có độ dài cố định (khoá job tối đa 200 ký tự) và hai lần gửi khác khoá không bao giờ đụng nhau.
-pub(crate) fn send_id(kind: &str, dedupe_key: &str) -> String {
+/// Mã của lần gửi theo nhóm loại `kind` khoá `dedupe_key` tới nhóm `group`: 32 ký tự hex (băm), nên khoá job / khoá
+/// tin dựng từ nó có độ dài cố định (khoá job tối đa 200 ký tự) và hai lần gửi khác khoá không bao giờ đụng nhau.
+///
+/// Bộ chọn nhóm nằm trong băm (khoá chống trùng duy nhất theo loại + người nhận + khoá, và "người nhận" ở đây là cả
+/// nhóm): nếu không, gửi cùng loại + khoá tới một nhóm khác trả `queued: false` và không gửi — người gọi biết đã có ai
+/// dùng khoá đó cho một nhóm, và nhóm mới lỡ tin. Gọi lại đúng yêu cầu cũ vẫn ra cùng mã, không gửi trùng.
+pub(crate) fn send_id(kind: &str, dedupe_key: &str, group: &HolderGroup) -> String {
     use sha2::Digest as _;
-    sha2::Sha256::digest(format!("{kind}\n{dedupe_key}").as_bytes())
+    let selector = if group.members {
+        format!("members\n{}\n{}", group.unit, group.below)
+    } else {
+        format!(
+            "holders\n{}\n{}\n{}\n{}",
+            group.permission, group.unit, group.inherited, group.below
+        )
+    };
+    sha2::Sha256::digest(format!("{kind}\n{dedupe_key}\n{selector}").as_bytes())
         .iter()
         .take(16)
         .map(|byte| format!("{byte:02x}"))
@@ -257,7 +269,7 @@ impl NotificationsService {
             reason: notification.reason.unwrap_or(Reason::Role),
             after: None,
             reached: 0,
-            send: send_id(kind.key(), &notification.dedupe_key),
+            send: send_id(kind.key(), &notification.dedupe_key, group),
             page: 0,
         };
         let transaction = tenant.db().begin_write().await?;

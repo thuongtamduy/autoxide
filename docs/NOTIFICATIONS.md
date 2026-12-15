@@ -154,12 +154,12 @@ given a role at the unit, whatever the role grants (`include_below: true`: at an
 `notifications.send` and the unit-scoped `notifications.send_group` at that unit (at the tenant's root with
 `include_below`). Service accounts are never included. Needs a module that lists permission holders and members (`auth`), else 422
 `notifications.group_unavailable`. The answer is 202 with only `recipients` (the group's size) and `queued` (`false`
-when this kind and `dedupe_key` were sent before); the people are never listed. More than
+when this kind and `dedupe_key` were sent to this same group before); the people are never listed. More than
 `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (1000) people → 422 `notifications.group_too_large`; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (reserved for the keys of each person's
-messages). A `dedupe_key` is one send of the kind, whatever the group: reusing it with another permission, unit or
-`members` queues nothing new.
+messages). Sending the same kind and `dedupe_key` to the same group again queues nothing new (`queued: false`); the same key
+with another group (another permission, unit, option or `members`) is a send of its own.
 
 Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
 [`mcp-tools.json`](mcp-tools.json)), except publishing, unpublishing and rolling back a template, which stay REST only

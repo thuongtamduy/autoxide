@@ -243,7 +243,7 @@ async fn gui_nhom_nhieu_trang_chay_lai_khong_trung() {
             reason: crate::api::Reason::Role,
             after: None,
             reached: 0,
-            send: send_id(WAITING.key(), "w-1"),
+            send: send_id(WAITING.key(), "w-1", &HolderGroup::new(HELD, fx.units.a.as_uuid())),
             page: 0,
         };
         service.send_group_page(&tenant, &page).await.unwrap();
@@ -361,10 +361,10 @@ async fn quyen_gui_nhom_theo_don_vi() {
         let tenant = fx.app.default_tenant();
         let inbox = rows(&tenant, WAITING.key(), Channel::InApp).await;
         // Khoá "a" tới 3 người ở A (tin gửi tay); không ai ở B nhận khoá "a".
-        let a: Vec<&Message> = inbox.iter().filter(|row| row.dedupe_key.starts_with(&member_key(&send_id(WAITING.key(), "a"), Uuid::nil())[..40])).collect();
+        let a: Vec<&Message> = inbox.iter().filter(|row| row.dedupe_key.starts_with(&member_key(&send_id(WAITING.key(), "a", &HolderGroup::new(HELD, fx.units.a.as_uuid())), Uuid::nil())[..40])).collect();
         assert_eq!(a.len(), 3);
         assert!(a.iter().all(|row| row.reason == "manual"));
-        assert!(!inbox.iter().any(|row| row.dedupe_key.starts_with(&member_key(&send_id(WAITING.key(), "b"), Uuid::nil())[..40])));
+        assert!(!inbox.iter().any(|row| row.dedupe_key.starts_with(&member_key(&send_id(WAITING.key(), "b", &HolderGroup::new(HELD, fx.units.b.as_uuid())), Uuid::nil())[..40])));
     })
     .await
     .unwrap();
@@ -507,7 +507,7 @@ async fn dong_thoi_va_khoa_dai_khong_trung() {
             reason: crate::api::Reason::Role,
             after: None,
             reached: 0,
-            send: send_id(WAITING.key(), &key),
+            send: send_id(WAITING.key(), &key, &HolderGroup::new(HELD, fx.units.a.as_uuid())),
             page: 0,
         };
         let (first, second) = tokio::join!(
@@ -527,7 +527,10 @@ async fn dong_thoi_va_khoa_dai_khong_trung() {
             WAITING.key(),
             Recipient::User(Uuid::from_u128(10)),
             json!({}),
-            member_key(&send_id(WAITING.key(), &key), Uuid::from_u128(10)),
+            member_key(
+                &send_id(WAITING.key(), &key, &HolderGroup::new(HELD, fx.units.a.as_uuid())),
+                Uuid::from_u128(10),
+            ),
         );
         let error = fx.notifier.notify(DEFAULT_TENANT, probe).await.unwrap_err();
         assert_eq!(error.code(), "validation_failed");
@@ -571,9 +574,9 @@ fn members_body(unit: OrgId, key: &str) -> Value {
     json!({"kind": WAITING.key(), "members": true, "unit_id": unit.as_uuid(), "dedupe_key": key})
 }
 
-/// Tin của lần gửi khoá `key` (loại WAITING), theo người nhận.
-fn sent_to(inbox: &[Message], key: &str) -> Vec<Uuid> {
-    let prefix = &member_key(&send_id(WAITING.key(), key), Uuid::nil())[..40];
+/// Tin của lần gửi khoá `key` tới nhóm `group` (loại WAITING), theo người nhận.
+fn sent_to(inbox: &[Message], key: &str, group: &HolderGroup) -> Vec<Uuid> {
+    let prefix = &member_key(&send_id(WAITING.key(), key, group), Uuid::nil())[..40];
     let mut users: Vec<Uuid> = inbox
         .iter()
         .filter(|row| row.dedupe_key.starts_with(prefix))
@@ -685,11 +688,20 @@ async fn gui_thanh_vien_don_vi_quyen_va_nhanh_duoi() {
         drain(&fx.app).await;
         let inbox = rows(&fx.app.default_tenant(), WAITING.key(), Channel::InApp).await;
         let a: Vec<Uuid> = (10..13).map(Uuid::from_u128).collect();
-        assert_eq!(sent_to(&inbox, "a"), a);
-        assert_eq!(sent_to(&inbox, "ta"), a);
-        assert!(sent_to(&inbox, "b").is_empty() && sent_to(&inbox, "tb").is_empty());
-        assert_eq!(sent_to(&inbox, "below"), a);
-        assert!(sent_to(&inbox, "ghost").is_empty() && sent_to(&inbox, "tf").is_empty());
+        let (at_a, at_b) = (
+            HolderGroup::members(fx.units.a.as_uuid()),
+            HolderGroup::members(fx.units.b.as_uuid()),
+        );
+        assert_eq!(sent_to(&inbox, "a", &at_a), a);
+        assert_eq!(sent_to(&inbox, "ta", &at_a), a);
+        assert!(sent_to(&inbox, "b", &at_b).is_empty() && sent_to(&inbox, "tb", &at_b).is_empty());
+        assert_eq!(sent_to(&inbox, "below", &at_a.clone().including_below()), a);
+        // Thành viên của đơn vị khách khác / đơn vị bị từ chối không nhận gì.
+        assert!(
+            inbox.iter().all(|row| ![20, 21]
+                .map(Uuid::from_u128)
+                .contains(&row.user_id.unwrap_or_default()))
+        );
         assert!(inbox.iter().all(|row| row.user_id != Some(Uuid::from_u128(2))));
         assert!(inbox.iter().all(|row| row.user_id != Some(Uuid::from_u128(15))));
     })
@@ -760,7 +772,15 @@ async fn gui_thanh_vien_chon_nhom_sai_tran_va_hai_khach() {
         join(&holders, DEFAULT_TENANT, fx.units.a, 70..90);
         drain(&fx.app).await;
         let tenant = fx.app.default_tenant();
-        assert_eq!(sent_to(&rows(&tenant, WAITING.key(), Channel::InApp).await, "grow").len(), 60);
+        assert_eq!(
+            sent_to(
+                &rows(&tenant, WAITING.key(), Channel::InApp).await,
+                "grow",
+                &HolderGroup::members(fx.units.a.as_uuid())
+            )
+            .len(),
+            60
+        );
         // Hai khách: thành viên cùng id đơn vị ở khách kia không nhận tin của khách này, và ngược lại.
         join(&holders, other.id(), fx.units.b, 71..73);
         join(&holders, DEFAULT_TENANT, fx.units.b, 73..74);
@@ -778,10 +798,57 @@ async fn gui_thanh_vien_chon_nhom_sai_tran_va_hai_khach() {
             .unwrap();
         drain(&fx.app).await;
         assert_eq!(
-            sent_to(&rows(&tenant, WAITING.key(), Channel::InApp).await, "t"),
+            sent_to(
+                &rows(&tenant, WAITING.key(), Channel::InApp).await,
+                "t",
+                &HolderGroup::members(fx.units.b.as_uuid())
+            ),
             vec![Uuid::from_u128(73)]
         );
         assert!(rows(&other, WAITING.key(), Channel::InApp).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Cùng loại + khoá tới nhóm khác (đơn vị khác, permission khác, thành viên thay người giữ quyền): một lần gửi mới, tới
+/// đúng nhóm mới — `queued: false` không lộ là đã có ai dùng khoá đó cho nhóm nào. Gọi lại đúng yêu cầu cũ: không gửi
+/// thêm.
+#[tokio::test]
+async fn cung_khoa_nhom_khac_khong_do_duoc() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let fx = group_app(test, people(10), Some(holders.clone()), "1000").await;
+        hold(&holders, DEFAULT_TENANT, fx.units.a, 10..12);
+        hold(&holders, DEFAULT_TENANT, fx.units.b, 12..13);
+        join(&holders, DEFAULT_TENANT, fx.units.a, 13..14);
+        let holders_at = |unit: OrgId| {
+            json!({"kind": WAITING.key(), "permission": HELD, "unit_id": unit.as_uuid(), "dedupe_key": "k"})
+        };
+        let mut sends = vec![
+            (holders_at(fx.units.a), 2),
+            (holders_at(fx.units.b), 1),
+            (members_body(fx.units.a, "k"), 1),
+        ];
+        let mut not_inherited = holders_at(fx.units.a);
+        not_inherited["include_inherited"] = json!(false);
+        sends.push((not_inherited, 2));
+        for (body, count) in &sends {
+            let (status, answer) =
+                call(&fx.app, "POST", "/messages/group", "boss", Some(body.clone())).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+            assert_eq!(answer["data"], json!({"recipients": count, "queued": true}), "{body} {answer}");
+        }
+        // Đúng yêu cầu cũ: không xếp thêm.
+        let (_, again) = call(&fx.app, "POST", "/messages/group", "boss", Some(holders_at(fx.units.b))).await;
+        assert_eq!(again["data"]["queued"], false, "{again}");
+        drain(&fx.app).await;
+        let inbox = rows(&fx.app.default_tenant(), WAITING.key(), Channel::InApp).await;
+        let mut users: Vec<Uuid> = inbox.iter().filter_map(|row| row.user_id).collect();
+        users.sort();
+        // 10, 11 nhận hai lần (hai cách chọn khác nhau ở A), 12 và 13 mỗi người một lần.
+        let expected: Vec<Uuid> = [10, 10, 11, 11, 12, 13].map(Uuid::from_u128).to_vec();
+        assert_eq!(users, expected);
     })
     .await
     .unwrap();

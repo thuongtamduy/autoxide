@@ -886,3 +886,23 @@
     index auth_refresh_token_user_idx (tenant_id, user_id)
     index auth_refresh_token_user_live_idx (tenant_id, user_id, family_id)
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0009_membership_unit_user_index
+~ table auth_user_role
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column conditions text NULL
+    column eligible boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_role_unique (tenant_id, user_id, org_id, role_id)
+    index auth_user_role_list_idx (tenant_id, id)
+    index auth_user_role_org_idx (tenant_id, org_id, id)
+    index auth_user_role_org_user_idx (tenant_id, org_id, user_id)
+    index auth_user_role_role_idx (tenant_id, role_id, id)
+    index auth_user_role_user_list_idx (tenant_id, user_id, id)
+    FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE

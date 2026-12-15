@@ -55,8 +55,9 @@ pub(crate) struct GroupRequest {
     pub(crate) link: Option<String>,
     /// `en` or `vi`; default the language of each recipient, else English.
     pub(crate) locale: Option<String>,
-    /// Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
-    /// person never gets two messages of one send.
+    /// Required: sending the same kind with the same key to the same group (same `permission` / `members`,
+    /// `unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages
+    /// of one send. The same key with another group is another send.
     #[schema(example = "order-123-waiting")]
     pub(crate) dedupe_key: String,
 }
@@ -117,8 +118,8 @@ impl GroupRequest {
 pub(crate) struct GroupQueued {
     /// How many people were in the group when the send was queued (the people themselves are never listed).
     pub(crate) recipients: u64,
-    /// `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
-    /// send goes on with its own group).
+    /// `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
+    /// queued.
     pub(crate) queued: bool,
 }
 
