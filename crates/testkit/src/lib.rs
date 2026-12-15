@@ -41,6 +41,7 @@ pub mod bench_seed;
 mod contract;
 mod coverage;
 mod dns;
+#[cfg(feature = "unstable")]
 mod holders;
 mod host_bridge;
 pub mod http;
@@ -75,6 +76,8 @@ pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, 
 pub use app::FakeUsers;
 pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
+// Đồ giả của hợp đồng thử nghiệm `unstable::access::PermissionHolders` của kernel.
+#[cfg(feature = "unstable")]
 pub use holders::FakeHolders;
 pub use idempotency::MemoryIdempotencyStore;
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
