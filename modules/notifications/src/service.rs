@@ -92,7 +92,7 @@ pub(crate) struct NotificationsService {
     /// Ai giữ permission X ở đơn vị Y (module `auth`); không có thì gửi theo nhóm báo lỗi (`crate::group`).
     pub holders: Option<Arc<dyn autoxide_kernel::unstable::access::PermissionHolders>>,
     /// Danh mục permission của mọi module: đổi tên permission người gọi nêu thành khai báo của nó.
-    pub permissions: autoxide_kernel::access::PermissionCatalog,
+    pub permissions: autoxide_kernel::unstable::access::PermissionCatalog,
     pub tenants: Option<Arc<TenantAdmin>>,
     pub mailer: Option<Arc<dyn Mailer>>,
     pub sms: Option<Arc<dyn SmsSender>>,

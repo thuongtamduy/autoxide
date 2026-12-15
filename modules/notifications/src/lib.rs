@@ -159,7 +159,8 @@ impl Module for NotificationsModule {
                 .map(|key| (*key).clone()),
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
-            holders: context.optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()?,
+            holders: context
+                .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()?,
             permissions: context.permissions().clone(),
             tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
             mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),

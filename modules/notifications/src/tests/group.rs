@@ -83,7 +83,6 @@ struct Units {
 struct Group {
     app: TestApp,
     notifier: Arc<dyn Notifier>,
-    holders: Arc<FakeHolders>,
     units: Units,
 }
 
@@ -123,7 +122,6 @@ async fn group_app(
         .provide::<dyn TenantAdmins>(admins)
         .provide::<dyn Mailer>(mailer)
         .provide::<dyn Consents>(consents);
-    let fake = holders.clone().unwrap_or_default();
     if let Some(holders) = holders {
         let provided: Arc<dyn PermissionHolders> = holders;
         builder = builder.provide::<dyn PermissionHolders>(provided);
@@ -137,7 +135,7 @@ async fn group_app(
     let notifier = app.api::<dyn Notifier>().unwrap();
     notifier.declare(WAITING).unwrap();
     notifier.declare(PROMO).unwrap();
-    Group { app, notifier, holders: fake, units }
+    Group { app, notifier, units }
 }
 
 fn hold(
@@ -160,11 +158,25 @@ fn to_group(kind: &NotificationKind, unit: OrgId, key: &str) -> Notification {
     )
 }
 
-/// Chạy job tới khi hàng đợi hết việc tới hạn.
+/// Chạy job tới khi hàng đợi hết việc tới hạn (một trang người nhận xếp cả trăm job gửi tin).
 async fn drain(app: &TestApp) {
-    for _ in 0..8 {
-        run_jobs(app).await;
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    for _ in 0..50 {
+        app.modules().worker(64).unwrap().blocked_delay(Duration::ZERO).run_once().await.unwrap();
+        let open: Vec<(String,)> = all_tenants(app.database())
+            .read_latest()
+            .sql(
+                "SELECT kind FROM notifications_jobs WHERE completed_at IS NULL AND run_at <= :now",
+            )
+            .bind("now", Timestamp::now())
+            .all()
+            .await
+            .unwrap();
+        if open.is_empty() {
+            return;
+        }
     }
+    panic!("job queue never drained");
 }
 
 /// Các tin (kênh `channel`) của loại `kind` ở khách `tenant`.

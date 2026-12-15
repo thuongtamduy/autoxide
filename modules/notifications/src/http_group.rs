@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Routes, Schema, State, ValidJson, Validate, endpoint};
-use autoxide_kernel::response::{Accepted, Problem};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
@@ -95,7 +95,7 @@ pub(crate) struct GroupQueued {
     operation_id = "send_group_notification",
     request_body = GroupRequest,
     responses(
-        (status = 202, description = "Queued; `recipients` is the size of the group now.", body = GroupQueued),
+        (status = 202, description = "Queued; `recipients` is the size of the group now.", body = Data<GroupQueued>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send` or `notifications.send_group` (`permission_denied`), or `notifications.send_group` not held at that unit, or not at the root with `include_below` (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No such unit in the tenant (`org_not_found`).", body = Problem),
@@ -108,7 +108,6 @@ async fn send_group_notification(
     principal: Principal,
     ValidJson(input): ValidJson<GroupRequest>,
 ) -> Result<Accepted<GroupQueued>, Error> {
-    let recipients =
-        service.send_group(&tenant, &principal, input.into_notification()).await?;
+    let recipients = service.send_group(&tenant, &principal, input.into_notification()).await?;
     Ok(Accepted(GroupQueued { recipients }))
 }
