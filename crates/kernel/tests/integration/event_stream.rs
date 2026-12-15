@@ -613,6 +613,8 @@ async fn stream_khong_bi_timeout_va_dong_khi_tat() {
     TestDatabase::run(async |test| {
         let server = server(test, &[("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "1")]).await;
         let (_, mut bob) = server.open("bob", "names=notes.*", None).await;
+        // Chứng minh một việc KHÔNG xảy ra (lớp timeout 1 giây không cắt stream), nên phải để thời gian trôi qua quá
+        // 1 giây thật: không có điều kiện nào để chờ thay.
         tokio::time::sleep(Duration::from_millis(1500)).await;
         server.note("still here").await;
         assert_eq!(bob.next(SHORT * 2).await.unwrap().data["payload"]["title"], "still here");
@@ -664,6 +666,8 @@ async fn client_cham_bi_ngat_co_loi_ro() {
         let first = slow.next(SHORT * 2).await.expect("the first event");
         // Client thôi đọc; 300 event (hơn bộ đệm 256) dồn tới.
         many_notes(&server, 300).await;
+        // Chờ cho máy chủ bỏ client chậm (1 giây không đọc) bằng giờ: chưa có móc quan sát việc bỏ này (số stream mở
+        // chỉ giảm khi client thả body), cần thêm vào code sản phẩm; 3 giây là gấp ba hạn 1 giây.
         tokio::time::sleep(Duration::from_secs(3)).await;
 
         let closed = slow.next(SHORT).await.expect("the closing frame");
