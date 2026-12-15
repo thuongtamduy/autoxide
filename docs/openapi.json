@@ -1350,6 +1350,22 @@
         ],
         "type": "object"
       },
+      "BirthDateRequest": {
+        "additionalProperties": false,
+        "description": "The birth date of a data subject.",
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`, not in the future nor before 1900; `null` clears it (the person then counts as an adult).",
+            "example": "2015-04-30",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "BounceResponse": {
         "description": "A mail address of this tenant that bounced, drew a spam complaint or was suppressed by hand: how\noften, why, and whether mail to it is suppressed.",
         "properties": {
@@ -2116,6 +2132,35 @@
         ],
         "type": "object"
       },
+      "ChildrenRule": {
+        "additionalProperties": false,
+        "description": "Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time).",
+        "properties": {
+          "basis": {
+            "description": "The legal basis (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "child_under_age": {
+            "description": "A person younger than this is a child: their consent counts only with the consent of a parent or guardian.",
+            "example": 16,
+            "format": "int64",
+            "type": "integer"
+          },
+          "own_consent_from_age": {
+            "description": "From this age a child must consent too, besides the parent or guardian.",
+            "example": 7,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "child_under_age",
+          "own_consent_from_age",
+          "basis"
+        ],
+        "type": "object"
+      },
       "ClientConfigResponse": {
         "description": "Settings of the server an interface needs, by module: only values safe to show anyone. A module without such settings is absent.",
         "properties": {
@@ -2423,7 +2468,7 @@
         "description": "One entry of the consent history. Entries are never changed or removed.",
         "properties": {
           "channel": {
-            "description": "Same values as the current consent's `channel`.",
+            "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -2439,6 +2484,22 @@
             "description": "`true`: consent given; `false`: refused or withdrawn.",
             "type": "boolean"
           },
+          "guardian_name": {
+            "description": "For `party: guardian`: who consented on behalf of the child.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "guardian_relation": {
+            "description": "For `party: guardian`: `parent`, `guardian` or `court_appointed`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -2446,6 +2507,11 @@
           "notice_version": {
             "format": "int32",
             "type": "integer"
+          },
+          "party": {
+            "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink).",
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "purpose_id": {
             "format": "uuid",
@@ -2475,6 +2541,7 @@
           "granted",
           "notice_version",
           "channel",
+          "party",
           "recorded_at"
         ],
         "type": "object"
@@ -2531,6 +2598,18 @@
             "description": "The latest answer: `true` consented, `false` refused or withdrew.",
             "type": "boolean"
           },
+          "guardian_granted": {
+            "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+            "type": "boolean"
+          },
+          "guardian_notice_version": {
+            "description": "The notice version the parent or guardian consented to.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "notice_version": {
             "description": "The notice version of the latest answer.",
             "format": "int32",
@@ -2544,11 +2623,18 @@
             "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
             "type": "boolean"
           },
+          "requires": {
+            "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+            "example": "subject",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
           },
           "user_id": {
+            "description": "The data subject: a user id, or the id of a subject without an account.",
             "format": "uuid",
             "type": "string"
           }
@@ -2560,6 +2646,8 @@
           "effective",
           "reconsent_required",
           "notice_version",
+          "guardian_granted",
+          "requires",
           "channel",
           "updated_at"
         ],
@@ -4617,6 +4705,18 @@
                 "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "notice_version": {
                 "description": "The notice version of the latest answer.",
                 "format": "int32",
@@ -4630,11 +4730,18 @@
                 "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
               },
               "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
                 "format": "uuid",
                 "type": "string"
               }
@@ -4646,6 +4753,8 @@
               "effective",
               "reconsent_required",
               "notice_version",
+              "guardian_granted",
+              "requires",
               "channel",
               "updated_at"
             ],
@@ -7344,6 +7453,35 @@
         ],
         "type": "object"
       },
+      "Data_NotificationGroupQueued": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A queued group notification.",
+            "properties": {
+              "queued": {
+                "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+                "type": "boolean"
+              },
+              "recipients": {
+                "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "recipients",
+              "queued"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_NotificationInboxItem": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -9591,6 +9729,98 @@
         ],
         "type": "object"
       },
+      "Data_SubjectExport": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+            "properties": {
+              "consents": {
+                "description": "Every consent and withdrawal, oldest first.",
+                "items": {
+                  "$ref": "#/components/schemas/ConsentRecordResponse"
+                },
+                "type": "array"
+              },
+              "subject": {
+                "$ref": "#/components/schemas/SubjectResponse"
+              }
+            },
+            "required": [
+              "subject",
+              "consents"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_SubjectResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_SupportAllowedResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -11685,6 +11915,72 @@
         ],
         "type": "object"
       },
+      "Data_WithdrawalResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "What was withdrawn.",
+            "properties": {
+              "granted": {
+                "description": "Always `false`: the consent is withdrawn.",
+                "type": "boolean"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_key": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "purpose_name": {
+                "description": "Name of the purpose, to show the person what they withdrew from.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "withdrawn_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "purpose_id",
+              "purpose_key",
+              "purpose_name",
+              "granted",
+              "withdrawn_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_WithdrawalTokenResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "The token of a withdrawal link.",
+            "properties": {
+              "token": {
+                "description": "Put it in a link of the mails sent to the person; the page behind the link sends it to\n`POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can\nonly withdraw.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_WorkCounts": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -13401,6 +13697,28 @@
           "excluded_org_count",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "GuardianInput": {
+        "additionalProperties": false,
+        "description": "A parent or guardian answering on behalf of a child.",
+        "properties": {
+          "name": {
+            "description": "Name of the person answering, 1 to 200 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "relation": {
+            "description": "`parent`, `guardian` or `court_appointed` (a representative appointed by a court).",
+            "example": "parent",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "relation",
+          "name"
         ],
         "type": "object"
       },
@@ -16597,6 +16915,93 @@
         ],
         "type": "object"
       },
+      "NotificationGroupQueued": {
+        "description": "A queued group notification.",
+        "properties": {
+          "queued": {
+            "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+            "type": "boolean"
+          },
+          "recipients": {
+            "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recipients",
+          "queued"
+        ],
+        "type": "object"
+      },
+      "NotificationGroupRequest": {
+        "additionalProperties": false,
+        "description": "A notification to everyone who holds a permission at a unit.",
+        "properties": {
+          "dedupe_key": {
+            "description": "Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a\nperson never gets two messages of one send.",
+            "example": "order-123-waiting",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "include_below": {
+            "description": "`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.",
+            "type": "boolean"
+          },
+          "include_inherited": {
+            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Key of a declared kind (`GET /kinds`).",
+            "example": "orders.order_waiting",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "link": {
+            "description": "Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "locale": {
+            "description": "`en` or `vi`; default the language of each recipient, else English.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "params": {
+            "description": "Values for the `{name}` places of the text (display text only).",
+            "type": "object"
+          },
+          "permission": {
+            "description": "The permission the recipients hold, e.g. `orders.approve`.",
+            "example": "orders.approve",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "unit_id": {
+            "description": "Id of the unit of the organization tree (the tenant's root unit for the whole tenant).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "permission",
+          "unit_id",
+          "dedupe_key"
+        ],
+        "type": "object"
+      },
       "NotificationInboxItem": {
         "description": "A notification in your in-app inbox.",
         "properties": {
@@ -19346,7 +19751,7 @@
               "description": "One entry of the consent history. Entries are never changed or removed.",
               "properties": {
                 "channel": {
-                  "description": "Same values as the current consent's `channel`.",
+                  "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -19362,6 +19767,22 @@
                   "description": "`true`: consent given; `false`: refused or withdrawn.",
                   "type": "boolean"
                 },
+                "guardian_name": {
+                  "description": "For `party: guardian`: who consented on behalf of the child.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "guardian_relation": {
+                  "description": "For `party: guardian`: `parent`, `guardian` or `court_appointed`.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -19369,6 +19790,11 @@
                 "notice_version": {
                   "format": "int32",
                   "type": "integer"
+                },
+                "party": {
+                  "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink).",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "purpose_id": {
                   "format": "uuid",
@@ -19398,6 +19824,7 @@
                 "granted",
                 "notice_version",
                 "channel",
+                "party",
                 "recorded_at"
               ],
               "type": "object"
@@ -19435,6 +19862,18 @@
                   "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                   "type": "boolean"
                 },
+                "guardian_granted": {
+                  "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                  "type": "boolean"
+                },
+                "guardian_notice_version": {
+                  "description": "The notice version the parent or guardian consented to.",
+                  "format": "int32",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "notice_version": {
                   "description": "The notice version of the latest answer.",
                   "format": "int32",
@@ -19448,11 +19887,18 @@
                   "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                   "type": "boolean"
                 },
+                "requires": {
+                  "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                  "example": "subject",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
                 "updated_at": {
                   "format": "date-time",
                   "type": "string"
                 },
                 "user_id": {
+                  "description": "The data subject: a user id, or the id of a subject without an account.",
                   "format": "uuid",
                   "type": "string"
                 }
@@ -19464,6 +19910,8 @@
                 "effective",
                 "reconsent_required",
                 "notice_version",
+                "guardian_granted",
+                "requires",
                 "channel",
                 "updated_at"
               ],
@@ -23523,6 +23971,10 @@
                 "breach": {
                   "$ref": "#/components/schemas/BreachRule"
                 },
+                "children": {
+                  "$ref": "#/components/schemas/ChildrenRule",
+                  "description": "Who must consent for a child."
+                },
                 "dossiers": {
                   "additionalProperties": {
                     "$ref": "#/components/schemas/DossierRule"
@@ -23567,6 +24019,7 @@
                 "requests",
                 "breach",
                 "reminders",
+                "children",
                 "dossiers"
               ],
               "type": "object"
@@ -27855,6 +28308,29 @@
         ],
         "type": "object"
       },
+      "ResolveSubjectRequest": {
+        "additionalProperties": false,
+        "description": "A data subject to find, or register the first time.",
+        "properties": {
+          "kind": {
+            "description": "`email`, `phone` (international format, `+84…`), `contact` (id of a person record of another module) or\n`user` (a user id: to record the birth date of a user who may be a child).",
+            "example": "email",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "value": {
+            "description": "The email address (compared trimmed and lowercased), phone number or id. Kept only as a keyed hash.",
+            "example": "guest@example.com",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
       "RoleCountResponse": {
         "description": "How many people hold one role.",
         "properties": {
@@ -28170,6 +28646,10 @@
           "breach": {
             "$ref": "#/components/schemas/BreachRule"
           },
+          "children": {
+            "$ref": "#/components/schemas/ChildrenRule",
+            "description": "Who must consent for a child."
+          },
           "dossiers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/DossierRule"
@@ -28214,6 +28694,7 @@
           "requests",
           "breach",
           "reminders",
+          "children",
           "dossiers"
         ],
         "type": "object"
@@ -29352,6 +29833,51 @@
         ],
         "type": "object"
       },
+      "SubjectConsentRequest": {
+        "additionalProperties": false,
+        "description": "A consent or withdrawal of a data subject, recorded by staff.",
+        "properties": {
+          "channel": {
+            "description": "`paper`, `call`, `sms`, `email` or `other`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "evidence": {
+            "description": "Proof of the answer (a document number, a call recording id), up to 500 characters. Required when a parent or\nguardian consents.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "granted": {
+            "description": "`true`: consent; `false`: refuse or withdraw (by anyone: ends the person's and the guardian's consent).",
+            "type": "boolean"
+          },
+          "guardian": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuardianInput",
+                "description": "A parent or guardian answering on behalf of a child; omitted: the person themselves."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notice_version": {
+            "description": "The notice version the person read; a consent must name the version in use (`privacy.notice_outdated`).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "granted",
+          "notice_version",
+          "channel"
+        ],
+        "type": "object"
+      },
       "SubjectDataResponse": {
         "description": "The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).",
         "properties": {
@@ -29362,6 +29888,80 @@
         },
         "required": [
           "modules"
+        ],
+        "type": "object"
+      },
+      "SubjectExport": {
+        "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+        "properties": {
+          "consents": {
+            "description": "Every consent and withdrawal, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ConsentRecordResponse"
+            },
+            "type": "array"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/SubjectResponse"
+          }
+        },
+        "required": [
+          "subject",
+          "consents"
+        ],
+        "type": "object"
+      },
+      "SubjectResponse": {
+        "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+            "example": "2015-04-30",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "contact_id": {
+            "description": "The person record of another module, for kind `contact`.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the subject: the user id for kind `user`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`user`, `email`, `phone` or `contact`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "requires": {
+            "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+            "example": "subject",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "requires",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -32398,6 +32998,69 @@
           "module",
           "actor",
           "payload"
+        ],
+        "type": "object"
+      },
+      "WithdrawalRequest": {
+        "additionalProperties": false,
+        "description": "A withdrawal through a link.",
+        "properties": {
+          "token": {
+            "description": "The token from the link.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "WithdrawalResponse": {
+        "description": "What was withdrawn.",
+        "properties": {
+          "granted": {
+            "description": "Always `false`: the consent is withdrawn.",
+            "type": "boolean"
+          },
+          "purpose_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "purpose_key": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "purpose_name": {
+            "description": "Name of the purpose, to show the person what they withdrew from.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "withdrawn_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose_id",
+          "purpose_key",
+          "purpose_name",
+          "granted",
+          "withdrawn_at"
+        ],
+        "type": "object"
+      },
+      "WithdrawalTokenResponse": {
+        "description": "The token of a withdrawal link.",
+        "properties": {
+          "token": {
+            "description": "Put it in a link of the mails sent to the person; the page behind the link sends it to\n`POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can\nonly withdraw.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -71179,7 +71842,7 @@
             "name": "reason",
             "required": false,
             "schema": {
-              "description": "Why the person received a notification (shown in the inbox, used to filter it).\n\nThe sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the\nrecipient: `security` for security kinds, `role` for\n[`Recipient::TenantAdmins`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.",
+              "description": "Why the person received a notification (shown in the inbox, used to filter it).\n\nThe sender may set it with [`Notification::reason`]; when it does not, it follows from the kind and the\nrecipient: `security` for security kinds, `role` for\n[`Recipient::TenantAdmins`] and [`Recipient::Holders`], `activity` otherwise. Messages sent by hand (`POST /messages`) are `manual`.",
               "enum": [
                 "security",
                 "activity",
@@ -72289,7 +72952,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`)."
+            "description": "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`; a `dedupe_key` starting with `~` is `reserved`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72415,7 +73078,7 @@
                 }
               }
             },
-            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key`, `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
+            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key` (`reserved` when it starts with `~`), `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -72449,6 +73112,122 @@
         "x-approval": "agent",
         "x-permissions": [
           "notifications.send"
+        ]
+      }
+    },
+    "/api/v1/notifications/messages/group": {
+      "post": {
+        "description": "Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's\nroot). The people are looked up and sent to in the background, page by page; each one gets the message on the\nkind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the\nnumber of people is returned. Service accounts are never included.",
+        "operationId": "notifications_send_group_notification",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NotificationGroupQueued"
+                }
+              }
+            },
+            "description": "Queued; `recipients` is the size of the group now."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing `notifications.send` or `notifications.send_group` (`permission_denied`), or `notifications.send_group` not held at that unit, or not at the root with `include_below` (`org_out_of_scope`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such unit in the tenant (`org_not_found`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unknown kind (`notifications.kind_unknown`), a kind the server sends by itself (`automatic` on `kind`), an unknown permission (`unknown` on `permission`), more people than `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (`notifications.group_too_large`), no module on the server lists permission holders (`notifications.group_unavailable`), or an invalid value (every problem in `errors`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Send a notification to everyone who holds a permission at a unit.",
+        "tags": [
+          "notifications"
+        ],
+        "x-permissions": [
+          "notifications.send_group"
         ]
       }
     },
@@ -82034,6 +82813,1119 @@
         "x-permissions": []
       }
     },
+    "/api/v1/privacy/subjects/resolve": {
+      "post": {
+        "description": "Returns the subject with this email address, phone number, contact id or user id, registering it the first time\n(the same id every time after). The email or phone number is kept only as a keyed hash and never returned. Requires\n`privacy.consents.record` for the whole tenant.",
+        "operationId": "privacy_resolve_subject",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveSubjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectResponse"
+                }
+              }
+            },
+            "description": "The subject."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A user id equal to the id of another subject of the tenant; code `privacy.subject_id_taken`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`kind` is unknown or `value` is not a valid email, phone number in international format or id; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Find or register a data subject without an account.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.record"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}": {
+      "delete": {
+        "description": "Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;\nthe consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a\nuser, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits\nfor a person's approval (202).",
+        "operationId": "privacy_erase_subject",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Erased."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id; code `privacy.subject_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a user account; code `privacy.subject_is_user`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Erase a data subject without an account.",
+        "tags": [
+          "privacy"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "privacy.requests.manage"
+        ]
+      },
+      "get": {
+        "description": "Requires `privacy.consents.read` for the whole tenant.",
+        "operationId": "privacy_get_subject",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectResponse"
+                }
+              }
+            },
+            "description": "The subject."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id; code `privacy.subject_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a data subject.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.read"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/birth-date": {
+      "put": {
+        "description": "From then on a child (by age, with the thresholds in force) needs the consent of a parent or guardian, and from the\nage set by law their own too; consents already given count again only once every consent required is given.\nRequires `privacy.consents.record` for the whole tenant.",
+        "operationId": "privacy_set_subject_birth_date",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BirthDateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectResponse"
+                }
+              }
+            },
+            "description": "The subject."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id; code `privacy.subject_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The date is invalid, in the future or before 1900; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Record or clear the birth date of a data subject.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.record"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/consents": {
+      "get": {
+        "description": "Whether each counts now (`effective`) and whose consent is required (`requires`). Requires\n`privacy.consents.read` for the whole tenant.",
+        "operationId": "privacy_list_subject_consents",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ConsentStateResponse"
+                }
+              }
+            },
+            "description": "One page of the subject's consents."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List a data subject's answers to each purpose.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.read"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/consents/history": {
+      "get": {
+        "description": "Including those given by a parent or guardian. Requires `privacy.consents.read` for the whole tenant. Newest first\nunless `order=asc`.",
+        "operationId": "privacy_list_subject_consent_history",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ConsentRecordResponse"
+                }
+              }
+            },
+            "description": "One page of the subject's consent history."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the history of a data subject's consents and withdrawals.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.read"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/consents/{purpose_id}": {
+      "put": {
+        "description": "For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a\nchild. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`\nfor the whole tenant.",
+        "operationId": "privacy_record_subject_consent",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id of the purpose.",
+            "in": "path",
+            "name": "purpose_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ConsentStateResponse"
+                }
+              }
+            },
+            "description": "The subject's consent to the purpose now."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No purpose with this id (`privacy.purpose_not_found`), or no subject with this id — never registered or erased (`privacy.subject_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is not a child by the birth date recorded (`privacy.not_a_child`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Record a consent or withdrawal of a data subject, or of a child's parent or guardian.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.record"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/export": {
+      "get": {
+        "description": "Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).\nFor a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.",
+        "operationId": "privacy_export_subject",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectExport"
+                }
+              }
+            },
+            "description": "The subject's data."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id; code `privacy.subject_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a user account; code `privacy.subject_is_user`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Export what the module keeps about a data subject without an account.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.requests.export"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/withdrawal-token": {
+      "get": {
+        "description": "Put it in the mails sent to the person, so they can withdraw without an account\n(`POST /api/v1/privacy/withdrawals`). Requires `privacy.consents.record` for the whole tenant.",
+        "operationId": "privacy_get_subject_withdrawal_token",
+        "parameters": [
+          {
+            "description": "Id of the subject or user.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Id of the purpose.",
+            "in": "query",
+            "name": "purpose_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_WithdrawalTokenResponse"
+                }
+              }
+            },
+            "description": "The token."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No purpose with this id; code `privacy.purpose_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`purpose_id` is missing or not an id."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get the token of a link that withdraws a data subject's consent.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.consents.record"
+        ]
+      }
+    },
     "/api/v1/privacy/users/{user_id}/consents": {
       "get": {
         "description": "Requires `privacy.consents.read` for the whole tenant.",
@@ -82456,6 +84348,99 @@
         "x-permissions": [
           "privacy.consents.record"
         ]
+      }
+    },
+    "/api/v1/privacy/withdrawals": {
+      "post": {
+        "description": "Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the\nperson's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the\nsubject was erased) nothing is recorded: calling it again is harmless.",
+        "operationId": "privacy_withdraw_consent_by_link",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_WithdrawalResponse"
+                }
+              }
+            },
+            "description": "Withdrawn."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The token is not valid for this tenant; code `privacy.invalid_withdrawal_token`."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The purpose no longer exists; code `privacy.purpose_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is missing `token`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Withdraw a consent through the link of a mail.",
+        "tags": [
+          "privacy"
+        ],
+        "x-public": true
       }
     },
     "/api/v1/webhooks": {

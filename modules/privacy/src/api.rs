@@ -18,18 +18,29 @@
 //! purpose and [`Consents::is_restricted`] `true` — ask the latter before processing that does not rest on consent.
 //! [`PROCESSING_RESTRICTED`] is recorded then; [`restriction`] reads it. When such a request is rejected, or cancelled
 //! because the account was deleted, [`PROCESSING_RESUMED`] is recorded.
+//!
+//! People without an account (a guest buyer, a newsletter reader, a customer entered by staff) are data subjects too.
+//! [`SubjectConsents`] records and answers their consent by [`Subject`] (an email address, a phone number, a person
+//! record of another module, or a user), and issues the token of a withdrawal link to put in the mails sent to them.
+//!
+//! A child's consent counts only with the consent of a parent or guardian, and also their own from the age the law
+//! sets (both thresholds are data with effective dates, `GET /api/v1/privacy/rules`): record the person's birth date
+//! (`PUT /api/v1/privacy/subjects/{id}/birth-date`) when they may be a child. With no birth date the person counts as
+//! an adult: checking a person's age before processing their data is the tenant's duty (Decree 330/2026/ND-CP Article
+//! 60), the module only applies the birth date it is given.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-/// Name of the event recorded each time a person gives or withdraws consent to a purpose. `payload.after` has
-/// `user_id`, `purpose_key`, `granted`, `notice_version` and `channel`.
+/// Name of the event recorded each time a person, or their parent or guardian, gives or withdraws consent to a
+/// purpose. `payload.after` has `subject_id`, `subject_kind`, `user_id` (`null` for a person without an account),
+/// `purpose_key`, `granted`, `party`, `notice_version` and `channel`.
 pub const CONSENT_RECORDED: &str = "privacy.consent_recorded";
 
-/// `(user id, purpose key)` of a [`CONSENT_RECORDED`] event that withdraws consent; `None` for a grant, another
-/// event or a wrong shape.
+/// `(user id, purpose key)` of a [`CONSENT_RECORDED`] event that withdraws the consent of a user; `None` for a grant,
+/// a person without an account (see [`subject_withdrawal`]), another event or a wrong shape.
 pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
     if event.name != CONSENT_RECORDED {
         return None;
@@ -42,6 +53,28 @@ pub fn withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
     let purpose = after.get("purpose_key")?.as_str()?.to_owned();
     Some((user, purpose))
 }
+
+/// `(subject id, purpose key)` of a [`CONSENT_RECORDED`] event that withdraws consent, for every kind of subject (the
+/// subject id of a user is the user id; [`SubjectConsents::subject_id`] gives the others). `None` for a grant, another
+/// event or a wrong shape.
+pub fn subject_withdrawal(event: &Delivered) -> Option<(Uuid, String)> {
+    if event.name != CONSENT_RECORDED {
+        return None;
+    }
+    let after = event.payload.get("after")?;
+    if after.get("granted")?.as_bool()? {
+        return None;
+    }
+    let subject = after.get("subject_id")?.as_str()?.parse().ok()?;
+    let purpose = after.get("purpose_key")?.as_str()?.to_owned();
+    Some((subject, purpose))
+}
+
+/// Name of the event recorded when a person without an account was erased (`DELETE /api/v1/privacy/subjects/{id}`):
+/// their identifier and birth date are gone; the consent history stays as proof under the bare id. `payload` has
+/// `subject_id`, `kind` and `contact_id` (the person record of another module for kind `contact`, else `null`). A
+/// module keeping data about that contact deletes it.
+pub const SUBJECT_ERASED: &str = "privacy.subject_erased";
 
 /// Name of the event recorded when a person asks to restrict, or objects to, the processing of their data. `payload`
 /// has `request_id`, `user_id`, `kind` (`restrict` or `object`), `purpose_id` and `purpose_key` (both `null`: every
@@ -102,4 +135,127 @@ pub trait Consents: Send + Sync {
         user_id: Uuid,
         purpose: &str,
     ) -> Result<bool, Error>;
+}
+
+/// Who a consent is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Subject {
+    /// A user account of the tenant, by id: the same subject as in [`Consents`].
+    User(Uuid),
+    /// A person known by email address. Compared trimmed and lowercased; kept only as a keyed hash, never in clear.
+    Email(String),
+    /// A person known by phone number, in international format (`+84912345678`; spaces, dots, dashes and parentheses
+    /// are ignored). Kept only as a keyed hash.
+    Phone(String),
+    /// A person record kept by another module (a customer entered by staff, a CRM contact), by its id.
+    Contact(Uuid),
+}
+
+/// A parent or guardian answering on behalf of a child.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Guardian {
+    /// `parent`, `guardian` or `court_appointed` (a representative appointed by a court).
+    pub relation: String,
+    /// Name of the person answering, 1 to 200 characters: who gave the consent.
+    pub name: String,
+}
+
+impl Guardian {
+    pub fn new(relation: impl Into<String>, name: impl Into<String>) -> Self {
+        Guardian { relation: relation.into(), name: name.into() }
+    }
+}
+
+/// One consent or withdrawal to record for a [`Subject`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SubjectConsent {
+    /// Key of the purpose.
+    pub purpose: String,
+    /// `true`: consent; `false`: refuse or withdraw.
+    pub granted: bool,
+    /// The notice version the person read; a consent must name the version in use.
+    pub notice_version: i32,
+    /// Where it was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email` or `other`.
+    pub channel: String,
+    /// Proof of the answer (a form submission id, a confirmation mail id), up to 500 characters. Required when a guardian
+    /// consents.
+    pub evidence: Option<String>,
+    /// A parent or guardian answering for a child; `None`: the person themselves.
+    pub guardian: Option<Guardian>,
+}
+
+impl SubjectConsent {
+    /// The person's own answer to the purpose with key `purpose`, given on `channel` after reading `notice_version`.
+    pub fn new(
+        purpose: impl Into<String>,
+        granted: bool,
+        notice_version: i32,
+        channel: impl Into<String>,
+    ) -> Self {
+        SubjectConsent {
+            purpose: purpose.into(),
+            granted,
+            notice_version,
+            channel: channel.into(),
+            evidence: None,
+            guardian: None,
+        }
+    }
+
+    /// With proof of the answer.
+    pub fn evidence(mut self, evidence: impl Into<String>) -> Self {
+        self.evidence = Some(evidence.into());
+        self
+    }
+
+    /// Given by a parent or guardian on behalf of a child.
+    pub fn by_guardian(mut self, guardian: Guardian) -> Self {
+        self.guardian = Some(guardian);
+        self
+    }
+}
+
+/// Consent of any data subject, with or without an account. The module providing [`Consents`] provides this too.
+//
+// Trait riêng thay vì thêm hàm vào `Consents`: module khác có bản giả của `Consents` trong test — thêm hàm bắt buộc
+// làm hỏng chúng, còn hàm mặc định thì không có câu trả lời đúng nào để viết.
+#[autoxide_kernel::async_trait]
+pub trait SubjectConsents: Send + Sync {
+    /// Id of `subject` in tenant `tenant`, registering it the first time (the same id each time after). The id of a
+    /// [`Subject::User`] is the user id. An email or phone number that is not valid is a validation error.
+    async fn subject_id(&self, tenant: &TenantContext, subject: &Subject) -> Result<Uuid, Error>;
+
+    /// Whether the consent of `subject` to the purpose with key `purpose` counts NOW — the rule of
+    /// [`Consents::has_consent`], plus, for a child (by the birth date recorded), the consent of a parent or guardian,
+    /// and also the child's own from the age the law sets. A subject never registered has no consent: `false`.
+    async fn has_subject_consent(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+        purpose: &str,
+    ) -> Result<bool, Error>;
+
+    /// Records a consent or withdrawal of `subject` (registering it the first time), on behalf of the calling module:
+    /// for example a newsletter form after the address was confirmed. A withdrawal, by anyone, ends both the person's
+    /// and the guardian's consent. Returns whether the consent counts now. The errors of the REST endpoint
+    /// `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`.
+    async fn record_subject_consent(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+        consent: SubjectConsent,
+    ) -> Result<bool, Error>;
+
+    /// A token that withdraws the consent of `subject` to the purpose with key `purpose`, to put in a link of the mails
+    /// sent to them. Whoever holds it can only withdraw, never consent, at `POST /api/v1/privacy/withdrawals`. It does
+    /// not expire (withdrawing must stay as easy as consenting) and survives key rotation while the old key is kept.
+    async fn withdrawal_token(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+        purpose: &str,
+    ) -> Result<String, Error>;
 }

@@ -497,6 +497,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | --- | --- | --- |
 | <a id="notifications.attachments_unavailable"></a>`notifications.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="notifications.device_token_not_found"></a>`notifications.device_token_not_found` | [404](#status-404) | There is no such device of yours. |
+| <a id="notifications.group_too_large"></a>`notifications.group_too_large` | [422](#status-422) | This group has {count} people; one notification may reach at most {max} (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Pick a smaller unit, leave out inherited or lower grants, or split the send. |
+| <a id="notifications.group_unavailable"></a>`notifications.group_unavailable` | [422](#status-422) | Sending to everyone who holds a permission needs a module that lists permission holders (`auth`); this server has none. Send to each user by `user_id` instead. |
 | <a id="notifications.inbox_not_found"></a>`notifications.inbox_not_found` | [404](#status-404) | There is no such notification in your inbox. |
 | <a id="notifications.kind_unknown"></a>`notifications.kind_unknown` | [422](#status-422) | There is no notification kind `{kind}`; see `GET /api/v1/notifications/kinds`. |
 | <a id="notifications.message_busy"></a>`notifications.message_busy` | [409](#status-409) | The last delivery attempt of this message is still finishing; try again in a minute. |
@@ -551,6 +553,8 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
 | <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
 | <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
+| <a id="privacy.invalid_withdrawal_token"></a>`privacy.invalid_withdrawal_token` | [400](#status-400) | This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent. |
+| <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded: a parent or guardian cannot consent for them. Record the birth date first (`PUT /api/v1/privacy/subjects/{id}/birth-date`). |
 | <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
@@ -567,6 +571,9 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.request_not_restricting"></a>`privacy.request_not_restricting` | [409](#status-409) | Request `{id}` is not a request to restrict or object to processing; only those can be lifted. |
 | <a id="privacy.request_overdue"></a>`privacy.request_overdue` | [409](#status-409) | Request `{id}` is past its deadline; its deadline can no longer be moved later. |
 | <a id="privacy.request_subject_deleted"></a>`privacy.request_subject_deleted` | [409](#status-409) | The account of the subject of request `{id}` was deleted; there is no processing to resume. |
+| <a id="privacy.subject_id_taken"></a>`privacy.subject_id_taken` | [409](#status-409) | Id `{id}` already names another data subject of this tenant, or an erased one. |
+| <a id="privacy.subject_is_user"></a>`privacy.subject_is_user` | [409](#status-409) | Data subject `{id}` is a user account: export or delete its data through the account (`GET /api/v1/auth/me/export`, account deletion). |
+| <a id="privacy.subject_not_found"></a>`privacy.subject_not_found` | [404](#status-404) | There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`. |
 
 ## Module `webhooks`
 

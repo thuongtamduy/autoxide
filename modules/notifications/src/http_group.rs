@@ -1,0 +1,117 @@
+//! REST gửi theo nhóm (`POST /api/v1/notifications/messages/group`): mọi người giữ một permission ở một đơn vị. Chỉ
+//! trả SỐ người nhận; danh sách người không bao giờ ra ngoài. Logic ở `crate::group`.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Routes, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::response::{Accepted, Data, Problem};
+use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::TenantContext;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::api::{HolderGroup, Notification, Recipient};
+use crate::service::NotificationsService;
+
+pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
+    routes![send_group_notification].with_state(service)
+}
+
+/// A notification to everyone who holds a permission at a unit.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = NotificationGroupRequest)]
+pub(crate) struct GroupRequest {
+    /// Key of a declared kind (`GET /kinds`).
+    #[schema(example = "orders.order_waiting")]
+    pub(crate) kind: String,
+    /// The permission the recipients hold, e.g. `orders.approve`.
+    #[schema(example = "orders.approve")]
+    pub(crate) permission: String,
+    /// Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
+    pub(crate) unit_id: Uuid,
+    /// `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
+    /// is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+    pub(crate) include_inherited: Option<bool>,
+    /// `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+    #[serde(default)]
+    pub(crate) include_below: bool,
+    /// Values for the `{name}` places of the text (display text only).
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub(crate) params: Value,
+    /// Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
+    pub(crate) link: Option<String>,
+    /// `en` or `vi`; default the language of each recipient, else English.
+    pub(crate) locale: Option<String>,
+    /// Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
+    /// person never gets two messages of one send.
+    #[schema(example = "order-123-waiting")]
+    pub(crate) dedupe_key: String,
+}
+
+impl GroupRequest {
+    pub(crate) fn into_notification(self) -> Notification {
+        let mut group = HolderGroup::new(self.permission, self.unit_id);
+        if self.include_inherited == Some(false) {
+            group = group.not_inherited();
+        }
+        if self.include_below {
+            group = group.including_below();
+        }
+        Notification {
+            kind: self.kind,
+            recipient: Recipient::Holders(group),
+            params: self.params,
+            link: self.link,
+            locale: self.locale,
+            dedupe_key: self.dedupe_key,
+            reason: None,
+        }
+    }
+}
+
+/// A queued group notification.
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
+#[schema(as = NotificationGroupQueued)]
+pub(crate) struct GroupQueued {
+    /// How many people held the permission when the send was queued (the people themselves are never listed).
+    pub(crate) recipients: u64,
+    /// `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+    /// send goes on with its own group).
+    pub(crate) queued: bool,
+}
+
+/// Send a notification to everyone who holds a permission at a unit.
+///
+/// Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
+/// root). The people are looked up and sent to in the background, page by page; each one gets the message on the
+/// kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
+/// number of people is returned. Service accounts are never included.
+#[endpoint(
+    post,
+    path = "/messages/group",
+    permission = "notifications.send_group",
+    operation_id = "send_group_notification",
+    request_body = GroupRequest,
+    responses(
+        (status = 202, description = "Queued; `recipients` is the size of the group now.", body = Data<GroupQueued>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing `notifications.send` or `notifications.send_group` (`permission_denied`), or `notifications.send_group` not held at that unit, or not at the root with `include_below` (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No such unit in the tenant (`org_not_found`).", body = Problem),
+        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind the server sends by itself (`automatic` on `kind`), an unknown permission (`unknown` on `permission`), more people than `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (`notifications.group_too_large`), no module on the server lists permission holders (`notifications.group_unavailable`), or an invalid value (every problem in `errors`).", body = Problem),
+    )
+)]
+async fn send_group_notification(
+    State(service): State<Arc<NotificationsService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<GroupRequest>,
+) -> Result<Accepted<GroupQueued>, Error> {
+    let (recipients, queued) =
+        service.send_group(&tenant, &principal, input.into_notification()).await?;
+    Ok(Accepted(GroupQueued { recipients, queued }))
+}

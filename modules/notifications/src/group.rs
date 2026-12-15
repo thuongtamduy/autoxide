@@ -1,0 +1,364 @@
+//! Gửi theo nhóm: mọi người giữ permission X ở đơn vị Y (`Recipient::Holders`), tra bằng trait
+//! `PermissionHolders` của kernel (module `auth` cung cấp; không phụ thuộc `auth`).
+//!
+//! - Lúc nhận yêu cầu chỉ kiểm (quyền người gọi, permission có thật, số người ≤ trần) rồi xếp một job; danh sách người
+//!   nhận KHÔNG mở trong request.
+//! - Job mở từng trang keyset theo user id: phần đọc của từng người (tuỳ chọn, đồng ý, giờ yên lặng, giới hạn mỗi giờ)
+//!   như gửi cho một người, rồi ghi cả trang cùng job của trang sau trong MỘT transaction ngắn.
+//! - Chạy lại không gửi trùng: mỗi người một khoá chống trùng `~group:<mã lần gửi>:<user id>` (cùng khoá duy nhất
+//!   của bảng tin), job trang sau có `unique_key` theo mã lần gửi và số trang.
+//! - REST / MCP chỉ trả SỐ người nhận, không bao giờ trả danh sách.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
+use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::access::{HolderKind, HolderQuery};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::api::{HolderGroup, Notification, NotificationKind, Reason, Recipient};
+use crate::entity::Message;
+use crate::permissions::{SEND, SEND_GROUP};
+use crate::service::{DELIVER_ATTEMPTS, NotificationsService, kind_unknown};
+
+/// Số người mỗi trang (mỗi lượt job, mỗi transaction ghi).
+pub(crate) const PAGE: u32 = 50;
+
+pub(crate) fn group_unavailable() -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "notifications.group_unavailable",
+        "Sending to everyone who holds a permission needs a module that lists permission holders (`auth`); this \
+         server has none. Send to each user by `user_id` instead.",
+    )
+}
+
+pub(crate) fn group_too_large(count: u64, max: u32) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "notifications.group_too_large",
+        "This group has {count} people; one notification may reach at most {max} \
+         (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Pick a smaller unit, leave out inherited or lower grants, or \
+         split the send.",
+    )
+    .with_param("count", count.to_string())
+    .with_param("max", max.to_string())
+}
+
+fn permission_unknown() -> Error {
+    Error::validation(vec![FieldError::new(
+        "permission",
+        "unknown",
+        "is not a permission declared by a module of this server",
+    )])
+}
+
+/// Job gửi một trang của một lần gửi theo nhóm; còn người thì xếp trang kế trong cùng transaction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GroupSend {
+    pub kind: String,
+    pub permission: String,
+    pub unit: Uuid,
+    pub inherited: bool,
+    pub below: bool,
+    pub params: Value,
+    pub link: Option<String>,
+    pub locale: Option<String>,
+    pub dedupe_key: String,
+    pub reason: Reason,
+    /// User id cuối của trang trước; `None`: trang đầu.
+    pub after: Option<Uuid>,
+    /// Số người các trang trước đã xét (để dừng ở trần).
+    pub reached: u32,
+    /// Mã lần gửi ([`send_id`]): khoá của job và của tin từng người.
+    pub send: String,
+    /// Số thứ tự trang (0: trang đầu).
+    pub page: u32,
+}
+
+impl Job for GroupSend {
+    const KIND: &'static str = "notifications.group_send";
+}
+
+/// Mã của lần gửi theo nhóm loại `kind` khoá `dedupe_key`: 32 ký tự hex (băm), nên khoá job / khoá tin dựng từ nó
+/// có độ dài cố định (khoá job tối đa 200 ký tự) và hai lần gửi khác khoá không bao giờ đụng nhau.
+pub(crate) fn send_id(kind: &str, dedupe_key: &str) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(format!("{kind}\n{dedupe_key}").as_bytes())
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Khoá chống trùng của người `user` trong lần gửi `send`. Tiền tố `~` người gọi không đặt được
+/// (`service::notification_problems`): không ai tự đặt khoá này để dò xem một người có trong nhóm không, hay chặn
+/// trước người đó khỏi lần gửi.
+pub(crate) fn member_key(send: &str, user: Uuid) -> String {
+    format!("~group:{send}:{user}")
+}
+
+fn query_of(permission: Permission, group: &HolderGroup) -> HolderQuery {
+    let mut query = HolderQuery::new(permission, OrgId::from_uuid(group.unit));
+    if !group.inherited {
+        query = query.not_inherited();
+    }
+    if group.below {
+        query = query.including_below();
+    }
+    query
+}
+
+impl NotificationsService {
+    /// Permission khai báo (danh mục của mọi module) mang tên `name`.
+    fn declared_permission(&self, name: &str) -> Option<Permission> {
+        self.permissions.iter().find(|permission| permission.name() == name).copied()
+    }
+
+    /// Gửi theo nhóm theo yêu cầu của người gọi (REST, MCP): `notifications.send`, và `notifications.send_group` tại
+    /// đơn vị nhắm tới (tính cả nhánh dưới → tại gốc của khách). Permission kiểm TRƯỚC mọi tra cứu. Trả số người nhận
+    /// lúc xếp hàng.
+    pub(crate) async fn send_group(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        mut notification: Notification,
+    ) -> Result<(u64, bool), Error> {
+        principal.require(&SEND)?;
+        principal.may_attempt(&SEND_GROUP)?;
+        let Recipient::Holders(group) = &notification.recipient else {
+            return Err(Error::internal("send_group needs a group recipient"));
+        };
+        // Nhánh dưới có thể ở ngoài phạm vi quyền của người gọi: đòi quyền ở gốc (cả khách). Không thì đúng đơn vị đó
+        // (đọc bản vừa commit: người vừa mất quyền không gửi được nữa).
+        if group.below {
+            principal.require_at_root(&SEND_GROUP)?;
+        } else {
+            principal
+                .require_at(
+                    &tenant.db().read_latest(),
+                    &SEND_GROUP,
+                    OrgTarget::unowned(OrgId::from_uuid(group.unit)),
+                )
+                .await?;
+        }
+        notification.reason = Some(Reason::Manual);
+        let kind =
+            self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
+        if kind.is_server_only() {
+            return Err(crate::registry::server_only_refused());
+        }
+        crate::service::check_notification(&self.links, &notification)?;
+        self.queue_group(tenant, &kind, notification).await
+    }
+
+    /// Xếp lần gửi tới nhóm `notification.recipient` (đã kiểm loại, giá trị, quyền người gọi nếu có): permission có
+    /// thật, có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại và khoá không xếp thêm. Trả số người và
+    /// lần này có xếp job không.
+    pub(crate) async fn queue_group(
+        &self,
+        tenant: &TenantContext,
+        kind: &NotificationKind,
+        notification: Notification,
+    ) -> Result<(u64, bool), Error> {
+        let Recipient::Holders(group) = &notification.recipient else {
+            return Err(Error::internal("queue_group needs a group recipient"));
+        };
+        let holders = self.holders.as_ref().ok_or_else(group_unavailable)?;
+        let permission =
+            self.declared_permission(&group.permission).ok_or_else(permission_unknown)?;
+        // Một câu đếm (và kiểm đơn vị thuộc khách: không có → 404 `org_not_found` từ bên cung cấp).
+        let first = holders
+            .holders(
+                tenant,
+                &query_of(permission, group),
+                &PageRequest::first(1, Order::Asc).counted(),
+            )
+            .await?;
+        // Bên cung cấp phải trả `total` khi được hỏi (hợp đồng `PermissionHolders`): thiếu thì không kiểm được trần.
+        let count = first
+            .pagination
+            .total
+            .ok_or_else(|| Error::internal("the permission holder list gave no total"))?;
+        let max = self.config.group_max_recipients;
+        if count > u64::from(max) {
+            return Err(group_too_large(count, max));
+        }
+        let job = GroupSend {
+            kind: kind.key().to_owned(),
+            permission: group.permission.clone(),
+            unit: group.unit,
+            inherited: group.inherited,
+            below: group.below,
+            params: notification.params.clone(),
+            link: notification.link.clone(),
+            locale: notification.locale.clone(),
+            dedupe_key: notification.dedupe_key.clone(),
+            reason: notification.reason.unwrap_or(Reason::Role),
+            after: None,
+            reached: 0,
+            send: send_id(kind.key(), &notification.dedupe_key),
+            page: 0,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        let queued = self
+            .jobs
+            .enqueue(
+                &transaction,
+                tenant,
+                &job,
+                EnqueueOptions::default()
+                    .unique_key(format!("group:{}", job.send))
+                    .max_attempts(DELIVER_ATTEMPTS),
+            )
+            .await?
+            .is_some();
+        transaction.commit().await?;
+        tracing::info!(kind = kind.key(), recipients = count, queued, "group notification queued");
+        Ok((count, queued))
+    }
+
+    /// Một lượt của job: một trang người giữ quyền; ghi tin của cả trang và job trang kế trong một transaction.
+    pub(crate) async fn send_group_page(
+        &self,
+        tenant: &TenantContext,
+        job: &GroupSend,
+    ) -> Result<(), Error> {
+        // Loại bị gỡ, bên tra bị gỡ, permission bị gỡ giữa lúc xếp và lúc chạy: không còn gì để gửi.
+        let (Some(kind), Some(holders), Some(permission)) = (
+            self.kinds.get(&job.kind),
+            self.holders.as_ref(),
+            self.declared_permission(&job.permission),
+        ) else {
+            tracing::warn!(kind = %job.kind, "group notification dropped: its kind, permission or holder list is gone");
+            return Ok(());
+        };
+        let max = self.config.group_max_recipients;
+        let left = max.saturating_sub(job.reached);
+        if left == 0 {
+            return Ok(());
+        }
+        let group = HolderGroup {
+            permission: job.permission.clone(),
+            unit: job.unit,
+            inherited: job.inherited,
+            below: job.below,
+        };
+        let mut request = PageRequest::first(PAGE.min(left), Order::Asc);
+        if let Some(after) = job.after {
+            request = request.after(after);
+        }
+        let page = holders.holders(tenant, &query_of(permission, &group), &request).await?;
+        let people: Vec<Uuid> = page
+            .data
+            .iter()
+            .filter(|holder| holder.kind == HolderKind::Person)
+            .map(|holder| holder.user_id)
+            .collect();
+        // Người đã có tin của lần gửi này (lượt trước chạy dở rồi thử lại): không tra, không đếm giới hạn lại.
+        let keys: Vec<String> = people.iter().map(|user| member_key(&job.send, *user)).collect();
+        let done: HashSet<String> = if keys.is_empty() {
+            HashSet::new()
+        } else {
+            tenant
+                .db()
+                .read_latest()
+                .find::<Message>()
+                .filter(Message::KIND.eq(job.kind.clone()))
+                .filter(Message::DEDUPE_KEY.is_in(keys))
+                .all()
+                .await?
+                .into_iter()
+                .map(|row| row.dedupe_key)
+                .collect()
+        };
+        let mut prepared = Vec::new();
+        for user in people {
+            let key = member_key(&job.send, user);
+            if done.contains(&key) {
+                continue;
+            }
+            let notification = Notification {
+                kind: job.kind.clone(),
+                recipient: Recipient::User(user),
+                params: job.params.clone(),
+                link: job.link.clone(),
+                locale: job.locale.clone(),
+                dedupe_key: key,
+                reason: Some(job.reason),
+            };
+            match self.prepare(tenant, &kind, notification, None).await {
+                Ok(one) => prepared.push(one),
+                // Lỗi của riêng người này (tài khoản vừa bị xoá, dữ liệu không hợp lệ): bỏ người đó, không để một
+                // người làm kẹt cả nhóm.
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::Validation | ErrorKind::NotFound) =>
+                {
+                    tracing::warn!(user_id = %user, code = error.code(), "group notification skipped a recipient");
+                }
+                // Còn lại (database, `privacy` không trả lời…): cả trang thử lại, không đoán.
+                Err(error) => return Err(error),
+            }
+        }
+        let reached =
+            job.reached.saturating_add(u32::try_from(page.data.len()).unwrap_or(u32::MAX));
+        let transaction = tenant.db().begin_write().await?;
+        for one in prepared {
+            self.write_prepared(&transaction, tenant, one, None).await?;
+        }
+        if let (Some(_), Some(last)) = (&page.pagination.next_cursor, page.data.last()) {
+            if reached < max {
+                let next = GroupSend {
+                    after: Some(last.user_id),
+                    reached,
+                    page: job.page.saturating_add(1),
+                    ..job.clone()
+                };
+                self.jobs
+                    .enqueue(
+                        &transaction,
+                        tenant,
+                        &next,
+                        EnqueueOptions::default()
+                            // Theo số trang, không theo người cuối: trang chạy lại khi nhóm vừa đổi vẫn không
+                            // mở chuỗi trang thứ hai.
+                            .unique_key(format!("group:{}:{}", job.send, next.page))
+                            .max_attempts(DELIVER_ATTEMPTS),
+                    )
+                    .await?;
+            } else {
+                // Nhóm lớn lên quá trần sau lúc xếp hàng: dừng, người sau trần không nhận.
+                tracing::warn!(
+                    kind = %job.kind,
+                    max,
+                    "group notification stopped at AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS"
+                );
+            }
+        }
+        transaction.commit().await?;
+        Ok(())
+    }
+}
+
+/// Bộ chạy job `notifications.group_send`.
+pub(crate) struct GroupSendRunner(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for GroupSendRunner {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let Some(tenant) = &job.tenant else {
+            return Ok(());
+        };
+        let Ok(send) = serde_json::from_value::<GroupSend>(job.payload.clone()) else {
+            return Ok(());
+        };
+        self.0.send_group_page(tenant, &send).await
+    }
+}

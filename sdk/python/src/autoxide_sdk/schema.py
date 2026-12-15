@@ -607,6 +607,13 @@ class BatchResult(TypedDict):
     status: int
 
 
+class BirthDateRequest(TypedDict):
+    """The birth date of a data subject."""
+
+    #: `YYYY-MM-DD`, not in the future nor before 1900; `null` clears it (the person then counts as an adult).
+    birth_date: NotRequired[str | None]
+
+
 class BounceResponse(TypedDict):
     """A mail address of this tenant that bounced, drew a spam complaint or was suppressed by hand: how
     often, why, and whether mail to it is suppressed.
@@ -942,6 +949,19 @@ class ChildTenantResponse(TypedDict):
     status: str
 
 
+class ChildrenRule(TypedDict):
+    """Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time)."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: A person younger than this is a child: their consent counts only with the consent of a parent or guardian.
+    child_under_age: int
+
+    #: From this age a child must consent too, besides the parent or guardian.
+    own_consent_from_age: int
+
+
 class ClientConfigResponseAuth(TypedDict):
     """Sign-in settings an interface needs."""
 
@@ -1101,7 +1121,7 @@ class ConnectionWebhook(TypedDict):
 class ConsentRecordResponse(TypedDict):
     """One entry of the consent history. Entries are never changed or removed."""
 
-    #: Same values as the current consent's `channel`.
+    #: Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     channel: str
 
     #: Proof attached by staff (a document number, a call recording id).
@@ -1110,9 +1130,19 @@ class ConsentRecordResponse(TypedDict):
     #: `true`: consent given; `false`: refused or withdrawn.
     granted: bool
 
+    #: For `party: guardian`: who consented on behalf of the child.
+    guardian_name: NotRequired[str | None]
+
+    #: For `party: guardian`: `parent`, `guardian` or `court_appointed`.
+    guardian_relation: NotRequired[str | None]
+
     id: str
 
     notice_version: int
+
+    #: Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
+    #: link).
+    party: str
 
     purpose_id: str
 
@@ -1158,6 +1188,13 @@ class ConsentStateResponse(TypedDict):
     #: The latest answer: `true` consented, `false` refused or withdrew.
     granted: bool
 
+    #: A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`
+    #: to `false`.
+    guardian_granted: bool
+
+    #: The notice version the parent or guardian consented to.
+    guardian_notice_version: NotRequired[int | None]
+
     #: The notice version of the latest answer.
     notice_version: int
 
@@ -1168,8 +1205,14 @@ class ConsentStateResponse(TypedDict):
     #: version first).
     reconsent_required: bool
 
+    #: Whose consent counts for this person now, by the birth date recorded and the age thresholds in force
+    #: (`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the
+    #: age of their own consent), `guardian_and_subject` (an older child: both).
+    requires: str
+
     updated_at: str
 
+    #: The data subject: a user id, or the id of a subject without an account.
     user_id: str
 
 
@@ -2104,6 +2147,13 @@ class Data_NotificationDeviceToken(TypedDict):
     data: NotificationDeviceToken
 
 
+class Data_NotificationGroupQueued(TypedDict):
+    """Envelope of a single result."""
+
+    #: A queued group notification.
+    data: NotificationGroupQueued
+
+
 class Data_NotificationInboxItem(TypedDict):
     """Envelope of a single result."""
 
@@ -2389,6 +2439,21 @@ class Data_SubjectDataResponse(TypedDict):
     data: SubjectDataResponse
 
 
+class Data_SubjectExport(TypedDict):
+    """Envelope of a single result."""
+
+    #: What the module keeps about a data subject without an account (never an email or phone number).
+    data: SubjectExport
+
+
+class Data_SubjectResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
+    #: hash of them.
+    data: SubjectResponse
+
+
 class Data_SupportAllowedResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2586,6 +2651,20 @@ class Data_ViewAsResponse(TypedDict):
 
     #: An open view-as session.
     data: ViewAsResponse
+
+
+class Data_WithdrawalResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: What was withdrawn.
+    data: WithdrawalResponse
+
+
+class Data_WithdrawalTokenResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The token of a withdrawal link.
+    data: WithdrawalTokenResponse
 
 
 class Data_WorkCounts(TypedDict):
@@ -3377,6 +3456,16 @@ class GroupResponse(TypedDict):
     name: str
 
     updated_at: str
+
+
+class GuardianInput(TypedDict):
+    """A parent or guardian answering on behalf of a child."""
+
+    #: Name of the person answering, 1 to 200 characters.
+    name: str
+
+    #: `parent`, `guardian` or `court_appointed` (a representative appointed by a court).
+    relation: str
 
 
 class GuardrailRequest(TypedDict):
@@ -4804,6 +4893,50 @@ class NotificationEmailRequest(TypedDict):
 
     #: Exactly one of `user_id` or `email`.
     recipient: NotificationRecipient
+
+
+class NotificationGroupQueued(TypedDict):
+    """A queued group notification."""
+
+    #: `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+    #: send goes on with its own group).
+    queued: bool
+
+    #: How many people held the permission when the send was queued (the people themselves are never listed).
+    recipients: int
+
+
+class NotificationGroupRequest(TypedDict):
+    """A notification to everyone who holds a permission at a unit."""
+
+    #: Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
+    #: person never gets two messages of one send.
+    dedupe_key: str
+
+    #: `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+    include_below: NotRequired[bool]
+
+    #: `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
+    #: is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+    include_inherited: NotRequired[bool | None]
+
+    #: Key of a declared kind (`GET /kinds`).
+    kind: str
+
+    #: Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
+    link: NotRequired[str | None]
+
+    #: `en` or `vi`; default the language of each recipient, else English.
+    locale: NotRequired[str | None]
+
+    #: Values for the `{name}` places of the text (display text only).
+    params: NotRequired[dict[str, Any]]
+
+    #: The permission the recipients hold, e.g. `orders.approve`.
+    permission: str
+
+    #: Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
+    unit_id: str
 
 
 class NotificationInboxItem(TypedDict):
@@ -6819,6 +6952,17 @@ class ResetRequest(TypedDict):
     realm: NotRequired[Realm]
 
 
+class ResolveSubjectRequest(TypedDict):
+    """A data subject to find, or register the first time."""
+
+    #: `email`, `phone` (international format, `+84…`), `contact` (id of a person record of another module) or
+    #: `user` (a user id: to record the birth date of a user who may be a child).
+    kind: str
+
+    #: The email address (compared trimmed and lowercased), phone number or id. Kept only as a keyed hash.
+    value: str
+
+
 class RoleCountResponse(TypedDict):
     """How many people hold one role."""
 
@@ -6959,6 +7103,9 @@ class RuleVersion(TypedDict):
     """One version of the rules, in force from `effective_from`."""
 
     breach: BreachRule
+
+    #: Who must consent for a child.
+    children: ChildrenRule
 
     #: What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
     dossiers: dict[str, DossierRule]
@@ -7506,11 +7653,65 @@ class StartUploadRequest(TypedDict):
     size: int
 
 
+class SubjectConsentRequest(TypedDict):
+    """A consent or withdrawal of a data subject, recorded by staff."""
+
+    #: `paper`, `call`, `sms`, `email` or `other`.
+    channel: str
+
+    #: Proof of the answer (a document number, a call recording id), up to 500 characters. Required when a parent or
+    #: guardian consents.
+    evidence: NotRequired[str | None]
+
+    #: `true`: consent; `false`: refuse or withdraw (by anyone: ends the person's and the guardian's consent).
+    granted: bool
+
+    guardian: NotRequired[GuardianInput | None]
+
+    #: The notice version the person read; a consent must name the version in use (`privacy.notice_outdated`).
+    notice_version: int
+
+
 class SubjectDataResponse(TypedDict):
     """The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…)."""
 
     #: One entry per module that keeps personal data, named after the module.
     modules: dict[str, Any]
+
+
+class SubjectExport(TypedDict):
+    """What the module keeps about a data subject without an account (never an email or phone number)."""
+
+    #: Every consent and withdrawal, oldest first.
+    consents: list[ConsentRecordResponse]
+
+    subject: SubjectResponse
+
+
+class SubjectResponse(TypedDict):
+    """A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
+    hash of them.
+    """
+
+    #: `YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.
+    birth_date: NotRequired[str | None]
+
+    #: The person record of another module, for kind `contact`.
+    contact_id: NotRequired[str | None]
+
+    created_at: str
+
+    #: Id of the subject: the user id for kind `user`.
+    id: str
+
+    #: `user`, `email`, `phone` or `contact`.
+    kind: str
+
+    #: Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
+    #: `GET /api/v1/privacy/rules`, `children`).
+    requires: str
+
+    updated_at: str
 
 
 class SubmitRequest(TypedDict):
@@ -8850,6 +9051,38 @@ class WebhookEventData(TypedDict):
 
     #: The changed record, `<kind>:<id>`, if any.
     subject: NotRequired[str | None]
+
+
+class WithdrawalRequest(TypedDict):
+    """A withdrawal through a link."""
+
+    #: The token from the link.
+    token: str
+
+
+class WithdrawalResponse(TypedDict):
+    """What was withdrawn."""
+
+    #: Always `false`: the consent is withdrawn.
+    granted: bool
+
+    purpose_id: str
+
+    purpose_key: str
+
+    #: Name of the purpose, to show the person what they withdrew from.
+    purpose_name: str
+
+    withdrawn_at: str
+
+
+class WithdrawalTokenResponse(TypedDict):
+    """The token of a withdrawal link."""
+
+    #: Put it in a link of the mails sent to the person; the page behind the link sends it to
+    #: `POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can
+    #: only withdraw.
+    token: str
 
 
 class WorkCounts(TypedDict):

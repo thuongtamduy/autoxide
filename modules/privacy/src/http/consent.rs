@@ -12,8 +12,9 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{ConsentRecordResponse, ConsentStateResponse, NoticeResponse, PurposeResponse};
-use crate::consent::{ConsentInput, NewNotice, NewPurpose, PurposeChanges};
+use crate::consent::{ConsentInput, Party};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, PURPOSES_MANAGE};
+use crate::purposes::{NewNotice, NewPurpose, PurposeChanges};
 use crate::rules::RuleVersion;
 use crate::service::PrivacyService;
 
@@ -101,6 +102,7 @@ impl ConsentRequest {
             notice_version: self.notice_version,
             channel: self.channel.unwrap_or_else(|| default_channel.to_owned()),
             evidence: self.evidence,
+            party: Party::Subject,
         }
     }
 }

@@ -24,10 +24,11 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::consent::{ConsentInput, REQUEST_CHANNEL, STAFF_CHANNELS, purpose_not_found};
+use crate::consent::{ConsentInput, Party, REQUEST_CHANNEL, STAFF_CHANNELS};
 use crate::entity::{ConsentState, Purpose, Request};
 use crate::events::{self, RequestSnapshot};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
+use crate::purposes::purpose_not_found;
 use crate::rules::{KINDS, RuleVersion, add_working_days};
 use crate::service::{
     PrivacyService, first_reminder, invalid, keep_due, next_reminder, now, one_of, past_moment,
@@ -392,6 +393,7 @@ impl PrivacyService {
                 notice_version: 0,
                 channel: REQUEST_CHANNEL.to_owned(),
                 evidence: Some(format!("privacy.request:{id}")),
+                party: Party::Subject,
             };
             self.append_consent(&transaction, tenant, principal, before.user_id, input).await?;
         }

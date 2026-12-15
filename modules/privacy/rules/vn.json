@@ -75,6 +75,11 @@
         "request_hours_before": 48,
         "breach_hours_before": 24
       },
+      "children": {
+        "child_under_age": 16,
+        "own_consent_from_age": 7,
+        "basis": "Áp từ 01/01/2026 theo hướng chặt (trước khi Nghị định 330/2026/NĐ-CP có hiệu lực 19/8/2026: Luật 91/2025 Điều 24 khoản 2 chỉ đòi đồng ý kép khi công bố đời tư; chọn đồng ý kép cho mọi việc xử lý). Luật Trẻ em 102/2016/QH13 Điều 1 (trẻ em là người dưới 16 tuổi), Điều 6 khoản 11; Luật 91/2025/QH15 Điều 24 khoản 2, 3 (người đại diện theo pháp luật thay mặt thực hiện quyền; đồng ý của trẻ em từ đủ 07 tuổi; ngừng xử lý khi người đã đồng ý rút); Nghị định 330/2026/NĐ-CP Điều 60 khoản 1 điểm b, c (hiệu lực 19/8/2026: dưới 07 tuổi cần đồng ý của người đại diện theo pháp luật; từ đủ 07 tuổi cần đồng thời đồng ý của trẻ em và người đại diện, cho mọi việc xử lý); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2 (cha, mẹ; người giám hộ)"
+      },
       "dossiers": {
         "processing_activities": {
           "name": "Sổ hoạt động xử lý dữ liệu cá nhân",
@@ -626,6 +631,11 @@
       "reminders": {
         "request_hours_before": 48,
         "breach_hours_before": 24
+      },
+      "children": {
+        "child_under_age": 16,
+        "own_consent_from_age": 7,
+        "basis": "Luật Trẻ em 102/2016/QH13 Điều 1 (trẻ em là người dưới 16 tuổi), Điều 6 khoản 11; Luật 91/2025/QH15 Điều 24 khoản 2, 3 (người đại diện theo pháp luật thay mặt thực hiện quyền; đồng ý của trẻ em từ đủ 07 tuổi; ngừng xử lý khi người đã đồng ý rút); Nghị định 330/2026/NĐ-CP Điều 60 khoản 1 điểm b, c (hiệu lực 19/8/2026: dưới 07 tuổi cần đồng ý của người đại diện theo pháp luật; từ đủ 07 tuổi cần đồng thời đồng ý của trẻ em và người đại diện, cho mọi việc xử lý); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2 (cha, mẹ; người giám hộ)"
       },
       "dossiers": {
         "processing_activities": {

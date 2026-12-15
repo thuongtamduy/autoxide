@@ -323,3 +323,50 @@
     index privacy_request_remind_sweep_idx (remind_at, id)
     index privacy_request_status_idx (tenant_id, status, id)
     index privacy_request_user_idx (tenant_id, user_id, id)
+
+## m0007_subjects
+~ table privacy_consent
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column purpose_id uuid NOT NULL
+    column notice_version integer NOT NULL
+    column granted boolean NOT NULL
+    column channel character varying(20) NOT NULL
+    column recorded_by uuid NULL
+    column evidence character varying(500) NULL
+    column recorded_at timestamp with time zone NOT NULL
+    column party character varying(10) NOT NULL DEFAULT 'subject'::character varying
+    column guardian_relation character varying(20) NULL
+    column guardian_name character varying(200) NULL
+    UNIQUE index (auto) (id)
+    index privacy_consent_user_idx (tenant_id, user_id, id)
+~ table privacy_consent_state
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column purpose_id uuid NOT NULL
+    column granted boolean NOT NULL
+    column notice_version integer NOT NULL
+    column channel character varying(20) NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column guardian_granted boolean NOT NULL DEFAULT false
+    column guardian_notice_version integer NULL
+    column guardian_updated_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_consent_state_unique (tenant_id, user_id, purpose_id)
+    index privacy_consent_state_user_idx (tenant_id, user_id, id)
++ table privacy_subject
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column subject_id uuid NOT NULL
+    column kind character varying(10) NOT NULL
+    column lookup_hash character varying(64) NOT NULL
+    column contact_id uuid NULL
+    column birth_date date NULL
+    column erased_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_subject_id_unique (tenant_id, subject_id)
+    UNIQUE index privacy_subject_lookup_unique (tenant_id, lookup_hash)

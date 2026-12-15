@@ -1676,6 +1676,28 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mẫu), vì câu chữ là `{title}` / `{body}` tuỳ ý của nền tảng.
 - **Gỡ kênh đẩy khi mất truy cập:** `auth.access_revoked` lý do `locked_out` / `recovered` thì `notifications` xoá push
   subscription và device token của người đó (người lạ có thể đã giữ tài khoản, không để tin tiếp tục tới thiết bị cũ).
+- **Gửi theo nhóm người giữ permission** (`Recipient::Holders`, `POST /messages/group`, tool `send_group_notification`;
+  tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
+  `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
+  (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
+  kernel chưa có cách hỏi "quyền này phủ cả cây con không". Permission riêng vì số người nhận lộ "bao nhiêu người có
+  quyền gì ở đâu"; REST / MCP / GraphQL chỉ trả số, không bao giờ trả danh sách. Lúc nhận yêu cầu chỉ kiểm (permission
+  có trong danh mục, một câu đếm `total`) rồi xếp job; job mở từng trang 50 người theo user id, phần đọc của từng người
+  như gửi cho một người (tuỳ chọn, giờ yên lặng, đồng ý, giới hạn mỗi giờ), rồi ghi cả trang cùng job trang kế trong
+  một transaction. Chống trùng: mỗi lần gửi có mã = băm (SHA-256, 32 hex) của loại + khoá; tin của từng người
+  mang khoá `~group:<mã>:<user id>` (khoá duy nhất của bảng tin), job đầu `unique_key` `group:<mã>`, job trang kế
+  `group:<mã>:<số trang>` — độ dài cố định (job queue giới hạn 200 ký tự), và người gọi không đặt được khoá bắt đầu
+  bằng `~` (nếu đặt được thì dò ra ai có trong nhóm hay chặn trước một người khỏi lần gửi). Gọi lại cùng loại + khoá
+  trả `queued: false`. Lỗi của riêng một người (tài khoản vừa xoá…) thì bỏ người đó, lỗi tạm thời (500 / 503) thì cả
+  trang thử lại. Bên cung cấp không trả `total` → lỗi nội bộ (không kiểm được trần). Giới hạn: khoá job chỉ giữ 7 ngày sau khi
+  job xong, nên gửi lại cùng loại + khoá đúng lúc khoá trang đầu đã hết mà khoá trang sau còn thì chuỗi trang dừng
+  sớm (không ai nhận trùng; chỉ người mới vào nhóm có thể bị sót); luồng `TenantAdmins` có sẵn vẫn dùng khoá
+  `<khoá>:<id quản trị>` người gọi tự đặt được (dò được ai là quản trị viên) — để đợt khác. **Trần** `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`
+  (mặc định 1000): quá trần lúc xếp → 422 `notifications.group_too_large` (cách đơn giản, người gọi biết ngay); nhóm
+  lớn lên sau đó thì job dừng ở trần (log cảnh báo, không có bảng trạng thái). Không có bên cung cấp → 422
+  `notifications.group_unavailable`. Tài khoản dịch vụ không bao giờ nhận. Giới hạn: job không kiểm lại quyền người
+  gọi (như mọi tin đã xếp hàng); "mọi thành viên đơn vị Y" chưa làm — `PermissionHolders` bắt buộc nêu permission, cần
+  kernel thêm truy vấn thành viên.
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
@@ -1757,7 +1779,42 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Chủ thể không có tài khoản** (khách vãng lai, người nhận tin, khách do nhân viên nhập) phải ghi nhận được đồng ý
-  (chủ dự án, 14/12/2026): làm sau, thiết kế trước vì chạm kernel; hiện sổ đồng ý chỉ gắn `user_id` của `auth`.
+  (chủ dự án, 14/12/2026). Chủ thể = loại + giá trị (`email`, `phone` E.164, `contact` = ID bản ghi người của module
+  khác, `user`), bảng `privacy_subject`; `subject_id` (duy nhất TRONG khách: khách khác nêu cùng ID người dùng không
+  chiếm được) nằm ở cột `user_id` của sổ đồng ý như ID người dùng, nên quy tắc đồng ý / hạn chế / lịch sử dùng chung một
+  đường. Xoá chủ thể để lại dòng đánh dấu `erased_at` (không mã băm, không ngày sinh): ID trần không nhận đồng ý nữa,
+  loại của nó vẫn biết. Email / số điện thoại chuẩn hoá rồi chỉ lưu
+  HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for` để đổi khoá gốc
+  không mất chủ thể); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
+  hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
+  ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được; không còn gì
+  để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
+  chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
+  Không chạm kernel.
+  Giới hạn: yêu cầu của chủ thể (`/requests`) vẫn chỉ cho người dùng; bản xuất / xoá xuyên module (`PersonalData`) chỉ
+  theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
+  `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
+  (`+840912…` khác `+84912…`).
+- **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
+  thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
+  cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan
+  hệ (`parent` / `guardian` / `court_appointed`), tên, bằng chứng (bắt buộc); chỉ nhận khi chủ thể là trẻ em theo ngày
+  sinh đã ghi. Rút của bất kỳ ai (trẻ, người đại diện, link) đặt cả hai về `false`; hạn chế / phản đối chỉ gỡ khi MỌI
+  bên bắt buộc đồng ý lại sau nó. 16–17 tuổi tính là thành niên với dữ liệu cá nhân: Luật 91 dùng "trẻ em" (Luật Trẻ em
+  Điều 1: dưới 16), không dùng "người chưa thành niên" của Bộ luật Dân sự Điều 21.
+  Giới hạn (thêm): tách khách thì `privacy_subject` ở lại khách nguồn — khách mới phải ghi lại ngày sinh của trẻ
+  (`copy_on_split` chép cả chủ thể email của khách nguồn, không hợp); người giám hộ RÚT đồng ý của người thành niên vẫn
+  được ghi (chỉ đồng ý bị chặn) — hướng an toàn cho chủ thể.
+  Vì: Luật chỉ đòi đồng ý kép khi công bố đời tư, NĐ 330 phạt mọi xử lý thiếu đồng ý kép từ đủ 7 tuổi — theo văn bản
+  chặt hơn, áp cho cả bản quy định 01/01/2026 (Luật Trẻ em Điều 6 khoản 11 đã cấm công bố khi thiếu đồng ý kép).
+  Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 Điều 24 khoản 2, 3 (Công báo số 971+972; Luật không
+  định nghĩa trẻ em, không giao Chính phủ hướng dẫn — NĐ 356 Điều 1 không có Điều 24); NĐ 330/2026/NĐ-CP Điều 60 khoản 1
+  điểm a–c, khoản 2 điểm b, khoản 3 (Công báo số 498 ngày 04/9/2026, hiệu lực 19/8/2026); Luật Trẻ em 102/2016/QH13
+  Điều 1, Điều 6 khoản 11 (văn bản hợp nhất 108/VBHN-VPQH ngày 27/8/2025); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2.
+  Giới hạn: xác minh tuổi (NĐ 330 Điều 60 khoản 1 điểm a) là việc của khách — module chỉ áp tuổi được ghi; người mất /
+  hạn chế năng lực hành vi dân sự (cũng cần người đại diện, Điều 24) chưa có — tình trạng do Toà án tuyên, không suy từ
+  tuổi; xoá dữ liệu trẻ khi người đại diện rút (NĐ 330 Điều 60 khoản 3) là việc của module giữ dữ liệu, nghe
+  `privacy.consent_recorded`. NĐ 56/2017/NĐ-CP chưa xác minh bản gốc.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
   congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578.htm; NĐ 356/2025/NĐ-CP bản ký số gốc —

@@ -6129,6 +6129,24 @@ class Operations:
             self._call('post', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/rollback', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def notifications_send_group_notification(
+        self,
+        *,
+        body: NotificationGroupRequest,
+        idempotency_key: str | None = None,
+    ) -> NotificationGroupQueued:
+        """`POST /api/v1/notifications/messages/group`: Send a notification to everyone who holds a permission at a unit.
+
+        Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
+        root). The people are looked up and sent to in the background, page by page; each one gets the message on the
+        kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
+        number of people is returned. Service accounts are never included.
+        """
+        return cast(
+            'NotificationGroupQueued',
+            self._call('post', '/api/v1/notifications/messages/group', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def notifications_send_notification(
         self,
         *,
@@ -6837,6 +6855,24 @@ class Operations:
             self._call('delete', '/api/v1/privacy/dossiers/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def privacy_erase_subject(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/privacy/subjects/{id}`: Erase a data subject without an account.
+
+        Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
+        the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
+        user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
+        for a person's approval (202).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/privacy/subjects/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def privacy_export_dossier(
         self,
         id: str,
@@ -6867,6 +6903,20 @@ class Operations:
         return cast(
             'SubjectDataResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/requests/{id}/export', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def privacy_export_subject(
+        self,
+        id: str,
+    ) -> SubjectExport:
+        """`GET /api/v1/privacy/subjects/{id}/export`: Export what the module keeps about a data subject without an account.
+
+        Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
+        For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
+        """
+        return cast(
+            'SubjectExport',
+            self._call('get', '/api/v1/privacy/subjects/{id}/export', path_params={'id': id}),
         )
 
     def privacy_extend_privacy_request(
@@ -6978,6 +7028,35 @@ class Operations:
         return cast(
             'PurposeResponse',
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
+        )
+
+    def privacy_get_subject(
+        self,
+        id: str,
+    ) -> SubjectResponse:
+        """`GET /api/v1/privacy/subjects/{id}`: Get a data subject.
+
+        Requires `privacy.consents.read` for the whole tenant.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('get', '/api/v1/privacy/subjects/{id}', path_params={'id': id}),
+        )
+
+    def privacy_get_subject_withdrawal_token(
+        self,
+        id: str,
+        *,
+        purpose_id: str,
+    ) -> WithdrawalTokenResponse:
+        """`GET /api/v1/privacy/subjects/{id}/withdrawal-token`: Get the token of a link that withdraws a data subject's consent.
+
+        Put it in the mails sent to the person, so they can withdraw without an account
+        (`POST /api/v1/privacy/withdrawals`). Requires `privacy.consents.record` for the whole tenant.
+        """
+        return cast(
+            'WithdrawalTokenResponse',
+            self._call('get', '/api/v1/privacy/subjects/{id}/withdrawal-token', path_params={'id': id}, query={'purpose_id': purpose_id}),
         )
 
     def privacy_lift_privacy_request(
@@ -7168,6 +7247,44 @@ class Operations:
             self._call('get', '/api/v1/privacy/purposes', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def privacy_list_subject_consent_history(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ConsentRecordResponse:
+        """`GET /api/v1/privacy/subjects/{id}/consents/history`: List the history of a data subject's consents and withdrawals.
+
+        Including those given by a parent or guardian. Requires `privacy.consents.read` for the whole tenant. Newest first
+        unless `order=asc`.
+        """
+        return cast(
+            'Page_ConsentRecordResponse',
+            self._call('get', '/api/v1/privacy/subjects/{id}/consents/history', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def privacy_list_subject_consents(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ConsentStateResponse:
+        """`GET /api/v1/privacy/subjects/{id}/consents`: List a data subject's answers to each purpose.
+
+        Whether each counts now (`effective`) and whose consent is required (`requires`). Requires
+        `privacy.consents.read` for the whole tenant.
+        """
+        return cast(
+            'Page_ConsentStateResponse',
+            self._call('get', '/api/v1/privacy/subjects/{id}/consents', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def privacy_list_user_consent_history(
         self,
         user_id: str,
@@ -7288,6 +7405,25 @@ class Operations:
             self._call('post', '/api/v1/privacy/requests', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def privacy_record_subject_consent(
+        self,
+        id: str,
+        purpose_id: str,
+        *,
+        body: SubjectConsentRequest,
+        idempotency_key: str | None = None,
+    ) -> ConsentStateResponse:
+        """`PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`: Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
+
+        For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
+        child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+        for the whole tenant.
+        """
+        return cast(
+            'ConsentStateResponse',
+            self._call('put', '/api/v1/privacy/subjects/{id}/consents/{purpose_id}', path_params={'id': id, 'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_record_user_consent(
         self,
         user_id: str,
@@ -7304,6 +7440,23 @@ class Operations:
         return cast(
             'ConsentStateResponse',
             self._call('put', '/api/v1/privacy/users/{user_id}/consents/{purpose_id}', path_params={'user_id': user_id, 'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_resolve_subject(
+        self,
+        *,
+        body: ResolveSubjectRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectResponse:
+        """`POST /api/v1/privacy/subjects/resolve`: Find or register a data subject without an account.
+
+        Returns the subject with this email address, phone number, contact id or user id, registering it the first time
+        (the same id every time after). The email or phone number is kept only as a keyed hash and never returned. Requires
+        `privacy.consents.record` for the whole tenant.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('post', '/api/v1/privacy/subjects/resolve', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_revise_dossier(
@@ -7356,6 +7509,24 @@ class Operations:
         return cast(
             'ConsentStateResponse',
             self._call('put', '/api/v1/privacy/me/consents/{purpose_id}', path_params={'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_set_subject_birth_date(
+        self,
+        id: str,
+        *,
+        body: BirthDateRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectResponse:
+        """`PUT /api/v1/privacy/subjects/{id}/birth-date`: Record or clear the birth date of a data subject.
+
+        From then on a child (by age, with the thresholds in force) needs the consent of a parent or guardian, and from the
+        age set by law their own too; consents already given count again only once every consent required is given.
+        Requires `privacy.consents.record` for the whole tenant.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('put', '/api/v1/privacy/subjects/{id}/birth-date', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_submit_my_request(
@@ -7439,6 +7610,22 @@ class Operations:
         return cast(
             'PurposeResponse',
             self._call('patch', '/api/v1/privacy/purposes/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_withdraw_consent_by_link(
+        self,
+        *,
+        body: WithdrawalRequest,
+    ) -> WithdrawalResponse:
+        """`POST /api/v1/privacy/withdrawals`: Withdraw a consent through the link of a mail.
+
+        Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the
+        person's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the
+        subject was erased) nothing is recorded: calling it again is harmless.
+        """
+        return cast(
+            'WithdrawalResponse',
+            self._call('post', '/api/v1/privacy/withdrawals', body=body, content_type='application/json'),
         )
 
     def webhooks_create_webhook_endpoint(

@@ -300,6 +300,9 @@ async fn write_consents(
             recorded_by: Some(if by_staff { subjects.staff } else { subject }),
             evidence: by_staff.then(|| format!("bench-ref-{index:08}")),
             recorded_at: at,
+            party: "subject".to_owned(),
+            guardian_relation: None,
+            guardian_name: None,
         }
     })
     .await?;
@@ -321,6 +324,9 @@ async fn write_states(
         notice_version: current.notice_version,
         channel: current.channel.to_owned(),
         updated_at: current.updated_at,
+        guardian_granted: false,
+        guardian_notice_version: None,
+        guardian_updated_at: None,
     });
     loop {
         let batch: Vec<ConsentState> =

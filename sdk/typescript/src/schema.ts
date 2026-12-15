@@ -485,6 +485,12 @@ export type BatchResult = {
   status: number;
 };
 
+/** The birth date of a data subject. */
+export type BirthDateRequest = {
+  /** `YYYY-MM-DD`, not in the future nor before 1900; `null` clears it (the person then counts as an adult). */
+  birth_date?: string | null;
+};
+
 /**
  * A mail address of this tenant that bounced, drew a spam complaint or was suppressed by hand: how
  * often, why, and whether mail to it is suppressed.
@@ -741,6 +747,16 @@ export type ChildTenantResponse = {
   status: string;
 };
 
+/** Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time). */
+export type ChildrenRule = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** A person younger than this is a child: their consent counts only with the consent of a parent or guardian. */
+  child_under_age: number;
+  /** From this age a child must consent too, besides the parent or guardian. */
+  own_consent_from_age: number;
+};
+
 /** Settings of the server an interface needs, by module: only values safe to show anyone. A module without such settings is absent. */
 export type ClientConfigResponse = {
   /** Sign-in settings an interface needs. */
@@ -875,14 +891,23 @@ export type ConnectionWebhook = {
 
 /** One entry of the consent history. Entries are never changed or removed. */
 export type ConsentRecordResponse = {
-  /** Same values as the current consent's `channel`. */
+  /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
   channel: string;
   /** Proof attached by staff (a document number, a call recording id). */
   evidence?: string | null;
   /** `true`: consent given; `false`: refused or withdrawn. */
   granted: boolean;
+  /** For `party: guardian`: who consented on behalf of the child. */
+  guardian_name?: string | null;
+  /** For `party: guardian`: `parent`, `guardian` or `court_appointed`. */
+  guardian_relation?: string | null;
   id: string;
   notice_version: number;
+  /**
+   * Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
+   * link).
+   */
+  party: string;
   purpose_id: string;
   recorded_at: string;
   /** Who recorded it: the person, or a staff member on their behalf. */
@@ -924,6 +949,13 @@ export type ConsentStateResponse = {
   effective: boolean;
   /** The latest answer: `true` consented, `false` refused or withdrew. */
   granted: boolean;
+  /**
+   * A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`
+   * to `false`.
+   */
+  guardian_granted: boolean;
+  /** The notice version the parent or guardian consented to. */
+  guardian_notice_version?: number | null;
   /** The notice version of the latest answer. */
   notice_version: number;
   purpose_id: string;
@@ -933,7 +965,14 @@ export type ConsentStateResponse = {
    * version first).
    */
   reconsent_required: boolean;
+  /**
+   * Whose consent counts for this person now, by the birth date recorded and the age thresholds in force
+   * (`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the
+   * age of their own consent), `guardian_and_subject` (an older child: both).
+   */
+  requires: string;
   updated_at: string;
+  /** The data subject: a user id, or the id of a subject without an account. */
   user_id: string;
 };
 
@@ -1740,6 +1779,13 @@ export type Data_ConsentStateResponse = {
     effective: boolean;
     /** The latest answer: `true` consented, `false` refused or withdrew. */
     granted: boolean;
+    /**
+     * A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`
+     * to `false`.
+     */
+    guardian_granted: boolean;
+    /** The notice version the parent or guardian consented to. */
+    guardian_notice_version?: number | null;
     /** The notice version of the latest answer. */
     notice_version: number;
     purpose_id: string;
@@ -1749,7 +1795,14 @@ export type Data_ConsentStateResponse = {
      * version first).
      */
     reconsent_required: boolean;
+    /**
+     * Whose consent counts for this person now, by the birth date recorded and the age thresholds in force
+     * (`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the
+     * age of their own consent), `guardian_and_subject` (an older child: both).
+     */
+    requires: string;
     updated_at: string;
+    /** The data subject: a user id, or the id of a subject without an account. */
     user_id: string;
   };
 };
@@ -2696,6 +2749,20 @@ export type Data_NotificationDeviceToken = {
 };
 
 /** Envelope of a single result. */
+export type Data_NotificationGroupQueued = {
+  /** A queued group notification. */
+  data: {
+    /**
+     * `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+     * send goes on with its own group).
+     */
+    queued: boolean;
+    /** How many people held the permission when the send was queued (the people themselves are never listed). */
+    recipients: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_NotificationInboxItem = {
   /** A notification in your in-app inbox. */
   data: {
@@ -3460,6 +3527,41 @@ export type Data_SubjectDataResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_SubjectExport = {
+  /** What the module keeps about a data subject without an account (never an email or phone number). */
+  data: {
+    /** Every consent and withdrawal, oldest first. */
+    consents: ConsentRecordResponse[];
+    subject: SubjectResponse;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_SubjectResponse = {
+  /**
+   * A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
+   * hash of them.
+   */
+  data: {
+    /** `YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent. */
+    birth_date?: string | null;
+    /** The person record of another module, for kind `contact`. */
+    contact_id?: string | null;
+    created_at: string;
+    /** Id of the subject: the user id for kind `user`. */
+    id: string;
+    /** `user`, `email`, `phone` or `contact`. */
+    kind: string;
+    /**
+     * Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
+     * `GET /api/v1/privacy/rules`, `children`).
+     */
+    requires: string;
+    updated_at: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_SupportAllowedResponse = {
   /** How a tenant lets platform staff in for support. */
   data: {
@@ -4220,6 +4322,33 @@ export type Data_ViewAsResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_WithdrawalResponse = {
+  /** What was withdrawn. */
+  data: {
+    /** Always `false`: the consent is withdrawn. */
+    granted: boolean;
+    purpose_id: string;
+    purpose_key: string;
+    /** Name of the purpose, to show the person what they withdrew from. */
+    purpose_name: string;
+    withdrawn_at: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_WithdrawalTokenResponse = {
+  /** The token of a withdrawal link. */
+  data: {
+    /**
+     * Put it in a link of the mails sent to the person; the page behind the link sends it to
+     * `POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can
+     * only withdraw.
+     */
+    token: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_WorkCounts = {
   /** Counts for the menu. */
   data: {
@@ -4842,6 +4971,14 @@ export type GroupResponse = {
   member_count: number;
   name: string;
   updated_at: string;
+};
+
+/** A parent or guardian answering on behalf of a child. */
+export type GuardianInput = {
+  /** Name of the person answering, 1 to 200 characters. */
+  name: string;
+  /** `parent`, `guardian` or `court_appointed` (a representative appointed by a court). */
+  relation: string;
 };
 
 /** A guardrail to set. */
@@ -5960,6 +6097,45 @@ export type NotificationEmailRequest = {
   recipient: NotificationRecipient;
 };
 
+/** A queued group notification. */
+export type NotificationGroupQueued = {
+  /**
+   * `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+   * send goes on with its own group).
+   */
+  queued: boolean;
+  /** How many people held the permission when the send was queued (the people themselves are never listed). */
+  recipients: number;
+};
+
+/** A notification to everyone who holds a permission at a unit. */
+export type NotificationGroupRequest = {
+  /**
+   * Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
+   * person never gets two messages of one send.
+   */
+  dedupe_key: string;
+  /** `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root. */
+  include_below?: boolean;
+  /**
+   * `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
+   * is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+   */
+  include_inherited?: boolean | null;
+  /** Key of a declared kind (`GET /kinds`). */
+  kind: string;
+  /** Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
+  link?: string | null;
+  /** `en` or `vi`; default the language of each recipient, else English. */
+  locale?: string | null;
+  /** Values for the `{name}` places of the text (display text only). */
+  params?: Record<string, unknown>;
+  /** The permission the recipients hold, e.g. `orders.approve`. */
+  permission: string;
+  /** Id of the unit of the organization tree (the tenant's root unit for the whole tenant). */
+  unit_id: string;
+};
+
 /** A notification in your in-app inbox. */
 export type NotificationInboxItem = {
   body: string;
@@ -6870,14 +7046,23 @@ export type Page_ConnectionWebhook = {
 export type Page_ConsentRecordResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Same values as the current consent's `channel`. */
+    /** Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail). */
     channel: string;
     /** Proof attached by staff (a document number, a call recording id). */
     evidence?: string | null;
     /** `true`: consent given; `false`: refused or withdrawn. */
     granted: boolean;
+    /** For `party: guardian`: who consented on behalf of the child. */
+    guardian_name?: string | null;
+    /** For `party: guardian`: `parent`, `guardian` or `court_appointed`. */
+    guardian_relation?: string | null;
     id: string;
     notice_version: number;
+    /**
+     * Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
+     * link).
+     */
+    party: string;
     purpose_id: string;
     recorded_at: string;
     /** Who recorded it: the person, or a staff member on their behalf. */
@@ -6905,6 +7090,13 @@ export type Page_ConsentStateResponse = {
     effective: boolean;
     /** The latest answer: `true` consented, `false` refused or withdrew. */
     granted: boolean;
+    /**
+     * A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`
+     * to `false`.
+     */
+    guardian_granted: boolean;
+    /** The notice version the parent or guardian consented to. */
+    guardian_notice_version?: number | null;
     /** The notice version of the latest answer. */
     notice_version: number;
     purpose_id: string;
@@ -6914,7 +7106,14 @@ export type Page_ConsentStateResponse = {
      * version first).
      */
     reconsent_required: boolean;
+    /**
+     * Whose consent counts for this person now, by the birth date recorded and the age thresholds in force
+     * (`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the
+     * age of their own consent), `guardian_and_subject` (an older child: both).
+     */
+    requires: string;
     updated_at: string;
+    /** The data subject: a user id, or the id of a subject without an account. */
     user_id: string;
   }[];
   pagination: Pagination;
@@ -8177,6 +8376,8 @@ export type Page_RuleVersion = {
   /** The items of this page, in the requested order. */
   data: {
     breach: BreachRule;
+    /** Who must consent for a child. */
+    children: ChildrenRule;
     /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
     dossiers: {
       [key: string]: DossierRule;
@@ -9694,6 +9895,17 @@ export type ResetRequest = {
   realm?: Realm;
 };
 
+/** A data subject to find, or register the first time. */
+export type ResolveSubjectRequest = {
+  /**
+   * `email`, `phone` (international format, `+84…`), `contact` (id of a person record of another module) or
+   * `user` (a user id: to record the birth date of a user who may be a child).
+   */
+  kind: string;
+  /** The email address (compared trimmed and lowercased), phone number or id. Kept only as a keyed hash. */
+  value: string;
+};
+
 /** How many people hold one role. */
 export type RoleCountResponse = {
   /**
@@ -9841,6 +10053,8 @@ export type RotateSecretRequest = {
 /** One version of the rules, in force from `effective_from`. */
 export type RuleVersion = {
   breach: BreachRule;
+  /** Who must consent for a child. */
+  children: ChildrenRule;
   /** What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain. */
   dossiers: {
     [key: string]: DossierRule;
@@ -10279,10 +10493,55 @@ export type StartUploadRequest = {
   size: number;
 };
 
+/** A consent or withdrawal of a data subject, recorded by staff. */
+export type SubjectConsentRequest = {
+  /** `paper`, `call`, `sms`, `email` or `other`. */
+  channel: string;
+  /**
+   * Proof of the answer (a document number, a call recording id), up to 500 characters. Required when a parent or
+   * guardian consents.
+   */
+  evidence?: string | null;
+  /** `true`: consent; `false`: refuse or withdraw (by anyone: ends the person's and the guardian's consent). */
+  granted: boolean;
+  guardian?: GuardianInput | null;
+  /** The notice version the person read; a consent must name the version in use (`privacy.notice_outdated`). */
+  notice_version: number;
+};
+
 /** The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…). */
 export type SubjectDataResponse = {
   /** One entry per module that keeps personal data, named after the module. */
   modules: Record<string, unknown>;
+};
+
+/** What the module keeps about a data subject without an account (never an email or phone number). */
+export type SubjectExport = {
+  /** Every consent and withdrawal, oldest first. */
+  consents: ConsentRecordResponse[];
+  subject: SubjectResponse;
+};
+
+/**
+ * A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
+ * hash of them.
+ */
+export type SubjectResponse = {
+  /** `YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent. */
+  birth_date?: string | null;
+  /** The person record of another module, for kind `contact`. */
+  contact_id?: string | null;
+  created_at: string;
+  /** Id of the subject: the user id for kind `user`. */
+  id: string;
+  /** `user`, `email`, `phone` or `contact`. */
+  kind: string;
+  /**
+   * Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
+   * `GET /api/v1/privacy/rules`, `children`).
+   */
+  requires: string;
+  updated_at: string;
 };
 
 /** A data subject request. */
@@ -11433,6 +11692,33 @@ export type WebhookEventData = {
   payload: unknown;
   /** The changed record, `<kind>:<id>`, if any. */
   subject?: string | null;
+};
+
+/** A withdrawal through a link. */
+export type WithdrawalRequest = {
+  /** The token from the link. */
+  token: string;
+};
+
+/** What was withdrawn. */
+export type WithdrawalResponse = {
+  /** Always `false`: the consent is withdrawn. */
+  granted: boolean;
+  purpose_id: string;
+  purpose_key: string;
+  /** Name of the purpose, to show the person what they withdrew from. */
+  purpose_name: string;
+  withdrawn_at: string;
+};
+
+/** The token of a withdrawal link. */
+export type WithdrawalTokenResponse = {
+  /**
+   * Put it in a link of the mails sent to the person; the page behind the link sends it to
+   * `POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can
+   * only withdraw.
+   */
+  token: string;
 };
 
 /** Counts for the menu. */
@@ -16350,6 +16636,22 @@ export interface paths {
       };
     };
   };
+  "/api/v1/notifications/messages/group": {
+    /** Send a notification to everyone who holds a permission at a unit. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: NotificationGroupRequest;
+      responses: {
+        202: Data_NotificationGroupQueued;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/notifications/messages/{id}": {
     /** Get one message of the send log. */
     get: {
@@ -17463,6 +17765,143 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/subjects/resolve": {
+    /** Find or register a data subject without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ResolveSubjectRequest;
+      responses: {
+        200: Data_SubjectResponse;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}": {
+    /** Get a data subject. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_SubjectResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Erase a data subject without an account. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/birth-date": {
+    /** Record or clear the birth date of a data subject. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: BirthDateRequest;
+      responses: {
+        200: Data_SubjectResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/consents": {
+    /** List a data subject's answers to each purpose. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ConsentStateResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/consents/history": {
+    /** List the history of a data subject's consents and withdrawals. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ConsentRecordResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/consents/{purpose_id}": {
+    /** Record a consent or withdrawal of a data subject, or of a child's parent or guardian. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string; purpose_id: string }; };
+      requestBody: SubjectConsentRequest;
+      responses: {
+        200: Data_ConsentStateResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/export": {
+    /** Export what the module keeps about a data subject without an account. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_SubjectExport;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/withdrawal-token": {
+    /** Get the token of a link that withdraws a data subject's consent. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { purpose_id: string }; };
+      responses: {
+        200: Data_WithdrawalTokenResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/users/{user_id}/consents": {
     /** List a person's answers to each purpose. */
     get: {
@@ -17502,6 +17941,22 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/withdrawals": {
+    /** Withdraw a consent through the link of a mail. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      requestBody: WithdrawalRequest;
+      responses: {
+        200: Data_WithdrawalResponse;
+        400: Problem;
+        403: Problem;
+        404: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

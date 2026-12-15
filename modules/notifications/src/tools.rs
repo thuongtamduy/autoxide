@@ -404,5 +404,6 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
     tools.extend(crate::tools_inbox::all(service));
     tools.extend(crate::tools_me::all(service));
     tools.extend(crate::tools_admin::all(service));
+    tools.extend(crate::tools_group::all(service));
     tools
 }

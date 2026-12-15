@@ -96,6 +96,9 @@ impl PrivacyService {
                 recorded_by: None,
                 evidence: Some(EVIDENCE.to_owned()),
                 recorded_at: at,
+                party: "subject".to_owned(),
+                guardian_relation: None,
+                guardian_name: None,
             };
             transaction.insert(record.clone()).exec().await?;
             let purpose_key = transaction
@@ -105,15 +108,7 @@ impl PrivacyService {
                 .await?
                 .map(|purpose| purpose.key)
                 .unwrap_or_default();
-            let snapshot = ConsentSnapshot {
-                id: record.id,
-                user_id,
-                purpose_id: state.purpose_id,
-                purpose_key,
-                granted: false,
-                notice_version: record.notice_version,
-                channel: record.channel,
-            };
+            let snapshot = ConsentSnapshot::of(&record, crate::subjects::USER, &purpose_key);
             let event = events::ConsentRecorded(Change::created(snapshot));
             let subject = events::purpose_subject(state.purpose_id);
             self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
