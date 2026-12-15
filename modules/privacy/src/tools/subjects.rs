@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::consent::{ConsentInput, Party};
 use crate::http::{
-    ConsentRecordResponse, ConsentStateResponse, SubjectExport, SubjectResponse,
-    WithdrawalTokenResponse,
+    ConsentRecordResponse, ConsentStateResponse, RequestTokenResponse, SubjectExport,
+    SubjectResponse, WithdrawalTokenResponse,
 };
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
 use crate::service::PrivacyService;
@@ -88,6 +88,14 @@ pub(crate) struct RecordSubjectConsentInput {
     guardian_name: Option<String>,
 }
 
+/// A data subject to give a request link to.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RequestTokenInput {
+    /// Id of the subject (without an account).
+    id: Uuid,
+}
+
 /// A data subject and a purpose.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -102,6 +110,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (resolve, get, birth) = (service.clone(), service.clone(), service.clone());
     let (consents, history, record) = (service.clone(), service.clone(), service.clone());
     let (token, export, erase) = (service.clone(), service.clone(), service.clone());
+    let request_token = service.clone();
     vec![
         Tool::new(
             "resolve_subject",
@@ -217,6 +226,25 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         )
         .requires(CONSENTS_RECORD)
         .idempotent(),
+        // Không đánh dấu read-only dù không ghi gì: token mở được việc gửi yêu cầu thay người đó — xếp như tool ghi.
+        Tool::new(
+            "get_subject_request_token",
+            "Get the token of a link that lets a data subject without an account make requests (see, correct, delete \
+             their data) without signing in, valid for 30 days; send it only to the person's own address.",
+            move |tenant: TenantContext, principal: Principal, input: RequestTokenInput| {
+                let service = request_token.clone();
+                async move {
+                    let issued = service.request_token_for(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(RequestTokenResponse {
+                        token: issued.token,
+                        expires_at: issued.expires_at,
+                    })
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE)
+        // Như REST (`NoStore`): token là thông tin đăng nhập tạm, không lưu bản trả lời.
+        .returns_secret(),
         Tool::new(
             "export_subject",
             "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",

@@ -1813,10 +1813,40 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   để rút thì không ghi (bấm lại không làm phình sổ, không bắn event). Xuất / xoá theo
   chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
   Không chạm kernel.
-  Giới hạn: yêu cầu của chủ thể (`/requests`) vẫn chỉ cho người dùng; bản xuất / xoá xuyên module (`PersonalData`) chỉ
+  Giới hạn: bản xuất / xoá xuyên module (`PersonalData`) chỉ
   theo người dùng — module khác tự nghe `privacy.subject_erased`; `privacy` không phụ thuộc `auth` nên không kiểm một ID
   `user` có là người dùng của khách không (chỉ ảnh hưởng chính khách đó); số điện thoại không bỏ số 0 sau mã nước
   (`+840912…` khác `+84912…`).
+- **Yêu cầu của chủ thể không có tài khoản** (chủ dự án, 14/12/2026: mọi chủ thể, không chỉ người dùng). Ba đường,
+  cùng hạn luật định và nhắc hạn: người dùng tự gửi (`/me/requests`); link trong thư — token ký HMAC theo khách
+  (`r1.<chủ thể>.<hết hạn>.<HMAC>`, khoá dẫn xuất riêng, không mở được bằng token rút), phát cho nhân sự có
+  `privacy.requests.manage` (`GET /subjects/{id}/request-token`) hay module khác (`SubjectConsents::request_token`),
+  gửi tới `POST /privacy/subject-requests` công khai, kênh `link`; nhân sự ghi thay yêu cầu nhận trực tiếp / giấy tờ
+  (`POST /requests` với ID chủ thể). Token CÓ hạn 30 ngày (khác token rút không hạn): nó mở yêu cầu xem / xoá, nên thư
+  cũ bị chuyển tiếp không dùng mãi được; bên kiểm soát vẫn xác minh trước khi trả dữ liệu, kênh trả lời là địa chỉ đã
+  nhận link. Không dò được chủ thể: endpoint không nhận email / số điện thoại; token sai, của khách khác, của chủ thể
+  chưa có / đã xoá trả cùng một lỗi `privacy.invalid_request_token`; chống lạm dụng: cần token do bên kiểm soát phát,
+  tối đa 5 yêu cầu còn mở qua link mỗi chủ thể (429; đếm trong transaction ghi sau khi khoá ghi dòng chủ thể, nên
+  lệnh gửi cùng lúc xếp hàng, không vượt trần), cộng giới hạn theo IP chung. Không phát token cho người dùng
+  (`409 privacy.subject_is_user`: đăng nhập để gửi). Trẻ em (theo ngày sinh đã ghi, mọi tuổi dưới 16, tuổi tính lúc nhận yêu cầu): yêu cầu nêu
+  cha, mẹ / người giám hộ gửi thay (`guardian`, cột `guardian_relation` / `guardian_name`, migration
+  `m0008_request_guardian`), thiếu thì `409 privacy.guardian_required` — trừ `withdraw_consent` / `restrict` /
+  `object` (chỉ làm dừng xử lý: nhận cả khi trẻ tự gửi, hướng an toàn cho chủ thể, như link rút); người thành niên kèm
+  `guardian` thì `409 privacy.not_a_child`. Áp cho cả ba đường. Tên người gửi thay không vào event (chỉ quan hệ); xoá
+  cùng nội dung tự do. Xoá chủ thể không tài khoản đóng yêu cầu còn mở của họ như xoá tài khoản (xoá `completed`, bằng
+  chứng `{"subject_erased": {"by"}}`; còn lại `cancelled`; nội dung tự do xoá; `subject_deleted_at`).
+  Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972
+  (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf) Điều 2 (chủ thể là mọi
+  người có dữ liệu được xử lý), Điều 4 khoản 1 (quyền), khoản 4 (không gây khó khăn, cản trở việc thực hiện quyền),
+  khoản 5 (thực hiện trong thời hạn Chính phủ quy định), Điều 24 khoản 2 (trẻ em: người đại diện theo pháp luật thay mặt
+  thực hiện các quyền của chủ thể); NĐ 356/2025/NĐ-CP bản ký số gốc
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 3–4 đọc bản quét) Điều 5 khoản 1 (bên kiểm
+  soát xây dựng quy trình, thủ tục, biểu mẫu để chủ thể thực hiện quyền), khoản 2–4 (thời hạn, không đổi — bảng
+  `rules/vn.json`); tìm văn bản sửa Điều 5 sau NĐ 392/2026: không thấy; Bộ luật Dân sự 2015 Điều 136 (như mục trẻ em).
+  Giới hạn: không có trang tự phục vụ "nhập email để nhận link" — cần gửi thư, `privacy` không phụ thuộc `mail`; khách
+  tự gửi link (hay module gửi thư dùng `request_token`). Người cầm token không xem được trạng thái yêu cầu (nhân sự trả
+  lời qua địa chỉ đã nhận link). Không xác minh người tự xưng là cha mẹ ở đường link — nhân sự xác minh trước khi
+  thực hiện, như mọi yêu cầu.
 - **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
   thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
   cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan

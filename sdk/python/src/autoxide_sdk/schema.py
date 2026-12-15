@@ -2366,6 +2366,13 @@ class Data_RequestResponse(TypedDict):
     data: RequestResponse
 
 
+class Data_RequestTokenResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The token of a request link.
+    data: RequestTokenResponse
+
+
 class Data_RequeuedJob(TypedDict):
     """Envelope of a single result."""
 
@@ -2444,6 +2451,13 @@ class Data_SubjectExport(TypedDict):
 
     #: What the module keeps about a data subject without an account (never an email or phone number).
     data: SubjectExport
+
+
+class Data_SubjectRequestReceipt(TypedDict):
+    """Envelope of a single result."""
+
+    #: A request received through a link: what the person needs to know, nothing more.
+    data: SubjectRequestReceipt
 
 
 class Data_SubjectResponse(TypedDict):
@@ -6530,6 +6544,8 @@ class RecordRequestBody(TypedDict):
 
     details: NotRequired[str]
 
+    guardian: NotRequired[GuardianInput | None]
+
     #: See `kind` of `POST /api/v1/privacy/me/requests`.
     kind: str
 
@@ -6538,7 +6554,7 @@ class RecordRequestBody(TypedDict):
     #: When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
     received_at: NotRequired[str | None]
 
-    #: The data subject.
+    #: The data subject: a user id, or the id of a subject without an account (`POST /api/v1/privacy/subjects/resolve`).
     user_id: str
 
 
@@ -6830,7 +6846,8 @@ class RequestResponse(TypedDict):
 
     assignee_id: NotRequired[str | None]
 
-    #: `self` when the subject sent it through the API; otherwise the channel staff received it on.
+    #: `self` when the subject sent it signed in, `link` when sent through a request link without an account;
+    #: otherwise the channel staff received it on.
     channel: str
 
     closed_at: NotRequired[str | None]
@@ -6850,6 +6867,13 @@ class RequestResponse(TypedDict):
     extension_days: int
 
     extension_reason: NotRequired[str | None]
+
+    #: Name of the parent or guardian who made it.
+    guardian_name: NotRequired[str | None]
+
+    #: `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+    #: person themselves.
+    guardian_relation: NotRequired[str | None]
 
     id: str
 
@@ -6883,7 +6907,7 @@ class RequestResponse(TypedDict):
     #: completed `restrict` / `object` request was lifted later).
     status: str
 
-    #: When the subject's account was deleted; such a request can no longer be lifted.
+    #: When the subject's account was deleted or the subject erased; such a request can no longer be lifted.
     subject_deleted_at: NotRequired[str | None]
 
     #: A processor or third party must act too (longer deadline).
@@ -6912,6 +6936,18 @@ class RequestRule(TypedDict):
 
     #: Days from receipt when a processor or third party must act too.
     third_party_days: int
+
+
+class RequestTokenResponse(TypedDict):
+    """The token of a request link."""
+
+    #: When it stops working (30 days from now); get a new one after.
+    expires_at: str
+
+    #: Put it in a link of a mail sent to the person; the page behind the link sends it with the request to
+    #: `POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to
+    #: the person's own address.
+    token: str
 
 
 class RequeuedJob(TypedDict):
@@ -7688,6 +7724,44 @@ class SubjectExport(TypedDict):
     subject: SubjectResponse
 
 
+class SubjectRequestBody(TypedDict):
+    """A data subject request made through a request link, without an account."""
+
+    #: What you ask, up to 5000 characters.
+    details: NotRequired[str]
+
+    guardian: NotRequired[GuardianInput | None]
+
+    #: See `kind` of `POST /api/v1/privacy/me/requests`.
+    kind: str
+
+    #: The purpose concerned (withdrawing consent, objecting, restricting).
+    purpose_id: NotRequired[str | None]
+
+    #: The token from the link.
+    token: str
+
+
+class SubjectRequestReceipt(TypedDict):
+    """A request received through a link: what the person needs to know, nothing more."""
+
+    #: Deadline to carry it out.
+    due_at: str
+
+    #: Id of the request, to quote when contacting the sender.
+    id: str
+
+    kind: str
+
+    received_at: str
+
+    #: Deadline for the first answer.
+    respond_by: str
+
+    #: `received`.
+    status: str
+
+
 class SubjectResponse(TypedDict):
     """A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
     hash of them.
@@ -7719,6 +7793,8 @@ class SubmitRequest(TypedDict):
 
     #: What you ask, up to 5000 characters.
     details: NotRequired[str]
+
+    guardian: NotRequired[GuardianInput | None]
 
     #: `access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`
     #: (restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection

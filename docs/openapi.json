@@ -9040,7 +9040,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -9073,6 +9073,22 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -9154,7 +9170,7 @@
                 "x-autoxide-untrusted": true
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -9189,6 +9205,35 @@
               "extension_days",
               "rule_version",
               "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_RequestTokenResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "The token of a request link.",
+            "properties": {
+              "expires_at": {
+                "description": "When it stops working (30 days from now); get a new one after.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "token": {
+                "description": "Put it in a link of a mail sent to the person; the page behind the link sends it with the request to\n`POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to\nthe person's own address.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "token",
+              "expires_at"
             ],
             "type": "object"
           }
@@ -9749,6 +9794,57 @@
             "required": [
               "subject",
               "consents"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_SubjectRequestReceipt": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A request received through a link: what the person needs to know, nothing more.",
+            "properties": {
+              "due_at": {
+                "description": "Deadline to carry it out.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the request, to quote when contacting the sender.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "status",
+              "received_at",
+              "respond_by",
+              "due_at"
             ],
             "type": "object"
           }
@@ -23658,7 +23754,7 @@
                   ]
                 },
                 "channel": {
-                  "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                  "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -23691,6 +23787,22 @@
                   "type": "integer"
                 },
                 "extension_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "guardian_name": {
+                  "description": "Name of the parent or guardian who made it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "guardian_relation": {
+                  "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                   "type": [
                     "string",
                     "null"
@@ -23772,7 +23884,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "subject_deleted_at": {
-                  "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                  "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                   "format": "date-time",
                   "type": [
                     "string",
@@ -27380,6 +27492,17 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "guardian": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuardianInput",
+                "description": "A parent or guardian who made the request for a child; omitted: the person themselves. Required for a child\n(by the birth date recorded), except to withdraw consent, restrict or object."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
             "type": "string",
@@ -27401,7 +27524,7 @@
             ]
           },
           "user_id": {
-            "description": "The data subject.",
+            "description": "The data subject: a user id, or the id of a subject without an account (`POST /api/v1/privacy/subjects/resolve`).",
             "format": "uuid",
             "type": "string"
           }
@@ -28033,7 +28156,7 @@
             ]
           },
           "channel": {
-            "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+            "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -28066,6 +28189,22 @@
             "type": "integer"
           },
           "extension_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "guardian_name": {
+            "description": "Name of the parent or guardian who made it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "guardian_relation": {
+            "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
             "type": [
               "string",
               "null"
@@ -28147,7 +28286,7 @@
             "x-autoxide-untrusted": true
           },
           "subject_deleted_at": {
-            "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+            "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
             "format": "date-time",
             "type": [
               "string",
@@ -28221,6 +28360,26 @@
           "third_party_days",
           "max_extension_days",
           "basis"
+        ],
+        "type": "object"
+      },
+      "RequestTokenResponse": {
+        "description": "The token of a request link.",
+        "properties": {
+          "expires_at": {
+            "description": "When it stops working (30 days from now); get a new one after.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "token": {
+            "description": "Put it in a link of a mail sent to the person; the page behind the link sends it with the request to\n`POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to\nthe person's own address.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "token",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -29911,6 +30070,95 @@
         ],
         "type": "object"
       },
+      "SubjectRequestBody": {
+        "additionalProperties": false,
+        "description": "A data subject request made through a request link, without an account.",
+        "properties": {
+          "details": {
+            "description": "What you ask, up to 5000 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "guardian": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuardianInput",
+                "description": "A parent or guardian making the request for a child; omitted: the person themselves. Required for a child\n(by the birth date recorded), except to withdraw consent, restrict or object."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
+            "example": "access",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "purpose_id": {
+            "description": "The purpose concerned (withdrawing consent, objecting, restricting).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token": {
+            "description": "The token from the link.",
+            "type": "string",
+            "writeOnly": true,
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "token",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SubjectRequestReceipt": {
+        "description": "A request received through a link: what the person needs to know, nothing more.",
+        "properties": {
+          "due_at": {
+            "description": "Deadline to carry it out.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Id of the request, to quote when contacting the sender.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "received_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "respond_by": {
+            "description": "Deadline for the first answer.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "`received`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "received_at",
+          "respond_by",
+          "due_at"
+        ],
+        "type": "object"
+      },
       "SubjectResponse": {
         "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
         "properties": {
@@ -29973,6 +30221,17 @@
             "description": "What you ask, up to 5000 characters.",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "guardian": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuardianInput",
+                "description": "A parent or guardian making the request for a child; omitted: the person themselves. Required for a child\n(by the birth date recorded), except to withdraw consent, restrict or object."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "description": "`access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`\n(restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection\nmeasures).",
@@ -80716,6 +80975,16 @@
             },
             "description": "No purpose with this `purpose_id`; code `privacy.purpose_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`)."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -81741,7 +82010,7 @@
         ]
       },
       "post": {
-        "description": "Deadlines count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.",
+        "description": "For a person with or without an account (find or register the latter with `POST /api/v1/privacy/subjects/resolve`),\nreceived in person, on paper, by phone or mail; with `guardian`, made by a parent or guardian for a child. Deadlines\ncount from `received_at`. Requires `privacy.requests.manage` for the whole tenant.",
         "operationId": "privacy_record_privacy_request",
         "parameters": [
           {
@@ -81827,7 +82096,17 @@
                 }
               }
             },
-            "description": "No purpose with this `purpose_id`; code `privacy.purpose_not_found`."
+            "description": "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject (`privacy.subject_not_found`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`)."
           },
           "422": {
             "content": {
@@ -82812,6 +83091,135 @@
           "privacy"
         ],
         "x-permissions": []
+      }
+    },
+    "/api/v1/privacy/subject-requests": {
+      "post": {
+        "description": "Needs no account: the token of the link names the person. The server records when it was received and the legal\ndeadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link\nwas sent to. At most 5 open requests per person through links. `Location` names the request in the staff API\n(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.",
+        "operationId": "privacy_submit_subject_request",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubjectRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectRequestReceipt"
+                }
+              }
+            },
+            "description": "Received.",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The token is not valid for this tenant (`privacy.invalid_request_token`) or has expired (`privacy.request_token_expired`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No purpose with this `purpose_id`; code `privacy.purpose_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The person is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The person already has 5 open requests made through links; code `privacy.too_many_open_requests`.",
+            "headers": {
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "Make a request about your personal data through the link of a mail.",
+        "tags": [
+          "privacy"
+        ],
+        "x-public": true
       }
     },
     "/api/v1/privacy/subjects/resolve": {
@@ -83811,6 +84219,109 @@
         ],
         "x-permissions": [
           "privacy.requests.export"
+        ]
+      }
+    },
+    "/api/v1/privacy/subjects/{id}/request-token": {
+      "get": {
+        "description": "Put it in a mail sent to the person's own address, so they can ask to see, correct or delete their data without an\naccount (`POST /api/v1/privacy/subject-requests`). Valid for 30 days. Users sign in instead. Requires\n`privacy.requests.manage` for the whole tenant.",
+        "operationId": "privacy_get_subject_request_token",
+        "parameters": [
+          {
+            "description": "Id of the subject.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RequestTokenResponse"
+                }
+              }
+            },
+            "description": "The token."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No subject with this id — never registered or erased; code `privacy.subject_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The subject is a user account; code `privacy.subject_is_user`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get the token of a link that lets a data subject without an account make requests.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": [
+          "privacy.requests.manage"
         ]
       }
     },

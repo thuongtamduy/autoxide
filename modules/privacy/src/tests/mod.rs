@@ -11,6 +11,7 @@ mod mcp;
 mod reconsent;
 mod requests;
 mod restrictions;
+mod subject_requests;
 mod subjects;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
