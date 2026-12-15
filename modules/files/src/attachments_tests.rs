@@ -313,3 +313,129 @@ async fn go_ban_ghi_giu_file_cua_nguoi_tai_con_tai_khoan() {
     .await
     .unwrap();
 }
+
+async fn count(database: &Database, sql: &str) -> i64 {
+    let all = autoxide_testkit::all_tenants(database);
+    all.read().sql(sql).all::<(i64,)>().await.unwrap()[0].0
+}
+
+/// File chỉ gắn vào bản ghi mang chính ID người dùng (`auth.user:<id>`): là dữ liệu cá nhân — xoá tài khoản thì xoá, và
+/// khoá bản ghi không còn giữ ID đó.
+#[tokio::test]
+async fn ban_ghi_cua_chinh_nguoi_dung_khong_giu_file() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        let boss = manager(Uuid::now_v7());
+        let avatar = upload(&files, &tenant, &ada, "me.txt", "text/plain", b"me").await;
+        let profile = RecordKey::new("auth.user", ada.user_id()).unwrap();
+        let shared = upload(&files, &tenant, &ada, "both.txt", "text/plain", b"b").await;
+        att(&files).attach(&tenant, &ada, &profile, avatar.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &profile, shared.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &order("5"), shared.id).await.unwrap();
+
+        files.handle(&user_deleted(&tenant, ada.user_id())).await.unwrap();
+        assert!(files.get(&tenant, &boss, avatar.id).await.is_err());
+        assert_eq!(files.get(&tenant, &boss, shared.id).await.unwrap().owner_id, NO_OWNER);
+        let simple = ada.user_id().simple().to_string();
+        let left = format!(
+            "SELECT COUNT(*) FROM files_attachments WHERE record LIKE '%{}' OR record LIKE '%{simple}'",
+            ada.user_id()
+        );
+        assert_eq!(count(&database, &left).await, 0);
+        assert_eq!(ids(&files, &tenant, &order("5")).await, [shared.id]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lọc theo bản ghi kết hợp tìm theo tên (đường chỉ mục chữ thay FROM): điều kiện bản ghi vẫn áp.
+#[tokio::test]
+async fn loc_theo_ban_ghi_cung_tim_ten() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        let inside = upload(&files, &tenant, &ada, "Hoá đơn 1.txt", "text/plain", b"1").await;
+        upload(&files, &tenant, &ada, "Hoá đơn 2.txt", "text/plain", b"2").await;
+        att(&files).attach(&tenant, &ada, &order("1"), inside.id).await.unwrap();
+        let filter = FileFilter {
+            attached_to: Some("shop.order:1".to_owned()),
+            q: Some("hoa don".to_owned()),
+            ..FileFilter::default()
+        };
+        let page = FileService::list(&files, &tenant, &ada, &filter, &first_page()).await.unwrap();
+        assert_eq!(page.data.iter().map(|file| file.id).collect::<Vec<_>>(), [inside.id]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi đồng thời: hai lệnh gỡ cùng một bản ghi chỉ ghi một event mỗi liên kết; gắn đua với xoá vĩnh viễn hay với xoá
+/// tài khoản không bao giờ để lại liên kết trỏ tới file đã mất.
+#[tokio::test]
+async fn ghi_dong_thoi_khong_de_lai_lien_ket_treo() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let boss = manager(Uuid::now_v7());
+        let dangling = "SELECT COUNT(*) FROM files_attachments a WHERE NOT EXISTS \
+                        (SELECT 1 FROM files_file f WHERE f.id = a.file_id)";
+        for round in 0..4 {
+            let ada = uploader(Uuid::now_v7());
+            let record = order(&format!("r{round}"));
+            let first = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"a").await;
+            let second = upload(&files, &tenant, &ada, "b.txt", "text/plain", b"b").await;
+            att(&files).attach(&tenant, &ada, &record, first.id).await.unwrap();
+            att(&files).attach(&tenant, &ada, &record, second.id).await.unwrap();
+            let before = count(
+                &database,
+                "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_detached'",
+            )
+            .await;
+            let (one, two) = tokio::join!(
+                att(&files).detach_record(&tenant, &boss, &record),
+                att(&files).detach_record(&tenant, &boss, &record),
+            );
+            assert_eq!(one.unwrap() + two.unwrap(), 2);
+            let after = count(
+                &database,
+                "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_detached'",
+            )
+            .await;
+            assert_eq!(after - before, 2);
+
+            // Gắn đua với xoá vĩnh viễn.
+            files.delete(&tenant, &ada, first.id).await.unwrap();
+            files.restore(&tenant, &ada, first.id).await.unwrap();
+            files.delete(&tenant, &ada, first.id).await.unwrap();
+            let (_, purged) = tokio::join!(
+                att(&files).attach(&tenant, &boss, &record, first.id),
+                files.purge(&tenant, &boss, first.id),
+            );
+            purged.unwrap();
+            assert_eq!(count(&database, dangling).await, 0);
+
+            // Gắn đua với xoá tài khoản: file hoặc được giữ (gắn thắng), hoặc mất cùng mọi liên kết.
+            let deleted = user_deleted(&tenant, ada.user_id());
+            let (attached, erased) = tokio::join!(
+                att(&files).attach(&tenant, &boss, &record, second.id),
+                files.handle(&deleted),
+            );
+            erased.unwrap();
+            assert_eq!(count(&database, dangling).await, 0);
+            match files.get(&tenant, &boss, second.id).await {
+                Ok(kept) => {
+                    assert!(attached.is_ok());
+                    assert_eq!(kept.owner_id, NO_OWNER);
+                    let opened = att(&files).open(&tenant, &record, second.id).await.unwrap();
+                    assert_eq!(read(opened).await, b"b");
+                }
+                Err(_) => assert!(ids(&files, &tenant, &record).await.is_empty()),
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

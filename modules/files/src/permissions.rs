@@ -13,8 +13,8 @@ pub(crate) const FILES_MANAGE: Permission =
 
 pub(crate) const FILES_SHARE: Permission = Permission::new(
     "files.share",
-    "Create public download links, with an end date, to the files you may see (your own; with `files.manage`, \
-     anyone's).",
+    "Create public download links to the files you may see (your own; with `files.manage`, anyone's), with an \
+     end date; a link with no end date also needs `files.share_permanent`.",
 )
 .with_risk(Risk::SensitiveData);
 

@@ -3,7 +3,8 @@
 //! - Tạo: cần `files.share` và được xem file (của mình với `files.upload`, của mọi người với `files.manage`); file phải
 //!   tải được (quét sạch / không quét). Hạn bắt buộc, không quá `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS`; tuỳ chọn số lượt
 //!   tải tối đa. Link không hạn (`permanent`, cho ảnh đại diện, ảnh sản phẩm) cần thêm `files.share_permanent`; nó
-//!   cùng một đường tải, cùng header, thu hồi như link thường — chỉ không có ngày hết hạn. Database ghi hạn của nó
+//!   cùng một đường tải, cùng header, thu hồi như link thường — chỉ không có ngày hết hạn, và (khi không giới hạn
+//!   lượt) không ghi lượt tải / event mỗi lần tải. Database ghi hạn của nó
 //!   là [`permanent_until`] (cột `expires_at` NOT NULL; đổi sang NULL buộc dựng lại bảng trên SQLite), nên mọi chỗ
 //!   so hạn không cần nhánh riêng; API và event trả `expires_at: null`.
 //! - Token = 32 byte ngẫu nhiên (base64url) kèm tiền tố khách của kernel (`link_token`): link mở từ đâu cũng tìm ra
@@ -296,7 +297,12 @@ impl FileService {
         // lượt (request khác vừa dùng lượt cuối) thì bỏ luồng vừa mở; lệnh cập nhật có điều kiện `downloads < max`
         // vẫn là chỗ duy nhất quyết định lượt, nên giới hạn đúng dưới tải đồng thời.
         let download = self.open(tenant, prepared).await?;
-        self.count_download(tenant, &link, at).await?;
+        // Link không hạn, không giới hạn lượt (ảnh đại diện, ảnh sản phẩm nhúng trên trang công khai): không ghi gì mỗi
+        // lượt xem — không thì mỗi lần tải lại trang là một transaction ghi trên cùng một dòng và một event audit, ai
+        // cũng làm đầy audit log được. Tạo / thu hồi vẫn ghi event; `downloads` của link này không đếm.
+        if !(is_permanent(&link) && link.max_downloads.is_none()) {
+            self.count_download(tenant, &link, at).await?;
+        }
         Ok(SharedDownload { download: Some(download), ranges })
     }
 

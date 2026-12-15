@@ -117,9 +117,10 @@ impl From<ShareLinkRow> for ShareLinkResponse {
 ///
 /// Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
 /// lets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until
-/// it is revoked. A permanent link (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; moving the file to the trash or a virus found in it revokes its links too. The answer
-/// holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
-/// every download are recorded in the audit log.
+/// it is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link
+/// (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads
+/// are not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be
+/// shared. Creating and revoking, and every counted download, are recorded in the audit log.
 #[endpoint(
     post,
     path = "/{id}/share-links",

@@ -38,21 +38,24 @@ impl FileService {
         record: &RecordKey,
         file_id: Uuid,
     ) -> Result<FileInfo, Error> {
-        // Luật xem của `files`: không gắn được file mình không xem được.
-        let file = self.get(tenant, principal, file_id).await?;
         let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng file: một lệnh xoá vĩnh viễn chạy song song (xoá liên kết trong transaction của nó) xếp hàng, nên
-        // không để lại liên kết trỏ tới file đã mất. File vừa vào thùng rác thì thôi.
+        // Đọc file trong transaction ghi, có khoá (dữ liệu dẫn tới một lần ghi: không đọc bản sao có thể trễ). Khoá dòng:
+        // một lệnh xoá vĩnh viễn hay dọn tài khoản chạy song song xếp hàng, nên không để lại liên kết trỏ tới file đã
+        // mất. File trong thùng rác thì không gắn được.
         let locked = transaction
             .find::<FileRow>()
             .filter(FileRow::ID.eq(file_id))
             .for_update()
             .one()
             .await?;
-        if locked.is_none() {
-            transaction.rollback().await?;
-            return Err(file_not_found(file_id));
-        }
+        // Luật xem của `files`: không gắn được file mình không xem được.
+        let file = match crate::service::visible(principal, locked, file_id) {
+            Ok(file) => file,
+            Err(error) => {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+        };
         let row = AttachmentRow {
             tenant_id: TenantKey::new(tenant.id()),
             record: record.as_str().to_owned(),
@@ -90,8 +93,8 @@ impl FileService {
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         let removed = self.unlink(&transaction, tenant, actor, record, Some(file_id)).await?;
-        transaction.commit().await?;
-        self.trash_unowned(tenant, &removed).await
+        self.trash_unowned(&transaction, tenant, &removed).await?;
+        transaction.commit().await
     }
 
     /// Gỡ mọi liên kết của `record`; trả số liên kết đã gỡ.
@@ -103,8 +106,8 @@ impl FileService {
     ) -> Result<u64, Error> {
         let transaction = tenant.db().begin_write().await?;
         let removed = self.unlink(&transaction, tenant, actor, record, None).await?;
+        self.trash_unowned(&transaction, tenant, &removed).await?;
         transaction.commit().await?;
-        self.trash_unowned(tenant, &removed).await?;
         Ok(removed.len() as u64)
     }
 
@@ -141,34 +144,39 @@ impl FileService {
     }
 
     /// File không còn chủ ([`NO_OWNER`]) trong `ids` mà không còn gắn bản ghi nào: đưa vào thùng rác (người làm là
-    /// hệ thống), thu hồi link chia sẻ của nó. Mỗi file một transaction ngắn.
-    async fn trash_unowned(&self, tenant: &TenantContext, ids: &[Uuid]) -> Result<(), Error> {
-        for &id in ids {
-            let transaction = tenant.db().begin_write().await?;
-            let file = transaction
-                .find::<FileRow>()
-                .filter(FileRow::ID.eq(id))
-                .filter(FileRow::OWNER_ID.eq(NO_OWNER))
-                .for_update()
-                .one()
-                .await?;
+    /// hệ thống), thu hồi link chia sẻ của nó — trong cùng `transaction` gỡ liên kết, nên không bao giờ còn lại một file
+    /// không chủ, không bản ghi nào giữ (tiến trình chết giữa hai bước thì cả hai không xảy ra).
+    async fn trash_unowned(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+    ) -> Result<(), Error> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let files = transaction
+            .find::<FileRow>()
+            .filter(FileRow::ID.is_in(ids.iter().copied()))
+            .filter(FileRow::OWNER_ID.eq(NO_OWNER))
+            .for_update()
+            .all()
+            .await?;
+        for file in files {
             let held = transaction
                 .find::<AttachmentRow>()
-                .filter(AttachmentRow::FILE_ID.eq(id))
+                .filter(AttachmentRow::FILE_ID.eq(file.id))
                 .exists()
                 .await?;
-            let Some(file) = file.filter(|_| !held) else {
-                transaction.rollback().await?;
+            if held {
                 continue;
-            };
-            transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(id)).exec().await?;
-            self.revoke_links_of(&transaction, id).await?;
+            }
+            transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
+            self.revoke_links_of(transaction, file.id).await?;
             let event = events::FileDeleted(Change::deleted(details(&file)));
-            self.outbox
-                .record(&transaction, tenant, Actor::system(), events::file_subject(id), &event)
-                .await?;
-            transaction.commit().await?;
-            tracing::info!(file_id = %id, "file of a deleted account no record holds moved to the trash");
+            let subject = events::file_subject(file.id);
+            self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+            tracing::info!(file_id = %file.id, "file of a deleted account no record holds moved to the trash");
         }
         Ok(())
     }

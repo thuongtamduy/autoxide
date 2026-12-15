@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::trash::{Purge, Trash};
-use autoxide_kernel::db::{Queries as _, sum};
+use autoxide_kernel::db::{Cond, Queries as _, sum};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -559,7 +559,7 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
                 "id": link.id,
                 "file_id": link.file_id,
                 "created_at": link.created_at,
-                "expires_at": link.expires_at,
+                "expires_at": (!crate::share::is_permanent(link)).then_some(link.expires_at),
                 "max_downloads": link.max_downloads,
                 "downloads": link.downloads,
                 "revoked_at": link.revoked_at,
@@ -612,10 +612,19 @@ async fn erase_deleted_user(
         if files.is_empty() {
             break;
         }
+        // Giữ chỗ lô này trong một transaction có khoá: file vừa được gắn vào bản ghi (lệnh gắn chạy song song, đã
+        // commit trước khi ta khoá) thì giữ lại và bỏ dấu người tải như `keep_attached_files`; file còn lại đưa vào
+        // thùng rác (nếu chưa), nên từ đây không lệnh gắn nào nhận nó nữa (gắn chỉ nhận file còn sống). Lệnh gắn tới
+        // sau chờ khoá rồi thấy file đã vào thùng rác.
+        let ids = claim_erasable(tenant, &files).await?;
+        if ids.is_empty() {
+            continue;
+        }
+        let files: Vec<FileRecord> =
+            files.into_iter().filter(|file| ids.contains(&file.id)).collect();
         // Xoá nội dung TRƯỚC, dòng sau: xoá nội dung lỗi thì trả lỗi khi dòng còn nguyên, event được thử lại và
         // lần sau xoá trọn (nội dung đã mất thì `delete` coi là xong). Xoá dòng trước thì lỗi giữa chừng để lại
         // nội dung không còn ai trỏ tới — khi module tắt không có job dọn file mồ côi.
-        let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
         let variants = tenant
             .db()
             .read_latest()
@@ -631,8 +640,9 @@ async fn erase_deleted_user(
         }
         let transaction = tenant.db().begin_write().await?;
         let dropped = crate::variants::drop_dependents(&transaction, &ids).await?;
+        transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids.clone())).exec().await?;
+        // Sau dòng file (như `purge`): liên kết không bao giờ trỏ tới file đã mất.
         crate::attachments::drop_links(&transaction, &ids).await?;
-        transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids)).exec().await?;
         transaction.commit().await?;
         // Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
         // dòng đã mất, job dọn mồ côi xoá sau). Trả hạn mức của mọi ảnh đã xoá; lỗi chỉ ghi log (bộ đếm đối soát sửa).
@@ -672,6 +682,22 @@ async fn erase_deleted_user(
 /// khớp.
 async fn keep_attached_files(tenant: &TenantContext, user_id: Uuid) -> Result<u64, Error> {
     let transaction = tenant.db().begin_write().await?;
+    // Liên kết tới bản ghi mang chính ID người đó (`auth.user:<id>`, hồ sơ cá nhân…): là dữ liệu về người đó, không
+    // phải của tổ chức — gỡ trước (không event: payload sẽ mang lại ID), nên file chỉ gắn vào đó bị xoá như file cá
+    // nhân, và khoá bản ghi không giữ lại ID người đã xoá.
+    let hyphenated = user_id.hyphenated().to_string();
+    let simple = user_id.simple().to_string();
+    let own_record = [
+        hyphenated.clone(),
+        hyphenated.to_ascii_uppercase(),
+        simple.clone(),
+        simple.to_ascii_uppercase(),
+    ]
+    .into_iter()
+    .fold(Cond::any(), |any, id| {
+        any.with(AttachmentRow::RECORD.ends_with_verbatim(&format!(":{id}")))
+    });
+    transaction.delete::<AttachmentRow>().filter(own_record).exec().await?;
     let attached = transaction.sub(AttachmentRow::FILE_ID);
     let kept = transaction
         .update::<FileRow>()
@@ -697,6 +723,53 @@ async fn keep_attached_files(tenant: &TenantContext, user_id: Uuid) -> Result<u6
         .await?;
     transaction.commit().await?;
     Ok(kept)
+}
+
+/// Giữ chỗ lô `files` của người vừa xoá tài khoản để xoá (xem vòng trong `erase_deleted_user`): khoá các dòng, đọc lại
+/// liên kết; file đang gắn bản ghi thì giữ (bỏ dấu người tải), file còn lại vào thùng rác nếu chưa. Trả ID các file sẽ
+/// xoá.
+async fn claim_erasable(tenant: &TenantContext, files: &[FileRecord]) -> Result<Vec<Uuid>, Error> {
+    let ids: Vec<Uuid> = files.iter().map(|file| file.id).collect();
+    let owner = files.first().map(|file| file.owner_id).unwrap_or(NO_OWNER);
+    let transaction = tenant.db().begin_write().await?;
+    let locked = transaction
+        .find::<FileRow>()
+        .with_deleted()
+        .filter(FileRow::ID.is_in(ids.clone()))
+        .filter(FileRow::OWNER_ID.eq(owner))
+        .for_update()
+        .all()
+        .await?;
+    // Câu đọc mới sau khi khoá: thấy cả liên kết một lệnh gắn vừa commit trong lúc ta chờ khoá.
+    let attached: Vec<Uuid> = transaction
+        .find::<AttachmentRow>()
+        .filter(AttachmentRow::FILE_ID.is_in(ids.clone()))
+        .all()
+        .await?
+        .into_iter()
+        .map(|row| row.file_id)
+        .collect();
+    let (kept, erasable): (Vec<Uuid>, Vec<Uuid>) =
+        locked.iter().map(|file| file.id).partition(|id| attached.contains(id));
+    if !kept.is_empty() {
+        transaction
+            .update::<FileRow>()
+            .with_deleted()
+            .set(FileRow::OWNER_ID, NO_OWNER)
+            .set(FileRow::UPDATED_AT, now())
+            .filter(FileRow::ID.is_in(kept))
+            .exec()
+            .await?;
+    }
+    if !erasable.is_empty() {
+        transaction
+            .trash::<FileRow>(None)
+            .filter(FileRow::ID.is_in(erasable.clone()))
+            .exec()
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(erasable)
 }
 
 pub(crate) fn details(file: &FileRecord) -> crate::events::FileSnapshot {

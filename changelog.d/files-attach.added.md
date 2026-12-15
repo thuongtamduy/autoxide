@@ -4,4 +4,5 @@
   `attached_to` to list, among the files you may see, those attached to one record. A record's removal (its
   `Removed` lifecycle event, or `detach_record`) detaches its files. Events `files.file_attached`, `files.file_detached`.
 - Module `files`: permanent public share links (`permanent: true`, no `expires_at`), for profile pictures and product
-  images, need the new permission `files.share_permanent` as well as `files.share`; they work until revoked.
+  images, need the new permission `files.share_permanent` as well as `files.share`; they work until revoked. Without
+  `max_downloads`, their downloads are not counted (no write or audit event per view).

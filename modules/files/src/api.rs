@@ -194,12 +194,15 @@ impl std::fmt::Display for RecordKey {
 ///
 /// - A file moved to the trash disappears from [`list`](Self::list) / [`open`](Self::open) and comes back when
 ///   restored; a file deleted for good loses its links.
-/// - When the record goes away, call [`detach_record`](Self::detach_record). A module that declares a
+/// - When the record goes away — deleted by a person, or erased with its user's personal data — call
+///   [`detach_record`](Self::detach_record) (the owning module's duty: otherwise its files stay attached). A module that declares a
 ///   [`ResourceChange::Removed`](autoxide_kernel::unstable::resource::ResourceChange) lifecycle event for its kind gets this
 ///   done by `files` when the event is delivered. The files stay with their uploaders; a file whose uploader's account
 ///   was deleted and that no record holds any more goes to the trash.
 /// - A file attached to a record is kept when its uploader's account is deleted: it belongs to the record's
-///   owner. Its `owner_id` is cleared (the file no longer points to the deleted person).
+///   owner. Its `owner_id` is cleared (the file no longer points to the deleted person). Links to a record whose id is
+///   the deleted user's id (`auth.user:<id>`, a personal profile) are removed first: such a file is personal data
+///   and is deleted.
 #[autoxide_kernel::async_trait]
 pub trait Attachments: Send + Sync {
     /// Attaches file `file_id` to `record`, if `principal` may view the file (see above). Attaching twice is not an
