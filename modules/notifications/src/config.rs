@@ -27,7 +27,7 @@ pub(crate) const LINK_HOSTS: Setting = Setting::new(
     "AUTOXIDE_NOTIFICATIONS_LINK_HOSTS",
     "Extra hosts a notification link may point to, comma-separated (`host` or `host:port`, https only), besides \
      the host of AUTOXIDE_HTTP_PUBLIC_URL. Links are otherwise a path starting with `/` (joined with the site \
-     address in email and push). A link to any other host is rejected.",
+     address in email, digest, SMS and push). A link to any other host is rejected.",
 )
 .with_example("shop.example.com,pay.example.com");
 

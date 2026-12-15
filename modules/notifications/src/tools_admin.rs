@@ -115,7 +115,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "send_platform_notice",
             "Platform staff only (an account of the platform tenant): queue a notice to the admins of \
              every tenant, in-app and by email. `category` `transactional` (admins may turn it off) or \
-             `security` (always delivered), `title`, `body`, optional `link`. Goes in the background; \
+             `security` (always delivered), `title`, `body`, optional `link` (a path starting with `/`, or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`; other links are rejected). Goes in the background; \
              running again never sends twice to the same person.",
             move |_tenant: TenantContext, principal: Principal, input: PlatformNoticeRequest| {
                 let service = notice.clone();

@@ -21,6 +21,9 @@ async fn link_nguy_hiem_bi_tu_choi() {
             "/a%2f..%2f%2fevil.com",
             "/x/.%09.//evil.com",
             "https://app.example.test/..//evil.com",
+            "https://app.example.test//evil.com",
+            "/%252f%252fevil.com",
+            "/%e2%80%8b",
             "/.//evil.com",
             "/x/%2e%2e//evil.com",
             "/\u{202e}abc",
@@ -170,6 +173,35 @@ async fn link_luu_tu_ban_cu_khong_ra_ngoai_va_khong_vao_hop_thu() {
         raw_update(&fx.app, "UPDATE notifications_inbox SET link = :link", "/\\evil.com").await;
         let (_, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         assert!(inbox["data"][0]["link"].is_null(), "{inbox}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi cửa vào cùng một luật: tool MCP gửi thường, tool MCP gửi email, và thông báo nền tảng đều từ chối link xấu.
+#[tokio::test]
+async fn moi_cua_vao_tu_choi_link_xau() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let admin = fx.app.mcp("admin").await.unwrap();
+        for (tool, extra) in [
+            ("notifications.send_notification", json!({"email": "x@example.com"})),
+            ("notifications.send_notification_email", json!({"user_id": Uuid::from_u128(2)})),
+        ] {
+            let mut input = json!({"kind": SHIPPED.key(), "params": {"code": "DH001"}, "link": "https://evil.com/x", "dedupe_key": format!("mcp-{tool}")});
+            input.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let answer = admin.call_tool(autoxide_testkit::tool(tool, input)).await.unwrap();
+            assert_eq!(answer.is_error, Some(true), "{tool}: {answer:?}");
+            let body = answer.structured_content.unwrap_or_default().to_string();
+            assert!(body.contains("link"), "{tool}: {body}");
+        }
+        admin.cancel().await.unwrap();
+        let notice = json!({"category": "transactional", "title": "t", "body": "b", "link": "//evil.com"});
+        let (status, problem) =
+            call(&fx.app, "POST", "/platform-notices", "staff", Some(notice)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "link", "{problem}");
+        assert!(fx.mails.sent().is_empty());
     })
     .await
     .unwrap();

@@ -1509,14 +1509,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: người nhận là `TenantAdmins` vì `auth::api` chưa có trait tra người giữ một permission; có trait đó thì đổi
   sang người giữ `privacy.*` / `auth.support_access.approve`.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
-  không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, không `%2f` / `%5c` ngay sau `/`). Link tuyệt đối
+  không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp
   đúng host và cổng, không user-info); `http` chỉ nhận đúng địa chỉ site khi site chạy `http` (máy phát triển). Host riêng
   của từng khách không có trong danh sách: khách dùng link tương đối. Email, mail tổng hợp, SMS và push ghép link tương
-  đối với địa chỉ site (`kernel.public_url` của khách, không có thì `AUTOXIDE_HTTP_PUBLIC_URL`); chưa biết địa chỉ site
+  đối với địa chỉ site: `kernel.public_url` của khách (địa chỉ giao diện của khách); khách chưa đặt thì dùng
+  `AUTOXIDE_HTTP_PUBLIC_URL` (địa chỉ API của máy chủ: kernel chưa có địa chỉ giao diện chung cho cả máy chủ, nên đây là
+  dự phòng và là giới hạn đã biết); chưa biết địa chỉ site
   thì bỏ link (cảnh báo log) thay vì gửi link cụt. Hộp thư trong ứng dụng giữ link tương đối. Link đã lưu từ bản
   cũ (luật lỏng hơn) được kiểm lại lúc gửi ra và lúc đọc hộp thư: không còn hợp lệ thì bỏ link. Link tuyệt đối chỉ nhận dạng
-  chuẩn ASCII `<scheme>://<host[:port]>`.
+  chuẩn ASCII `<scheme>://<host[:port]>`. Giới hạn: đường dẫn không chứa chữ ngoài ASCII kể cả dạng `%XX` (từ `%80`), vì chữ vô hình / đảo chiều dạng UTF-8 không phân biệt được với chữ thường; query thì giữ nguyên.
 - **Loại máy chủ tự gửi không gửi tay được**, vì câu chữ nói như hệ thống: gửi tay được thì người giữ
   `notifications.send` giả được tin bảo mật kèm link lừa đảo.
 - **Loại tin cần đồng ý** (`NotificationKind::requires_consent(<mục đích privacy>)`, chỉ cho loại `transactional`): gửi

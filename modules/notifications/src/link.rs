@@ -56,9 +56,11 @@ impl Links {
         if raw_authority.map(str::to_ascii_lowercase).as_deref() != Some(authority.as_str()) {
             return false;
         }
-        // Phần đường dẫn sau host cũng phải ổn định khi chuẩn hoá (`https://site/..//evil.com`).
+        // Phần sau host theo cùng luật với link tương đối: `https://site//evil.com` hay `https://site/..//evil.com` cho
+        // `pathname` là `//evil.com`, nơi điều hướng theo pathname sẽ sang host khác.
         let rest = link.split_once("://").map_or("", |(_, rest)| rest);
-        if !path_ok(rest.find(['/', '?', '#']).map_or("", |at| &rest[at..])) {
+        let tail = rest.find(['/', '?', '#']).map_or("", |at| &rest[at..]);
+        if tail.starts_with('/') && !clean_path(tail) || !path_ok(tail) {
             return false;
         }
         self.allowed
@@ -82,11 +84,16 @@ impl Links {
         if !link.starts_with('/') {
             return Ok(Some(link.to_owned()));
         }
-        let Some(base) = self.public_url.as_deref() else {
+        // `kernel.public_url` của khách là địa chỉ site (giao diện) của khách; chưa đặt thì dùng địa chỉ máy chủ. Máy chủ
+        // chưa đặt địa chỉ mà khách có `kernel.public_url`: `rewrite` thay đầu địa chỉ giữ chỗ bằng địa chỉ của khách; còn
+        // nguyên địa chỉ giữ chỗ nghĩa là khách cũng không có.
+        const PLACEHOLDER: &str = "https://site.invalid";
+        let base =
+            self.site.rewrite(tenant, self.public_url.as_deref().unwrap_or(PLACEHOLDER)).await?;
+        if base == PLACEHOLDER {
             tracing::warn!("relative notification link has no site address to join: link left out");
             return Ok(None);
-        };
-        let base = self.site.rewrite(tenant, base).await?;
+        }
         Ok(Some(format!("{}{link}", base.trim_end_matches('/'))))
     }
 }
@@ -123,7 +130,9 @@ fn path_ok(path: &str) -> bool {
         if bytes[at] == b'%' {
             let byte = path.get(at + 1..at + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok());
             match byte {
-                Some(byte) if byte > b' ' && byte != 0x7f && byte != b'/' && byte != b'\\' => {}
+                // Chỉ ASCII in được: `%25` (mã hoá hai lần), `%80`+ (chữ vô hình / bidi dạng UTF-8), `/`, `\\`, điều khiển bị loại.
+                Some(byte)
+                    if (0x21..0x7f).contains(&byte) && !matches!(byte, b'/' | b'\\' | b'%') => {}
                 _ => return false,
             }
         }
@@ -186,7 +195,7 @@ mod tests {
             "/orders/1",
             "/",
             "/a?b=c&next=%2Forders#d",
-            "/orders/%E1%BA%A1",
+            "/orders/%41?q=%E1%BA%A1",
             "/a.b/c..d/.hidden",
             "https://app.example.com/x",
             "HTTPS://APP.EXAMPLE.COM/x",
@@ -213,6 +222,14 @@ mod tests {
             "/%zz",
             "/caf\u{e9}",
             "https://app.example.com/..//evil.com",
+            "https://app.example.com//evil.com",
+            "https://partner.example//evil.com",
+            "/%255c%255cevil.com",
+            "/%252f%252fevil.com",
+            "/%252e//x",
+            "/%E2%80%AE",
+            "/orders/%E1%BA%A1",
+            "/%ef%bb%bf/evil.com",
             "https://app.example.com/a%2f..%2f%2fevil.com",
             "/.//evil.com",
             "/x/..//evil.com",
