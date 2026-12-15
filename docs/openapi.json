@@ -73461,7 +73461,7 @@
                 }
               }
             },
-            "description": "No such unit in the tenant (`org_not_found`)."
+            "description": "With `include_below`: no such unit in the tenant (`org_not_found`). Without it, a unit outside the caller's scope, including one that does not exist, is 403 `org_out_of_scope`."
           },
           "422": {
             "content": {
