@@ -1,0 +1,9 @@
+{
+  "country": "VN",
+  "title": "Conversion table from the pre-2025-07-01 administrative units (province, district, commune) to the units in force from 2025-07-01 (National Statistics Office)",
+  "source_url": "https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendo%C4%90VHCmoi_cu_final.xlsx",
+  "source_sha256": "213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2",
+  "source_sheet": "Tổng hợp_không merge",
+  "retrieved_on": "2026-12-15",
+  "effective_from": "2025-07-01"
+}

@@ -3,6 +3,7 @@
   "address.country_unsupported": "Chưa có danh mục đơn vị hành chính cho quốc gia `{country}`.",
   "address.import_unreadable": "Không đọc được `{file}`: {reason}.",
   "address.import_older": "Danh mục này có hiệu lực từ {effective_from}, cũ hơn danh mục đang dùng ({newest}). Hãy nhập các danh mục theo thứ tự ngày.",
+  "address.mapping_not_found": "Không có đơn vị hành chính cũ nào khớp các mã đã nêu.",
   "address.unit_not_found": "Không có đơn vị hành chính mã `{code}`.",
   "field:cannot be checked now; retry": "chưa kiểm được lúc này; hãy thử lại",
   "field:commune `{commune}` is not in province `{province}`": "xã / phường `{commune}` không thuộc tỉnh / thành `{province}`",

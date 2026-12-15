@@ -11118,6 +11118,55 @@ type Query {
 		count: Boolean
 	): AdministrativeUnitConnection
 	"""
+	Convert old administrative units to the new ones.
+	
+	No sign-in needed. Maps a province, district or commune from before 2025-07-01 to the units in force from
+	that day, from the statistics office's conversion table. One item per (old, new) pair: an old commune split
+	over several new ones, or several old communes merged into one, gives several items (`portion` tells whether the
+	whole old unit or only a part went to the new one). Give one or more filters; none lists the whole table. In
+	the order of the source file; paged with `limit` / `cursor`. Cached for a day.
+	
+	REST: `GET /api/v1/address/unit-mappings`.
+	"""
+	address_list_unit_mappings(
+		"""
+		ISO country code; only `VN` for now. Defaults to `VN`.
+		"""
+		country: String,
+		"""
+		Code of the old province (2 digits), from before 2025-07-01.
+		"""
+		old_province: String,
+		"""
+		Code of the old district (3 digits). Districts no longer exist.
+		"""
+		old_district: String,
+		"""
+		Code of the old commune (5 digits).
+		"""
+		old_commune: String,
+		"""
+		Code of a unit in force from 2025-07-01: the old units that went into it.
+		"""
+		new_commune: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): UnitMappingConnection
+	"""
 	Search administrative units by name.
 	
 	No sign-in needed. Units in force on `as_of` (default: today in Vietnam), in code order unless
@@ -18017,6 +18066,76 @@ One item of a page, with where to continue after it.
 """
 type UnitCrumbEdge {
 	node: UnitCrumb
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+"""
+type UnitMapping {
+	"""
+	Code of the new commune, ward or special zone: look it up with the units endpoints.
+	"""
+	new_commune_code: String
+	"""
+	Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).
+	"""
+	new_commune_name: String
+	"""
+	Code of the new province.
+	"""
+	new_province_code: String
+	"""
+	The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+	new unit. The source gives no ratios.
+	"""
+	note: String
+	"""
+	Code of the old commune; `null` when the source names only the old district (an island district made
+	a special zone, or an area that had no commune). The source gives a few codes to two different communes
+	of one district: both are returned (tell them apart by name).
+	"""
+	old_commune_code: String
+	old_commune_name: String
+	"""
+	Code of the old district (3 digits). Districts no longer exist.
+	"""
+	old_district_code: String
+	old_district_name: String
+	"""
+	Code of the old province.
+	"""
+	old_province_code: String
+	old_province_name: String
+	"""
+	`whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+	pairs of the same old unit).
+	"""
+	portion: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type UnitMappingConnection {
+	edges: [UnitMappingEdge!]!
+	nodes: [UnitMapping]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type UnitMappingEdge {
+	node: UnitMapping
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""

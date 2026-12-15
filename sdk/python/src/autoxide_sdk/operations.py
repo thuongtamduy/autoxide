@@ -84,6 +84,32 @@ class Operations:
             self._call('get', '/api/v1/address/provinces', query={'country': country, 'as_of': as_of, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def address_list_unit_mappings(
+        self,
+        *,
+        country: str | None = None,
+        old_province: str | None = None,
+        old_district: str | None = None,
+        old_commune: str | None = None,
+        new_commune: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_UnitMapping:
+        """`GET /api/v1/address/unit-mappings`: Convert old administrative units to the new ones.
+
+        No sign-in needed. Maps a province, district or commune from before 2025-07-01 to the units in force from
+        that day, from the statistics office's conversion table. One item per (old, new) pair: an old commune split
+        over several new ones, or several old communes merged into one, gives several items (`portion` tells whether the
+        whole old unit or only a part went to the new one). Give one or more filters; none lists the whole table. In
+        the order of the source file; paged with `limit` / `cursor`. Cached for a day.
+        """
+        return cast(
+            'Page_UnitMapping',
+            self._call('get', '/api/v1/address/unit-mappings', query={'country': country, 'old_province': old_province, 'old_district': old_district, 'old_commune': old_commune, 'new_commune': new_commune, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def address_search_administrative_units(
         self,
         *,

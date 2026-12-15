@@ -5821,6 +5821,10 @@ Page_UnitCrumb: TypeAlias = 'Page[UnitCrumb]'
 
 
 # One page of a list.
+Page_UnitMapping: TypeAlias = 'Page[UnitMapping]'
+
+
+# One page of a list.
 Page_UnitResponse: TypeAlias = 'Page[UnitResponse]'
 
 
@@ -8233,6 +8237,46 @@ class UnitCrumb(TypedDict):
 
     #: Code of the unit type.
     unit_type: str
+
+
+class UnitMapping(TypedDict):
+    """How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+    split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+    """
+
+    #: Code of the new commune, ward or special zone: look it up with the units endpoints.
+    new_commune_code: str
+
+    #: Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).
+    new_commune_name: str
+
+    #: Code of the new province.
+    new_province_code: str
+
+    #: The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+    #: new unit. The source gives no ratios.
+    note: str
+
+    #: Code of the old commune; `null` when the source names only the old district (an island district made
+    #: a special zone, or an area that had no commune). The source gives a few codes to two different communes
+    #: of one district: both are returned (tell them apart by name).
+    old_commune_code: NotRequired[str | None]
+
+    old_commune_name: NotRequired[str | None]
+
+    #: Code of the old district (3 digits). Districts no longer exist.
+    old_district_code: str
+
+    old_district_name: str
+
+    #: Code of the old province.
+    old_province_code: str
+
+    old_province_name: str
+
+    #: `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+    #: pairs of the same old unit).
+    portion: str
 
 
 class UnitResponse(TypedDict):

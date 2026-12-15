@@ -500,6 +500,218 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Convert old administrative units (province, district, commune from before 2025-07-01) to the units in force from that day. One item per (old, new) pair: an old commune split over several new ones, or several merged into one, gives several items; `portion` is `whole` or `partial`. Give at least one code filter. Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which old units to convert.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "new_commune": {
+            "description": "Code of a unit in force from 2025-07-01: the old units that went into it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_commune": {
+            "description": "Code of the old commune (5 digits).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_district": {
+            "description": "Code of the old district (3 digits).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_province": {
+            "description": "Code of the old province (2 digits), from before 2025-07-01.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (the order of the source file, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "address.list_unit_mappings",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "UnitMapping": {
+            "description": "How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be\nsplit over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.",
+            "properties": {
+              "new_commune_code": {
+                "description": "Code of the new commune, ward or special zone: look it up with the units endpoints.",
+                "example": "00004",
+                "type": "string"
+              },
+              "new_commune_name": {
+                "description": "Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).",
+                "type": "string"
+              },
+              "new_province_code": {
+                "description": "Code of the new province.",
+                "example": "01",
+                "type": "string"
+              },
+              "note": {
+                "description": "The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the\nnew unit. The source gives no ratios.",
+                "type": "string"
+              },
+              "old_commune_code": {
+                "description": "Code of the old commune; `null` when the source names only the old district (an island district made\na special zone, or an area that had no commune). The source gives a few codes to two different communes\nof one district: both are returned (tell them apart by name).",
+                "example": "00004",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "old_commune_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "old_district_code": {
+                "description": "Code of the old district (3 digits). Districts no longer exist.",
+                "example": "001",
+                "type": "string"
+              },
+              "old_district_name": {
+                "type": "string"
+              },
+              "old_province_code": {
+                "description": "Code of the old province.",
+                "example": "01",
+                "type": "string"
+              },
+              "old_province_name": {
+                "type": "string"
+              },
+              "portion": {
+                "description": "`whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other\npairs of the same old unit).",
+                "example": "whole",
+                "type": "string"
+              }
+            },
+            "required": [
+              "old_province_code",
+              "old_province_name",
+              "old_district_code",
+              "old_district_name",
+              "new_province_code",
+              "new_commune_code",
+              "new_commune_name",
+              "portion",
+              "note"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/UnitMapping"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List unit mappings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name), in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,

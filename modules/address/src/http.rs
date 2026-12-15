@@ -13,12 +13,20 @@ use autoxide_kernel::routes;
 use autoxide_kernel::unstable::http::PublicCache;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{Address, AddressInput, AdministrativeUnit};
+use crate::api::{Address, AddressInput, AdministrativeUnit, UnitMapping};
+use crate::mapping::MappingFilter;
 use crate::service::AddressService;
 
 pub(crate) fn routes(service: Arc<AddressService>) -> Routes {
-    routes![list_provinces, list_communes, search_units, get_unit, validate_address]
-        .with_state(service)
+    routes![
+        list_provinces,
+        list_communes,
+        search_units,
+        get_unit,
+        list_unit_mappings,
+        validate_address
+    ]
+    .with_state(service)
 }
 
 /// Dữ liệu công khai giữ trong cache một ngày.
@@ -204,6 +212,73 @@ async fn get_unit(
 ) -> Result<PublicCache<Data<AdministrativeUnitDetail>>, Error> {
     let (unit, parent) = service.get(&query.country, &code, query.as_of.as_deref()).await?;
     cached(&service, &query.country, Data { data: AdministrativeUnitDetail { unit, parent } }).await
+}
+
+#[derive(Debug, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct MappingQuery {
+    /// ISO country code; only `VN` for now. Defaults to `VN`.
+    #[serde(default = "default_country")]
+    #[param(example = "VN")]
+    country: String,
+    /// Code of the old province (2 digits), from before 2025-07-01.
+    #[param(example = "01")]
+    old_province: Option<String>,
+    /// Code of the old district (3 digits). Districts no longer exist.
+    #[param(example = "001")]
+    old_district: Option<String>,
+    /// Code of the old commune (5 digits).
+    #[param(example = "00004")]
+    old_commune: Option<String>,
+    /// Code of a unit in force from 2025-07-01: the old units that went into it.
+    #[param(example = "00004")]
+    new_commune: Option<String>,
+}
+
+impl From<MappingQuery> for MappingFilter {
+    fn from(query: MappingQuery) -> Self {
+        let clean = |code: Option<String>| {
+            code.map(|code| code.trim().to_owned()).filter(|code| !code.is_empty())
+        };
+        MappingFilter {
+            old_province: clean(query.old_province),
+            old_district: clean(query.old_district),
+            old_commune: clean(query.old_commune),
+            new_commune: clean(query.new_commune),
+        }
+    }
+}
+
+/// Convert old administrative units to the new ones.
+///
+/// No sign-in needed. Maps a province, district or commune from before 2025-07-01 to the units in force from
+/// that day, from the statistics office's conversion table. One item per (old, new) pair: an old commune split
+/// over several new ones, or several old communes merged into one, gives several items (`portion` tells whether the
+/// whole old unit or only a part went to the new one). Give one or more filters; none lists the whole table. In
+/// the order of the source file; paged with `limit` / `cursor`. Cached for a day.
+#[endpoint(
+    get,
+    path = "/unit-mappings",
+    public,
+    security((), ("bearer" = [])),
+    params(MappingQuery, NaturalOrderPageQuery),
+    responses(
+        (status = 200, description = "One page of (old unit, new unit) pairs.", body = Page<UnitMapping>),
+        (status = 304, description = "Not changed since the `ETag` sent in `If-None-Match`."),
+        (status = 404, description = "No old unit matches the codes; code `address.mapping_not_found`.", body = Problem),
+        (status = 422, description = "No list for this country, or a paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+async fn list_unit_mappings(
+    State(service): State<Arc<AddressService>>,
+    Query(query): Query<MappingQuery>,
+    Query(page): Query<NaturalOrderPageQuery>,
+) -> Result<PublicCache<Page<UnitMapping>>, Error> {
+    let page = PageRequest::try_from(page)?;
+    let country = service.country(&query.country)?;
+    let found = service.mappings(&country, &query.into(), &page).await?;
+    let version = service.mapping_version(&country).await?;
+    Ok(PublicCache::new(found, CACHE_SECONDS).with_etag(version))
 }
 
 #[derive(Debug, Deserialize, Params)]
