@@ -173,8 +173,7 @@ impl OAuthService {
         if !claimed {
             // Mã dùng lại: có thể đã bị đánh cắp. Thu hồi mọi thứ sinh từ nó trong CÙNG transaction với lúc phát hiện:
             // tiến trình chết giữa chừng thì không có trạng thái "đã phát hiện mà grant vẫn sống".
-            reuse_detected(&transaction, &tenant, &self.outbox, row.grant_id, Reused::Code)
-                .await?;
+            reuse_detected(&transaction, &tenant, &self.outbox, row.grant_id, Reused::Code).await?;
             transaction.commit().await?;
             return Err(invalid());
         }
@@ -569,8 +568,7 @@ async fn reuse_detected(
             .await?;
     tracing::info!(grant_id = %grant_id, reason, "OAuth grant revoked");
     if revoked && matches!(reused, Reused::Refresh) {
-        let grant =
-            transaction.find::<GrantRow>().filter(GrantRow::ID.eq(grant_id)).one().await?;
+        let grant = transaction.find::<GrantRow>().filter(GrantRow::ID.eq(grant_id)).one().await?;
         // Grant đã hết hạn (job dọn chưa xoá token): token của nó vô dụng, thư "đã thu hồi quyền" sẽ sai ngữ cảnh.
         if let Some(grant) = grant.filter(|grant| grant.expires_at > Timestamp::now()) {
             tracing::warn!(
