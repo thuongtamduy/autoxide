@@ -44,7 +44,7 @@ pub(crate) struct SendInput {
     #[serde(default)]
     #[schema(value_type = Object)]
     params: Value,
-    /// Page opened from the notification.
+    /// Page opened from the notification: a path starting with `/`, or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`.
     link: Option<String>,
     /// `en` or `vi`.
     locale: Option<String>,
@@ -75,7 +75,7 @@ pub(crate) struct SendEmailInput {
     #[serde(default)]
     #[schema(value_type = Object)]
     params: Value,
-    /// Page opened from the notification.
+    /// Page opened from the notification: a path starting with `/`, or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`.
     link: Option<String>,
     /// `en` or `vi`.
     locale: Option<String>,

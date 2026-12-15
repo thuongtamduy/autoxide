@@ -44,7 +44,7 @@ events! {
     SIGNED_OUT, SignedOut, about_tenant, "auth.signed_out", "A user signed out of one session; `after.session_id` names it when it was ended from the session list.";
     SESSIONS_REVOKED, SessionsRevoked, about_tenant, "auth.sessions_revoked", "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.";
     SESSION_EXPIRED, SessionExpired, about_tenant, "auth.session_expired", "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.";
-    REFRESH_TOKEN_REUSED, RefreshTokenReused, about_tenant, "auth.refresh_token_reused", "A used refresh token was sent again; the session was ended in case it was stolen.";
+    REFRESH_TOKEN_REUSED, RefreshTokenReused, about_tenant, "auth.refresh_token_reused", "A used refresh token was sent again; the session (`after.session_id`) was ended in case it was stolen.";
     ROLE_CREATED, RoleCreated, about_tenant, "auth.role_created", "A role was created.";
     ROLE_UPDATED, RoleUpdated, about_tenant, "auth.role_updated", "A role's name, description or permissions changed.";
     ROLE_DELETED, RoleDeleted, about_tenant, "auth.role_deleted", "A role was deleted.";
@@ -58,7 +58,7 @@ events! {
     GUARDRAIL_REMOVED, GuardrailRemoved, about_tenant, "auth.guardrail_removed", "This tenant removed the guardrail it had set for a tenant below it (`before.tenant_id`).";
     API_KEY_APPROVED, ApiKeyApproved, about_unit, "auth.api_key_approved", "An API key that waited for approval was approved and works from now on (`after`: owner, name, prefix).";
     MFA_ENABLED, MfaEnabled, about_tenant, "auth.mfa_enabled", "A user turned on two-step sign-in.";
-    MFA_DISABLED, MfaDisabled, about_tenant, "auth.mfa_disabled", "Two-step sign-in was turned off, by the user or by an administrator.";
+    MFA_DISABLED, MfaDisabled, about_tenant, "auth.mfa_disabled", "Two-step sign-in was turned off, by the user or by an administrator, or removed while the account was locked out (`after.locked_out`).";
     MFA_LOCKED, MfaLocked, about_tenant, "auth.mfa_locked", "Codes of a user's two-step sign-in are not checked for a while after too many wrong codes in a row (sign-in, confirmation, turning it off), each time the pause starts or grows; `after.locked_until` says until when. Tell the user: someone may know their password or hold one of their sessions. An administrator can reset two-step sign-in.";
     PASSWORD_RESET_REQUESTED, PasswordResetRequested, about_tenant, "auth.password_reset_requested", "A password-reset mail was sent to a user.";
     EMAIL_VERIFICATION_REQUESTED, EmailVerificationRequested, about_tenant + personal, "auth.email_verification_requested", "A mail to confirm an email address was sent; `after.email` is that address.";

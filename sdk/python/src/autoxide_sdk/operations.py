@@ -84,6 +84,32 @@ class Operations:
             self._call('get', '/api/v1/address/provinces', query={'country': country, 'as_of': as_of, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def address_list_unit_mappings(
+        self,
+        *,
+        country: str | None = None,
+        old_province: str | None = None,
+        old_district: str | None = None,
+        old_commune: str | None = None,
+        new_commune: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_UnitMapping:
+        """`GET /api/v1/address/unit-mappings`: Convert old administrative units to the new ones.
+
+        No sign-in needed. Maps a province, district or commune from before 2025-07-01 to the units in force from
+        that day, from the statistics office's conversion table. One item per (old, new) pair: an old commune split
+        over several new ones, or several old communes merged into one, gives several items (`portion` tells whether the
+        whole old unit or only a part went to the new one). Give one or more filters; none lists the whole table. In
+        the order of the source file; paged with `limit` / `cursor`. Cached for a day.
+        """
+        return cast(
+            'Page_UnitMapping',
+            self._call('get', '/api/v1/address/unit-mappings', query={'country': country, 'old_province': old_province, 'old_district': old_district, 'old_commune': old_commune, 'new_commune': new_commune, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def address_search_administrative_units(
         self,
         *,
@@ -3206,10 +3232,11 @@ class Operations:
         """`POST /api/v1/files/{id}/share-links`: Share a file with a public link.
 
         Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
-        lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
-        or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
-        holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
-        every download are recorded in the audit log.
+        lets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until
+        it is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link
+        (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads
+        are not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be
+        shared. Creating and revoking, and every counted download, are recorded in the audit log.
         """
         return cast(
             'ShareLinkResponse',
@@ -3363,6 +3390,7 @@ class Operations:
         created_from: str | None = None,
         created_to: str | None = None,
         scan_status: str | None = None,
+        attached_to: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -3371,12 +3399,13 @@ class Operations:
         """`GET /api/v1/files`: List files.
 
         Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
+        the record a file is attached to (`attached_to`).
         Newest first unless `order=asc` (with `q`, best name matches first).
         """
         return cast(
             'Page_FileResponse',
-            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'attached_to': attached_to, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_quarantined_files(
@@ -6542,14 +6571,16 @@ class Operations:
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
-    ) -> Page_UnitResponse:
-        """`GET /api/v1/organizations/units/{id}/ancestors`: List the units above an organization unit.
+    ) -> Page_UnitCrumb:
+        """`GET /api/v1/organizations/units/{id}/ancestors`: List the path above an organization unit.
 
-        Requires `organizations.units.read` covering the unit. Nearest first, ending with the root
-        (`order=desc`: from the root down); paged with `limit` / `cursor`.
+        Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`
+        of every unit above it, even those you cannot read, so you can show "Company › Branch › Department";
+        read a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root
+        down); paged with `limit` / `cursor`.
         """
         return cast(
-            'Page_UnitResponse',
+            'Page_UnitCrumb',
             self._call('get', '/api/v1/organizations/units/{id}/ancestors', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 

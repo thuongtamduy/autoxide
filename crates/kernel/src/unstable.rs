@@ -157,12 +157,15 @@ pub mod http {
 }
 
 /// The experimental part of access control: the permission catalog, the authenticator a sign-in
-/// module publishes, OAuth access, step-up, sharing records. Checking permissions
+/// module publishes, who holds a permission at a unit, OAuth access, step-up, sharing records. Checking permissions
 /// ([`crate::access::Principal`], [`crate::access::Permission`]) stays in [`crate::access`].
 pub mod access {
     pub use crate::ops::shares::{KeyShares, Shares};
     pub use crate::security::access::authenticator::Authenticator;
     pub use crate::security::access::catalog::{PermissionCatalog, PermissionConflict};
+    pub use crate::security::access::holders::{
+        Holder, HolderKind, HolderQuery, PermissionHolders,
+    };
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
     };

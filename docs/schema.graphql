@@ -1948,14 +1948,19 @@ A public share link to create.
 input CreateShareLinkRequestInput {
 	"""
 	When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-	default) from now.
+	default) from now. Required unless `permanent` is true; absent when it is.
 	"""
-	expires_at: String!
+	expires_at: String
 	"""
 	How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
 	request counts as one download of the whole file (`Range` is not honoured).
 	"""
 	max_downloads: Int64
+	"""
+	`true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+	`files.share_permanent` as well as `files.share`.
+	"""
+	permanent: Boolean
 }
 
 """
@@ -2825,7 +2830,8 @@ type FileResponse {
 	"""
 	name: String
 	"""
-	The user who uploaded the file.
+	The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+	of another module holds it.
 	"""
 	owner_id: ID
 	"""
@@ -6512,10 +6518,11 @@ type Mutation {
 	Share a file with a public link.
 	
 	Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
-	lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
-	or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
-	holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
-	every download are recorded in the audit log.
+	lets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until
+	it is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link
+	(`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads
+	are not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be
+	shared. Creating and revoking, and every counted download, are recorded in the audit log.
 	
 	REST: `POST /api/v1/files/{id}/share-links`. Permission: `files.share`.
 	"""
@@ -9485,7 +9492,7 @@ input NotificationEmailRequestInput {
 	"""
 	kind: String!
 	"""
-	Page opened from the notification: an http(s) URL or a path.
+	Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
 	"""
 	link: String
 	"""
@@ -9888,7 +9895,7 @@ input NotificationRequestInput {
 	"""
 	kind: String!
 	"""
-	Page opened from the notification: an http(s) URL or a path.
+	Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
 	"""
 	link: String
 	"""
@@ -10702,7 +10709,7 @@ input PlatformNoticeRequestInput {
 	"""
 	category: String!
 	"""
-	Page opened from the notice: an http(s) URL or a path.
+	Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
 	"""
 	link: String
 	"""
@@ -11117,6 +11124,55 @@ type Query {
 		"""
 		count: Boolean
 	): AdministrativeUnitConnection
+	"""
+	Convert old administrative units to the new ones.
+	
+	No sign-in needed. Maps a province, district or commune from before 2025-07-01 to the units in force from
+	that day, from the statistics office's conversion table. One item per (old, new) pair: an old commune split
+	over several new ones, or several old communes merged into one, gives several items (`portion` tells whether the
+	whole old unit or only a part went to the new one). Give one or more filters; none lists the whole table. In
+	the order of the source file; paged with `limit` / `cursor`. Cached for a day.
+	
+	REST: `GET /api/v1/address/unit-mappings`.
+	"""
+	address_list_unit_mappings(
+		"""
+		ISO country code; only `VN` for now. Defaults to `VN`.
+		"""
+		country: String,
+		"""
+		Code of the old province (2 digits), from before 2025-07-01.
+		"""
+		old_province: String,
+		"""
+		Code of the old district (3 digits). Districts no longer exist.
+		"""
+		old_district: String,
+		"""
+		Code of the old commune (5 digits).
+		"""
+		old_commune: String,
+		"""
+		Code of a unit in force from 2025-07-01: the old units that went into it.
+		"""
+		new_commune: String,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): UnitMappingConnection
 	"""
 	Search administrative units by name.
 	
@@ -12594,7 +12650,8 @@ type Query {
 	List files.
 	
 	Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
+	the record a file is attached to (`attached_to`).
 	Newest first unless `order=asc` (with `q`, best name matches first).
 	
 	REST: `GET /api/v1/files`. Permission: `files.upload` or `files.manage`.
@@ -12627,6 +12684,11 @@ type Query {
 		Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
 		"""
 		scan_status: String,
+		"""
+		Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may
+		see anyway: the record gives no access.
+		"""
+		attached_to: String,
 		"""
 		How many items to return (the REST `limit`).
 		"""
@@ -14517,10 +14579,12 @@ type Query {
 		count: Boolean
 	): SettingResponseConnection
 	"""
-	List the units above an organization unit.
+	List the path above an organization unit.
 	
-	Requires `organizations.units.read` covering the unit. Nearest first, ending with the root
-	(`order=desc`: from the root down); paged with `limit` / `cursor`.
+	Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`
+	of every unit above it, even those you cannot read, so you can show "Company › Branch › Department";
+	read a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root
+	down); paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/organizations/units/{id}/ancestors`. Permission: `organizations.units.read`.
 	"""
@@ -14545,7 +14609,7 @@ type Query {
 		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
 		"""
 		count: Boolean
-	): UnitResponseConnection
+	): UnitCrumbConnection
 	"""
 	List the units of a group that are within your scope.
 	
@@ -16756,6 +16820,9 @@ type ShareLinkResponse {
 	Downloads served so far.
 	"""
 	downloads: Int64
+	"""
+	When the link stops working; `null` for a permanent link.
+	"""
 	expires_at: String
 	"""
 	The shared file.
@@ -16767,6 +16834,10 @@ type ShareLinkResponse {
 	Most downloads the link allows; absent: no limit.
 	"""
 	max_downloads: Int64
+	"""
+	Whether the link has no end date (works until revoked).
+	"""
+	permanent: Boolean
 	revoked_at: String
 	"""
 	`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -17970,6 +18041,121 @@ One item of a page, with where to continue after it.
 """
 type TrashedFileResponseEdge {
 	node: TrashedFileResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+
+Only identifies the unit. Status, code and the rest need read access to that unit itself
+(`GET /units/{id}`).
+"""
+type UnitCrumb {
+	"""
+	Id of the unit.
+	"""
+	id: ID
+	"""
+	Name of the unit.
+	"""
+	name: String
+	"""
+	Code of the unit type.
+	"""
+	unit_type: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type UnitCrumbConnection {
+	edges: [UnitCrumbEdge!]!
+	nodes: [UnitCrumb]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type UnitCrumbEdge {
+	node: UnitCrumb
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+"""
+type UnitMapping {
+	"""
+	Code of the new commune, ward or special zone: look it up with the units endpoints.
+	"""
+	new_commune_code: String
+	"""
+	Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).
+	"""
+	new_commune_name: String
+	"""
+	Code of the new province.
+	"""
+	new_province_code: String
+	"""
+	The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+	new unit. The source gives no ratios.
+	"""
+	note: String
+	"""
+	Code of the old commune; `null` when the source names only the old district (an island district made
+	a special zone, or an area that had no commune). The source gives a few codes to two different communes
+	of one district: both are returned (tell them apart by name).
+	"""
+	old_commune_code: String
+	old_commune_name: String
+	"""
+	Code of the old district (3 digits). Districts no longer exist.
+	"""
+	old_district_code: String
+	old_district_name: String
+	"""
+	Code of the old province.
+	"""
+	old_province_code: String
+	old_province_name: String
+	"""
+	`whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+	pairs of the same old unit).
+	"""
+	portion: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type UnitMappingConnection {
+	edges: [UnitMappingEdge!]!
+	nodes: [UnitMapping]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type UnitMappingEdge {
+	node: UnitMapping
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""

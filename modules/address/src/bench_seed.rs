@@ -9,7 +9,7 @@
 //! index mà mọi đường đọc quét rồi lọc theo `as_of` — đúng chỗ bảng lớn lên khi nhà nước đổi danh mục nhiều lần.
 //!
 //! Lệnh ghi `count / 3 355` (làm tròn, ít nhất 1) bộ dữ liệu, mỗi bộ đủ mọi mã của bộ đóng gói:
-//! - bộ cuối là đúng bộ đóng gói (`data/vn-2025`, cùng manifest và SHA-256 như `address.import`), dòng còn mở
+//! - bộ cuối là đúng bộ đóng gói mới nhất (`data/vn-2026-09-20`, cùng manifest và SHA-256 như `address.import`), dòng còn mở
 //!   (`valid_to` trống): đường đọc mặc định (hôm nay) trả danh mục thật, và `address.import` chạy sau không đổi gì;
 //! - các bộ trước là lịch sử giả, mỗi năm một bộ (ngày 1/1, lùi dần từ 2024), tên đơn vị giả (khác bộ sau, như lệnh
 //!   nhập sẽ đóng dòng cũ và mở dòng mới khi tên đổi), cùng mã, cùng tỉnh cha; dòng của bộ `k` đóng ở ngày hiệu lực
@@ -33,7 +33,7 @@ use crate::import::{self, Row};
 
 /// Số dòng `address_unit` mặc định (~30 bộ dữ liệu).
 const DEFAULT_COUNT: u64 = 100_000;
-/// Năm của bộ lịch sử gần nhất (bộ đóng gói có hiệu lực từ 2025-07-01).
+/// Năm của bộ lịch sử gần nhất (bộ đóng gói đầu tiên có hiệu lực từ 2025-07-01).
 const LAST_HISTORY_YEAR: i64 = 2024;
 
 pub(crate) fn task(control: ControlPlane) -> Task {

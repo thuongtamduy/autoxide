@@ -500,6 +500,218 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Convert old administrative units (province, district, commune from before 2025-07-01) to the units in force from that day. One item per (old, new) pair: an old commune split over several new ones, or several merged into one, gives several items; `portion` is `whole` or `partial`. Give at least one code filter. Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which old units to convert.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
+            "type": "string"
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "new_commune": {
+            "description": "Code of a unit in force from 2025-07-01: the old units that went into it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_commune": {
+            "description": "Code of the old commune (5 digits).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_district": {
+            "description": "Code of the old district (3 digits).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_province": {
+            "description": "Code of the old province (2 digits), from before 2025-07-01.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (the order of the source file, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "address.list_unit_mappings",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "UnitMapping": {
+            "description": "How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be\nsplit over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.",
+            "properties": {
+              "new_commune_code": {
+                "description": "Code of the new commune, ward or special zone: look it up with the units endpoints.",
+                "example": "00004",
+                "type": "string"
+              },
+              "new_commune_name": {
+                "description": "Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).",
+                "type": "string"
+              },
+              "new_province_code": {
+                "description": "Code of the new province.",
+                "example": "01",
+                "type": "string"
+              },
+              "note": {
+                "description": "The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the\nnew unit. The source gives no ratios.",
+                "type": "string"
+              },
+              "old_commune_code": {
+                "description": "Code of the old commune; `null` when the source names only the old district (an island district made\na special zone, or an area that had no commune). The source gives a few codes to two different communes\nof one district: both are returned (tell them apart by name).",
+                "example": "00004",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "old_commune_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "old_district_code": {
+                "description": "Code of the old district (3 digits). Districts no longer exist.",
+                "example": "001",
+                "type": "string"
+              },
+              "old_district_name": {
+                "type": "string"
+              },
+              "old_province_code": {
+                "description": "Code of the old province.",
+                "example": "01",
+                "type": "string"
+              },
+              "old_province_name": {
+                "type": "string"
+              },
+              "portion": {
+                "description": "`whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other\npairs of the same old unit).",
+                "example": "whole",
+                "type": "string"
+              }
+            },
+            "required": [
+              "old_province_code",
+              "old_province_name",
+              "old_district_code",
+              "old_district_name",
+              "new_province_code",
+              "new_commune_code",
+              "new_commune_name",
+              "portion",
+              "note"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/UnitMapping"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List unit mappings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Search administrative units by name, with or without accents (`ha noi` also finds the accented name), in code order. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -12290,9 +12502,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -12338,7 +12553,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -12514,16 +12728,19 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to create through MCP.",
         "maxProperties": 1000,
         "properties": {
           "expires_at": {
-            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).",
+            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now). Required unless\n`permanent` is true.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "description": "Id of the file.",
@@ -12538,11 +12755,17 @@
               "integer",
               "null"
             ]
+          },
+          "permanent": {
+            "description": "`true` for a link with no end date, working until revoked; needs `files.share_permanent`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
-          "id",
-          "expires_at"
+          "id"
         ],
         "type": "object"
       },
@@ -12568,8 +12791,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; `null` for a permanent link.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -12596,6 +12823,10 @@
                   "null"
                 ]
               },
+              "permanent": {
+                "description": "Whether the link has no end date (works until revoked).",
+                "type": "boolean"
+              },
               "revoked_at": {
                 "format": "date-time",
                 "type": [
@@ -12620,7 +12851,7 @@
               "id",
               "file_id",
               "status",
-              "expires_at",
+              "permanent",
               "downloads",
               "created_by",
               "created_at"
@@ -12822,9 +13053,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -12870,7 +13104,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -12943,9 +13176,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -12991,7 +13227,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -13342,12 +13577,19 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time and scan state.",
+      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time, scan state and the record a file is attached to (`attached_to`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging and filter of `list_files`.",
         "maxProperties": 1000,
         "properties": {
+          "attached_to": {
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may\nsee anyway.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "content_type": {
             "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`).",
             "type": [
@@ -13452,9 +13694,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -13500,7 +13745,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -13643,9 +13887,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -13691,7 +13938,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -13870,8 +14116,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; `null` for a permanent link.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -13898,6 +14148,10 @@
                   "null"
                 ]
               },
+              "permanent": {
+                "description": "Whether the link has no end date (works until revoked).",
+                "type": "boolean"
+              },
               "revoked_at": {
                 "format": "date-time",
                 "type": [
@@ -13922,7 +14176,7 @@
               "id",
               "file_id",
               "status",
-              "expires_at",
+              "permanent",
               "downloads",
               "created_by",
               "created_at"
@@ -14032,9 +14286,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14080,7 +14337,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14497,9 +14753,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14545,7 +14804,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14645,9 +14903,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14693,7 +14954,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14766,9 +15026,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14814,7 +15077,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14951,9 +15213,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14999,7 +15264,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -15092,9 +15356,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -15140,7 +15407,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -15373,9 +15639,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -15421,7 +15690,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -30700,7 +30968,7 @@
             "type": "string"
           },
           "link": {
-            "description": "Page opened from the notification.",
+            "description": "Page opened from the notification: a path starting with `/`, or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`.",
             "type": [
               "string",
               "null"
@@ -30882,7 +31150,7 @@
             "type": "string"
           },
           "link": {
-            "description": "Page opened from the notification.",
+            "description": "Page opened from the notification: a path starting with `/`, or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`.",
             "type": [
               "string",
               "null"
@@ -31006,7 +31274,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Platform staff only (an account of the platform tenant): queue a notice to the admins of every tenant, in-app and by email. `category` `transactional` (admins may turn it off) or `security` (always delivered), `title`, `body`, optional `link`. Goes in the background; running again never sends twice to the same person.",
+      "description": "Platform staff only (an account of the platform tenant): queue a notice to the admins of every tenant, in-app and by email. `category` `transactional` (admins may turn it off) or `security` (always delivered), `title`, `body`, optional `link` (a path starting with `/`, or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`; other links are rejected). Goes in the background; running again never sends twice to the same person.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notice from the platform to the admins of every tenant.",
@@ -31022,7 +31290,7 @@
             "type": "string"
           },
           "link": {
-            "description": "Page opened from the notice: an http(s) URL or a path.",
+            "description": "Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -33244,7 +33512,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the units above an organization unit in your scope, nearest first and ending with the root (`order` desc: from the root down); empty for the root. Follow `pagination.next_cursor`.",
+      "description": "List the path above an organization unit in your scope as `id`, `name` and `unit_type` only (other fields need read access to that unit), nearest first and ending with the root (`order` desc: from the root down); empty for the root. Follow `pagination.next_cursor`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A unit whose ancestors to list, with paging.",
@@ -33327,77 +33595,31 @@
             ],
             "type": "object"
           },
-          "UnitResponse": {
-            "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
+          "UnitCrumb": {
+            "description": "One step of the path from the root to a unit (for a breadcrumb such as \"Company › Branch › Department\").\n\nOnly identifies the unit. Status, code and the rest need read access to that unit itself\n(`GET /units/{id}`).",
             "properties": {
-              "code": {
-                "description": "Internal code, unique in the tenant when set.",
-                "example": "HCM-001",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
               "id": {
-                "description": "Id of the unit. The root unit has the id of the tenant.",
+                "description": "Id of the unit.",
                 "format": "uuid",
                 "type": "string"
               },
               "name": {
-                "example": "Store District 1",
+                "description": "Name of the unit.",
+                "example": "Region North",
                 "type": "string"
-              },
-              "parent_id": {
-                "description": "The unit above; `null` only for the root.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "$ref": "#/$defs/UnitStatusValue"
-              },
-              "status_reason": {
-                "description": "Why the status was last changed, when given.",
-                "type": [
-                  "string",
-                  "null"
-                ]
               },
               "unit_type": {
-                "description": "Code of the unit type (see `GET /api/v1/organizations/unit-types`); `tenant` for the root.",
-                "example": "store",
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
+                "description": "Code of the unit type.",
+                "example": "region",
                 "type": "string"
               }
             },
             "required": [
               "id",
               "unit_type",
-              "name",
-              "status",
-              "created_at",
-              "updated_at"
+              "name"
             ],
             "type": "object"
-          },
-          "UnitStatusValue": {
-            "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
-            "enum": [
-              "pending",
-              "active",
-              "suspended",
-              "archived"
-            ],
-            "type": "string"
           }
         },
         "description": "One page of a list.",
@@ -33405,7 +33627,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "$ref": "#/$defs/UnitResponse"
+              "$ref": "#/$defs/UnitCrumb"
             },
             "type": "array"
           },

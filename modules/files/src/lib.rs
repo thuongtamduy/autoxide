@@ -9,6 +9,7 @@
 //! giới hạn kích thước và loại (loại thật đọc từ nội dung, `sniff.rs`).
 
 pub mod api;
+mod attachments;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
 mod cleanup;
@@ -110,12 +111,13 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::PartRow>(),
             RecordInfo::of::<entity::ShareLinkRow>(),
             RecordInfo::of::<entity::VariantRow>(),
+            RecordInfo::of::<entity::AttachmentRow>(),
         ])
         // Tách / gộp khách: file không gắn nút, ở lại khách nguồn
         // khi tách; file của thứ đi theo (media…) được kernel chép theo khoá `tenants/<khách>/<module>/<id>/…`.
         .relocation(
             Relocation::new()
-                .stay(&["files_file", "files_share_links", "files_variants"])
+                .stay(&["files_file", "files_share_links", "files_variants", "files_attachments"])
                 .ephemeral(&["files_uploads", "files_upload_parts"]),
         )
         .permissions(permissions::all())
@@ -206,6 +208,20 @@ impl Module for FilesModule {
             autoxide_kernel::privacy::USER_DELETED,
             service.clone(),
         ))?;
+        // Bản ghi của module khác bị xoá (event vòng đời `Removed` module chủ khai): gỡ file gắn vào nó.
+        let removals = attachments::RecordRemoved::removals(context.resource_events());
+        let removed = Arc::new(attachments::RecordRemoved {
+            service: service.clone(),
+            events: removals.clone(),
+        });
+        let mut subscribed: Vec<&'static str> = Vec::new();
+        for removal in removals {
+            // Một event có thể báo `Removed` cho nhiều loại: đăng ký một lần, bên nghe tự xét từng loại.
+            if !subscribed.contains(&removal.event) {
+                subscribed.push(removal.event);
+                context.subscribe(Subscription::new(removal.event, removed.clone()))?;
+            }
+        }
         let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
         context.routes(http::routes(service.clone(), tenants))?;
         context.tools(tools::all(&service))?;
@@ -261,6 +277,7 @@ impl Module for FilesModule {
         context.provide::<dyn autoxide_kernel::unstable::imports::UploadedFiles>(Arc::new(
             import_source::ImportSource(service.clone()),
         ))?;
+        context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.
         context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(

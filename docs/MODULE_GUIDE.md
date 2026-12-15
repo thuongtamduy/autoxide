@@ -264,7 +264,7 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   `Error` (RFC 9457).
 - **Lists**: keyset pagination — `Find::page` + `PageQuery`, `Find::page_by` (other sort column, index on
   `(column, id)`), `SortChoicePageQuery` for `sort` (`modules/notes/src/listing.rs`: sort choice + title search, each
-  sort with its index in `migration/m0002_…`). No `OFFSET`. Search box: [below](#full-text-search).
+  sort with its index in `migration/m0002_…`). No `OFFSET`. The `q` box filters titles with `LIKE`: [Search](#search).
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
@@ -454,9 +454,15 @@ inbox, keys `<source>:<record id>`); `FinderSource` (global search); `Connection
 for partner connections (`<module>.connection.<kind>.<field>` settings); `description` in `Manifest::new` (one English
 sentence, shown in `/llms.txt` and the catalog).
 
-### Full-text search
+### Search
 
-The standard `q` box of a module's own list (`autoxide_kernel::unstable::search`), same rows on both databases:
+The sample (`modules/notes`) filters its `q` box with `Note::TITLE.contains(q)`: a `LIKE '%…%'` where `%`, `_` and `\`
+in `q` match literally. Case is ignored for ASCII only, and the scan cannot use an index. That is fine for a small
+table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
+[BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
+
+Full-text steps:
 
 1. A `search_text` column, written in every insert and update with `word_key(&format!("{name} {code}"))`.
 2. Migration: `create_text_index(plan, "<table>", "search_text")` after the table; `drop_text_index` in `down`.

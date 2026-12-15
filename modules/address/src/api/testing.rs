@@ -12,7 +12,7 @@
 
 use autoxide_kernel::error::{Error, FieldError};
 
-use super::{Address, AddressInput, AdministrativeUnit, AdministrativeUnits};
+use super::{Address, AddressInput, AdministrativeUnit, AdministrativeUnits, UnitMapping};
 
 /// A fake administrative catalog. Publish it with
 /// `TestApp::builder(…).provide::<dyn AdministrativeUnits>(Arc::new(units))`.
@@ -101,6 +101,20 @@ impl AdministrativeUnits for FakeAdministrativeUnits {
             .filter(|unit| unit.parent_code.as_deref() == Some(province) && unit.valid_to.is_none())
             .cloned()
             .collect())
+    }
+
+    /// The fake has no conversion table: every old commune is `address.mapping_not_found`.
+    async fn replacements(
+        &self,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<Vec<UnitMapping>, Error> {
+        Err(Error::not_found(
+            "address.mapping_not_found",
+            "No old administrative unit matches the given codes.",
+        ))
     }
 
     async fn validate(

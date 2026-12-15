@@ -62,6 +62,9 @@ pub(crate) struct ListFilesInput {
     created_to: Option<autoxide_kernel::time::Timestamp>,
     /// Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
     scan_status: Option<String>,
+    /// Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may
+    /// see anyway.
+    attached_to: Option<String>,
 }
 
 /// A new name for a file.
@@ -131,7 +134,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for \
              more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to \
              one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, \
-             creation time and scan state.",
+             creation time, scan state and the record a file is attached to (`attached_to`).",
             move |tenant: TenantContext, principal: Principal, input: ListFilesInput| {
                 let service = list.clone();
                 async move {
@@ -143,6 +146,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                         created_from: input.created_from,
                         created_to: input.created_to,
                         scan_status: input.scan_status,
+                        attached_to: input.attached_to,
                     };
                     let page = crate::filter::with_filter_errors(page, &filter)?;
                     let page = service.list(&tenant, &principal, &filter, &page).await?;

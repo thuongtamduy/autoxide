@@ -845,3 +845,16 @@
     index auth_delegation_child_idx (tenant_id, child_tenant_id, revoked_at)
     index auth_delegation_child_page_idx (tenant_id, child_tenant_id, id)
     index auth_delegation_role_live_idx (tenant_id, role_id, id)
+
+## m0007_role_permission_index
+~ table auth_role_permission
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column permission varchar(200) NOT NULL
+    column scope varchar(16) NOT NULL DEFAULT 'tenant'
+    column effect varchar(8) NOT NULL DEFAULT 'allow'
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_role_permission_unique (tenant_id, role_id, permission)
+    index auth_role_permission_permission_idx (tenant_id, permission, role_id)
+    FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE

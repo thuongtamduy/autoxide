@@ -253,3 +253,12 @@
     index files_file_tenant_trash_idx (tenant_id, id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
     index files_file_type_idx (tenant_id, content_type, id)
+
+## m0005_attachments
++ table files_attachments
+    column tenant_id uuid_text NOT NULL
+    column record varchar(200) NOT NULL
+    column file_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, record, file_id)
+    index files_attachments_file_idx (tenant_id, file_id, record)

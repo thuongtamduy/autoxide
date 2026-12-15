@@ -25,7 +25,6 @@ macro_rules! empty_payload {
 
 empty_payload! {
     PasswordChanged, "Payload of `auth.password_changed`: empty (`{}`); the subject names the user.";
-    RefreshTokenReused, "Payload of `auth.refresh_token_reused`: empty (`{}`); the subject names the user.";
     PasswordResetRequested, "Payload of `auth.password_reset_requested`: empty (`{}`); the subject names the user.";
     RecoveryCodesReplaced, "Payload of `auth.recovery_codes_replaced`: empty (`{}`); never the codes.";
     LoginLinkUsed, "Payload of `auth.login_link_used`: empty (`{}`); the subject names the user.";
@@ -193,6 +192,13 @@ pub(crate) struct EndedSession {
     pub session_id: Uuid,
 }
 
+/// Payload of `auth.refresh_token_reused`; the subject names the user.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct RefreshTokenReused {
+    /// The session that was ended because one of its refresh tokens was sent again.
+    pub after: EndedSession,
+}
+
 /// Payload of `auth.sessions_revoked`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct SessionsRevoked {
@@ -237,8 +243,18 @@ pub(crate) struct MfaEnabled {
 pub(crate) struct MfaDisabled {
     /// The method turned off.
     pub before: MfaMethod,
-    /// Who turned it off.
-    pub after: ByAdministrator,
+    /// Who turned it off, and why.
+    pub after: MfaTurnedOff,
+}
+
+/// Who turned two-step sign-in off, and whether it went with locking the account out.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct MfaTurnedOff {
+    /// `true` when an administrator (or the server operator) did it, `false` otherwise.
+    pub by_administrator: bool,
+    /// `true` when it was removed while every way into the account was cut (the mailbox owner claimed an unverified
+    /// account, or SCIM took over or re-addressed it); no "two-step sign-in turned off" security mail is sent for it.
+    pub locked_out: bool,
 }
 
 /// Second-factor checks of an account, paused after too many wrong codes in a row.

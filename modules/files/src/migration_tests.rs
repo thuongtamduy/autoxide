@@ -133,3 +133,26 @@ async fn nang_cap_qua_nhieu_lo_va_tim_theo_ten_ngay() {
     .await
     .unwrap();
 }
+
+/// Migration `m0005`: bảng liên kết tạo trên dữ liệu có sẵn, `down` gỡ hẳn, `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn bang_lien_ket_len_xuong_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        migrator(4).up(&database).await.unwrap();
+        let file = insert(&database, "hoá đơn.pdf", false).await;
+        migrator(5).up(&database).await.unwrap();
+        let count = "SELECT COUNT(*) FROM files_attachments";
+        let all = autoxide_testkit::all_tenants(&database);
+        assert_eq!(all.read().sql(count).all::<(i64,)>().await.unwrap(), [(0,)]);
+        migrator(5).down(&database, "files", 1).await.unwrap();
+        assert!(all.read().sql(count).all::<(i64,)>().await.is_err());
+        migrator(5).up(&database).await.unwrap();
+        assert_eq!(all.read().sql(count).all::<(i64,)>().await.unwrap(), [(0,)]);
+        let read = all.read();
+        let kept = read.sql("SELECT COUNT(*) FROM files_file WHERE id = :id").bind("id", file);
+        assert_eq!(kept.all::<(i64,)>().await.unwrap(), [(1,)]);
+    })
+    .await
+    .unwrap();
+}

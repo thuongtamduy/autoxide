@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use crate::api::AddressInput;
 use crate::http::AdministrativeUnitDetail;
+use crate::mapping::MappingFilter;
 use crate::service::AddressService;
 
 fn vn() -> String {
@@ -97,6 +98,31 @@ pub(crate) struct SearchInput {
     count: Option<bool>,
 }
 
+/// Which old units to convert.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MappingsInput {
+    #[serde(default = "vn")]
+    /// ISO 3166-1 alpha-2 country code, e.g. `VN`.
+    country: String,
+    /// Code of the old province (2 digits), from before 2025-07-01.
+    old_province: Option<String>,
+    /// Code of the old district (3 digits).
+    old_district: Option<String>,
+    /// Code of the old commune (5 digits).
+    old_commune: Option<String>,
+    /// Code of a unit in force from 2025-07-01: the old units that went into it.
+    new_commune: Option<String>,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `asc` (the order of the source file, the default) or `desc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+}
+
 /// An address to check.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -128,8 +154,14 @@ pub(crate) struct GetInput {
 }
 
 pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
-    let (provinces, communes, search, get, validate) =
-        (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
+    let (provinces, communes, search, get, validate, mappings) = (
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+        service.clone(),
+    );
     vec![
         Tool::new(
             "list_provinces",
@@ -193,6 +225,28 @@ pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
                     let (unit, parent) =
                         service.get(&input.country, &input.code, input.as_of.as_deref()).await?;
                     Ok(AdministrativeUnitDetail { unit, parent })
+                }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        Tool::new(
+            "list_unit_mappings",
+            "Convert old administrative units (province, district, commune from before 2025-07-01) to the \
+             units in force from that day. One item per (old, new) pair: an old commune split over several \
+             new ones, or several merged into one, gives several items; `portion` is `whole` or `partial`. \
+             Give at least one code filter. Follow `pagination.next_cursor` for more.",
+            move |_: TenantContext, _: Principal, input: MappingsInput| {
+                let service = mappings.clone();
+                async move {
+                    let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
+                    let filter = MappingFilter {
+                        old_province: input.old_province,
+                        old_district: input.old_district,
+                        old_commune: input.old_commune,
+                        new_commune: input.new_commune,
+                    };
+                    service.mappings(&input.country, &filter, &page).await
                 }
             },
         )

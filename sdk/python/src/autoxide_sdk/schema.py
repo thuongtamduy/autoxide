@@ -1406,12 +1406,16 @@ class CreateShareLinkRequest(TypedDict):
     """A public share link to create."""
 
     #: When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-    #: default) from now.
-    expires_at: str
+    #: default) from now. Required unless `permanent` is true; absent when it is.
+    expires_at: NotRequired[str | None]
 
     #: How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
     #: request counts as one download of the whole file (`Range` is not honoured).
     max_downloads: NotRequired[int | None]
+
+    #: `true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+    #: `files.share_permanent` as well as `files.share`.
+    permanent: NotRequired[bool]
 
 
 class CreateUnitRequest(TypedDict):
@@ -3206,8 +3210,9 @@ class FileResponse(TypedDict):
     #: File name given at upload.
     name: str
 
-    #: The user who uploaded the file.
-    owner_id: str
+    #: The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+    #: of another module holds it.
+    owner_id: NotRequired[str | None]
 
     #: Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
     #: (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -4788,7 +4793,7 @@ class NotificationEmailRequest(TypedDict):
     #: Key of a declared kind that has the `email` channel (`GET /kinds`).
     kind: str
 
-    #: Page opened from the notification: an http(s) URL or a path.
+    #: Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: NotRequired[str | None]
 
     #: `en` or `vi`; default the language of the user, else English.
@@ -5052,7 +5057,7 @@ class NotificationRequest(TypedDict):
     #: Key of a declared kind (`GET /kinds`).
     kind: str
 
-    #: Page opened from the notification: an http(s) URL or a path.
+    #: Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: NotRequired[str | None]
 
     #: `en` or `vi`; default the language of the user, else English.
@@ -5817,6 +5822,14 @@ Page_TrashedFileResponse: TypeAlias = 'Page[TrashedFileResponse]'
 
 
 # One page of a list.
+Page_UnitCrumb: TypeAlias = 'Page[UnitCrumb]'
+
+
+# One page of a list.
+Page_UnitMapping: TypeAlias = 'Page[UnitMapping]'
+
+
+# One page of a list.
 Page_UnitResponse: TypeAlias = 'Page[UnitResponse]'
 
 
@@ -6058,7 +6071,7 @@ class PlatformNoticeRequest(TypedDict):
     #: `transactional` (admins may turn it off) or `security` (always delivered).
     category: str
 
-    #: Page opened from the notice: an http(s) URL or a path.
+    #: Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.
     link: NotRequired[str | None]
 
     #: Title of the notice (inbox title, email subject).
@@ -7398,7 +7411,8 @@ class ShareLinkResponse(TypedDict):
     #: Downloads served so far.
     downloads: int
 
-    expires_at: str
+    #: When the link stops working; `null` for a permanent link.
+    expires_at: NotRequired[str | None]
 
     #: The shared file.
     file_id: str
@@ -7409,6 +7423,9 @@ class ShareLinkResponse(TypedDict):
 
     #: Most downloads the link allows; absent: no limit.
     max_downloads: NotRequired[int | None]
+
+    #: Whether the link has no end date (works until revoked).
+    permanent: bool
 
     revoked_at: NotRequired[str | None]
 
@@ -8212,6 +8229,63 @@ class TrashedFileResponse(TypedDict):
     file: FileResponse
 
     trash: Trashed
+
+
+class UnitCrumb(TypedDict):
+    """One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+
+    Only identifies the unit. Status, code and the rest need read access to that unit itself
+    (`GET /units/{id}`).
+    """
+
+    #: Id of the unit.
+    id: str
+
+    #: Name of the unit.
+    name: str
+
+    #: Code of the unit type.
+    unit_type: str
+
+
+class UnitMapping(TypedDict):
+    """How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+    split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+    """
+
+    #: Code of the new commune, ward or special zone: look it up with the units endpoints.
+    new_commune_code: str
+
+    #: Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).
+    new_commune_name: str
+
+    #: Code of the new province.
+    new_province_code: str
+
+    #: The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+    #: new unit. The source gives no ratios.
+    note: str
+
+    #: Code of the old commune; `null` when the source names only the old district (an island district made
+    #: a special zone, or an area that had no commune). The source gives a few codes to two different communes
+    #: of one district: both are returned (tell them apart by name).
+    old_commune_code: NotRequired[str | None]
+
+    old_commune_name: NotRequired[str | None]
+
+    #: Code of the old district (3 digits). Districts no longer exist.
+    old_district_code: str
+
+    old_district_name: str
+
+    #: Code of the old province.
+    old_province_code: str
+
+    old_province_name: str
+
+    #: `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+    #: pairs of the same old unit).
+    portion: str
 
 
 class UnitResponse(TypedDict):

@@ -1149,14 +1149,19 @@ export type CreateServiceAccountRequest = {
 export type CreateShareLinkRequest = {
   /**
    * When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-   * default) from now.
+   * default) from now. Required unless `permanent` is true; absent when it is.
    */
-  expires_at: string;
+  expires_at?: string | null;
   /**
    * How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
    * request counts as one download of the whole file (`Range` is not honoured).
    */
   max_downloads?: number | null;
+  /**
+   * `true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+   * `files.share_permanent` as well as `files.share`.
+   */
+  permanent?: boolean;
 };
 
 /** A new unit. */
@@ -2156,8 +2161,11 @@ export type Data_FileResponse = {
     id: string;
     /** File name given at upload. */
     name: string;
-    /** The user who uploaded the file. */
-    owner_id: string;
+    /**
+     * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+     * of another module holds it.
+     */
+    owner_id?: string | null;
     /**
      * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
      * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -3401,13 +3409,16 @@ export type Data_ShareLinkResponse = {
     created_by: string;
     /** Downloads served so far. */
     downloads: number;
-    expires_at: string;
+    /** When the link stops working; `null` for a permanent link. */
+    expires_at?: string | null;
     /** The shared file. */
     file_id: string;
     id: string;
     last_download_at?: string | null;
     /** Most downloads the link allows; absent: no limit. */
     max_downloads?: number | null;
+    /** Whether the link has no end date (works until revoked). */
+    permanent: boolean;
     revoked_at?: string | null;
     /**
      * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -4688,8 +4699,11 @@ export type FileResponse = {
   id: string;
   /** File name given at upload. */
   name: string;
-  /** The user who uploaded the file. */
-  owner_id: string;
+  /**
+   * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+   * of another module holds it.
+   */
+  owner_id?: string | null;
   /**
    * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
    * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -5936,7 +5950,7 @@ export type NotificationEmailRequest = {
   dedupe_key: string;
   /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
   kind: string;
-  /** Page opened from the notification: an http(s) URL or a path. */
+  /** Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
   link?: string | null;
   /** `en` or `vi`; default the language of the user, else English. */
   locale?: string | null;
@@ -6139,7 +6153,7 @@ export type NotificationRequest = {
   dedupe_key: string;
   /** Key of a declared kind (`GET /kinds`). */
   kind: string;
-  /** Page opened from the notification: an http(s) URL or a path. */
+  /** Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
   link?: string | null;
   /** `en` or `vi`; default the language of the user, else English. */
   locale?: string | null;
@@ -7149,8 +7163,11 @@ export type Page_FileResponse = {
     id: string;
     /** File name given at upload. */
     name: string;
-    /** The user who uploaded the file. */
-    owner_id: string;
+    /**
+     * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+     * of another module holds it.
+     */
+    owner_id?: string | null;
     /**
      * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
      * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -8400,13 +8417,16 @@ export type Page_ShareLinkResponse = {
     created_by: string;
     /** Downloads served so far. */
     downloads: number;
-    expires_at: string;
+    /** When the link stops working; `null` for a permanent link. */
+    expires_at?: string | null;
     /** The shared file. */
     file_id: string;
     id: string;
     last_download_at?: string | null;
     /** Most downloads the link allows; absent: no limit. */
     max_downloads?: number | null;
+    /** Whether the link has no end date (works until revoked). */
+    permanent: boolean;
     revoked_at?: string | null;
     /**
      * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -8663,6 +8683,57 @@ export type Page_TrashedFileResponse = {
   data: {
     file: FileResponse;
     trash: Trashed;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_UnitCrumb = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Id of the unit. */
+    id: string;
+    /** Name of the unit. */
+    name: string;
+    /** Code of the unit type. */
+    unit_type: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_UnitMapping = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** Code of the new commune, ward or special zone: look it up with the units endpoints. */
+    new_commune_code: string;
+    /** Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints). */
+    new_commune_name: string;
+    /** Code of the new province. */
+    new_province_code: string;
+    /**
+     * The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+     * new unit. The source gives no ratios.
+     */
+    note: string;
+    /**
+     * Code of the old commune; `null` when the source names only the old district (an island district made
+     * a special zone, or an area that had no commune). The source gives a few codes to two different communes
+     * of one district: both are returned (tell them apart by name).
+     */
+    old_commune_code?: string | null;
+    old_commune_name?: string | null;
+    /** Code of the old district (3 digits). Districts no longer exist. */
+    old_district_code: string;
+    old_district_name: string;
+    /** Code of the old province. */
+    old_province_code: string;
+    old_province_name: string;
+    /**
+     * `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+     * pairs of the same old unit).
+     */
+    portion: string;
   }[];
   pagination: Pagination;
 };
@@ -9002,7 +9073,7 @@ export type PlatformNoticeRequest = {
   body: string;
   /** `transactional` (admins may turn it off) or `security` (always delivered). */
   category: string;
-  /** Page opened from the notice: an http(s) URL or a path. */
+  /** Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
   link?: string | null;
   /** Title of the notice (inbox title, email subject). */
   title: string;
@@ -10118,13 +10189,16 @@ export type ShareLinkResponse = {
   created_by: string;
   /** Downloads served so far. */
   downloads: number;
-  expires_at: string;
+  /** When the link stops working; `null` for a permanent link. */
+  expires_at?: string | null;
   /** The shared file. */
   file_id: string;
   id: string;
   last_download_at?: string | null;
   /** Most downloads the link allows; absent: no limit. */
   max_downloads?: number | null;
+  /** Whether the link has no end date (works until revoked). */
+  permanent: boolean;
   revoked_at?: string | null;
   /**
    * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -10830,6 +10904,57 @@ export type TrashedFileResponse = {
   trash: Trashed;
 };
 
+/**
+ * One step of the path from the root to a unit (for a breadcrumb such as "Company › Branch › Department").
+ * 
+ * Only identifies the unit. Status, code and the rest need read access to that unit itself
+ * (`GET /units/{id}`).
+ */
+export type UnitCrumb = {
+  /** Id of the unit. */
+  id: string;
+  /** Name of the unit. */
+  name: string;
+  /** Code of the unit type. */
+  unit_type: string;
+};
+
+/**
+ * How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be
+ * split over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.
+ */
+export type UnitMapping = {
+  /** Code of the new commune, ward or special zone: look it up with the units endpoints. */
+  new_commune_code: string;
+  /** Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints). */
+  new_commune_name: string;
+  /** Code of the new province. */
+  new_province_code: string;
+  /**
+   * The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the
+   * new unit. The source gives no ratios.
+   */
+  note: string;
+  /**
+   * Code of the old commune; `null` when the source names only the old district (an island district made
+   * a special zone, or an area that had no commune). The source gives a few codes to two different communes
+   * of one district: both are returned (tell them apart by name).
+   */
+  old_commune_code?: string | null;
+  old_commune_name?: string | null;
+  /** Code of the old district (3 digits). Districts no longer exist. */
+  old_district_code: string;
+  old_district_name: string;
+  /** Code of the old province. */
+  old_province_code: string;
+  old_province_name: string;
+  /**
+   * `whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other
+   * pairs of the same old unit).
+   */
+  portion: string;
+};
+
 /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
 export type UnitResponse = {
   /** Internal code, unique in the tenant when set. */
@@ -11437,6 +11562,20 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { code: string }; query: { country?: string; as_of?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AdministrativeUnit;
+        304: void;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/address/unit-mappings": {
+    /** Convert old administrative units to the new ones. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { country?: string; old_province?: string; old_district?: string; old_commune?: string; new_commune?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_UnitMapping;
         304: void;
         404: Problem;
         422: Problem;
@@ -13987,7 +14126,7 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; attached_to?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
         401: Problem;
@@ -14253,6 +14392,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -16672,11 +16812,11 @@ export interface paths {
     };
   };
   "/api/v1/organizations/units/{id}/ancestors": {
-    /** List the units above an organization unit. */
+    /** List the path above an organization unit. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
-        200: Page_UnitResponse;
+        200: Page_UnitCrumb;
         401: Problem;
         403: Problem;
         404: Problem;

@@ -279,6 +279,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="address.country_unsupported"></a>`address.country_unsupported` | [422](#status-422) | There is no list of administrative units for country `{country}` yet. |
 | <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
+| <a id="address.mapping_not_found"></a>`address.mapping_not_found` | [404](#status-404) | No old administrative unit matches the given codes. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
 ## Module `audit`
@@ -437,6 +438,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.download_link_expired"></a>`files.download_link_expired` | [403](#status-403) | This download address has expired. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.download_link_invalid"></a>`files.download_link_invalid` | [403](#status-403) | This download address is not valid. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist. |
+| <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |

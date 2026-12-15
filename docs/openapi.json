@@ -3055,9 +3055,12 @@
         "description": "A public share link to create.",
         "properties": {
           "expires_at": {
-            "description": "When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by\ndefault) from now.",
+            "description": "When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by\ndefault) from now. Required unless `permanent` is true; absent when it is.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "max_downloads": {
             "description": "How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every\nrequest counts as one download of the whole file (`Range` is not honoured).",
@@ -3068,11 +3071,12 @@
               "integer",
               "null"
             ]
+          },
+          "permanent": {
+            "description": "`true` for a link with no end date (profile pictures, product images), working until revoked. Needs\n`files.share_permanent` as well as `files.share`.",
+            "type": "boolean"
           }
         },
-        "required": [
-          "expires_at"
-        ],
         "type": "object"
       },
       "CreateUnitRequest": {
@@ -5795,9 +5799,12 @@
                 "x-autoxide-untrusted": true
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -5846,7 +5853,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -9450,8 +9456,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; `null` for a permanent link.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -9477,6 +9487,10 @@
                   "integer",
                   "null"
                 ]
+              },
+              "permanent": {
+                "description": "Whether the link has no end date (works until revoked).",
+                "type": "boolean"
               },
               "revoked_at": {
                 "format": "date-time",
@@ -9504,7 +9518,7 @@
               "id",
               "file_id",
               "status",
-              "expires_at",
+              "permanent",
               "downloads",
               "created_by",
               "created_at"
@@ -13011,9 +13025,12 @@
             "x-autoxide-untrusted": true
           },
           "owner_id": {
-            "description": "The user who uploaded the file.",
+            "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "scan_status": {
             "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -13062,7 +13079,6 @@
           "content_type",
           "size",
           "sha256",
-          "owner_id",
           "scan_status",
           "created_at",
           "updated_at"
@@ -16550,7 +16566,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
-            "description": "Page opened from the notification: an http(s) URL or a path.",
+            "description": "Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -17152,7 +17168,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
-            "description": "Page opened from the notification: an http(s) URL or a path.",
+            "description": "Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -20264,9 +20280,12 @@
                   "x-autoxide-untrusted": true
                 },
                 "owner_id": {
-                  "description": "The user who uploaded the file.",
+                  "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                   "format": "uuid",
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "scan_status": {
                   "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -20315,7 +20334,6 @@
                 "content_type",
                 "size",
                 "sha256",
-                "owner_id",
                 "scan_status",
                 "created_at",
                 "updated_at"
@@ -24239,8 +24257,12 @@
                   "type": "integer"
                 },
                 "expires_at": {
+                  "description": "When the link stops working; `null` for a permanent link.",
                   "format": "date-time",
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "file_id": {
                   "description": "The shared file.",
@@ -24266,6 +24288,10 @@
                     "integer",
                     "null"
                   ]
+                },
+                "permanent": {
+                  "description": "Whether the link has no end date (works until revoked).",
+                  "type": "boolean"
                 },
                 "revoked_at": {
                   "format": "date-time",
@@ -24293,7 +24319,7 @@
                 "id",
                 "file_id",
                 "status",
-                "expires_at",
+                "permanent",
                 "downloads",
                 "created_by",
                 "created_at"
@@ -25031,6 +25057,149 @@
               "required": [
                 "file",
                 "trash"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_UnitCrumb": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One step of the path from the root to a unit (for a breadcrumb such as \"Company › Branch › Department\").\n\nOnly identifies the unit. Status, code and the rest need read access to that unit itself\n(`GET /units/{id}`).",
+              "properties": {
+                "id": {
+                  "description": "Id of the unit.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Name of the unit.",
+                  "example": "Region North",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "unit_type": {
+                  "description": "Code of the unit type.",
+                  "example": "region",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "unit_type",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_UnitMapping": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be\nsplit over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.",
+              "properties": {
+                "new_commune_code": {
+                  "description": "Code of the new commune, ward or special zone: look it up with the units endpoints.",
+                  "example": "00004",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "new_commune_name": {
+                  "description": "Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "new_province_code": {
+                  "description": "Code of the new province.",
+                  "example": "01",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "note": {
+                  "description": "The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the\nnew unit. The source gives no ratios.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "old_commune_code": {
+                  "description": "Code of the old commune; `null` when the source names only the old district (an island district made\na special zone, or an area that had no commune). The source gives a few codes to two different communes\nof one district: both are returned (tell them apart by name).",
+                  "example": "00004",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "old_commune_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "old_district_code": {
+                  "description": "Code of the old district (3 digits). Districts no longer exist.",
+                  "example": "001",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "old_district_name": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "old_province_code": {
+                  "description": "Code of the old province.",
+                  "example": "01",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "old_province_name": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "portion": {
+                  "description": "`whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other\npairs of the same old unit).",
+                  "example": "whole",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "old_province_code",
+                "old_province_name",
+                "old_district_code",
+                "old_district_name",
+                "new_province_code",
+                "new_commune_code",
+                "new_commune_name",
+                "portion",
+                "note"
               ],
               "type": "object"
             },
@@ -26025,7 +26194,7 @@
             "x-autoxide-untrusted": true
           },
           "link": {
-            "description": "Page opened from the notice: an http(s) URL or a path.",
+            "description": "Page opened from the notice: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
             "type": [
               "string",
               "null"
@@ -28981,8 +29150,12 @@
             "type": "integer"
           },
           "expires_at": {
+            "description": "When the link stops working; `null` for a permanent link.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "file_id": {
             "description": "The shared file.",
@@ -29008,6 +29181,10 @@
               "integer",
               "null"
             ]
+          },
+          "permanent": {
+            "description": "Whether the link has no end date (works until revoked).",
+            "type": "boolean"
           },
           "revoked_at": {
             "format": "date-time",
@@ -29035,7 +29212,7 @@
           "id",
           "file_id",
           "status",
-          "expires_at",
+          "permanent",
           "downloads",
           "created_by",
           "created_at"
@@ -30828,6 +31005,115 @@
         "required": [
           "file",
           "trash"
+        ],
+        "type": "object"
+      },
+      "UnitCrumb": {
+        "description": "One step of the path from the root to a unit (for a breadcrumb such as \"Company › Branch › Department\").\n\nOnly identifies the unit. Status, code and the rest need read access to that unit itself\n(`GET /units/{id}`).",
+        "properties": {
+          "id": {
+            "description": "Id of the unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the unit.",
+            "example": "Region North",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "unit_type": {
+            "description": "Code of the unit type.",
+            "example": "region",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "unit_type",
+          "name"
+        ],
+        "type": "object"
+      },
+      "UnitMapping": {
+        "description": "How an old administrative unit (before 2025-07-01) maps to a unit in force from that day. An old commune can be\nsplit over several new ones, and several old communes can be merged into one: each (old, new) pair is one value.",
+        "properties": {
+          "new_commune_code": {
+            "description": "Code of the new commune, ward or special zone: look it up with the units endpoints.",
+            "example": "00004",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "new_commune_name": {
+            "description": "Name of the new unit in the source file (the unit may have been renamed since: ask the units endpoints).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "new_province_code": {
+            "description": "Code of the new province.",
+            "example": "01",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "note": {
+            "description": "The source's remark, verbatim (in Vietnamese), e.g. part of the area but all of the population went to the\nnew unit. The source gives no ratios.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "old_commune_code": {
+            "description": "Code of the old commune; `null` when the source names only the old district (an island district made\na special zone, or an area that had no commune). The source gives a few codes to two different communes\nof one district: both are returned (tell them apart by name).",
+            "example": "00004",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "old_commune_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "old_district_code": {
+            "description": "Code of the old district (3 digits). Districts no longer exist.",
+            "example": "001",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "old_district_name": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "old_province_code": {
+            "description": "Code of the old province.",
+            "example": "01",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "old_province_name": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "portion": {
+            "description": "`whole`: all of the old unit goes to this new unit; `partial`: only a part does (the rest is in the other\npairs of the same old unit).",
+            "example": "whole",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "old_province_code",
+          "old_province_name",
+          "old_district_code",
+          "old_district_name",
+          "new_province_code",
+          "new_commune_code",
+          "new_commune_name",
+          "portion",
+          "note"
         ],
         "type": "object"
       },
@@ -32840,6 +33126,177 @@
           }
         ],
         "summary": "List the communes, wards and special zones of a province.",
+        "tags": [
+          "address"
+        ],
+        "x-public": true
+      }
+    },
+    "/api/v1/address/unit-mappings": {
+      "get": {
+        "description": "No sign-in needed. Maps a province, district or commune from before 2025-07-01 to the units in force from\nthat day, from the statistics office's conversion table. One item per (old, new) pair: an old commune split\nover several new ones, or several old communes merged into one, gives several items (`portion` tells whether the\nwhole old unit or only a part went to the new one). Give one or more filters; none lists the whole table. In\nthe order of the source file; paged with `limit` / `cursor`. Cached for a day.",
+        "operationId": "address_list_unit_mappings",
+        "parameters": [
+          {
+            "description": "ISO country code; only `VN` for now. Defaults to `VN`.",
+            "example": "VN",
+            "in": "query",
+            "name": "country",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Code of the old province (2 digits), from before 2025-07-01.",
+            "example": "01",
+            "in": "query",
+            "name": "old_province",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Code of the old district (3 digits). Districts no longer exist.",
+            "example": "001",
+            "in": "query",
+            "name": "old_district",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Code of the old commune (5 digits).",
+            "example": "00004",
+            "in": "query",
+            "name": "old_commune",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Code of a unit in force from 2025-07-01: the old units that went into it.",
+            "example": "00004",
+            "in": "query",
+            "name": "new_commune",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_UnitMapping"
+                }
+              }
+            },
+            "description": "One page of (old unit, new unit) pairs."
+          },
+          "304": {
+            "description": "Not changed since the `ETag` sent in `If-None-Match`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No old unit matches the codes; code `address.mapping_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No list for this country, or a paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Convert old administrative units to the new ones.",
         "tags": [
           "address"
         ],
@@ -53420,7 +53877,7 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.\nNewest first unless `order=asc` (with `q`, best name matches first).",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and\nthe record a file is attached to (`attached_to`).\nNewest first unless `order=asc` (with `q`, best name matches first).",
         "operationId": "files_list_files",
         "parameters": [
           {
@@ -53478,6 +53935,16 @@
             "example": "clean",
             "in": "query",
             "name": "scan_status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may\nsee anyway: the record gives no access.",
+            "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
+            "in": "query",
+            "name": "attached_to",
             "required": false,
             "schema": {
               "type": "string"
@@ -55734,6 +56201,16 @@
             },
             "description": "No file with this id in the trash that you may see; code `files.file_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The uploader's account was deleted and no record holds the file any more; code `files.file_unowned`."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -56033,7 +56510,7 @@
         ]
       },
       "post": {
-        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,\nor until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer\nholds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and\nevery download are recorded in the audit log.",
+        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until\nit is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link\n(`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads\nare not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be\nshared. Creating and revoking, and every counted download, are recorded in the audit log.",
         "operationId": "files_create_share_link",
         "parameters": [
           {
@@ -56119,7 +56596,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.share` or `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.share`, `files.upload`, or `files.share_permanent` for a permanent link; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -56149,7 +56626,7 @@
                 }
               }
             },
-            "description": "`expires_at` is in the past or too far away, or `max_downloads` is out of range; see `errors` (all problems at once)."
+            "description": "`expires_at` is missing, in the past or too far away (or given with `permanent`), or `max_downloads` is out of range; see `errors` (all problems at once)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -76005,7 +76482,7 @@
     },
     "/api/v1/organizations/units/{id}/ancestors": {
       "get": {
-        "description": "Requires `organizations.units.read` covering the unit. Nearest first, ending with the root\n(`order=desc`: from the root down); paged with `limit` / `cursor`.",
+        "description": "Requires `organizations.units.read` covering the unit. Returns only `id`, `name` and `unit_type`\nof every unit above it, even those you cannot read, so you can show \"Company › Branch › Department\";\nread a unit for its other fields. Nearest first, ending with the root (`order=desc`: from the root\ndown); paged with `limit` / `cursor`.",
         "operationId": "organizations_list_unit_ancestors",
         "parameters": [
           {
@@ -76082,7 +76559,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_UnitResponse"
+                  "$ref": "#/components/schemas/Page_UnitCrumb"
                 }
               }
             },
@@ -76143,7 +76620,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List the units above an organization unit.",
+        "summary": "List the path above an organization unit.",
         "tags": [
           "organizations"
         ],

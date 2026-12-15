@@ -2,7 +2,11 @@
 //!
 //! - Tạo: cần `files.share` và được xem file (của mình với `files.upload`, của mọi người với `files.manage`); file phải
 //!   tải được (quét sạch / không quét). Hạn bắt buộc, không quá `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS`; tuỳ chọn số lượt
-//!   tải tối đa.
+//!   tải tối đa. Link không hạn (`permanent`, cho ảnh đại diện, ảnh sản phẩm) cần thêm `files.share_permanent`; nó
+//!   cùng một đường tải, cùng header, thu hồi như link thường — chỉ không có ngày hết hạn, và (khi không giới hạn
+//!   lượt) không ghi lượt tải / event mỗi lần tải. Database ghi hạn của nó
+//!   là [`permanent_until`] (cột `expires_at` NOT NULL; đổi sang NULL buộc dựng lại bảng trên SQLite), nên mọi chỗ
+//!   so hạn không cần nhánh riêng; API và event trả `expires_at: null`.
 //! - Token = 32 byte ngẫu nhiên (base64url) kèm tiền tố khách của kernel (`link_token`): link mở từ đâu cũng tìm ra
 //!   khách. Database chỉ giữ SHA-256 của phần thô (`files_share_links.token_hash`); token thô chỉ trả MỘT lần, lúc tạo.
 //! - Mỗi lượt tải (request gửi nội dung) tăng `downloads` bằng một câu UPDATE có điều kiện (chưa thu hồi, chưa hết
@@ -27,7 +31,7 @@ use uuid::Uuid;
 use crate::downloads::Download;
 use crate::entity::{FileRow, ShareLinkRow};
 use crate::events;
-use crate::permissions::FILES_SHARE;
+use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
 use crate::service::{FileService, file_not_found, now};
 
@@ -45,10 +49,22 @@ const TOKEN_BYTES: usize = 32;
 /// Số lượt tải tối đa lớn nhất một link nhận.
 const MAX_DOWNLOADS_LIMIT: u64 = 1_000_000;
 
-/// Link mới.
+/// Link mới: có hạn (`expires_at`) hay không hạn (`permanent`), đúng một trong hai.
 pub(crate) struct NewShareLink {
-    pub expires_at: Timestamp,
+    pub expires_at: Option<Timestamp>,
+    pub permanent: bool,
     pub max_downloads: Option<u64>,
+}
+
+/// Hạn ghi trong database của link không hạn: 9000-01-01T00:00:00Z. Không dùng 9999-12-31: đọc cột `timestamptz`
+/// đó từ Postgres qua sqlx báo "out of range"; năm 9000 vẫn xa hơn mọi hạn thật (trần hạn link thường tính bằng ngày).
+pub(crate) fn permanent_until() -> Timestamp {
+    Timestamp::from_unix_seconds(221_845_392_000).unwrap_or(Timestamp::MAX)
+}
+
+/// Link `link` không hạn không.
+pub(crate) fn is_permanent(link: &ShareLinkRow) -> bool {
+    link.expires_at >= permanent_until()
 }
 
 /// Một lần tải bằng link chia sẻ: thứ gửi (`None`: 304), và link có nhận `Range` không.
@@ -73,12 +89,37 @@ impl FileService {
         input: NewShareLink,
     ) -> Result<CreatedShareLink, Error> {
         principal.require(&FILES_SHARE)?;
+        if input.permanent {
+            principal.require(&FILES_SHARE_PERMANENT)?;
+        }
         let file = self.get(tenant, principal, file_id).await?;
         let created_at = now();
         let mut problems = Vec::new();
-        if input.expires_at <= created_at {
+        let expires_at = match (input.permanent, input.expires_at) {
+            (true, None) => permanent_until(),
+            (true, Some(_)) => {
+                problems.push(FieldError::new(
+                    "expires_at",
+                    "not_allowed",
+                    "must be absent when `permanent` is true",
+                ));
+                created_at
+            }
+            (false, None) => {
+                problems.push(FieldError::new(
+                    "expires_at",
+                    "required",
+                    "is required, unless `permanent` is true (needs `files.share_permanent`)",
+                ));
+                created_at
+            }
+            (false, Some(expires_at)) => expires_at,
+        };
+        if input.permanent || input.expires_at.is_none() {
+            // Lỗi đã ghi ở trên (hay link không hạn hợp lệ): không kiểm khoảng hạn.
+        } else if expires_at <= created_at {
             problems.push(FieldError::new("expires_at", "invalid", "must be in the future"));
-        } else if input.expires_at > created_at + self.link_limits.share_max {
+        } else if expires_at > created_at + self.link_limits.share_max {
             let days = self.link_limits.share_max.as_secs() / (24 * 3600);
             problems.push(
                 FieldError::new(
@@ -108,7 +149,7 @@ impl FileService {
             token_hash: sha256(&raw),
             created_by: principal.user_id(),
             created_at,
-            expires_at: input.expires_at,
+            expires_at,
             max_downloads: input
                 .max_downloads
                 .map(|max| i64::try_from(max).map_err(Error::internal))
@@ -256,7 +297,12 @@ impl FileService {
         // lượt (request khác vừa dùng lượt cuối) thì bỏ luồng vừa mở; lệnh cập nhật có điều kiện `downloads < max`
         // vẫn là chỗ duy nhất quyết định lượt, nên giới hạn đúng dưới tải đồng thời.
         let download = self.open(tenant, prepared).await?;
-        self.count_download(tenant, &link, at).await?;
+        // Link không hạn, không giới hạn lượt (ảnh đại diện, ảnh sản phẩm nhúng trên trang công khai): không ghi gì mỗi
+        // lượt xem — không thì mỗi lần tải lại trang là một transaction ghi trên cùng một dòng và một event audit, ai
+        // cũng làm đầy audit log được. Tạo / thu hồi vẫn ghi event; `downloads` của link này không đếm.
+        if !(is_permanent(&link) && link.max_downloads.is_none()) {
+            self.count_download(tenant, &link, at).await?;
+        }
         Ok(SharedDownload { download: Some(download), ranges })
     }
 
@@ -305,14 +351,19 @@ impl FileService {
         transaction: &TenantTx,
         file_id: Uuid,
     ) -> Result<u64, Error> {
-        transaction
-            .update::<ShareLinkRow>()
-            .set(ShareLinkRow::REVOKED_AT, Some(now()))
-            .filter(ShareLinkRow::FILE_ID.eq(file_id))
-            .filter(ShareLinkRow::REVOKED_AT.is_null())
-            .exec()
-            .await
+        revoke_links(transaction, file_id).await
     }
+}
+
+/// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction`.
+pub(crate) async fn revoke_links(transaction: &TenantTx, file_id: Uuid) -> Result<u64, Error> {
+    transaction
+        .update::<ShareLinkRow>()
+        .set(ShareLinkRow::REVOKED_AT, Some(now()))
+        .filter(ShareLinkRow::FILE_ID.eq(file_id))
+        .filter(ShareLinkRow::REVOKED_AT.is_null())
+        .exec()
+        .await
 }
 
 /// Link `link` còn dùng được lúc `at` không; không thì lỗi nói rõ vì sao.
@@ -355,7 +406,7 @@ pub(crate) fn link_details(link: &ShareLinkRow) -> events::ShareLinkSnapshot {
         link_id: link.id,
         file_id: link.file_id,
         created_by: link.created_by,
-        expires_at: link.expires_at,
+        expires_at: (!is_permanent(link)).then_some(link.expires_at),
         max_downloads: link.max_downloads,
         downloads: link.downloads,
     }
@@ -363,3 +414,6 @@ pub(crate) fn link_details(link: &ShareLinkRow) -> events::ShareLinkSnapshot {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod permanent_tests;

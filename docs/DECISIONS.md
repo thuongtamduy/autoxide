@@ -83,7 +83,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xuất macro.
 - **`notes`** không đăng ký trong binary; là khuôn của `cargo xtask new-module` (chép rồi đổi tên, không tự đăng ký).
   Cột `org_id` của `notes` NOT NULL (tạo ghi chú khi người gọi ở nhiều nút mà không nêu → 422 `org_required`); `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
-  (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm).
+  (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm). Mẫu giữ `LIKE` cho dễ chép (chủ dự án, 14/12/2026);
+  `docs/MODULE_GUIDE.md` nói theo đây.
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
   transfer, rollback migration, quản lý placement). Binary chỉ dùng `autoxide_host::…`.
@@ -422,8 +423,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `docs/BENCHMARKS.md`.
 - **Không phân biệt dấu, tính trong Rust**: khoá tìm lưu `search::fold`, khoá chặn trùng `search::normalize`; không
   `LOWER` của SQL — để hai database cho cùng kết quả.
-- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `unstable::search::{starts_with, contains, escape_like}`; lọc phân
-  biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
+- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains` / `Col::starts_with` của `db` (kernel tự thoát `%`,
+  `_`, `\`); lọc phân biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
 - **Chỉ mục "chứa" sau trait `TextIndex`** (SQLite FTS5 `trigram`, Postgres GIN `gin_trgm_ops`), chỉ trên cột `fold`;
   chỉ mục chỉ thu hẹp, `LIKE` vẫn quyết. Vì: giữ "chứa chuỗi con" — `tsvector` / FTS5 `unicode61` chỉ khớp nguyên từ,
   Postgres không có cấu hình tiếng Việt. Bảng module lớn thì mở `TextIndex` cho chính cột đó, không chuyển sang
@@ -833,7 +834,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
   Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
-  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản: module khác nghe event.
+  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản khi bị khoá: module khác nghe event.
+- **Thư cảnh báo bảo mật tới chủ tài khoản** (`security_mail.rs`) khi bật / tắt TOTP (quản trị viên tắt: thư riêng),
+  thay mã dự phòng, thêm passkey, tạo API key (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc
+  tự đăng ký bằng chính nhà cung cấp đó), dùng lại refresh token. Đổi mật khẩu có thư của `notifications`, đổi email
+  báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
+  không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
+  `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
+  từng phiên không làm ngập hộp thư). Thư không mang token, mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
+  tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
+  ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
+  bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật. Giới hạn: số điện thoại trong tên vẫn
+  có thể bị trình đọc thư biến thành link gọi.
+  `User-Agent` không vào thư (client tự khai); chỉ mã quốc gia hai chữ. Không thư cho tài khoản bị khoá, đã xoá, tài
+  khoản dịch vụ, và tài khoản tự đăng ký chưa xác minh email (không thì ai cũng dùng địa chỉ người khác để bắn thư
+  "cảnh báo" tới đó). Người nhận đọc `read_latest`.
+  `auth.mfa_disabled` chỉ ghi khi TOTP ĐÃ xác nhận bị gỡ, đếm bằng số dòng của chính câu xoá (xoá bản chưa xác nhận
+  trước, rồi xoá và đếm phần còn lại — không kiểm rồi xoá), dưới khoá dòng người dùng như `start_totp` /
+  `confirm_totp`, nên lần cài / xác nhận chen giữa không làm mất hay làm giả event. Gỡ trong lúc
+  khoá mọi cửa vào mang `after.locked_out = true` và không có thư (chủ không tự tắt, mật khẩu cũng đã bị gỡ).
+  Giới hạn: event không mang IP / thiết bị (core không lưu IP), nên "từ đâu" chỉ là quốc gia lúc mở phiên trong thư
+  dùng lại refresh token; thư khác chỉ tới danh sách phiên. Hai tab làm mới cùng lúc cũng ra thư dùng lại token (lời
+  thư nêu khả năng này). Không thư cho: token đã thu hồi bị thử lại, duyệt key đang chờ, dùng mã dự phòng; key tài
+  khoản dịch vụ do nhân sự nền tảng (quyền hỗ trợ) tạo (người tạo ở khách khác). Người chưa đặt ngôn ngữ nhận tiếng
+  Anh (event không mang ngôn ngữ của request).
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục
@@ -932,6 +956,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chia do AI agent gọi chờ người duyệt.
   Giới hạn: chia cho người khác có thể sống lâu hơn quyền tạm của người chia (thu hồi bằng tay); tách / gộp khách thì
   chia sẻ ở lại khách nguồn; sync ngoại tuyến (`SyncLog`) không xét chia sẻ (đóng, không lộ).
+- **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
+  `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
+  `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong
+  danh mục; theo nút hay không lấy từ khai báo); tuỳ chọn
+  `not_inherited` / `including_below` tính theo nút của membership. Điều kiện chỉ biết lúc gọi (IP, khung giờ, step-up)
+  tính là thoả — bên gửi kiểm lại lúc dùng. Không trả người vào bằng uỷ quyền / hỗ trợ (nhân sự nền tảng), người dùng
+  cuối, tài khoản khoá; tài khoản dịch vụ chỉ khi hỏi (`with_service_accounts`). Khách không phục vụ → lỗi như request;
+  nút không có → 404; permission ngoài danh mục hay rào → không ai. Test `holders_tests.rs` đối chiếu với `require_at`.
+  Vì: module nghiệp vụ không phụ thuộc `auth` mà vẫn gửi / giao việc theo quyền; trả người vào từ khách khác là lộ
+  danh tính ngoài khách. Giới hạn: ngoài câu trang (và câu đếm khi xin `total`), mỗi lần gọi đọc chuỗi nút cha, lần
+  kích hoạt đang chạy của role cấp X (có thì thêm membership đủ điều kiện của những người đó), rào quyền qua cache.
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1293,6 +1328,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: `reserve` idempotent theo mã — một mã cố định cho mỗi nút làm lệnh song song "giữ" chỗ của nhau rồi trả mất.
   Giới hạn: lệnh đang chạy giữ chỗ riêng nên N lệnh bỏ lưu trữ cùng lúc tạm giữ N chỗ; xác nhận gặp
   `limit_hold_missing` (mã đã bị lệnh sau trả, hay quá hạn) không báo lỗi — job đối soát sửa lệch.
+- **Chuỗi nút cha (`ancestors`) cho người xem được một nút** (chủ dự án, 14/12/2026): trả id, tên, loại của mọi nút cha
+  để dựng đường dẫn "Công ty › Chi nhánh › Phòng"; chi tiết khác (cài đặt, địa chỉ, người phụ trách…) chỉ cho nút người
+  gọi được xem. Giá trị cài đặt hiệu lực ở nút người gọi xem được (kể cả phần kế thừa và `source_unit_id`) là của chính
+  nút đó, không tính là lộ; `OrgDirectory` không lọc theo quyền nên bên gọi chỉ đưa ra id / tên / loại của nút người xem
+  không đọc được.
 - **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
@@ -1438,8 +1478,59 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không thu hồi được nên hạn ngắn `AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS` (300); link S3 không mang được
   `nosniff`, `attachment` + loại đúng là đủ.
 - **Link chia sẻ công khai** cần `files.share` (`SensitiveData`) VÀ được xem file, vì `files.manage` một mình không được
-  công khai file của người khác; tổ chức không muốn link công khai thì không cấp `files.share`. Hạn bắt buộc; database
-  chỉ giữ SHA-256 của token (256 bit ngẫu nhiên, không cần Argon2). Link sai / khách khác 404 như nhau.
+  công khai file của người khác; tổ chức không muốn link công khai thì không cấp `files.share`. Mặc định có hạn (trần
+  `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS`); link không hạn (`permanent: true`, cho ảnh đại diện, ảnh sản phẩm) cần thêm
+  `files.share_permanent` (`SensitiveData`), cùng đường tải, header, thu hồi như link thường — không có đường truy cập
+  thứ hai. Link không hạn không giới hạn lượt thì không ghi lượt tải / event mỗi lần tải (ảnh nhúng trên trang công
+  khai: mỗi lần xem là một lần ghi trên cùng một dòng và một event, ai cũng làm đầy audit log được); tạo / thu hồi
+  vẫn ghi. Link (có hạn hay không) gắn với file, không với quyền còn lại của người tạo: người tạo mất `files.share` /
+  `files.share_permanent` thì link vẫn chạy tới khi bị thu hồi (người xem được file thu hồi được), file vào thùng rác
+  hay tài khoản người tạo bị xoá (xoá mọi link người đó tạo) — như link chia sẻ của Google Drive. Database ghi hạn của
+  nó là 9000-01-01 (cột `expires_at` giữ NOT NULL vì đổi sang NULL buộc dựng lại bảng
+  trên SQLite; 9999-12-31 thì sqlx đọc từ Postgres báo tràn), API / event trả `expires_at: null`. Database chỉ giữ
+  SHA-256 của token (256 bit ngẫu nhiên, không cần Argon2). Link sai / khách khác 404 như nhau.
+- **Gắn file vào bản ghi của module khác** (`api::Attachments`, bảng `files_attachments`, khoá bản ghi
+  `<module>.<loại>:<id>` như sổ đối tượng): module chủ bản ghi kiểm quyền của người gọi trên bản ghi rồi mới gọi
+  `list` / `open` / `detach`; `attach` còn đòi người gọi xem được file theo luật của `files`, để không ai lấy file của
+  người khác bằng cách gắn vào bản ghi mình sửa được. Route của `files` giữ luật cũ (`?attached_to=` chỉ lọc trong file
+  người gọi vốn xem được): biết khoá bản ghi không mở quyền nào.
+  Vì sao không để `files` gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
+  (`files` đăng ký trước module nghiệp vụ), còn kiểm quyền bản ghi của kernel (`records`) chỉ xét `<module>.read` toàn
+  khách — rộng hơn luật thật của bản ghi. Module chủ tự kiểm là cách đơn giản nhất không mở rộng quyền, không sửa kernel.
+  Giới hạn: `files` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module khác.
+  Tách khách: liên kết ở lại khách nguồn như file (`stay`), nên bản ghi đi sang khách mới không mang file đính kèm theo.
+  Module tắt ở chế độ nghỉ không nghe `Removed`: liên kết của bản ghi bị xoá lúc đó còn lại tới khi module chủ gỡ.
+- **Bản ghi bị xoá thì gỡ liên kết, không xoá file**: module chủ gọi `detach_record`, hay khai event vòng đời `Removed`
+  (`Manifest::resource_events`) và `files` tự gỡ. File vẫn thuộc người tải lên (có thể họ còn dùng); file vào thùng rác
+  chỉ khi không còn chủ (tài khoản đã xoá, xem dưới) và không còn bản ghi nào giữ. File vào thùng rác thì biến khỏi bản
+  ghi, khôi phục thì hiện lại; xoá vĩnh viễn thì xoá liên kết cùng transaction.
+- **Xoá tài khoản: file gắn bản ghi thì giữ, bỏ dấu người tải; file còn lại xoá như cũ.** File gắn vào bản ghi của module
+  khác (hoá đơn, hợp đồng tải lên thay tổ chức) là dữ liệu của chủ bản ghi, xoá theo người tải là mất dữ liệu của tổ
+  chức. Giữ cả file đó trong thùng rác; `owner_id` đặt về UUID 0 (không người dùng nào mang, luật xem bỏ qua; API trả
+  `null`; cột giữ NOT NULL như trên), xoá luôn ID người đó ở `deleted_by`, `revoked_by`; link người đó tạo bị xoá như
+  cũ. Liên kết tới MỌI bản ghi có id bằng ID người đó (`auth.user:<id>`, hồ sơ cá nhân, cả `hr.employee:<id>`) là
+  dữ liệu về người đó: gỡ trước (không event), nên file chỉ gắn vào đó bị xoá như file cá nhân. Module cần giữ chứng
+  từ của tổ chức về người đó thì gắn vào bản ghi riêng của nó (hợp đồng, hồ sơ có ID riêng), không gắn vào khoá mang
+  ID người dùng. Lệnh gắn chạy song song với việc xoá: mỗi lô file
+  được khoá và đọc lại liên kết; file sẽ xoá vào thùng rác trước khi xoá nội dung, nên không lệnh gắn nào nhận nó nữa.
+  Bảng liên kết không giữ ai gắn (event ghi người làm). Người quản lý khôi phục / gắn file đúng lúc nội dung của nó
+  đang bị xoá: dòng và liên kết vẫn bị xoá (nội dung đã mất, file vẫn của người đã xoá). Liên kết tới bản ghi mang ID
+  người đó được gỡ lại trong từng lô (lệnh gắn chạy song song không giữ được file cá nhân). Mọi đường (gắn, gỡ, xoá
+  tài khoản, dọn thùng rác) khoá dòng file theo ID tăng dần TRƯỚC dòng liên kết, nên không khoá chéo trên Postgres.
+  UUID trong khoá bản ghi lưu một dạng (chữ thường, có gạch nối), nên khớp "bản ghi mang ID người đó" chỉ cần một dạng;
+  câu khớp đuôi quét bảng liên kết của khách — chấp nhận vì chỉ chạy khi xoá tài khoản. Việc gỡ đó chạy cả đầu lẫn
+  cuối lượt xoá; lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn vào bản ghi của người
+  đã xoá (ghi trong hợp đồng `api::Attachments`). File không chủ vào thùng rác vì không bản ghi nào giữ thì không
+  khôi phục được (`files.file_unowned`, 409): nó chỉ được sống khi một bản ghi giữ. Không thêm `org_id`: quyền của `files` là toàn khách (chủ
+  file / `files.manage`), cột `org_id` không có luật phạm vi đi kèm chỉ là nhãn; file "thuộc tổ chức" được nói qua bản
+  ghi nó gắn vào, bản ghi mang tổ chức.
+  Căn cứ (do AI rà 15/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân — Luật 91/2025/QH15, NĐ
+  356/2025/NĐ-CP): xoá dữ liệu cá nhân là xoá dữ liệu VỀ người đó; phần giữ lại không còn ID người đã xoá ở bảng nào của
+  `files` (test kiểm), trừ event chờ giao trong `files_events` tới khi kernel dọn (như mọi
+  module). Tên và nội dung file là chứng từ của tổ chức, có thể nhắc tới người đó (tên trên hợp đồng): tổ
+  chức giữ theo căn cứ của mình và xử lý yêu cầu xoá của chủ thể qua module `privacy`, như mọi dữ liệu nghiệp vụ.
+- **Không có loại "file công khai" riêng** (chủ dự án, 14/12/2026): file cần công khai lâu dài (ảnh đại diện, ảnh sản
+  phẩm) đi qua link chia sẻ; nếu cần link không hạn thì thêm tuỳ chọn đó kèm permission riêng, không mở đường truy cập thứ hai.
 - **Ảnh thu nhỏ**: crate `image` chỉ bật `gif`, `jpeg`, `png`, `webp` (không `rayon`); ảnh là dữ liệu không tin cậy
   (giới hạn pixel / bộ nhớ trước khi giải mã, `spawn_blocking` có timeout). Ảnh thu nhỏ TÍNH vào hạn mức
   `files.storage_bytes`, vì chiếm nơi lưu thật — không tính thì hạn mức chỉ là con số mềm.
@@ -1500,6 +1591,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thời hạn này).
   Giới hạn: người nhận là `TenantAdmins` vì `auth::api` chưa có trait tra người giữ một permission; có trait đó thì đổi
   sang người giữ `privacy.*` / `auth.support_access.approve`.
+- **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
+  không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
+  chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp
+  đúng host và cổng, không user-info); `http` chỉ nhận đúng địa chỉ site khi site chạy `http` (máy phát triển). Host riêng
+  của từng khách không có trong danh sách: khách dùng link tương đối. Email, mail tổng hợp, SMS và push ghép link tương
+  đối với địa chỉ site: `kernel.public_url` của khách (địa chỉ giao diện của khách); khách chưa đặt thì dùng
+  `AUTOXIDE_HTTP_PUBLIC_URL` (địa chỉ API của máy chủ: kernel chưa có địa chỉ giao diện chung cho cả máy chủ, nên đây là
+  dự phòng và là giới hạn đã biết); chưa biết địa chỉ site
+  thì bỏ link (cảnh báo log) thay vì gửi link cụt. Hộp thư trong ứng dụng giữ link tương đối. Link đã lưu từ bản
+  cũ (luật lỏng hơn) được kiểm lại lúc gửi ra và lúc đọc hộp thư: không còn hợp lệ thì bỏ link. Link tuyệt đối chỉ nhận dạng
+  chuẩn ASCII `<scheme>://<host[:port]>`. Giới hạn: đường dẫn không chứa chữ ngoài ASCII kể cả dạng `%XX` (từ `%80`), vì chữ vô hình / đảo chiều dạng UTF-8 không phân biệt được với chữ thường; query thì giữ nguyên và không được kiểm (giao diện tự chịu việc chuyển hướng theo tham số query).
 - **Loại máy chủ tự gửi không gửi tay được**, vì câu chữ nói như hệ thống: gửi tay được thì người giữ
   `notifications.send` giả được tin bảo mật kèm link lừa đảo.
 - **Loại tin cần đồng ý** (`NotificationKind::requires_consent(<mục đích privacy>)`, chỉ cho loại `transactional`): gửi
@@ -1555,7 +1657,48 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
-- **Dữ liệu từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn bản gốc.
+- **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
+  `vn-2026-09-20`), mỗi bộ đủ mọi đơn vị tại ngày đó; `address.import` không nêu `path` nhập hết theo thứ tự ngày, bộ đã
+  nhập thì bỏ qua. Bộ đã phát hành không sửa; đổi danh mục thì thêm bộ mới ở cuối. Mã đơn vị không đổi nghĩa: xã lên
+  phường và tỉnh lên thành phố giữ mã, chỉ đổi tên và loại từ ngày hiệu lực (`as_of` trả tên cũ trước ngày đó). Vì: nhập
+  một bộ gộp sẽ đẩy cả ba thay đổi về cùng một ngày và sai lịch sử.
+  Căn cứ (do AI rà 14/12/2026): NQ 237/NQ-UBTVQH16 ngày 14/4/2026 (UBTVQH, thành lập 10 phường Đồng Nai trên cơ sở nguyên
+  trạng 10 xã cùng tên, Điều 1; hiệu lực 30/4/2026, Điều 2) — đã đọc bản gốc PDF
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/4/nq-237.pdf; vanban.chinhphu.vn/?docid=217876&pageid=27160); NQ 36/2026/QH16
+  ngày 24/8/2026 (thành lập thành phố Quảng Ninh trên toàn bộ tỉnh Quảng Ninh, Điều 1; hiệu lực 01/9/2026, Điều 2) và NQ
+  39/2026/QH16 ngày 24/8/2026 (thành phố Bắc Ninh; hiệu lực 20/9/2026) — đã đọc bản gốc PDF ký số
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/9/nq36.nqtl_tpqn_0001_1.signed.pdf, …/nq39.nqtl_tpbn_0001.signed.pdf);
+  NQ 388/NQ-UBTVQH16 ngày 04/8/2026 (12 phường Bắc Ninh trên cơ sở nguyên trạng 12 xã; hiệu lực 20/9/2026) — chỉ đọc
+  trang Công báo số 495 (congbao.chinhphu.vn/van-ban/nghi-quyet-so-388-nq-ubtvqh16-470313.htm: số, ngày, hiệu lực) và
+  tin báo, chưa đọc điều khoản; NQ 30/2026/QH16 (thành phố Đồng Nai, hiệu lực 30/4/2026) — đọc bản "toàn văn" đăng trên
+  xaydungchinhsach.chinhphu.vn, chưa đọc PDF ký số. Công văn 1123 của Cục Thống kê (2026) không tìm được bản gốc, không
+  dùng làm căn cứ: danh sách đơn vị lấy từ web service chính thức của Cục Thống kê
+  (danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx, hỏi ngày 14/12/2026 cho từng ngày hiệu lực; mỗi bộ khớp từng đơn vị về tên,
+  loại, tỉnh; mã không đổi). Các nghị quyết trên chỉ đổi tên và loại, không gộp hay tách đơn vị; tổng vẫn 34 tỉnh /
+  thành, 3.321 đơn vị cấp xã. Chưa kiểm: nghị quyết nào khác sau 20/9/2026 (web service không báo thay đổi tới 14/12/2026).
+- **Bộ đầu `vn-2025` từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn
+  bản gốc. Ba bộ 2026 lấy từ web service của Cục Thống kê (nguồn chính thức).
+- **Bảng đổi địa chỉ cũ → mới** (`modules/address/data/vn-2025-mapping`: `manifest.json` + `mappings.csv`, 10.571 dòng,
+  1,28 MB nhúng binary) chuyển từ file xlsx chính thức của Cục Thống kê, sheet `Tổng hợp_không merge`
+  (danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoiĐVHCmoi_cu_final.xlsx, tải 15/12/2026, SHA-256
+  `213966723785859dedd7c88965d6f12f8c3c508c91796e003804cf60a1054fc2`; SHA-256 và nguồn ghi ở manifest). Chuyển bằng
+  script ngoài repo, không sửa tay giá trị nào: chỉ gộp khoảng trắng, đệm số 0 đầu cho mã bị Excel cắt, tách mã trong
+  ngoặc ở tên tỉnh / huyện, dòng không có xã cũ (4 đặc khu đảo, Thổ Châu, vùng bãi bồi Kim Đông) giữ mã xã cũ rỗng và
+  đưa mô tả của nguồn vào ghi chú. Mỗi dòng là một cặp (đơn vị cũ, đơn vị mới) nên quan hệ nhiều–nhiều nằm ở chính các
+  dòng (xã cũ tách → nhiều dòng cùng mã cũ; nhiều xã cũ gộp → nhiều dòng cùng mã mới), kèm `portion` (`whole` /
+  `partial`, suy ra từ chữ "phần" trong ghi chú) và `note` nguyên văn nguồn; nguồn không có tỷ lệ. Bảng `address_mapping_set`
+  (mỗi file nhập, SHA-256 của `mappings.csv`) và `address_unit_mapping`, migration `m0003`. Nhập cùng lệnh
+  `address.import` (không nêu `path` thì nhập luôn bảng đóng gói; thư mục có `mappings.csv` thì nhập bảng đổi): cùng SHA-256
+  thì bỏ qua, nội dung khác thì thay cả bảng trong một transaction (dữ liệu dẫn xuất từ một file, không có lịch sử từng
+  dòng). Tra: `GET /api/v1/address/unit-mappings` (lọc `old_province`, `old_district`, `old_commune`, `new_commune`),
+  tool `address.list_unit_mappings`, `AdministrativeUnits::replacements`; công khai như các endpoint danh mục; bộ lọc
+  không khớp → 404 `address.mapping_not_found`. Tên đơn vị mới là tên trong file nguồn (tên danh mục có thể khác dấu
+  thanh / dấu nháy), muốn tên hiện hành thì hỏi `units`. Đối chiếu (do AI rà 15/12/2026): cả 3.321 đơn vị mới trong
+  bảng có trong bộ `vn-2025`, cùng tỉnh và tên (bỏ dấu thanh, dấu nháy; có test); chưa đối chiếu từng dòng bảng với web
+  service `DMDVHC.asmx` (web service chỉ có danh mục, không có quan hệ cũ → mới). Lỗi của nguồn, giữ nguyên: ba mã xã cũ
+  gán cho hai xã khác tên trong cùng huyện (`00553` Cổ Bi / Đặng Xá, `01615` Hồng Quang / Mỹ Hưng, `02485` Công Đa / Phú
+  Thịnh) — tra theo mã trả cả hai, phân biệt bằng tên. Không có căn cứ pháp lý riêng: bảng là công cụ tra cứu của Cục
+  Thống kê, không thay văn bản gốc (QĐ 19/2025/QĐ-TTg).
 - **Nhập bộ đơn vị:** cùng ngày hiệu lực = đính chính (sửa tại chỗ, mở lại đơn vị đóng nhầm); bộ cũ hơn bộ đang dùng →
   409 `address.import_older`. Bộ đang dùng chọn theo `effective_from` rồi `imported_at`; "hôm nay" theo múi +07:00 cố
   định. Tool MCP `get_unit` cùng `search_units`, `validate_address`.
@@ -1585,7 +1728,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ngoài).
 
 ### Module `privacy`: đồng ý, yêu cầu của chủ thể, sổ sự cố, hồ sơ
+
 Hợp đồng và luồng: `docs/PRIVACY.md`.
+- **Chủ thể không có tài khoản** (khách vãng lai, người nhận tin, khách do nhân viên nhập) phải ghi nhận được đồng ý
+  (chủ dự án, 14/12/2026): làm sau, thiết kế trước vì chạm kernel; hiện sổ đồng ý chỉ gắn `user_id` của `auth`.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
   congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578.htm; NĐ 356/2025/NĐ-CP bản ký số gốc —
