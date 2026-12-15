@@ -29,7 +29,18 @@ impl SessionService {
             return Ok(());
         };
         {
-            refresh::revoke_family_locked(&transaction, row.user_id, row.family_id).await?;
+            // Như `revoke_family_locked`, và ghi `signed_out`: chính người giữ token kết thúc phiên, nên token này gửi lại
+            // sau đó (tab cũ) không phải dấu hiệu bị đánh cắp. Chỉ dòng chưa thu hồi: phiên đã bị thu hồi theo đường
+            // khác (quản trị viên, đổi mật khẩu) giữ nguyên, kẻ cầm token không "đăng xuất" để xoá dấu được.
+            lock_user(&transaction, row.user_id).await?;
+            transaction
+                .update::<RefreshTokenRow>()
+                .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+                .set(RefreshTokenRow::SIGNED_OUT, true)
+                .filter(RefreshTokenRow::FAMILY_ID.eq(row.family_id))
+                .filter(RefreshTokenRow::REVOKED_AT.is_null())
+                .exec()
+                .await?;
             let event = events::SignedOut::default();
             let subject = events::user_subject(row.user_id);
             self.outbox

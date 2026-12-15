@@ -39,6 +39,13 @@ impl SessionService {
             return Err(self.reuse_detected(tenant, &row).await);
         }
         if row.revoked_at.is_some() {
+            // Phiên đã bị kết thúc mà token chưa hết hạn vẫn được gửi tới: có thể token đã bị lấy cắp (chủ đổi mật khẩu,
+            // kết thúc phiên lạ, quản trị viên thu hồi). Không báo khi chính người giữ token đã đăng xuất bằng nó (tab
+            // cũ làm mới sau đăng xuất là chuyện thường), hay token đã hết hạn (thiết bị để lâu không dùng). Client nhận
+            // cùng một lỗi như trước: không lộ token này thuộc phiên đã kết thúc vì sao.
+            if !row.signed_out && row.expires_at > now {
+                self.revoked_token_used(tenant, &row).await?;
+            }
             return Err(invalid_refresh_token());
         }
         // Hạn tuyệt đối tính từ lần đăng nhập mở phiên: refresh không kéo dài phiên quá mốc này. Đọc hạn ở mỗi lượt
@@ -182,6 +189,26 @@ impl SessionService {
             events::SessionExpired { after: events::EndedSession { session_id: family_id } };
         let subject = events::user_subject(user_id);
         self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await
+    }
+
+    /// Ghi event `auth.revoked_refresh_token_used` cho token của phiên đã kết thúc (thư cảnh báo tới chủ tài khoản).
+    async fn revoked_token_used(
+        &self,
+        tenant: &TenantContext,
+        row: &RefreshTokenRow,
+    ) -> Result<(), Error> {
+        tracing::warn!(
+            user_id = %row.user_id,
+            family_id = %row.family_id,
+            "refresh token of an ended session was sent again"
+        );
+        let transaction = tenant.db().begin_write().await?;
+        let event = events::RevokedRefreshTokenUsed {
+            after: events::EndedSession { session_id: row.family_id },
+        };
+        let subject = events::user_subject(row.user_id);
+        self.outbox.record(&transaction, tenant, Actor::user(row.user_id), subject, &event).await?;
+        transaction.commit().await
     }
 
     pub(super) async fn reuse_detected(

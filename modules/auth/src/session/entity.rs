@@ -32,4 +32,7 @@ pub(crate) struct RefreshTokenRow {
     pub authenticated_at: Option<Timestamp>,
     /// Lần xác thực đó có yếu tố thứ hai hay passkey (`mfa`) hay không (`pwd`, `None`) — `acr` của RFC 9470.
     pub authenticated_acr: Option<String>,
+    /// Phiên kết thúc vì người giữ chính token này đăng xuất (`logout`): gửi lại token đã thu hồi khi đó là vô hại (tab
+    /// cũ), không cảnh báo. Thu hồi theo đường khác (danh sách phiên, đổi mật khẩu, quản trị viên…) để `false`.
+    pub signed_out: bool,
 }

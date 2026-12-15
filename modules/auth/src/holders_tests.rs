@@ -694,8 +694,8 @@ async fn theo_nut_hay_khong_lay_tu_khai_bao() {
     .unwrap();
 }
 
-/// Khách chưa dựng cây tổ chức (chưa có cả dòng gốc trong closure): grant `subtree` ở gốc không qua được kiểm quyền thật
-/// ở gốc (`Reach::covers` tra closure), `unit` / `tenant` thì qua — kết quả trùng đúng như vậy.
+/// Khách chưa dựng cây tổ chức (chưa có cả dòng gốc trong closure): mọi độ sâu ở gốc — cả `subtree` — qua kiểm quyền
+/// thật ở gốc (kernel coi gốc là nhánh của chính nó kể cả khi chưa dựng cây); kết quả trùng đúng như vậy.
 #[tokio::test]
 async fn khach_chua_dung_cay() {
     TestDatabase::run(async |test| {
@@ -706,9 +706,12 @@ async fn khach_chua_dung_cay() {
         let mut users = Vec::new();
         for scope in ["own", "unit", "subtree", "tenant"] {
             let granted = make_role(&tenant, role(&[("notes.read", scope)])).await;
-            let user = person(&tenant).await;
-            member(&tenant, user, granted, None, false, None).await;
-            users.push(user);
+            // Membership ở gốc ghi NULL hay ghi rõ id gốc: như nhau.
+            for place in [None, Some(root)] {
+                let user = person(&tenant).await;
+                member(&tenant, user, granted, place, false, None).await;
+                users.push(user);
+            }
         }
         let listed = ids(&services, &tenant, HolderQuery::new(NOTES_READ, root)).await;
         let below =
@@ -722,7 +725,7 @@ async fn khach_chua_dung_cay() {
             assert_eq!(listed.contains(user), passes);
             assert_eq!(below.contains(user), passes);
         }
-        assert_eq!(listed, set(&[users[0], users[1], users[3]]));
+        assert_eq!(listed, set(&users));
         assert_eq!(
             ids(&services, &tenant, HolderQuery::new(NOTES_READ, root).not_inherited()).await,
             set(&users),

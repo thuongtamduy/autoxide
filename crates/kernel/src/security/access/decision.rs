@@ -103,11 +103,8 @@ impl Reach {
         if !self.everywhere {
             let mut any = Condition::any();
             if !self.subtrees.is_empty() {
-                any = any.add(OrgTree::subtree_condition_on(
-                    self.tenant,
-                    &self.subtrees,
-                    org.clone(),
-                ));
+                any =
+                    any.add(super::branch::condition_on(self.tenant, &self.subtrees, org.clone()));
             }
             let mut units = self.units.clone();
             match owner {
@@ -120,7 +117,7 @@ impl Reach {
             condition = condition.add(any);
         }
         if let Some(fence) = self.fence {
-            condition = condition.add(OrgTree::subtree_condition_on(self.tenant, &[fence], org));
+            condition = condition.add(super::branch::condition_on(self.tenant, &[fence], org));
         }
         condition
     }
@@ -152,12 +149,12 @@ impl Reach {
                 if purpose == Purpose::Write && mine { &self.owns } else { &[] };
             let branches: Vec<OrgId> = self.subtrees.iter().chain(own_branches).copied().collect();
             if !branches.is_empty() {
-                allowed = OrgTree::is_within(db, self.tenant, target.org, &branches).await?;
+                allowed = super::branch::within(db, self.tenant, target.org, &branches).await?;
                 known = allowed;
             }
         }
         if allowed && let Some(fence) = self.fence {
-            allowed = OrgTree::is_within(db, self.tenant, target.org, &[fence]).await?;
+            allowed = super::branch::within(db, self.tenant, target.org, &[fence]).await?;
             known = allowed;
         }
         if allowed && !known && !self.known.contains(self.tenant, target.org) {

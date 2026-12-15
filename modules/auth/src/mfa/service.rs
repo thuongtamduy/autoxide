@@ -305,6 +305,17 @@ impl MfaService {
         if recovery::looks_like_code(code) {
             let transaction = tenant.db().begin_write().await?;
             let used = recovery::redeem(&transaction, user_id, code, now()).await?;
+            if used {
+                // Cùng transaction với lần dùng mã: thư cảnh báo tới chủ tài khoản (mã dự phòng dùng được khi mất app
+                // xác thực — kẻ có mật khẩu và một mã cũng vào được). Không mang mã.
+                let remaining = recovery::remaining(&transaction, user_id).await?;
+                let event =
+                    events::RecoveryCodeUsed { after: events::RecoveryCodesLeft { remaining } };
+                let subject = events::user_subject(user_id);
+                self.outbox
+                    .record(&transaction, tenant, Actor::user(user_id), subject, &event)
+                    .await?;
+            }
             transaction.commit().await?;
             if used {
                 tracing::warn!(user_id = %user_id, "recovery code used");

@@ -200,7 +200,7 @@ impl<'a> Tree<'a> {
         if let Some(known) = self.memo.get(&(unit, branch)) {
             return Ok(*known);
         }
-        let within = OrgTree::is_within(
+        let within = super::branch::within(
             &crate::db::Raw::of(self.tenant.database().read()),
             self.tenant.id(),
             unit,

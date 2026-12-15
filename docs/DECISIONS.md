@@ -836,12 +836,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
   thêm lượt đoán). Chưa gửi mail báo chủ tài khoản khi bị khoá: module khác nghe event.
 - **Thư cảnh báo bảo mật tới chủ tài khoản** (`security_mail.rs`) khi bật / tắt TOTP (quản trị viên tắt: thư riêng),
-  thay mã dự phòng, thêm passkey, tạo API key (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc
-  tự đăng ký bằng chính nhà cung cấp đó), dùng lại refresh token. Đổi mật khẩu có thư của `notifications`, đổi email
+  thay mã dự phòng, dùng một mã dự phòng (đăng nhập hay xác nhận; thư nêu số mã còn lại), thêm passkey, tạo API key
+  (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc tự đăng ký bằng chính nhà cung cấp đó), dùng
+  lại refresh token, gửi lại refresh token của phiên đã kết thúc. Đổi mật khẩu có thư của `notifications`, đổi email
   báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
   không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
-  `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
-  từng phiên không làm ngập hộp thư). Thư không mang token, mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
+  `dedupe_key` theo ID event; dùng lại refresh token và token của phiên đã kết thúc CHUNG tối đa một thư mỗi người mỗi
+  giờ (mở nhiều phiên rồi phát lại từng phiên không làm ngập hộp thư). Thư không mang token, mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
   bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật. Giới hạn: số điện thoại trong tên vẫn
@@ -855,9 +856,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khoá mọi cửa vào mang `after.locked_out = true` và không có thư (chủ không tự tắt, mật khẩu cũng đã bị gỡ).
   Giới hạn: event không mang IP / thiết bị (core không lưu IP), nên "từ đâu" chỉ là quốc gia lúc mở phiên trong thư
   dùng lại refresh token; thư khác chỉ tới danh sách phiên. Hai tab làm mới cùng lúc cũng ra thư dùng lại token (lời
-  thư nêu khả năng này). Không thư cho: token đã thu hồi bị thử lại, duyệt key đang chờ, dùng mã dự phòng; key tài
-  khoản dịch vụ do nhân sự nền tảng (quyền hỗ trợ) tạo (người tạo ở khách khác). Người chưa đặt ngôn ngữ nhận tiếng
-  Anh (event không mang ngôn ngữ của request).
+  thư nêu khả năng này). Không thư cho: duyệt key đang chờ; key tài khoản dịch vụ do nhân sự nền tảng (quyền hỗ trợ)
+  tạo (người tạo ở khách khác). Người chưa đặt ngôn ngữ nhận tiếng Anh (event không mang ngôn ngữ của request).
+- **Refresh token của phiên đã kết thúc bị gửi lại** (`auth.revoked_refresh_token_used` + thư): chỉ khi token chưa hết
+  hạn và phiên KHÔNG kết thúc vì chính người giữ token đăng xuất bằng nó (cột `auth_refresh_token.signed_out`, chỉ
+  `logout` đặt, chỉ trên dòng chưa thu hồi — kẻ cầm token không "đăng xuất" sau khi phiên đã bị thu hồi để xoá dấu).
+  Vẫn báo khi phiên kết thúc từ danh sách phiên, đổi mật khẩu, quản trị viên, khoá tài khoản (thư không gửi cho tài
+  khoản bị khoá), phát hiện dùng lại. Client nhận cùng lỗi `auth.invalid_refresh_token` như trước.
+  Vì: tab cũ làm mới sau khi đăng xuất là chuyện thường, báo thì thành thư rác; token hết hạn thì có thu hồi hay không
+  cũng vô dụng (thiết bị để lâu). Thiết bị của chính người dùng sau khi đổi mật khẩu / "đăng xuất mọi nơi" vẫn ra thư —
+  lời thư nêu khả năng này, giới hạn một thư mỗi giờ. Dòng cũ (trước m0008) là `signed_out = false`: báo thừa chứ
+  không bỏ sót.
+  Giới hạn: mỗi lần gửi lại ghi một event (như dùng lại token): kẻ cầm token làm sinh được dòng event, chặn bằng giới
+  hạn tần suất chung của HTTP; refresh thua cuộc đua với lệnh thu hồi vẫn báo "dùng lại" (như trước).
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục
@@ -914,6 +925,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `write`: đặt `money` sẽ bắt step-up cả ngày; kiểm soát của chúng là duyệt riêng / ngưỡng.
 - **Luật quyền trên bản ghi viết MỘT lần trong `Reach`:** SQL cho danh sách và kiểm từng bản ghi sinh từ nó; test ngẫu
   nhiên đòi hai đường khớp nhau trên cả hai database.
+- **Nút gốc nằm trong nhánh của chính nó kể cả khi khách chưa dựng cây** (`security/access/branch.rs`): grant `subtree`
+  ở gốc, và rào nút của API key ở gốc, phủ chính gốc dù bảng closure chưa có dòng nào — như `unit` / `own` / `tenant`
+  ở gốc, và như sau khi dựng cây. Mọi đường quyết trong `access` (kiểm từng bản ghi, điều kiện SQL của danh sách,
+  `reaches`, `default_unit`, `bounded_by`, chia sẻ) tra nhánh qua đây; `PermissionHolders` của `auth` coi chuỗi cha
+  của gốc chưa dựng cây là chính gốc. Chỉ gốc được ngoại lệ: nút không có trong cây vẫn không nằm trong nhánh nào,
+  kể cả của chính nó; gốc của khách khác không phải gốc. `OrgTree::is_within` giữ nghĩa tra closure thuần.
+  Vì: kernel đã coi gốc là một nút có thật trước khi dựng cây (`OrgTree::contains`, `units_page`), nên người được cấp
+  "cả nhánh" ở gốc bị từ chối ở chính gốc là lỗi, không phải chủ ý.
 - **Thứ tự quyết: rào khách → deny → allow → từ chối;** deny thắng cả `admin`. `admin` dựng sẵn, chỉ ở nút gốc, chỉ sửa
   `requires_mfa`.
 - **"Chỉ cấp cái mình có"** (chủ dự án): một chỗ quyết (`grant_problems`) cho mọi đường gán role, kể cả cho chính mình —

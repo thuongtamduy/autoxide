@@ -15,6 +15,9 @@ use super::*;
 use crate::role::activation::ACTIVE;
 use crate::user::entity::UserRow;
 
+/// Hạt của lượt ở khách chưa dựng cây tổ chức.
+const BARE: u64 = 31_337;
+
 /// Bộ sinh số giả ngẫu nhiên có hạt cố định (xorshift): test lặp lại được, không cần thư viện.
 struct Seeded(u64);
 
@@ -39,12 +42,18 @@ async fn khop_voi_require_that() {
         let services = crate::testing::services(test).await;
         let tenant = services.tenant.clone();
         let (mut some, mut partial) = (0, 0);
-        for seed in [7_u64, 1_234_567, 99_991] {
+        for seed in [7_u64, 1_234_567, 99_991, BARE] {
             let mut random = Seeded(seed);
             // Cây mới cho mỗi hạt ở một khách mới, để các lượt không lẫn nhau.
             let tenant = if seed == 7 { tenant.clone() } else { other_tenant(&services) };
-            let parents: Vec<usize> = (1..7).map(|index| random.next(index)).collect();
-            let units = tree(&services, tenant.id(), &parents).await;
+            // Hạt `BARE`: khách chưa dựng cây — chỉ có gốc, closure không có dòng nào; membership ở gốc ghi NULL hay ghi
+            // rõ id gốc.
+            let units = if seed == BARE {
+                vec![root_of(tenant.id())]
+            } else {
+                let parents: Vec<usize> = (1..7).map(|index| random.next(index)).collect();
+                tree(&services, tenant.id(), &parents).await
+            };
             let scopes = ["own", "unit", "subtree", "tenant", "deny", "odd"];
             // Role toàn quyền chỉ có dòng cấm: luôn có trong mỗi lượt (sinh ngẫu nhiên hiếm khi ra).
             let deny_only = RoleSpec { rules: &[("notes.read", "deny")], mfa: false, all: true };
@@ -240,7 +249,10 @@ async fn expect<H: autoxide_kernel::db::Executor>(
     };
     let mut branch = Vec::new();
     for candidate in units {
-        if OrgTree::is_within(read, tenant.id(), *candidate, &[unit]).await.unwrap() {
+        // Nút luôn nằm trong nhánh của chính nó (cả gốc khi chưa dựng cây: closure chưa có dòng).
+        if *candidate == unit
+            || OrgTree::is_within(read, tenant.id(), *candidate, &[unit]).await.unwrap()
+        {
             branch.push(*candidate);
         }
     }
