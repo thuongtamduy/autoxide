@@ -134,13 +134,7 @@ impl FileService {
         for row in &rows {
             let event = events::FileDetached(snapshot(&row.record, row.file_id));
             self.outbox
-                .record(
-                    transaction,
-                    tenant,
-                    actor.clone(),
-                    events::file_subject(row.file_id),
-                    &event,
-                )
+                .record(transaction, tenant, actor, events::file_subject(row.file_id), &event)
                 .await?;
         }
         Ok(rows.into_iter().map(|row| row.file_id).collect())
