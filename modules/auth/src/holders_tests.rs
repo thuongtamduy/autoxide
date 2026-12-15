@@ -2,6 +2,7 @@
 //! dùng cuối, tài khoản dịch vụ; role đòi MFA; role đủ điều kiện và lần kích hoạt; hai khách tách biệt; phân trang;
 //! và test đối chiếu với `require_at` thật trên dữ liệu sinh ngẫu nhiên (`oracle`). Cả SQLite và Postgres.
 
+mod bulk;
 mod oracle;
 
 use std::collections::BTreeSet;
@@ -693,52 +694,39 @@ async fn theo_nut_hay_khong_lay_tu_khai_bao() {
     .unwrap();
 }
 
-/// Nhiều lần kích hoạt đang chạy (kể cả mồ côi): câu trang không phình theo từng lần (SQLite từ chối biểu thức quá
-/// sâu), kết quả vẫn đúng.
+/// Khách chưa dựng cây tổ chức (chưa có cả dòng gốc trong closure): grant `subtree` ở gốc không qua được kiểm quyền thật
+/// ở gốc (`Reach::covers` tra closure), `unit` / `tenant` thì qua — kết quả trùng đúng như vậy.
 #[tokio::test]
-async fn nhieu_lan_kich_hoat() {
+async fn khach_chua_dung_cay() {
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
-        let tenant = services.tenant.clone();
-        let units = tree(&services, tenant.id(), &[0]).await;
-        let reader = make_role(&tenant, role(&[("notes.read", "tenant")])).await;
-        let (now, hour) = (Timestamp::now(), Duration::from_hours(1));
-        let write = tenant.db().begin_write().await.unwrap();
-        for _ in 0..1500 {
-            write
-                .insert(ActivationRow {
-                    id: Uuid::now_v7(),
-                    tenant_id: TenantKey::new(tenant.id()),
-                    user_id: Uuid::now_v7(),
-                    role_id: reader,
-                    org_id: units[1].as_uuid(),
-                    reason: "test".to_owned(),
-                    minutes: 60,
-                    status: ACTIVE.to_owned(),
-                    approval_id: None,
-                    decided_by: None,
-                    starts_at: Some(now - hour),
-                    expires_at: Some(now + hour),
-                    ended_at: None,
-                    created_at: now,
-                })
-                .exec()
-                .await
-                .unwrap();
-        }
-        write.commit().await.unwrap();
-        let mut active = Vec::new();
-        for _ in 0..3 {
+        let tenant = other_tenant(&services);
+        let root = root_of(tenant.id());
+        let read = tenant.db().read_latest();
+        let mut users = Vec::new();
+        for scope in ["own", "unit", "subtree", "tenant"] {
+            let granted = make_role(&tenant, role(&[("notes.read", scope)])).await;
             let user = person(&tenant).await;
-            member(&tenant, user, reader, Some(units[1]), true, None).await;
-            activation(&tenant, (user, reader, units[1]), ACTIVE, now - hour, now + hour).await;
-            active.push(user);
+            member(&tenant, user, granted, None, false, None).await;
+            users.push(user);
         }
-        let dormant = person(&tenant).await;
-        member(&tenant, dormant, reader, Some(units[1]), true, None).await;
+        let listed = ids(&services, &tenant, HolderQuery::new(NOTES_READ, root)).await;
+        let below =
+            ids(&services, &tenant, HolderQuery::new(NOTES_READ, root).including_below()).await;
+        for user in &users {
+            let real = real_principal(&services, &tenant, *user, None).await.unwrap();
+            let passes = real
+                .require_at(&read, &NOTES_READ, autoxide_kernel::access::OrgTarget::unowned(root))
+                .await
+                .is_ok();
+            assert_eq!(listed.contains(user), passes);
+            assert_eq!(below.contains(user), passes);
+        }
+        assert_eq!(listed, set(&[users[0], users[1], users[3]]));
         assert_eq!(
-            ids(&services, &tenant, HolderQuery::new(NOTES_READ, units[0])).await,
-            set(&active)
+            ids(&services, &tenant, HolderQuery::new(NOTES_READ, root).not_inherited()).await,
+            set(&users),
+            "không kế thừa: tính theo nơi giữ grant"
         );
     })
     .await

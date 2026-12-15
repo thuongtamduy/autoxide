@@ -224,12 +224,16 @@ fn reaches<H: Handle<Access = InTenant>>(
     // Grant theo nút của membership (không kế thừa / cả nhánh dưới) chỉ của người KHÔNG có role toàn quyền có hiệu lực:
     // người đó chỉ có grant ở gốc. Ở gốc thì họ đã được tính qua `admin()`.
     let not_full = || !UserRoleRow::USER_ID.in_sub(full());
-    let mut reach = Cond::any().with(
-        Cond::all()
-            .with(role_in(granting(read, name)))
-            .with(at(&[query.unit], root))
-            .with(not_full()),
-    );
+    // Khách chưa dựng cây (bảng closure không có cả dòng của gốc — chỉ có thể khi hỏi ở gốc): `Reach::covers` tra
+    // `subtree` qua closure nên grant `subtree` ở gốc không tới được gốc, còn `unit` / `own` / `tenant` thì tới. Theo
+    // định nghĩa của `not_inherited` (nơi giữ grant) thì vẫn tính.
+    let here = if scoped && query.inherited && ancestors.is_empty() {
+        granting(read, name).filter(RolePermissionRow::SCOPE.ne(Scope::Subtree.as_str().to_owned()))
+    } else {
+        granting(read, name)
+    };
+    let mut reach = Cond::any()
+        .with(Cond::all().with(role_in(here)).with(at(&[query.unit], root)).with(not_full()));
     if query.unit == root || query.inherited {
         reach = reach.with(admin());
     }
