@@ -85,7 +85,9 @@ async fn subtree_o_goc_phu_goc_khi_chua_dung_cay() {
         let read = autoxide_testkit::all_tenants(&database).read();
         // Danh sách theo điều kiện SQL và kiểm từng bản ghi: phải bằng nhau, và bằng `expected`.
         let both = async |principal: &Principal, expected: &BTreeSet<Uuid>, label: &str| {
-            let condition = principal.scope(&READ, Bare::ORG_ID, None).unwrap();
+            let condition = principal
+                .scope(&READ, Bare::ORG_ID, None::<autoxide_kernel::db::Col<Bare, Uuid>>)
+                .unwrap();
             let listed: BTreeSet<Uuid> = tenant
                 .db()
                 .read()
