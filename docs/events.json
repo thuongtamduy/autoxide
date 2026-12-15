@@ -2049,6 +2049,66 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A used refresh token of an MCP / OAuth client was sent again: the approval (`after`: grant_id, client_id, client_host, client_name) was revoked in case the token was stolen, and the person who approved it is told. `auth.oauth_revoked` with reason `refresh_reused` is recorded in the same transaction.",
+      "module": "auth",
+      "name": "auth.oauth_refresh_token_reused",
+      "payload": {
+        "$defs": {
+          "ReusedOauthGrant": {
+            "description": "An approval of an MCP / OAuth client revoked because a used refresh token was sent again. Never the token.",
+            "properties": {
+              "client_host": {
+                "description": "Host of `client_id`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "client_id": {
+                "description": "The client: for a metadata-document client, the URL of the document.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "client_name": {
+                "description": "Name the client gave itself when approved (unverified).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "grant_id": {
+                "description": "The approval's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "grant_id",
+              "client_id",
+              "client_host",
+              "client_name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.oauth_refresh_token_reused`; the subject names the person who approved the client.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/ReusedOauthGrant",
+            "description": "The approval that was revoked because one of its refresh tokens was sent again."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "OauthRefreshTokenReused",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "An approval of an MCP / OAuth client was revoked (`after.grant_id`; `after.reason`: `revoked` by a person, `account` when the account was locked or signed out everywhere, `client_revoked`, `code_reused`, `refresh_reused`).",
       "module": "auth",
       "name": "auth.oauth_revoked",
@@ -12361,6 +12421,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12382,6 +12447,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12451,7 +12524,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               },
@@ -12465,6 +12539,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12486,6 +12565,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12555,7 +12642,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               }
@@ -12636,6 +12724,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12657,6 +12750,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12726,7 +12827,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               },
@@ -12740,6 +12842,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12761,6 +12868,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12830,7 +12945,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               }
@@ -12868,6 +12984,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12889,6 +13010,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12958,7 +13087,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               },
@@ -12972,6 +13102,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12993,6 +13128,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -13062,7 +13205,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               }

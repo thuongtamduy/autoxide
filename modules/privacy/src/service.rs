@@ -209,7 +209,7 @@ impl EventHandler for DormantPrivacy {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        crate::requests::forget_user(None, &event.tenant, user_id, event.id).await?;
+        crate::forget::forget_user(None, &event.tenant, user_id, event.id).await?;
         crate::subjects::forget_user(&event.tenant, user_id).await
     }
 }

@@ -7043,6 +7043,21 @@ class Operations:
             self._call('get', '/api/v1/privacy/subjects/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_subject_request_token(
+        self,
+        id: str,
+    ) -> RequestTokenResponse:
+        """`GET /api/v1/privacy/subjects/{id}/request-token`: Get the token of a link that lets a data subject without an account make requests.
+
+        Put it in a mail sent to the person's own address, so they can ask to see, correct or delete their data without an
+        account (`POST /api/v1/privacy/subject-requests`). Valid for 30 days. Users sign in instead. Requires
+        `privacy.requests.manage` for the whole tenant.
+        """
+        return cast(
+            'RequestTokenResponse',
+            self._call('get', '/api/v1/privacy/subjects/{id}/request-token', path_params={'id': id}),
+        )
+
     def privacy_get_subject_withdrawal_token(
         self,
         id: str,
@@ -7398,7 +7413,9 @@ class Operations:
     ) -> RequestResponse:
         """`POST /api/v1/privacy/requests`: Record a request a data subject made on another channel.
 
-        Deadlines count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
+        For a person with or without an account (find or register the latter with `POST /api/v1/privacy/subjects/resolve`),
+        received in person, on paper, by phone or mail; with `guardian`, made by a parent or guardian for a child. Deadlines
+        count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
         """
         return cast(
             'RequestResponse',
@@ -7544,6 +7561,23 @@ class Operations:
         return cast(
             'RequestResponse',
             self._call('post', '/api/v1/privacy/me/requests', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_submit_subject_request(
+        self,
+        *,
+        body: SubjectRequestBody,
+    ) -> SubjectRequestReceipt:
+        """`POST /api/v1/privacy/subject-requests`: Make a request about your personal data through the link of a mail.
+
+        Needs no account: the token of the link names the person. The server records when it was received and the legal
+        deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
+        was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
+        (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+        """
+        return cast(
+            'SubjectRequestReceipt',
+            self._call('post', '/api/v1/privacy/subject-requests', body=body, content_type='application/json'),
         )
 
     def privacy_update_breach(
