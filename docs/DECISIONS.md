@@ -993,6 +993,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: module nghiệp vụ không phụ thuộc `auth` mà vẫn gửi / giao việc theo quyền; trả người vào từ khách khác là lộ
   danh tính ngoài khách. Giới hạn: ngoài câu trang (và câu đếm khi xin `total`), mỗi lần gọi đọc chuỗi nút cha, lần
   kích hoạt đang chạy của role cấp X (có thì thêm membership đủ điều kiện của những người đó), rào quyền qua cache.
+- **Thành viên của nút Y** (`PermissionHolders::members` + `MemberQuery`, cùng trait, cùng bên cung cấp): tài khoản có
+  ít nhất một membership (`auth_user_role`) ở chính Y — `including_below`: ở nút trong nhánh Y; gốc tính cả `org_id`
+  NULL. Role nào cũng tính, kể cả role chỉ có dòng cấm, role chờ MFA, role đủ điều kiện chưa kích hoạt; quyền kế thừa từ
+  nút cha (role cả khách ở nút khác) KHÔNG làm ai thành thành viên. Cùng luật tài khoản như người giữ quyền (chỉ khách
+  này, không người dùng cuối / tài khoản khoá, tài khoản dịch vụ chỉ khi hỏi; nút không có → 404; khách không phục vụ →
+  lỗi). Vì: "thành viên" là chỗ người được xếp trong cây, không phải quyền; membership là nơi duy nhất mô hình điều đó
+  (`organizations` chỉ có nút và nhóm nút, không có người). Thêm hàm vào trait có sẵn thay vì trait mới: module dùng đã
+  khai `optional::<dyn PermissionHolders>`, không phải khai thêm. Truy vấn: kiểm nút (closure) rồi một câu trang trên
+  `auth_user` theo id, câu con membership theo index `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (auth
+  m0009, chỉ đọc index); cả nhánh dùng câu con closure không kèm `OR` chính nút (nút đã có dòng closure của chính nó) để
+  Postgres giữ index. Postgres với nút ít membership đọc tập khớp từ index rồi sắp (tập của nút, không phải cả khách).
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1676,7 +1687,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mẫu), vì câu chữ là `{title}` / `{body}` tuỳ ý của nền tảng.
 - **Gỡ kênh đẩy khi mất truy cập:** `auth.access_revoked` lý do `locked_out` / `recovered` thì `notifications` xoá push
   subscription và device token của người đó (người lạ có thể đã giữ tài khoản, không để tin tiếp tục tới thiết bị cũ).
-- **Gửi theo nhóm người giữ permission** (`Recipient::Holders`, `POST /messages/group`, tool `send_group_notification`;
+- **Gửi theo nhóm người giữ permission hay thành viên đơn vị** (`Recipient::Holders`, `POST /messages/group`, tool `send_group_notification`;
   tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
   `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
   (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
@@ -1696,8 +1707,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (mặc định 1000): quá trần lúc xếp → 422 `notifications.group_too_large` (cách đơn giản, người gọi biết ngay); nhóm
   lớn lên sau đó thì job dừng ở trần (log cảnh báo, không có bảng trạng thái). Không có bên cung cấp → 422
   `notifications.group_unavailable`. Tài khoản dịch vụ không bao giờ nhận. Giới hạn: job không kiểm lại quyền người
-  gọi (như mọi tin đã xếp hàng); "mọi thành viên đơn vị Y" chưa làm — `PermissionHolders` bắt buộc nêu permission, cần
-  kernel thêm truy vấn thành viên.
+  gọi (như mọi tin đã xếp hàng). **Thành viên đơn vị** (`HolderGroup::members(unit)`; REST / MCP `members: true`,
+  không kèm `permission` — có cả hai, thiếu cả hai, hay `include_inherited` với `members` → 422 báo mọi lỗi một lần):
+  cùng quyền người gọi (ở đơn vị; `include_below` ở gốc), cùng trần, cùng job / khoá chống trùng (job mang
+  `members: true`, `permission` rỗng; job cũ thiếu trường thì là người giữ quyền). Chọn bằng cờ thêm vào `HolderGroup`
+  thay vì biến thể `Recipient` mới: luồng `Recipient::Holders` (xếp job, lý do `role`) dùng lại nguyên vẹn.
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.

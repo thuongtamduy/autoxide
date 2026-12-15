@@ -8,6 +8,7 @@ mod m0005_list_indexes;
 mod m0006_delegation_role_index;
 mod m0007_role_permission_index;
 mod m0008_refresh_signed_out;
+mod m0009_membership_unit_user_index;
 
 use autoxide_kernel::migration::Migration;
 
@@ -21,5 +22,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0006_delegation_role_index::Migration),
         Box::new(m0007_role_permission_index::Migration),
         Box::new(m0008_refresh_signed_out::Migration),
+        Box::new(m0009_membership_unit_user_index::Migration),
     ]
 }

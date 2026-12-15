@@ -283,8 +283,9 @@ pub enum Recipient {
     Holders(HolderGroup),
 }
 
-/// The people a [`Recipient::Holders`] notification goes to: the holders of a permission at a unit, with the same
-/// options as the kernel's `PermissionHolders` query. Service accounts are never included.
+/// The people a [`Recipient::Holders`] notification goes to: the holders of a permission at a unit
+/// ([`HolderGroup::new`]), or the members of a unit ([`HolderGroup::members`]), with the same options as the kernel's
+/// `PermissionHolders` queries (`HolderQuery`, `MemberQuery`). Service accounts are never included.
 ///
 /// ```
 /// use autoxide_notifications::api::HolderGroup;
@@ -302,14 +303,44 @@ pub struct HolderGroup {
     pub unit: Uuid,
     /// Grants inherited from the unit's ancestors (depth `subtree` / `tenant`) count. Default `true`.
     pub inherited: bool,
-    /// Grants held at units below `unit` count too. Default `false`.
+    /// Grants held at units below `unit` count too (for [`members`](Self::members): memberships at units below
+    /// count too). Default `false`.
     pub below: bool,
+    /// The group is every member of `unit` (an account with a membership there), not the holders of
+    /// `permission`; `permission` and `inherited` are then unused. Set by [`HolderGroup::members`].
+    pub members: bool,
 }
 
 impl HolderGroup {
     /// Everyone for whom the check of `permission` at `unit` passes.
     pub fn new(permission: impl Into<String>, unit: Uuid) -> Self {
-        HolderGroup { permission: permission.into(), unit, inherited: true, below: false }
+        HolderGroup {
+            permission: permission.into(),
+            unit,
+            inherited: true,
+            below: false,
+            members: false,
+        }
+    }
+
+    /// Every member of `unit`: each account given a role at the unit itself (whatever the role grants); add
+    /// [`including_below`](Self::including_below) for the whole branch.
+    ///
+    /// ```
+    /// use autoxide_notifications::api::HolderGroup;
+    ///
+    /// let department = uuid::Uuid::now_v7();
+    /// let group = HolderGroup::members(department).including_below();
+    /// assert!(group.members && group.below);
+    /// ```
+    pub fn members(unit: Uuid) -> Self {
+        HolderGroup {
+            permission: String::new(),
+            unit,
+            inherited: false,
+            below: false,
+            members: true,
+        }
     }
 
     /// Only grants that come from a membership at the unit itself.

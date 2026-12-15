@@ -164,7 +164,7 @@ pub mod access {
     pub use crate::security::access::authenticator::Authenticator;
     pub use crate::security::access::catalog::{PermissionCatalog, PermissionConflict};
     pub use crate::security::access::holders::{
-        Holder, HolderKind, HolderQuery, PermissionHolders,
+        Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
     };
     pub use crate::security::access::oauth::{
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,

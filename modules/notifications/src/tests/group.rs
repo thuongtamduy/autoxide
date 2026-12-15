@@ -1,6 +1,7 @@
 //! Gửi theo nhóm người giữ permission (`Recipient::Holders`, `POST /messages/group`, tool `send_group_notification`):
 //! nhiều trang, chạy lại không trùng, trần số người (lúc xếp và lúc chạy), quyền người gọi (403 theo đơn vị / nhánh),
-//! hai khách tách biệt, người tắt nhận / chưa đồng ý bị bỏ đúng, không có bên tra người giữ quyền thì lỗi rõ. Người
+//! hai khách tách biệt, người tắt nhận / chưa đồng ý bị bỏ đúng, không có bên tra người giữ quyền thì lỗi rõ; nhóm
+//! thành viên của đơn vị (`HolderGroup::members`, `members: true`) với cùng quyền, trần, cách ly khách. Người
 //! giữ quyền là `FakeHolders` của testkit (luật thật do `auth` tự test) — cả SQLite và Postgres.
 
 use super::*;
@@ -231,6 +232,7 @@ async fn gui_nhom_nhieu_trang_chay_lai_khong_trung() {
         let page = GroupSend {
             kind: WAITING.key().to_owned(),
             permission: HELD.to_owned(),
+            members: false,
             unit: fx.units.a.as_uuid(),
             inherited: true,
             below: false,
@@ -494,6 +496,7 @@ async fn dong_thoi_va_khoa_dai_khong_trung() {
         let page = GroupSend {
             kind: WAITING.key().to_owned(),
             permission: HELD.to_owned(),
+            members: false,
             unit: fx.units.a.as_uuid(),
             inherited: true,
             below: false,
@@ -548,6 +551,190 @@ async fn dong_thoi_va_khoa_dai_khong_trung() {
         )
         .await;
         assert_eq!(again["data"]["queued"], false, "{again}");
+    })
+    .await
+    .unwrap();
+}
+
+fn join(
+    holders: &FakeHolders,
+    tenant: TenantId,
+    unit: OrgId,
+    users: impl IntoIterator<Item = u128>,
+) {
+    for n in users {
+        holders.join(tenant, unit, Uuid::from_u128(n), HolderKind::Person);
+    }
+}
+
+fn members_body(unit: OrgId, key: &str) -> Value {
+    json!({"kind": WAITING.key(), "members": true, "unit_id": unit.as_uuid(), "dedupe_key": key})
+}
+
+/// Tin của lần gửi khoá `key` (loại WAITING), theo người nhận.
+fn sent_to(inbox: &[Message], key: &str) -> Vec<Uuid> {
+    let prefix = &member_key(&send_id(WAITING.key(), key), Uuid::nil())[..40];
+    let mut users: Vec<Uuid> = inbox
+        .iter()
+        .filter(|row| row.dedupe_key.starts_with(prefix))
+        .filter_map(|row| row.user_id)
+        .collect();
+    users.sort();
+    users
+}
+
+#[tokio::test]
+async fn gui_thanh_vien_don_vi_quyen_va_nhanh_duoi() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let fx = group_app(test, people(10), Some(holders.clone()), "1000").await;
+        join(&holders, DEFAULT_TENANT, fx.units.a, 10..13);
+        join(&holders, DEFAULT_TENANT, fx.units.b, 13..15);
+        // Người giữ quyền ở A không phải thành viên: không nhận tin gửi thành viên.
+        hold(&holders, DEFAULT_TENANT, fx.units.a, 15..16);
+        // Tài khoản dịch vụ thành viên không bao giờ nhận.
+        holders.join(DEFAULT_TENANT, fx.units.a, Uuid::from_u128(2), HolderKind::Service);
+        // Không có `send_group` hay không có `send`: 403 trước mọi tra cứu.
+        for who in ["sender", "group_only", "alice"] {
+            let (status, answer) =
+                call(&fx.app, "POST", "/messages/group", who, Some(members_body(fx.units.a, "x")))
+                    .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {answer}");
+        }
+        // Quyền ở A: không gửi được tới thành viên B, không kèm nhánh dưới; không lộ số người.
+        let (status, answer) =
+            call(&fx.app, "POST", "/messages/group", "branch", Some(members_body(fx.units.b, "b")))
+                .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["code"], "org_out_of_scope", "{answer}");
+        assert!(answer.get("data").is_none(), "{answer}");
+        let mut below = members_body(fx.units.a, "below");
+        below["include_below"] = json!(true);
+        let (status, answer) =
+            call(&fx.app, "POST", "/messages/group", "branch", Some(below.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        // Đơn vị không có: người có quyền cả khách nhận 404.
+        let (status, answer) = call(
+            &fx.app,
+            "POST",
+            "/messages/group",
+            "boss",
+            Some(members_body(OrgId::from_uuid(Uuid::now_v7()), "ghost")),
+        )
+        .await;
+        assert!(
+            matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN),
+            "{status} {answer}"
+        );
+        let (status, answer) =
+            call(&fx.app, "POST", "/messages/group", "branch", Some(members_body(fx.units.a, "a")))
+                .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        assert_eq!(answer["data"], json!({"recipients": 3, "queued": true}), "{answer}");
+        assert!(!answer.to_string().contains(&Uuid::from_u128(10).to_string()));
+        let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(below)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        // Tool MCP: cùng quyền, cùng kết quả.
+        let client = fx.app.mcp("branch").await.unwrap();
+        let refused = client
+            .call_tool(autoxide_testkit::tool(
+                "notifications.send_group_notification",
+                members_body(fx.units.b, "tb"),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(refused.is_error, Some(true), "{refused:?}");
+        assert_eq!(refused.structured_content.unwrap()["code"], "org_out_of_scope");
+        let sent = client
+            .call_tool(autoxide_testkit::tool(
+                "notifications.send_group_notification",
+                members_body(fx.units.a, "ta"),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(sent.is_error, Some(true), "{sent:?}");
+        assert_eq!(sent.structured_content.unwrap()["data"]["recipients"], 3);
+        drain(&fx.app).await;
+        let inbox = rows(&fx.app.default_tenant(), WAITING.key(), Channel::InApp).await;
+        let a: Vec<Uuid> = (10..13).map(Uuid::from_u128).collect();
+        assert_eq!(sent_to(&inbox, "a"), a);
+        assert_eq!(sent_to(&inbox, "ta"), a);
+        assert!(sent_to(&inbox, "b").is_empty() && sent_to(&inbox, "tb").is_empty());
+        assert!(inbox.iter().all(|row| row.user_id != Some(Uuid::from_u128(2))));
+        assert!(inbox.iter().all(|row| row.user_id != Some(Uuid::from_u128(15))));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn gui_thanh_vien_chon_nhom_sai_tran_va_hai_khach() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let fx = group_app(test, people(80), Some(holders.clone()), "60").await;
+        let other = fx.app.tenant("other").await.unwrap();
+        // Thiếu cả hai, có cả hai, `include_inherited` với `members`: 422, mọi lỗi một lần.
+        let mut both = members_body(fx.units.a, "both");
+        both["permission"] = json!(HELD);
+        both["include_inherited"] = json!(false);
+        let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(both)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        let fields: Vec<&str> = answer["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["field"].as_str())
+            .collect();
+        assert_eq!(fields, vec!["permission", "include_inherited"], "{answer}");
+        let mut neither = members_body(fx.units.a, "neither");
+        neither["members"] = json!(false);
+        let (status, answer) =
+            call(&fx.app, "POST", "/messages/group", "boss", Some(neither)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["errors"][0]["field"], "permission", "{answer}");
+        assert_eq!(answer["errors"][0]["code"], "required", "{answer}");
+        // Vượt trần lúc xếp hàng.
+        join(&holders, DEFAULT_TENANT, fx.units.a, 10..71);
+        let (status, answer) =
+            call(&fx.app, "POST", "/messages/group", "boss", Some(members_body(fx.units.a, "big")))
+                .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["code"], "notifications.group_too_large", "{answer}");
+        // Nhóm lớn lên sau lúc xếp hàng: job dừng ở trần.
+        holders.forget(DEFAULT_TENANT, Uuid::from_u128(70));
+        let group = Recipient::Holders(HolderGroup::members(fx.units.a.as_uuid()));
+        fx.notifier
+            .notify(
+                DEFAULT_TENANT,
+                Notification::new(WAITING.key(), group.clone(), json!({"code": "1"}), "grow"),
+            )
+            .await
+            .unwrap();
+        join(&holders, DEFAULT_TENANT, fx.units.a, 70..90);
+        drain(&fx.app).await;
+        let tenant = fx.app.default_tenant();
+        assert_eq!(sent_to(&rows(&tenant, WAITING.key(), Channel::InApp).await, "grow").len(), 60);
+        // Hai khách: thành viên cùng id đơn vị ở khách kia không nhận tin của khách này, và ngược lại.
+        join(&holders, other.id(), fx.units.b, 71..73);
+        join(&holders, DEFAULT_TENANT, fx.units.b, 73..74);
+        fx.notifier
+            .notify(
+                DEFAULT_TENANT,
+                Notification::new(
+                    WAITING.key(),
+                    Recipient::Holders(HolderGroup::members(fx.units.b.as_uuid())),
+                    json!({"code": "2"}),
+                    "t",
+                ),
+            )
+            .await
+            .unwrap();
+        drain(&fx.app).await;
+        assert_eq!(
+            sent_to(&rows(&tenant, WAITING.key(), Channel::InApp).await, "t"),
+            vec![Uuid::from_u128(73)]
+        );
+        assert!(rows(&other, WAITING.key(), Channel::InApp).await.is_empty());
     })
     .await
     .unwrap();

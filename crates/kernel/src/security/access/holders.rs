@@ -1,6 +1,6 @@
-//! [`PermissionHolders`]: who holds a permission at a unit of the organization tree, for modules that must reach
-//! people by permission (notify everyone who approves orders at a branch, assign a task to someone who may do it)
-//! without depending on the module that owns roles and memberships (usually `auth`).
+//! [`PermissionHolders`]: who holds a permission at a unit of the organization tree, and who is a member of a unit,
+//! for modules that must reach people by permission or by place (notify everyone who approves orders at a branch,
+//! tell everyone in a department) without depending on the module that owns roles and memberships (usually `auth`).
 
 use uuid::Uuid;
 
@@ -73,6 +73,49 @@ impl HolderQuery {
     }
 }
 
+/// Which members of [`unit`](Self::unit) a [`PermissionHolders::members`] call lists. Built with
+/// [`MemberQuery::new`].
+///
+/// A member of a unit is an account with at least one membership (a role given at that unit) there, whatever the
+/// role grants and whether its grants are in force now (a role waiting for two-step sign-in or an eligible role not
+/// activated still places the account in the unit). Grants inherited from ancestors never make a member: someone
+/// with a tenant-wide role given at the root is a member of the root only.
+///
+/// - Default: memberships at `unit` itself.
+/// - [`including_below`](Self::including_below): also memberships at any unit below `unit` ("everyone in this
+///   branch").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MemberQuery {
+    /// The unit asked about (the tenant's root for memberships given at the root).
+    pub unit: OrgId,
+    /// Memberships at units below `unit` count. Default `false`.
+    pub below: bool,
+    /// Service accounts are listed too. Default `false`: only people.
+    pub service_accounts: bool,
+}
+
+impl MemberQuery {
+    /// Members of `unit` (memberships at the unit itself), people only.
+    pub fn new(unit: OrgId) -> Self {
+        MemberQuery { unit, below: false, service_accounts: false }
+    }
+
+    /// Also memberships at any unit below the unit.
+    #[must_use]
+    pub fn including_below(mut self) -> Self {
+        self.below = true;
+        self
+    }
+
+    /// Lists service accounts too.
+    #[must_use]
+    pub fn with_service_accounts(mut self) -> Self {
+        self.service_accounts = true;
+        self
+    }
+}
+
 /// The kind of account of a [`Holder`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -83,7 +126,7 @@ pub enum HolderKind {
     Service,
 }
 
-/// One account that holds the permission.
+/// One account that holds the permission (or is a member of the unit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Holder {
@@ -100,7 +143,8 @@ impl Holder {
     }
 }
 
-/// Lists the accounts that hold a permission at a unit. The module that owns roles and memberships (`auth`)
+/// Lists the accounts that hold a permission at a unit ([`holders`](Self::holders)) or are members of a unit
+/// ([`members`](Self::members)). The module that owns roles and memberships (`auth`)
 /// publishes it (`context.provide::<dyn PermissionHolders>(…)`, declared with `Manifest::provides`); a module that
 /// uses it declares `Manifest::optional::<dyn PermissionHolders>()` and reads it in `start` with
 /// `StartContext::optional` — without a provider nobody can be listed, so the module skips what needs it.
@@ -120,6 +164,8 @@ impl Holder {
 ///   deleted accounts. A tenant that is not serving (suspended, maintenance) is an error, as for a request.
 /// - A unit that is not a unit of `tenant` is 404 `org_not_found`. A permission no enabled module declares is
 ///   held by nobody (no route or tool of the program checks it).
+/// - [`members`](Self::members) follows [`MemberQuery`], with the same account rules (only accounts of `tenant`,
+///   never end users, locked or deleted accounts; a tenant that is not serving is an error).
 /// - Pages are keyset pages ordered by user id (`limit`, `cursor`, `order`, optional `total`), read from the
 ///   latest committed state (someone who just lost the permission is not listed).
 //
@@ -131,6 +177,14 @@ pub trait PermissionHolders: Send + Sync {
         &self,
         tenant: &TenantContext,
         query: &HolderQuery,
+        page: &PageRequest,
+    ) -> Result<Page<Holder>, Error>;
+
+    /// One page of the accounts of `tenant` that are members of `query.unit` (see [`MemberQuery`]).
+    async fn members(
+        &self,
+        tenant: &TenantContext,
+        query: &MemberQuery,
         page: &PageRequest,
     ) -> Result<Page<Holder>, Error>;
 }
