@@ -29,6 +29,7 @@ mod entity;
 mod events;
 mod forget;
 mod http;
+mod intake;
 mod migration;
 mod permissions;
 mod purposes;

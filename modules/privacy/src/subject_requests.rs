@@ -22,8 +22,9 @@ use uuid::Uuid;
 
 use crate::consent::LINK_CHANNEL;
 use crate::entity::Request;
+use crate::intake::Submitter;
 use crate::permissions::REQUESTS_MANAGE;
-use crate::requests::{NewRequest, Submitter};
+use crate::requests::NewRequest;
 use crate::service::{PrivacyService, now, staff};
 use crate::subjects::USER;
 
