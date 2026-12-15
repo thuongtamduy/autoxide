@@ -324,6 +324,8 @@ async fn tool_mcp_chu_the() {
         let found = call("resolve_subject", json!({"kind": "email", "value": EMAIL})).await;
         let id = found["data"]["id"].as_str().unwrap().to_owned();
         assert_eq!(id, resolve(&app, "dpo", EMAIL).await);
+        let got = call("get_subject", json!({"id": id})).await;
+        assert_eq!(got["data"]["kind"], "email", "{got}");
         let birth = call("set_subject_birth_date", json!({"id": id, "birth_date": "2000-01-01"})).await;
         assert_eq!(birth["data"]["requires"], "subject", "{birth}");
         let recorded = call(
