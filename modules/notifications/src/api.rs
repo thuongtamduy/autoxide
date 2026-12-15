@@ -276,7 +276,7 @@ pub enum Recipient {
     TenantAdmins,
     /// Every person who holds a permission at a unit of the organization tree ("everyone who approves orders at
     /// branch A"). Expanded in a background job, page by page, when the messages are written — `notify` returns an
-    /// empty [`Outcome`] at once. Each person gets their own messages (dedupe key `<dedupe_key>:<user id>`) and goes
+    /// empty [`Outcome`] at once. Each person gets their own messages (under a key the server makes, so no caller can set it) and goes
     /// through the same preferences, quiet hours and consent as a [`Recipient::User`]. More holders than
     /// `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` → `notifications.group_too_large`; a server without a module
     /// that lists permission holders (`auth`) → `notifications.group_unavailable`.

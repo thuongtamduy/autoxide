@@ -5,8 +5,8 @@
 //!   nhận KHÔNG mở trong request.
 //! - Job mở từng trang keyset theo user id: phần đọc của từng người (tuỳ chọn, đồng ý, giờ yên lặng, giới hạn mỗi giờ)
 //!   như gửi cho một người, rồi ghi cả trang cùng job của trang sau trong MỘT transaction ngắn.
-//! - Chạy lại không gửi trùng: mỗi người một khoá chống trùng `<dedupe_key>:<user id>` (cùng khoá duy nhất của
-//!   bảng tin), job trang sau có `unique_key` theo người cuối của trang.
+//! - Chạy lại không gửi trùng: mỗi người một khoá chống trùng `~group:<mã lần gửi>:<user id>` (cùng khoá duy nhất
+//!   của bảng tin), job trang sau có `unique_key` theo mã lần gửi và số trang.
 //! - REST / MCP chỉ trả SỐ người nhận, không bao giờ trả danh sách.
 
 use std::collections::HashSet;
@@ -296,17 +296,15 @@ impl NotificationsService {
             };
             match self.prepare(tenant, &kind, notification, None).await {
                 Ok(one) => prepared.push(one),
-                // Lỗi tạm thời (database, `privacy` không trả lời): cả trang thử lại, không đoán.
-                Err(error)
-                    if matches!(error.kind(), ErrorKind::Internal | ErrorKind::Unavailable) =>
-                {
-                    return Err(error);
-                }
                 // Lỗi của riêng người này (tài khoản vừa bị xoá, dữ liệu không hợp lệ): bỏ người đó, không để một
                 // người làm kẹt cả nhóm.
-                Err(error) => {
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::Validation | ErrorKind::NotFound) =>
+                {
                     tracing::warn!(user_id = %user, code = error.code(), "group notification skipped a recipient");
                 }
+                // Còn lại (database, `privacy` không trả lời…): cả trang thử lại, không đoán.
+                Err(error) => return Err(error),
             }
         }
         let reached =

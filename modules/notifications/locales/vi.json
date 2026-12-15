@@ -128,5 +128,6 @@
   "field:is not a permission declared by a module of this server": "không phải permission do module nào trên máy chủ này khai",
   "notifications.group_unavailable": "Gửi tới mọi người giữ một permission cần module liệt kê người giữ permission (`auth`); máy chủ này không có. Hãy gửi cho từng người bằng `user_id`.",
   "notifications.group_too_large": "Nhóm này có {count} người; một thông báo chỉ tới được tối đa {max} người (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Chọn đơn vị nhỏ hơn, bỏ quyền kế thừa hay quyền ở nút dưới, hoặc chia nhỏ lần gửi.",
-  "field:must not start with `~` (kept for keys the server makes)": "không được bắt đầu bằng `~` (dành cho khoá máy chủ tự dựng)"
+  "field:must not start with `~` (kept for keys the server makes)": "không được bắt đầu bằng `~` (dành cho khoá máy chủ tự dựng)",
+  "text:Send a notification to everyone who holds a given permission at a unit of the organization tree; only to the units where this permission is held (to include the units below, at the tenant's root). Reveals how many people hold that permission there, never who. Needs `notifications.send` too.": "Gửi thông báo tới mọi người giữ một permission ở một đơn vị của cây tổ chức; chỉ tới đơn vị nơi giữ permission này (muốn tính cả các đơn vị bên dưới thì phải giữ ở gốc khách). Lộ số người giữ permission đó ở đó, không bao giờ lộ là ai. Cần thêm `notifications.send`."
 }
