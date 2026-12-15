@@ -956,6 +956,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chia do AI agent gọi chờ người duyệt.
   Giới hạn: chia cho người khác có thể sống lâu hơn quyền tạm của người chia (thu hồi bằng tay); tách / gộp khách thì
   chia sẻ ở lại khách nguồn; sync ngoại tuyến (`SyncLog`) không xét chia sẻ (đóng, không lộ).
+- **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
+  `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
+  `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ; tuỳ chọn
+  `not_inherited` / `including_below` tính theo nút của membership. Điều kiện chỉ biết lúc gọi (IP, khung giờ, step-up)
+  tính là thoả — bên gửi kiểm lại lúc dùng. Không trả người vào bằng uỷ quyền / hỗ trợ (nhân sự nền tảng), người dùng
+  cuối, tài khoản khoá; tài khoản dịch vụ chỉ khi hỏi (`with_service_accounts`). Khách không phục vụ → lỗi như request;
+  nút không có → 404; permission ngoài danh mục hay rào → không ai. Test `holders_tests.rs` đối chiếu với `require_at`.
+  Vì: module nghiệp vụ không phụ thuộc `auth` mà vẫn gửi / giao việc theo quyền; trả người vào từ khách khác là lộ
+  danh tính ngoài khách. Giới hạn: mỗi lần gọi đọc chuỗi nút cha và lần kích hoạt đang chạy của role cấp X (khớp
+  từng bộ người–role–nút trong câu trang), rồi một câu cho trang.
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu

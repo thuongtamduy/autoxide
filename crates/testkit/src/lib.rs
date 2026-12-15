@@ -41,6 +41,7 @@ pub mod bench_seed;
 mod contract;
 mod coverage;
 mod dns;
+mod holders;
 mod host_bridge;
 pub mod http;
 mod idempotency;
@@ -74,6 +75,7 @@ pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, 
 pub use app::FakeUsers;
 pub use coverage::{TEST_API_COVERAGE, record_response};
 pub use dns::{DnsHold, FakeDns};
+pub use holders::FakeHolders;
 pub use idempotency::MemoryIdempotencyStore;
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
 pub use mail::FakeMailer;

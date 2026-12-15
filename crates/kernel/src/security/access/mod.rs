@@ -32,6 +32,8 @@ pub(crate) mod authenticator;
 mod bound;
 pub(crate) mod catalog;
 pub(crate) mod decision;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod holders;
 mod limits;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod oauth;

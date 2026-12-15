@@ -97,6 +97,9 @@ mod reset;
 mod resource;
 #[cfg(test)]
 mod revocation_reads_tests;
+mod holders;
+#[cfg(test)]
+mod holders_tests;
 mod role;
 mod sandbox;
 mod scim;
@@ -182,6 +185,8 @@ impl Module for AuthModule {
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được bật kèm (bước
         // 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["mail"])
+        // Module dùng "nếu có" (`Manifest::optional`) khởi động sau module này, đăng ký theo thứ tự nào cũng vậy.
+        .provides::<dyn autoxide_kernel::unstable::access::PermissionHolders>()
         .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
@@ -424,6 +429,10 @@ impl Module for AuthModule {
             Arc::new(sandbox::StaffRecipients { tenants: tenants.clone() }),
         )?;
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
+        // Ai giữ một permission ở một nút, cho module gửi thông báo / giao việc theo quyền mà không phụ thuộc module này.
+        context.provide::<dyn autoxide_kernel::unstable::access::PermissionHolders>(Arc::new(
+            holders::Holders { roles: roles.clone(), guardrails: guardrails.clone() },
+        ))?;
         // Tên hiển thị của người dùng cho module khác (vd tên người làm trong audit log).
         context.resource_type(resource::USER, Arc::new(resource::UserResolver))?;
         // Tên tài khoản và role cạnh id trong yêu cầu chờ duyệt, cho người được xem chúng.

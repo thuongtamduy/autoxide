@@ -1,0 +1,132 @@
+//! [`PermissionHolders`]: who holds a permission at a unit of the organization tree, for modules that must reach
+//! people by permission (notify everyone who approves orders at a branch, assign a task to someone who may do it)
+//! without depending on the module that owns roles and memberships (usually `auth`).
+
+use uuid::Uuid;
+
+use super::Permission;
+use crate::error::Error;
+use crate::pagination::{Page, PageRequest};
+use crate::tenancy::{OrgId, TenantContext};
+
+/// Which holders of [`permission`](Self::permission) at [`unit`](Self::unit) a [`PermissionHolders::holders`]
+/// call lists. Built with [`HolderQuery::new`]; the default answers exactly "for whom does the permission check
+/// at this unit pass".
+///
+/// - Default (inherited, not below): every account for whom `principal.require_at(&permission,
+///   OrgTarget::unowned(unit))` passes (for a permission that is not scoped: `principal.require(&permission)`) —
+///   grants held at the unit itself, grants of depth `subtree` held at an ancestor, grants of depth `tenant`
+///   anywhere, and the full-access role.
+/// - [`not_inherited`](Self::not_inherited): only grants that come from a membership at `unit` itself (any depth).
+/// - [`including_below`](Self::including_below): also grants that come from a membership at any unit below `unit`
+///   (any depth) — "everyone who holds it somewhere in this branch".
+///
+/// Depth `own` counts at the unit of its membership (the unit is the target, not a record with an owner): when the
+/// answer leads to acting on one record, check that record again with `require_at`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HolderQuery {
+    /// The permission asked about.
+    pub permission: Permission,
+    /// The unit asked about (the tenant's root for tenant-wide data).
+    pub unit: OrgId,
+    /// Grants inherited from ancestors (depth `subtree` / `tenant`) count. Default `true`.
+    pub inherited: bool,
+    /// Grants held at units below `unit` count. Default `false`.
+    pub below: bool,
+    /// Service accounts are listed too. Default `false`: only people.
+    pub service_accounts: bool,
+}
+
+impl HolderQuery {
+    /// Holders of `permission` at `unit`: exactly those for whom the permission check at that unit passes, people
+    /// only.
+    pub fn new(permission: impl Into<Permission>, unit: OrgId) -> Self {
+        HolderQuery {
+            permission: permission.into(),
+            unit,
+            inherited: true,
+            below: false,
+            service_accounts: false,
+        }
+    }
+
+    /// Only grants that come from a membership at the unit itself, not those inherited from its ancestors.
+    #[must_use]
+    pub fn not_inherited(mut self) -> Self {
+        self.inherited = false;
+        self
+    }
+
+    /// Also grants that come from a membership at any unit below the unit.
+    #[must_use]
+    pub fn including_below(mut self) -> Self {
+        self.below = true;
+        self
+    }
+
+    /// Lists service accounts too (non-human identities that act only through their own API keys).
+    #[must_use]
+    pub fn with_service_accounts(mut self) -> Self {
+        self.service_accounts = true;
+        self
+    }
+}
+
+/// The kind of account of a [`Holder`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HolderKind {
+    /// A person (a staff account of the tenant).
+    Person,
+    /// A service account: no sign-in, acts only through its own API keys.
+    Service,
+}
+
+/// One account that holds the permission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Holder {
+    /// The account's user id in the tenant asked about.
+    pub user_id: Uuid,
+    pub kind: HolderKind,
+}
+
+impl Holder {
+    pub const fn new(user_id: Uuid, kind: HolderKind) -> Self {
+        Holder { user_id, kind }
+    }
+}
+
+/// Lists the accounts that hold a permission at a unit. The module that owns roles and memberships (`auth`)
+/// publishes it (`context.provide::<dyn PermissionHolders>(…)`, declared with `Manifest::provides`); a module that
+/// uses it declares `Manifest::optional::<dyn PermissionHolders>()` and reads it in `start` with
+/// `StartContext::optional` — without a provider nobody can be listed, so the module skips what needs it.
+///
+/// Contract of every provider:
+///
+/// - **Same rule as the permission check.** An account is listed if and only if the check described by the
+///   [`HolderQuery`] passes for it when it acts on its own outside a request: deny wins, the tenant's guardrail
+///   applies, a role requiring two-step sign-in counts only once the account has turned it on, an eligible role
+///   only while an activation runs.
+/// - **Conditions only known at call time count as met**: the IP range and time window of a membership, and
+///   re-authentication (step-up). Whoever acts on the answer for a person (sends, assigns) checks again then.
+/// - **Only accounts of `tenant`**: never people who enter it through a delegation from a parent tenant or a
+///   platform support grant (they have no account here), never end users (no permissions), never locked or
+///   deleted accounts. A tenant that is not serving (suspended, maintenance) is an error, as for a request.
+/// - A unit that is not a unit of `tenant` is 404 `org_not_found`. A permission no enabled module declares is
+///   held by nobody.
+/// - Pages are keyset pages ordered by user id (`limit`, `cursor`, `order`, optional `total`), read from the
+///   latest committed state (someone who just lost the permission is not listed).
+//
+// `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait PermissionHolders: Send + Sync {
+    /// One page of the accounts of `tenant` that hold `query.permission` at `query.unit`.
+    async fn holders(
+        &self,
+        tenant: &TenantContext,
+        query: &HolderQuery,
+        page: &PageRequest,
+    ) -> Result<Page<Holder>, Error>;
+}

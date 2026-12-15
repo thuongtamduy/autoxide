@@ -6,6 +6,7 @@ mod m0003_service_accounts;
 mod m0004_pending_registrations;
 mod m0005_list_indexes;
 mod m0006_delegation_role_index;
+mod m0007_role_permission_index;
 
 use autoxide_kernel::migration::Migration;
 
@@ -17,5 +18,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0004_pending_registrations::Migration),
         Box::new(m0005_list_indexes::Migration),
         Box::new(m0006_delegation_role_index::Migration),
+        Box::new(m0007_role_permission_index::Migration),
     ]
 }

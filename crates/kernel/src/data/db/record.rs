@@ -238,10 +238,11 @@ pub struct Assignment<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
-impl<R: Record> Col<R, Uuid> {
-    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa. Bộ lọc khách của câu
-    // con và nguồn gốc của điều kiện cùng lấy từ `tenant` ở đây (không nhờ người gọi), nên luôn khớp nhau: query của
-    // handle khách khác (hay "mọi khách") từ chối điều kiện, như `Queries::sub`.
+// Cột UUID, kể cả cột cho phép NULL (`Option<Uuid>`: dòng NULL không bao giờ nằm `IN` câu con).
+impl<R: Record, K: super::value::UuidKey> Col<R, K> {
+    // `column IN (câu con trên bảng của kernel)` — chỉ mục nhãn, chỉ mục trường tự định nghĩa, nhánh của cây tổ chức.
+    // Bộ lọc khách của câu con và nguồn gốc của điều kiện cùng lấy từ `tenant` ở đây (không nhờ người gọi), nên luôn
+    // khớp nhau: query của handle khách khác (hay "mọi khách") từ chối điều kiện, như `Queries::sub`.
     pub(crate) fn in_kernel_sub(
         self,
         statement: sea_query::SelectStatement,
@@ -252,6 +253,9 @@ impl<R: Record> Col<R, Uuid> {
         condition.subs = vec![SubOrigin::Handle(Some(tenant.id().as_uuid()), false)];
         condition
     }
+}
+
+impl<R: Record> Col<R, Uuid> {
 
     // `other OR column IN (câu con trên bảng của kernel)` với gợi ý tách cho trang (`Cond::either`): câu con chọn
     // đúng một cột tên `key`; bộ lọc khách và nguồn gốc như `in_kernel_sub`.

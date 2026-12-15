@@ -27,6 +27,8 @@ mod errors;
 use errors::*;
 pub(crate) mod emergency;
 mod grants;
+mod holders;
+pub(crate) use holders::holders;
 mod member_limit;
 mod members;
 pub(crate) use members::MembershipWrite;
