@@ -491,3 +491,56 @@ async fn khoa_moi_cua_vao_khong_gui_thu_tat_mfa() {
     .await
     .unwrap();
 }
+
+/// Số event `auth.mfa_disabled` đã ghi trong khách mặc định.
+async fn mfa_disabled_events(services: &Services) -> usize {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let rows: Vec<(String,)> = services
+        .tenant
+        .db()
+        .read_latest()
+        .sql(
+            "SELECT name FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.mfa_disabled'",
+        )
+        .all()
+        .await
+        .unwrap();
+    rows.len()
+}
+
+/// Quản trị viên tắt MFA đúng lúc người dùng xác nhận mã đầu: TOTP đã xác nhận bị gỡ thì luôn có event (và thư);
+/// xác nhận thua thì không có event giả. Chạy nhiều lượt cho các thứ tự khác nhau.
+#[tokio::test]
+async fn quan_tri_tat_mfa_dong_thoi_voi_xac_nhan_khong_mat_khong_gia_event() {
+    TestDatabase::run(async |test| {
+        let (_app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let user = ada(&services).await;
+        for round in 0..5_u64 {
+            let before = mfa_disabled_events(&services).await;
+            let setup = services.mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
+            // Mỗi lượt một bước thời gian khác: mã đã dùng không dùng lại được.
+            let code = code_at(&setup.secret, unix_now() + round * STEP);
+            let (mfa_a, mfa_b) = (services.mfa.clone(), services.mfa.clone());
+            let (tenant_a, tenant_b) = (tenant.clone(), tenant.clone());
+            let confirm = tokio::spawn(async move {
+                mfa_a.confirm_totp(&tenant_a, user, &code, None).await.is_ok()
+            });
+            let reset =
+                tokio::spawn(async move { mfa_b.reset(&tenant_b, Actor::system(), user).await });
+            let confirmed = confirm.await.unwrap();
+            reset.await.unwrap().unwrap();
+            let enabled = services.mfa.status(&tenant, user).await.unwrap().totp_enabled;
+            let recorded = mfa_disabled_events(&services).await - before;
+            // Xác nhận thắng mà TOTP không còn: lần tắt đến sau, phải có đúng một event. Xác nhận thua (hay TOTP còn):
+            // không có gì bị tắt, không event.
+            let expected = usize::from(confirmed && !enabled);
+            assert_eq!(recorded, expected, "lượt {round}: confirmed={confirmed} enabled={enabled}");
+            if enabled {
+                services.mfa.reset(&tenant, Actor::system(), user).await.unwrap();
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

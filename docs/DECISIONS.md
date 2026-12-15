@@ -842,13 +842,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
   `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
   từng phiên không làm ngập hộp thư). Thư không mang token, mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
-  tài khoản dịch vụ) viết một dòng, trong ngoặc kép, cắt 60 ký tự, bỏ ký tự định dạng vô hình, và không còn dạng link
-  (`.` → `[.]`, `@` → `[at]`, bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật.
+  tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
+  ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
+  bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật. Giới hạn: số điện thoại trong tên vẫn
+  có thể bị trình đọc thư biến thành link gọi.
   `User-Agent` không vào thư (client tự khai); chỉ mã quốc gia hai chữ. Không thư cho tài khoản bị khoá, đã xoá, tài
   khoản dịch vụ, và tài khoản tự đăng ký chưa xác minh email (không thì ai cũng dùng địa chỉ người khác để bắn thư
   "cảnh báo" tới đó). Người nhận đọc `read_latest`.
   `auth.mfa_disabled` chỉ ghi khi TOTP ĐÃ xác nhận bị gỡ, đếm bằng số dòng của chính câu xoá (xoá bản chưa xác nhận
-  trước, rồi xoá và đếm phần còn lại — không kiểm rồi xoá, để `confirm_totp` chen giữa vẫn được tính). Gỡ trong lúc
+  trước, rồi xoá và đếm phần còn lại — không kiểm rồi xoá), dưới khoá dòng người dùng như `start_totp` /
+  `confirm_totp`, nên lần cài / xác nhận chen giữa không làm mất hay làm giả event. Gỡ trong lúc
   khoá mọi cửa vào mang `after.locked_out = true` và không có thư (chủ không tự tắt, mật khẩu cũng đã bị gỡ).
   Giới hạn: event không mang IP / thiết bị (core không lưu IP), nên "từ đâu" chỉ là quốc gia lúc mở phiên trong thư
   dùng lại refresh token; thư khác chỉ tới danh sách phiên. Hai tab làm mới cùng lúc cũng ra thư dùng lại token (lời

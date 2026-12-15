@@ -353,19 +353,49 @@ fn one_line(value: &Value) -> String {
 /// mọi kiểu hoa thường (`WWW.`), địa chỉ email: nên `.` thành `[.]`, `@` thành `[at]`, `://` bỏ. Ký tự định dạng
 /// (đảo chiều chữ U+202E, khoảng trắng không rộng…) bị bỏ: chúng làm chữ hiện khác với chữ thật.
 fn clip(raw: &str, max: usize) -> String {
-    let visible: String = raw.chars().filter(|c| !is_format(*c)).collect();
+    let visible: String = raw.chars().filter(|c| !is_format(*c)).map(ascii_lookalike).collect();
     let words: Vec<&str> = visible
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect();
-    let line: String = words.join(" ").chars().take(max).collect();
-    line.replace("://", " ").replace('.', "[.]").replace('@', "[at]")
+    // Thay trước rồi mới cắt: kết quả không bao giờ quá `max` ký tự.
+    let line = words.join(" ").replace("://", " ").replace('.', "[.]").replace('@', "[at]");
+    line.chars().take(max).collect()
 }
 
-/// Ký tự định dạng vô hình (Unicode loại Cf thường gặp): gạch nối mềm, khoảng trắng / nối không rộng, dấu hướng chữ,
-/// BOM.
+/// Dấu chấm và `@` dạng Unicode mà chuẩn tên miền (UTS 46) hay trình đọc thư (NFKC) coi như `.` / `@`: đưa về ASCII
+/// để bước thay ở `clip` bắt được.
+fn ascii_lookalike(c: char) -> char {
+    match c {
+        '\u{3002}' | '\u{FF0E}' | '\u{FF61}' | '\u{2024}' | '\u{FE52}' => '.',
+        '\u{FF20}' | '\u{FE6B}' => '@',
+        '\u{FF1A}' => ':',
+        '\u{FF0F}' => '/',
+        other => other,
+    }
+}
+
+/// Ký tự vô hình (Unicode loại Cf, và ký tự trông như khoảng trống): gạch nối mềm, khoảng trắng / nối không rộng, dấu
+/// hướng chữ, BOM, tag characters. Bỏ cả ZWJ / ZWNJ: emoji ghép hay chữ Ấn / Ba Tư trong tên hiện kém đi, đổi lại chữ
+/// trong thư hiện đúng như chữ thật.
 fn is_format(c: char) -> bool {
-    matches!(c, '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{61C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
 }
 
 /// Mốc RFC 3339 trong payload viết cho người đọc (`2026-12-10 08:00`); đọc không được thì để nguyên.
@@ -380,6 +410,10 @@ mod tests {
     #[test]
     fn chu_tu_dat_tren_mot_dong_va_cat_ngan() {
         let value = serde_json::json!("Go\n\nhttps://e.co\tWWW.e.co x@e.com \u{202E}moc");
+        let wide = serde_json::json!("evil\u{3002}com x\u{FF20}e\u{FF0E}co");
+        assert_eq!(super::one_line(&wide), "evil[.]com x[at]e[.]co");
+        let ats = serde_json::json!("@".repeat(100));
+        assert_eq!(super::one_line(&ats).chars().count(), super::NAME_MAX, "thay rồi mới cắt");
         assert_eq!(super::one_line(&value), "Go https e[.]co WWW[.]e[.]co x[at]e[.]com moc");
         let long = serde_json::json!("x".repeat(500));
         assert_eq!(super::one_line(&long).chars().count(), super::NAME_MAX);
