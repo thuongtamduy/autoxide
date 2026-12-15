@@ -7917,8 +7917,8 @@ type Mutation {
 	"""
 	Send a failed message again.
 	
-	Requires `notifications.send`, plus `notifications.send_external` for a message sent by hand to a raw address or
-	with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
+	Requires `notifications.send` and `notifications.messages.read` (the answer is the send log row), plus
+	`notifications.send_external` for a message sent by hand to a raw address or with `cc` / `bcc`. For a `failed` message (e.g. after the provider account was fixed): it goes
 	back to `queued` and is delivered in the background. A message still waiting (`queued`, `batched`) is
 	returned unchanged, so calling again is harmless.
 	
@@ -7960,7 +7960,7 @@ type Mutation {
 		idempotency_key: String!,		input: NotificationTemplateRollbackRequestInput!
 	): NotificationTemplateVersion
 	"""
-	Send a notification to everyone who holds a permission at a unit.
+	Send a notification to everyone who holds a permission at a unit, or to every member of a unit.
 	
 	Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
 	root). The people are looked up and sent to in the background, page by page; each one gets the message on the
@@ -8724,7 +8724,9 @@ type Mutation {
 	"""
 	Record a request a data subject made on another channel.
 	
-	Deadlines count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
+	For a person with or without an account (find or register the latter with `POST /api/v1/privacy/subjects/resolve`),
+	received in person, on paper, by phone or mail; with `guardian`, made by a parent or guardian for a child. Deadlines
+	count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
 	
 	REST: `POST /api/v1/privacy/requests`. Permission: `privacy.requests.manage`.
 	"""
@@ -8884,6 +8886,22 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: SubmitRequestInput!
 	): RequestResponse
+	"""
+	Make a request about your personal data through the link of a mail.
+	
+	Needs no account: the token of the link names the person. The server records when it was received and the legal
+	deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
+	was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
+	(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+	
+	REST: `POST /api/v1/privacy/subject-requests`.
+	"""
+	privacy_submit_subject_request(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: SubjectRequestBodyInput!
+	): SubjectRequestReceipt
 	"""
 	Update a breach record, or contain or close it.
 	
@@ -9669,7 +9687,8 @@ input NotificationEmailRequestInput {
 	"""
 	cc: [String]
 	"""
-	Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+	Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+	key sends nothing new.
 	"""
 	dedupe_key: String!
 	"""
@@ -9699,32 +9718,36 @@ A queued group notification.
 """
 type NotificationGroupQueued {
 	"""
-	`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
-	send goes on with its own group).
+	`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
+	queued.
 	"""
 	queued: Boolean
 	"""
-	How many people held the permission when the send was queued (the people themselves are never listed).
+	How many people were in the group when the send was queued (the people themselves are never listed).
 	"""
 	recipients: Int64
 }
 
 """
-A notification to everyone who holds a permission at a unit.
+A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of
+`permission` and `members: true`.
 """
 input NotificationGroupRequestInput {
 	"""
-	Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
-	person never gets two messages of one send.
+	Required: sending the same kind with the same key to the same group (same `permission` / `members`,
+	`unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages
+	of one send. The same key with another group is another send.
 	"""
 	dedupe_key: String!
 	"""
-	`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+	`true`: grants held at units below the unit count too (with `members`: members of units below the unit).
+	Needs `notifications.send_group` at the tenant's root.
 	"""
 	include_below: Boolean
 	"""
 	`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
 	is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+	Only with `permission`.
 	"""
 	include_inherited: Boolean
 	"""
@@ -9740,13 +9763,18 @@ input NotificationGroupRequestInput {
 	"""
 	locale: String
 	"""
+	`true`: the recipients are the members of the unit (every account given a role at the unit, whatever the
+	role grants) instead of the holders of `permission`. Default `false`.
+	"""
+	members: Boolean
+	"""
 	Values for the `{name}` places of the text (display text only).
 	"""
 	params: JSON
 	"""
-	The permission the recipients hold, e.g. `orders.approve`.
+	The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.
 	"""
-	permission: String!
+	permission: String
 	"""
 	Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
 	"""
@@ -10011,7 +10039,7 @@ What `notify` did.
 """
 type NotificationOutcome {
 	"""
-	Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
+	Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).
 	"""
 	message_ids: [ID]
 	"""
@@ -10130,8 +10158,9 @@ A notification to send.
 """
 input NotificationRequestInput {
 	"""
-	Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-	key with another kind is a new notification.
+	Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+	key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+	recipient) is a new notification.
 	"""
 	dedupe_key: String!
 	"""
@@ -15100,6 +15129,21 @@ type Query {
 		id: ID!
 	): SubjectResponse
 	"""
+	Get the token of a link that lets a data subject without an account make requests.
+	
+	Put it in a mail sent to the person's own address, so they can ask to see, correct or delete their data without an
+	account (`POST /api/v1/privacy/subject-requests`). Valid for 30 days. Users sign in instead. Requires
+	`privacy.requests.manage` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/subjects/{id}/request-token`. Permission: `privacy.requests.manage`.
+	"""
+	privacy_get_subject_request_token(
+		"""
+		Id of the subject.
+		"""
+		id: ID!
+	): RequestTokenResponse
+	"""
 	Get the token of a link that withdraws a data subject's consent.
 	
 	Put it in the mails sent to the person, so they can withdraw without an account
@@ -15777,6 +15821,7 @@ input RecordRequestBodyInput {
 	"""
 	channel: String!
 	details: String
+	guardian: GuardianInputInput
 	"""
 	See `kind` of `POST /api/v1/privacy/me/requests`.
 	"""
@@ -15787,7 +15832,7 @@ input RecordRequestBodyInput {
 	"""
 	received_at: String
 	"""
-	The data subject.
+	The data subject: a user id, or the id of a subject without an account (`POST /api/v1/privacy/subjects/resolve`).
 	"""
 	user_id: ID!
 }
@@ -16169,7 +16214,8 @@ A data subject request and its legal deadlines.
 type RequestResponse {
 	assignee_id: ID
 	"""
-	`self` when the subject sent it through the API; otherwise the channel staff received it on.
+	`self` when the subject sent it signed in, `link` when sent through a request link without an account;
+	otherwise the channel staff received it on.
 	"""
 	channel: String
 	closed_at: String
@@ -16190,6 +16236,15 @@ type RequestResponse {
 	"""
 	extension_days: Int
 	extension_reason: String
+	"""
+	Name of the parent or guardian who made it.
+	"""
+	guardian_name: String
+	"""
+	`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+	person themselves.
+	"""
+	guardian_relation: String
 	id: ID
 	"""
 	`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
@@ -16225,7 +16280,7 @@ type RequestResponse {
 	"""
 	status: String
 	"""
-	When the subject's account was deleted; such a request can no longer be lifted.
+	When the subject's account was deleted or the subject erased; such a request can no longer be lifted.
 	"""
 	subject_deleted_at: String
 	"""
@@ -16261,6 +16316,22 @@ type RequestResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+The token of a request link.
+"""
+type RequestTokenResponse {
+	"""
+	When it stops working (30 days from now); get a new one after.
+	"""
+	expires_at: String
+	"""
+	Put it in a link of a mail sent to the person; the page behind the link sends it with the request to
+	`POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to
+	the person's own address.
+	"""
+	token: String
 }
 
 """
@@ -17380,6 +17451,53 @@ type SubjectExport {
 }
 
 """
+A data subject request made through a request link, without an account.
+"""
+input SubjectRequestBodyInput {
+	"""
+	What you ask, up to 5000 characters.
+	"""
+	details: String
+	guardian: GuardianInputInput
+	"""
+	See `kind` of `POST /api/v1/privacy/me/requests`.
+	"""
+	kind: String!
+	"""
+	The purpose concerned (withdrawing consent, objecting, restricting).
+	"""
+	purpose_id: ID
+	"""
+	The token from the link.
+	"""
+	token: String!
+}
+
+"""
+A request received through a link: what the person needs to know, nothing more.
+"""
+type SubjectRequestReceipt {
+	"""
+	Deadline to carry it out.
+	"""
+	due_at: String
+	"""
+	Id of the request, to quote when contacting the sender.
+	"""
+	id: ID
+	kind: String
+	received_at: String
+	"""
+	Deadline for the first answer.
+	"""
+	respond_by: String
+	"""
+	`received`.
+	"""
+	status: String
+}
+
+"""
 A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
 hash of them.
 """
@@ -17417,6 +17535,7 @@ input SubmitRequestInput {
 	What you ask, up to 5000 characters.
 	"""
 	details: String
+	guardian: GuardianInputInput
 	"""
 	`access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`
 	(restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection

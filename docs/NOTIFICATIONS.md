@@ -48,8 +48,9 @@ kinds cannot require consent; plain transactional kinds never ask.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
    address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
    at most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
-3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind and `dedupe_key` returns
-   the same messages and sends nothing new: retry safely.
+3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and `dedupe_key`
+   returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
+   notification (`tenant_admins` counts as its own recipient).
 4. The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
    provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
    mark it `failed` with an `error_code`; `POST /messages/{id}/retry` sends it again.
@@ -138,8 +139,8 @@ With `notifications.send` alone a manual notification reaches only users of the 
 a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.send_external` (403
 `permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`;
 each filter `status`, `kind`, `channel`, `user_id` alone follows its own index, while combined filters have no index of
-their own and read more rows), `POST /messages/{id}/retry` (`notifications.send`, plus `notifications.send_external`
-for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
+their own and read more rows), `POST /messages/{id}/retry` (`notifications.send` and `notifications.messages.read`, plus
+`notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
 
@@ -147,15 +148,18 @@ never twice; `category` `transactional` (admins may turn it off) or `security`.
 
 `POST /messages/group` (MCP `send_group_notification`, `Recipient::Holders(HolderGroup)` for modules): everyone who
 holds `permission` at the unit `unit_id` — by default exactly those the permission check at that unit lets through
-(`include_inherited: false`: only grants held at the unit; `include_below: true`: grants anywhere below it too). Needs
+(`include_inherited: false`: only grants held at the unit; `include_below: true`: grants anywhere below it too). With
+`members: true` and no `permission` (`HolderGroup::members`), the group is every member of the unit instead: each account
+given a role at the unit, whatever the role grants (`include_below: true`: at any unit below it too). Needs
 `notifications.send` and the unit-scoped `notifications.send_group` at that unit (at the tenant's root with
-`include_below`). Service accounts are never included. Needs a module that lists permission holders (`auth`), else 422
+`include_below`). Service accounts are never included. Needs a module that lists permission holders and members (`auth`), else 422
 `notifications.group_unavailable`. The answer is 202 with only `recipients` (the group's size) and `queued` (`false`
-when this kind and `dedupe_key` were sent before); the people are never listed. More than
+when this kind and `dedupe_key` were sent to this same group before); the people are never listed. More than
 `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (1000) people → 422 `notifications.group_too_large`; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (reserved for the keys of each person's
-messages).
+messages). Sending the same kind and `dedupe_key` to the same group again queues nothing new (`queued: false`); the same key
+with another group (another permission, unit, option or `members`) is a send of its own.
 
 Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
 [`mcp-tools.json`](mcp-tools.json)), except publishing, unpublishing and rolling back a template, which stay REST only
@@ -174,8 +178,8 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
-| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
-| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | every admin of the tenant | in-app, email |
+| `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
+| `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` through a root membership, else every admin | in-app, email |
 | `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
 | `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |
 | `mail.address_suppressed` | `notifications.mail_suppressed` | every admin of the tenant (once per UTC hour; not for a manual suppression) | in-app, email |
@@ -184,8 +188,14 @@ Sent on events of the official modules, in the event's tenant only; an event del
   held, so a legal deadline, access request or malware is not missed.
 - Incident notices carry ids and reason codes only (the webhook's `scheme://host`, the scanner's threat name), never an
   email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
-- "Every admin" = active users holding the `admin` role; a person holding only the `privacy.*` or
-  `auth.support_access.approve` permissions without being admin does not get them.
+- "Every admin" = active users holding the `admin` role; a person holding only `auth.support_access.approve` without
+  being admin does not get the support request.
+- Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), each one directly (no
+  background group send). Only grants from a membership at the tenant's root count, as `privacy` checks them there; with
+  `auth`, holders of the full-access role are always among them. Every admin gets them instead when no module lists
+  holders, nobody holds the permission, every holder is skipped (deleted account), or the lookup is refused (suspended
+  tenant), so a legal deadline is never dropped. At most 100 holders get one (fewer when
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` is lower).
 - These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`
   are [server-only](#server-only-kinds): nobody can fake a "password changed" email or a platform notice with their
   own link.

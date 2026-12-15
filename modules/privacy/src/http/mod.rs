@@ -7,6 +7,7 @@ mod consent;
 mod controller;
 mod dossiers;
 mod requests;
+mod subject_requests;
 mod subjects;
 
 use std::sync::Arc;
@@ -28,8 +29,9 @@ pub(crate) use controller::{ControllerRequest, ControllerResponse};
 pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
-pub(crate) use requests::{SubjectDataResponse, SubmitRequest};
-pub(crate) use subjects::{SubjectExport, SubjectResponse, WithdrawalTokenResponse};
+pub(crate) use requests::SubjectDataResponse;
+pub(crate) use subject_requests::RequestTokenResponse;
+pub(crate) use subjects::{GuardianInput, SubjectExport, SubjectResponse, WithdrawalTokenResponse};
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
     routes![
@@ -82,7 +84,9 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subjects::get_subject_withdrawal_token,
         subjects::export_subject,
         subjects::erase_subject,
-        subjects::withdraw_consent_by_link
+        subjects::withdraw_consent_by_link,
+        subject_requests::get_subject_request_token,
+        subject_requests::submit_subject_request
     ]
     .with_state(service)
 }
@@ -274,7 +278,8 @@ pub(crate) struct RequestResponse {
     pub status: String,
     pub details: String,
     pub purpose_id: Option<Uuid>,
-    /// `self` when the subject sent it through the API; otherwise the channel staff received it on.
+    /// `self` when the subject sent it signed in, `link` when sent through a request link without an account;
+    /// otherwise the channel staff received it on.
     pub channel: String,
     pub received_at: Timestamp,
     /// Deadline for the first answer to the subject.
@@ -305,8 +310,13 @@ pub(crate) struct RequestResponse {
     pub lifted_by: Option<Uuid>,
     /// Why it was lifted.
     pub lift_reason: Option<String>,
-    /// When the subject's account was deleted; such a request can no longer be lifted.
+    /// When the subject's account was deleted or the subject erased; such a request can no longer be lifted.
     pub subject_deleted_at: Option<Timestamp>,
+    /// `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+    /// person themselves.
+    pub guardian_relation: Option<String>,
+    /// Name of the parent or guardian who made it.
+    pub guardian_name: Option<String>,
 }
 
 impl From<Request> for RequestResponse {
@@ -337,6 +347,8 @@ impl From<Request> for RequestResponse {
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,
             subject_deleted_at: request.subject_deleted_at,
+            guardian_relation: request.guardian_relation,
+            guardian_name: request.guardian_name,
         }
     }
 }

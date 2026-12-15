@@ -1,8 +1,9 @@
 //! Shared fake notification sender for other modules' tests (feature `testing`, declared only in
 //! `[dev-dependencies]`).
 //!
-//! Behaves like the real `notifications` in the way other modules rely on: the same kind and `dedupe_key` does not
-//! create a second message. It sends nothing and does not validate declared kinds: it only remembers, so
+//! Behaves like the real `notifications` in the way other modules rely on: the same kind, recipient and `dedupe_key`
+//! does not create a second message (recipients compared as given: the real module also folds email case and phone
+//! formats). It sends nothing and does not validate declared kinds: it only remembers, so
 //! tests can read back.
 //!
 //! ```ignore
@@ -22,7 +23,7 @@ use super::{Notification, NotificationKind, Notifier, Outcome};
 struct State {
     /// Keys of the declared kinds, in order.
     kinds: Vec<String>,
-    /// Messages created (one per kind and `dedupe_key`).
+    /// Messages created (one per kind, recipient and `dedupe_key`).
     sent: Vec<Notification>,
     /// Every `notify` call, including duplicate keys.
     calls: Vec<Notification>,
@@ -45,7 +46,8 @@ impl FakeNotifier {
         FakeNotifier::default()
     }
 
-    /// Messages created, in order: calling again with the same kind and `dedupe_key` adds no message, as in `notifications`.
+    /// Messages created, in order: calling again with the same kind, recipient and `dedupe_key` adds no message, as in
+    /// `notifications`.
     pub fn sent(&self) -> Vec<Notification> {
         lock(&self.state).sent.clone()
     }
@@ -73,6 +75,18 @@ impl FakeNotifier {
     }
 }
 
+// Cùng người nhận như module thật tính: nhóm thành viên không xét `permission` / `inherited` (không dùng tới).
+fn same_recipient(old: &super::Recipient, new: &super::Recipient) -> bool {
+    match (old, new) {
+        (super::Recipient::Holders(old), super::Recipient::Holders(new))
+            if old.members && new.members =>
+        {
+            old.unit == new.unit && old.below == new.below
+        }
+        _ => old == new,
+    }
+}
+
 #[autoxide_kernel::async_trait]
 impl Notifier for FakeNotifier {
     fn declare(&self, kind: NotificationKind) -> Result<(), Error> {
@@ -83,11 +97,11 @@ impl Notifier for FakeNotifier {
     async fn notify(&self, _: TenantId, notification: Notification) -> Result<Outcome, Error> {
         let mut state = lock(&self.state);
         state.calls.push(notification.clone());
-        if !state
-            .sent
-            .iter()
-            .any(|old| old.kind == notification.kind && old.dedupe_key == notification.dedupe_key)
-        {
+        if !state.sent.iter().any(|old| {
+            old.kind == notification.kind
+                && same_recipient(&old.recipient, &notification.recipient)
+                && old.dedupe_key == notification.dedupe_key
+        }) {
             state.sent.push(notification);
         }
         Ok(Outcome::default())

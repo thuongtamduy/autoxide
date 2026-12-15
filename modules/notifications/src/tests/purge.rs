@@ -24,6 +24,7 @@ fn message(tenant: Uuid, key: &str, created_at: Timestamp) -> Message {
         provider_reference: None,
         error_code: None,
         dedupe_key: key.to_owned(),
+        recipient_key: "email:hash-of-someone".to_owned(),
         created_at,
         sent_at: Some(created_at),
         deliver_after: None,
@@ -72,6 +73,22 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
                 .exec()
                 .await
                 .unwrap();
+            // Kênh bị bỏ qua của người nhận số điện thoại: không có địa chỉ, vẫn mang khoá người nhận (băm).
+            let mut skipped = message(tenant, &format!("old-skipped-{tenant}"), old);
+            skipped.address = None;
+            skipped.channel = "sms".to_owned();
+            skipped.recipient_key = "phone:hash-of-number".to_owned();
+            transaction.insert(skipped).exec().await.unwrap();
+            // Tin tới tài khoản: `user:<id>` không phải địa chỉ, giữ nguyên (chống trùng vẫn đúng sau hạn).
+            let mut user = message(tenant, &format!("old-user-{tenant}"), old);
+            user.recipient_key = "user:00000000-0000-0000-0000-000000000002".to_owned();
+            transaction.insert(user).exec().await.unwrap();
+            // Thêm vài tin email quá hạn: lô của test là 2 dòng, nên job đi qua nhiều lô.
+            for extra in 0..3 {
+                let mut more = message(tenant, &format!("old-more-{extra}-{tenant}"), old);
+                more.recipient_key = format!("email:hash-{extra}");
+                transaction.insert(more).exec().await.unwrap();
+            }
             transaction.insert(inbox(tenant, old)).exec().await.unwrap();
             transaction.insert(inbox(tenant, recent)).exec().await.unwrap();
         }
@@ -84,9 +101,18 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
             let key = autoxide_kernel::db::TenantKey::new(TenantId::from_uuid(tenant));
             let rows =
                 read.find::<Message>().filter(Message::TENANT_ID.eq(key)).all().await.unwrap();
-            assert_eq!(rows.len(), 2, "the log rows stay");
+            assert_eq!(rows.len(), 7, "the log rows stay");
             for row in rows {
-                if row.dedupe_key.starts_with("old-") {
+                if row.dedupe_key.starts_with("old-user-") {
+                    assert!(row.recipient_key.starts_with("user:"), "{row:?}");
+                } else if row.dedupe_key.starts_with("old-") {
+                    assert_eq!(row.recipient_key, format!("purged:{}", row.id), "{row:?}");
+                } else {
+                    assert_eq!(row.recipient_key, "email:hash-of-someone", "{row:?}");
+                }
+                if row.dedupe_key.starts_with("old-skipped-") {
+                    // Dòng không địa chỉ: chỉ khoá người nhận bị thay (ở trên).
+                } else if row.dedupe_key.starts_with("old-") {
                     assert_eq!(row.address, None, "{tenant}");
                     assert_eq!(row.params, "{}");
                     assert_eq!(row.link, None);

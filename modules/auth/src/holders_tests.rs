@@ -3,6 +3,7 @@
 //! và test đối chiếu với `require_at` thật trên dữ liệu sinh ngẫu nhiên (`oracle`). Cả SQLite và Postgres.
 
 mod bulk;
+mod member_tests;
 mod oracle;
 
 use std::collections::BTreeSet;

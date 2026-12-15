@@ -2366,6 +2366,13 @@ class Data_RequestResponse(TypedDict):
     data: RequestResponse
 
 
+class Data_RequestTokenResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The token of a request link.
+    data: RequestTokenResponse
+
+
 class Data_RequeuedJob(TypedDict):
     """Envelope of a single result."""
 
@@ -2444,6 +2451,13 @@ class Data_SubjectExport(TypedDict):
 
     #: What the module keeps about a data subject without an account (never an email or phone number).
     data: SubjectExport
+
+
+class Data_SubjectRequestReceipt(TypedDict):
+    """Envelope of a single result."""
+
+    #: A request received through a link: what the person needs to know, nothing more.
+    data: SubjectRequestReceipt
 
 
 class Data_SubjectResponse(TypedDict):
@@ -4876,7 +4890,8 @@ class NotificationEmailRequest(TypedDict):
     #: Copy recipients (email addresses), shown to every recipient.
     cc: NotRequired[list[str]]
 
-    #: Required, unique within the kind: sending the same kind again with the same key sends nothing new.
+    #: Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+    #: key sends nothing new.
     dedupe_key: str
 
     #: Key of a declared kind that has the `email` channel (`GET /kinds`).
@@ -4898,26 +4913,31 @@ class NotificationEmailRequest(TypedDict):
 class NotificationGroupQueued(TypedDict):
     """A queued group notification."""
 
-    #: `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
-    #: send goes on with its own group).
+    #: `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
+    #: queued.
     queued: bool
 
-    #: How many people held the permission when the send was queued (the people themselves are never listed).
+    #: How many people were in the group when the send was queued (the people themselves are never listed).
     recipients: int
 
 
 class NotificationGroupRequest(TypedDict):
-    """A notification to everyone who holds a permission at a unit."""
+    """A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of
+    `permission` and `members: true`.
+    """
 
-    #: Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
-    #: person never gets two messages of one send.
+    #: Required: sending the same kind with the same key to the same group (same `permission` / `members`,
+    #: `unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages
+    #: of one send. The same key with another group is another send.
     dedupe_key: str
 
-    #: `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.
+    #: `true`: grants held at units below the unit count too (with `members`: members of units below the unit).
+    #: Needs `notifications.send_group` at the tenant's root.
     include_below: NotRequired[bool]
 
     #: `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
     #: is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+    #: Only with `permission`.
     include_inherited: NotRequired[bool | None]
 
     #: Key of a declared kind (`GET /kinds`).
@@ -4929,11 +4949,15 @@ class NotificationGroupRequest(TypedDict):
     #: `en` or `vi`; default the language of each recipient, else English.
     locale: NotRequired[str | None]
 
+    #: `true`: the recipients are the members of the unit (every account given a role at the unit, whatever the
+    #: role grants) instead of the holders of `permission`. Default `false`.
+    members: NotRequired[bool]
+
     #: Values for the `{name}` places of the text (display text only).
     params: NotRequired[dict[str, Any]]
 
-    #: The permission the recipients hold, e.g. `orders.approve`.
-    permission: str
+    #: The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.
+    permission: NotRequired[str | None]
 
     #: Id of the unit of the organization tree (the tenant's root unit for the whole tenant).
     unit_id: str
@@ -5087,7 +5111,7 @@ class NotificationMessage(TypedDict):
 class NotificationOutcome(TypedDict):
     """What `notify` did."""
 
-    #: Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
+    #: Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).
     message_ids: list[str]
 
     #: Channels not used.
@@ -5183,8 +5207,9 @@ class NotificationRecipient(TypedDict):
 class NotificationRequest(TypedDict):
     """A notification to send."""
 
-    #: Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-    #: key with another kind is a new notification.
+    #: Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+    #: key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+    #: recipient) is a new notification.
     dedupe_key: str
 
     #: Key of a declared kind (`GET /kinds`).
@@ -6530,6 +6555,8 @@ class RecordRequestBody(TypedDict):
 
     details: NotRequired[str]
 
+    guardian: NotRequired[GuardianInput | None]
+
     #: See `kind` of `POST /api/v1/privacy/me/requests`.
     kind: str
 
@@ -6538,7 +6565,7 @@ class RecordRequestBody(TypedDict):
     #: When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
     received_at: NotRequired[str | None]
 
-    #: The data subject.
+    #: The data subject: a user id, or the id of a subject without an account (`POST /api/v1/privacy/subjects/resolve`).
     user_id: str
 
 
@@ -6830,7 +6857,8 @@ class RequestResponse(TypedDict):
 
     assignee_id: NotRequired[str | None]
 
-    #: `self` when the subject sent it through the API; otherwise the channel staff received it on.
+    #: `self` when the subject sent it signed in, `link` when sent through a request link without an account;
+    #: otherwise the channel staff received it on.
     channel: str
 
     closed_at: NotRequired[str | None]
@@ -6850,6 +6878,13 @@ class RequestResponse(TypedDict):
     extension_days: int
 
     extension_reason: NotRequired[str | None]
+
+    #: Name of the parent or guardian who made it.
+    guardian_name: NotRequired[str | None]
+
+    #: `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+    #: person themselves.
+    guardian_relation: NotRequired[str | None]
 
     id: str
 
@@ -6883,7 +6918,7 @@ class RequestResponse(TypedDict):
     #: completed `restrict` / `object` request was lifted later).
     status: str
 
-    #: When the subject's account was deleted; such a request can no longer be lifted.
+    #: When the subject's account was deleted or the subject erased; such a request can no longer be lifted.
     subject_deleted_at: NotRequired[str | None]
 
     #: A processor or third party must act too (longer deadline).
@@ -6912,6 +6947,18 @@ class RequestRule(TypedDict):
 
     #: Days from receipt when a processor or third party must act too.
     third_party_days: int
+
+
+class RequestTokenResponse(TypedDict):
+    """The token of a request link."""
+
+    #: When it stops working (30 days from now); get a new one after.
+    expires_at: str
+
+    #: Put it in a link of a mail sent to the person; the page behind the link sends it with the request to
+    #: `POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to
+    #: the person's own address.
+    token: str
 
 
 class RequeuedJob(TypedDict):
@@ -7688,6 +7735,44 @@ class SubjectExport(TypedDict):
     subject: SubjectResponse
 
 
+class SubjectRequestBody(TypedDict):
+    """A data subject request made through a request link, without an account."""
+
+    #: What you ask, up to 5000 characters.
+    details: NotRequired[str]
+
+    guardian: NotRequired[GuardianInput | None]
+
+    #: See `kind` of `POST /api/v1/privacy/me/requests`.
+    kind: str
+
+    #: The purpose concerned (withdrawing consent, objecting, restricting).
+    purpose_id: NotRequired[str | None]
+
+    #: The token from the link.
+    token: str
+
+
+class SubjectRequestReceipt(TypedDict):
+    """A request received through a link: what the person needs to know, nothing more."""
+
+    #: Deadline to carry it out.
+    due_at: str
+
+    #: Id of the request, to quote when contacting the sender.
+    id: str
+
+    kind: str
+
+    received_at: str
+
+    #: Deadline for the first answer.
+    respond_by: str
+
+    #: `received`.
+    status: str
+
+
 class SubjectResponse(TypedDict):
     """A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
     hash of them.
@@ -7719,6 +7804,8 @@ class SubmitRequest(TypedDict):
 
     #: What you ask, up to 5000 characters.
     details: NotRequired[str]
+
+    guardian: NotRequired[GuardianInput | None]
 
     #: `access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`
     #: (restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection

@@ -156,6 +156,10 @@ pub(crate) struct Request {
     /// Lúc tài khoản của chủ thể bị xoá (`auth.user_deleted`); có giá trị thì không còn gì để xử lý tiếp (không gỡ hạn
     /// chế, không ghi thêm nội dung tự do).
     pub subject_deleted_at: Option<Timestamp>,
+    /// Cha, mẹ hay người giám hộ gửi thay trẻ em (`consent::GUARDIAN_RELATIONS`); `None`: chính chủ thể.
+    pub guardian_relation: Option<String>,
+    /// Tên người gửi thay; xoá cùng nội dung tự do khi chủ thể bị xoá.
+    pub guardian_name: Option<String>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).

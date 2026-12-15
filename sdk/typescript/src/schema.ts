@@ -2753,11 +2753,11 @@ export type Data_NotificationGroupQueued = {
   /** A queued group notification. */
   data: {
     /**
-     * `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
-     * send goes on with its own group).
+     * `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
+     * queued.
      */
     queued: boolean;
-    /** How many people held the permission when the send was queued (the people themselves are never listed). */
+    /** How many people were in the group when the send was queued (the people themselves are never listed). */
     recipients: number;
   };
 };
@@ -2845,7 +2845,7 @@ export type Data_NotificationMessage = {
 export type Data_NotificationOutcome = {
   /** What `notify` did. */
   data: {
-    /** Messages queued for delivery (or already queued with the same kind and `dedupe_key`). */
+    /** Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`). */
     message_ids: string[];
     /** Channels not used. */
     skipped: NotificationSkipped[];
@@ -3285,7 +3285,10 @@ export type Data_RequestResponse = {
   /** A data subject request and its legal deadlines. */
   data: {
     assignee_id?: string | null;
-    /** `self` when the subject sent it through the API; otherwise the channel staff received it on. */
+    /**
+     * `self` when the subject sent it signed in, `link` when sent through a request link without an account;
+     * otherwise the channel staff received it on.
+     */
     channel: string;
     closed_at?: string | null;
     details: string;
@@ -3301,6 +3304,13 @@ export type Data_RequestResponse = {
     /** Days added by the one extension (0: none). */
     extension_days: number;
     extension_reason?: string | null;
+    /** Name of the parent or guardian who made it. */
+    guardian_name?: string | null;
+    /**
+     * `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+     * person themselves.
+     */
+    guardian_relation?: string | null;
     id: string;
     /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
     kind: string;
@@ -3323,13 +3333,28 @@ export type Data_RequestResponse = {
      * completed `restrict` / `object` request was lifted later).
      */
     status: string;
-    /** When the subject's account was deleted; such a request can no longer be lifted. */
+    /** When the subject's account was deleted or the subject erased; such a request can no longer be lifted. */
     subject_deleted_at?: string | null;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
     updated_at: string;
     /** The data subject. */
     user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_RequestTokenResponse = {
+  /** The token of a request link. */
+  data: {
+    /** When it stops working (30 days from now); get a new one after. */
+    expires_at: string;
+    /**
+     * Put it in a link of a mail sent to the person; the page behind the link sends it with the request to
+     * `POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to
+     * the person's own address.
+     */
+    token: string;
   };
 };
 
@@ -3533,6 +3558,23 @@ export type Data_SubjectExport = {
     /** Every consent and withdrawal, oldest first. */
     consents: ConsentRecordResponse[];
     subject: SubjectResponse;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_SubjectRequestReceipt = {
+  /** A request received through a link: what the person needs to know, nothing more. */
+  data: {
+    /** Deadline to carry it out. */
+    due_at: string;
+    /** Id of the request, to quote when contacting the sender. */
+    id: string;
+    kind: string;
+    received_at: string;
+    /** Deadline for the first answer. */
+    respond_by: string;
+    /** `received`. */
+    status: string;
   };
 };
 
@@ -6083,7 +6125,10 @@ export type NotificationEmailRequest = {
   bcc?: string[];
   /** Copy recipients (email addresses), shown to every recipient. */
   cc?: string[];
-  /** Required, unique within the kind: sending the same kind again with the same key sends nothing new. */
+  /**
+   * Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+   * key sends nothing new.
+   */
   dedupe_key: string;
   /** Key of a declared kind that has the `email` channel (`GET /kinds`). */
   kind: string;
@@ -6100,26 +6145,34 @@ export type NotificationEmailRequest = {
 /** A queued group notification. */
 export type NotificationGroupQueued = {
   /**
-   * `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
-   * send goes on with its own group).
+   * `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
+   * queued.
    */
   queued: boolean;
-  /** How many people held the permission when the send was queued (the people themselves are never listed). */
+  /** How many people were in the group when the send was queued (the people themselves are never listed). */
   recipients: number;
 };
 
-/** A notification to everyone who holds a permission at a unit. */
+/**
+ * A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of
+ * `permission` and `members: true`.
+ */
 export type NotificationGroupRequest = {
   /**
-   * Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
-   * person never gets two messages of one send.
+   * Required: sending the same kind with the same key to the same group (same `permission` / `members`,
+   * `unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages
+   * of one send. The same key with another group is another send.
    */
   dedupe_key: string;
-  /** `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root. */
+  /**
+   * `true`: grants held at units below the unit count too (with `members`: members of units below the unit).
+   * Needs `notifications.send_group` at the tenant's root.
+   */
   include_below?: boolean;
   /**
    * `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
    * is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+   * Only with `permission`.
    */
   include_inherited?: boolean | null;
   /** Key of a declared kind (`GET /kinds`). */
@@ -6128,10 +6181,15 @@ export type NotificationGroupRequest = {
   link?: string | null;
   /** `en` or `vi`; default the language of each recipient, else English. */
   locale?: string | null;
+  /**
+   * `true`: the recipients are the members of the unit (every account given a role at the unit, whatever the
+   * role grants) instead of the holders of `permission`. Default `false`.
+   */
+  members?: boolean;
   /** Values for the `{name}` places of the text (display text only). */
   params?: Record<string, unknown>;
-  /** The permission the recipients hold, e.g. `orders.approve`. */
-  permission: string;
+  /** The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`. */
+  permission?: string | null;
   /** Id of the unit of the organization tree (the tenant's root unit for the whole tenant). */
   unit_id: string;
 };
@@ -6249,7 +6307,7 @@ export type NotificationMessage = {
 
 /** What `notify` did. */
 export type NotificationOutcome = {
-  /** Messages queued for delivery (or already queued with the same kind and `dedupe_key`). */
+  /** Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`). */
   message_ids: string[];
   /** Channels not used. */
   skipped: NotificationSkipped[];
@@ -6323,8 +6381,9 @@ export type NotificationRecipient = {
 /** A notification to send. */
 export type NotificationRequest = {
   /**
-   * Required, unique within the kind: sending the same kind again with the same key sends nothing new; the same
-   * key with another kind is a new notification.
+   * Required, unique within the kind and recipient: sending the same kind to the same recipient again with the same
+   * key sends nothing new; the same key with another kind or another recipient (`tenant_admins` counts as its own
+   * recipient) is a new notification.
    */
   dedupe_key: string;
   /** Key of a declared kind (`GET /kinds`). */
@@ -8269,7 +8328,10 @@ export type Page_RequestResponse = {
   /** The items of this page, in the requested order. */
   data: {
     assignee_id?: string | null;
-    /** `self` when the subject sent it through the API; otherwise the channel staff received it on. */
+    /**
+     * `self` when the subject sent it signed in, `link` when sent through a request link without an account;
+     * otherwise the channel staff received it on.
+     */
     channel: string;
     closed_at?: string | null;
     details: string;
@@ -8285,6 +8347,13 @@ export type Page_RequestResponse = {
     /** Days added by the one extension (0: none). */
     extension_days: number;
     extension_reason?: string | null;
+    /** Name of the parent or guardian who made it. */
+    guardian_name?: string | null;
+    /**
+     * `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+     * person themselves.
+     */
+    guardian_relation?: string | null;
     id: string;
     /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
     kind: string;
@@ -8307,7 +8376,7 @@ export type Page_RequestResponse = {
      * completed `restrict` / `object` request was lifted later).
      */
     status: string;
-    /** When the subject's account was deleted; such a request can no longer be lifted. */
+    /** When the subject's account was deleted or the subject erased; such a request can no longer be lifted. */
     subject_deleted_at?: string | null;
     /** A processor or third party must act too (longer deadline). */
     third_parties: boolean;
@@ -9535,12 +9604,13 @@ export type RecordRequestBody = {
   /** `paper`, `call`, `sms`, `email` or `other`. */
   channel: string;
   details?: string;
+  guardian?: GuardianInput | null;
   /** See `kind` of `POST /api/v1/privacy/me/requests`. */
   kind: string;
   purpose_id?: string | null;
   /** When it was received (deadlines count from it); default now. Not in the future, not more than a year ago. */
   received_at?: string | null;
-  /** The data subject. */
+  /** The data subject: a user id, or the id of a subject without an account (`POST /api/v1/privacy/subjects/resolve`). */
   user_id: string;
 };
 
@@ -9799,7 +9869,10 @@ export type Reminders = {
 /** A data subject request and its legal deadlines. */
 export type RequestResponse = {
   assignee_id?: string | null;
-  /** `self` when the subject sent it through the API; otherwise the channel staff received it on. */
+  /**
+   * `self` when the subject sent it signed in, `link` when sent through a request link without an account;
+   * otherwise the channel staff received it on.
+   */
   channel: string;
   closed_at?: string | null;
   details: string;
@@ -9815,6 +9888,13 @@ export type RequestResponse = {
   /** Days added by the one extension (0: none). */
   extension_days: number;
   extension_reason?: string | null;
+  /** Name of the parent or guardian who made it. */
+  guardian_name?: string | null;
+  /**
+   * `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the
+   * person themselves.
+   */
+  guardian_relation?: string | null;
   id: string;
   /** `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`. */
   kind: string;
@@ -9837,7 +9917,7 @@ export type RequestResponse = {
    * completed `restrict` / `object` request was lifted later).
    */
   status: string;
-  /** When the subject's account was deleted; such a request can no longer be lifted. */
+  /** When the subject's account was deleted or the subject erased; such a request can no longer be lifted. */
   subject_deleted_at?: string | null;
   /** A processor or third party must act too (longer deadline). */
   third_parties: boolean;
@@ -9858,6 +9938,18 @@ export type RequestRule = {
   respond_working_days: number;
   /** Days from receipt when a processor or third party must act too. */
   third_party_days: number;
+};
+
+/** The token of a request link. */
+export type RequestTokenResponse = {
+  /** When it stops working (30 days from now); get a new one after. */
+  expires_at: string;
+  /**
+   * Put it in a link of a mail sent to the person; the page behind the link sends it with the request to
+   * `POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to
+   * the person's own address.
+   */
+  token: string;
 };
 
 /** A module job queued again. */
@@ -10522,6 +10614,33 @@ export type SubjectExport = {
   subject: SubjectResponse;
 };
 
+/** A data subject request made through a request link, without an account. */
+export type SubjectRequestBody = {
+  /** What you ask, up to 5000 characters. */
+  details?: string;
+  guardian?: GuardianInput | null;
+  /** See `kind` of `POST /api/v1/privacy/me/requests`. */
+  kind: string;
+  /** The purpose concerned (withdrawing consent, objecting, restricting). */
+  purpose_id?: string | null;
+  /** The token from the link. */
+  token: string;
+};
+
+/** A request received through a link: what the person needs to know, nothing more. */
+export type SubjectRequestReceipt = {
+  /** Deadline to carry it out. */
+  due_at: string;
+  /** Id of the request, to quote when contacting the sender. */
+  id: string;
+  kind: string;
+  received_at: string;
+  /** Deadline for the first answer. */
+  respond_by: string;
+  /** `received`. */
+  status: string;
+};
+
 /**
  * A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
  * hash of them.
@@ -10548,6 +10667,7 @@ export type SubjectResponse = {
 export type SubmitRequest = {
   /** What you ask, up to 5000 characters. */
   details?: string;
+  guardian?: GuardianInput | null;
   /**
    * `access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`
    * (restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection
@@ -16637,7 +16757,7 @@ export interface paths {
     };
   };
   "/api/v1/notifications/messages/group": {
-    /** Send a notification to everyone who holds a permission at a unit. */
+    /** Send a notification to everyone who holds a permission at a unit, or to every member of a unit. */
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
       requestBody: NotificationGroupRequest;
@@ -17515,6 +17635,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -17643,6 +17764,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -17765,6 +17887,23 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/subject-requests": {
+    /** Make a request about your personal data through the link of a mail. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      requestBody: SubjectRequestBody;
+      responses: {
+        201: Data_SubjectRequestReceipt;
+        400: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/subjects/resolve": {
     /** Find or register a data subject without an account. */
     post: {
@@ -17878,6 +18017,21 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
         200: Data_SubjectExport;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/request-token": {
+    /** Get the token of a link that lets a data subject without an account make requests. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_RequestTokenResponse;
         401: Problem;
         403: Problem;
         404: Problem;

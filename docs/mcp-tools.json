@@ -30785,7 +30785,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a `failed` message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a kind only the server sends is refused (422, error `automatic` on `kind`). A manual message to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
+      "description": "Send a `failed` message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a kind only the server sends is refused (422, error `automatic` on `kind`). Also needs `notifications.messages.read` (the answer is the send log row). A manual message to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which message to send again.",
@@ -30946,23 +30946,23 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count; `include_below`: units below count too, needs `notifications.send_group` at the tenant's root). Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count), or, with `members: true` and no `permission`, to every member of the unit (accounts given a role there). `include_below`: units below count too, needs `notifications.send_group` at the tenant's root. Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A notification to everyone who holds a permission at a unit.",
+        "description": "A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of\n`permission` and `members: true`.",
         "maxProperties": 1000,
         "properties": {
           "dedupe_key": {
-            "description": "Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a\nperson never gets two messages of one send.",
+            "description": "Required: sending the same kind with the same key to the same group (same `permission` / `members`,\n`unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages\nof one send. The same key with another group is another send.",
             "example": "order-123-waiting",
             "type": "string"
           },
           "include_below": {
-            "description": "`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.",
+            "description": "`true`: grants held at units below the unit count too (with `members`: members of units below the unit).\nNeeds `notifications.send_group` at the tenant's root.",
             "type": "boolean"
           },
           "include_inherited": {
-            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.",
+            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.\nOnly with `permission`.",
             "type": [
               "boolean",
               "null"
@@ -30987,15 +30987,22 @@
               "null"
             ]
           },
+          "members": {
+            "description": "`true`: the recipients are the members of the unit (every account given a role at the unit, whatever the\nrole grants) instead of the holders of `permission`. Default `false`.",
+            "type": "boolean"
+          },
           "params": {
             "description": "Values for the `{name}` places of the text (display text only).",
             "maxProperties": 1000,
             "type": "object"
           },
           "permission": {
-            "description": "The permission the recipients hold, e.g. `orders.approve`.",
+            "description": "The permission the recipients hold, e.g. `orders.approve`. Leave out with `members: true`.",
             "example": "orders.approve",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "unit_id": {
             "description": "Id of the unit of the organization tree (the tenant's root unit for the whole tenant).",
@@ -31005,7 +31012,6 @@
         },
         "required": [
           "kind",
-          "permission",
           "unit_id",
           "dedupe_key"
         ],
@@ -31018,11 +31024,11 @@
             "description": "A queued group notification.",
             "properties": {
               "queued": {
-                "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+                "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
                 "type": "boolean"
               },
               "recipients": {
-                "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+                "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
@@ -31057,14 +31063,14 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a `dedupe_key`: retrying with it (same kind and recipient) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to send (flat fields: give exactly one recipient).",
         "maxProperties": 1000,
         "properties": {
           "dedupe_key": {
-            "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
+            "description": "Required, unique within the kind and recipient: retrying with the same kind, recipient and key sends nothing new.",
             "type": "string"
           },
           "email": {
@@ -31170,7 +31176,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -31214,7 +31220,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",
@@ -31246,7 +31252,7 @@
             "type": "array"
           },
           "dedupe_key": {
-            "description": "Required, unique within the kind: retrying with the same kind and key sends nothing new.",
+            "description": "Required, unique within the kind and recipient: retrying with the same kind, recipient and key sends nothing new.",
             "type": "string"
           },
           "email": {
@@ -31341,7 +31347,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -34767,7 +34773,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -34798,6 +34804,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -34873,7 +34893,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -35849,7 +35869,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -35880,6 +35900,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -35955,7 +35989,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -36606,7 +36640,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -36637,6 +36671,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -36712,7 +36760,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -36802,7 +36850,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -36833,6 +36881,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -36908,7 +36970,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -37209,6 +37271,68 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get the token of a link that lets a data subject without an account make requests (see, correct, delete their data) without signing in, valid for 30 days; send it only to the person's own address.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A data subject to give a request link to.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the subject (without an account).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_subject_request_token",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The token of a request link.",
+            "properties": {
+              "expires_at": {
+                "description": "When it stops working (30 days from now); get a new one after.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "token": {
+                "description": "Put it in a link of a mail sent to the person; the page behind the link sends it with the request to\n`POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to\nthe person's own address.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "token",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Get subject request token"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": false,
@@ -37315,7 +37439,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -37346,6 +37470,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -37421,7 +37559,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -38433,7 +38571,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -38464,6 +38602,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -38539,7 +38691,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -39478,7 +39630,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -39509,6 +39661,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -39584,7 +39750,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -41246,7 +41412,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Record a request a data subject made on another channel (letter, paper form, phone); deadlines count from `received_at`.",
+      "description": "Record a request a data subject with or without an account made on another channel (in person, letter, paper form, phone), or a parent or guardian for a child; deadlines count from `received_at`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A request a data subject made on another channel (letter, paper form, phone), recorded by staff.",
@@ -41259,6 +41425,20 @@
           "details": {
             "description": "What was asked, up to 5000 characters.",
             "type": "string"
+          },
+          "guardian_name": {
+            "description": "Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardian_relation": {
+            "description": "A parent or guardian made the request for a child: `parent`, `guardian` or `court_appointed`; omitted: the\nperson themselves. Required for a child, except to withdraw consent, restrict or object.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "kind": {
             "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
@@ -41281,7 +41461,7 @@
             ]
           },
           "user_id": {
-            "description": "The data subject.",
+            "description": "The data subject: a user id, or the id of a subject without an account (`resolve_subject`).",
             "format": "uuid",
             "type": "string"
           }
@@ -41307,7 +41487,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -41338,6 +41518,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -41413,7 +41607,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -42358,16 +42552,29 @@
       "description": "Make a request about your personal data: access, provide, rectify, delete, restrict, object, withdraw_consent or protect. The answer has its legal deadlines.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A data subject request.",
+        "description": "A request about your personal data (fields of `POST /api/v1/privacy/me/requests`, flat for MCP).",
         "maxProperties": 1000,
         "properties": {
           "details": {
             "description": "What you ask, up to 5000 characters.",
             "type": "string"
           },
+          "guardian_name": {
+            "description": "Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardian_relation": {
+            "description": "A parent or guardian making the request for a child: `parent`, `guardian` or `court_appointed`; omitted: the\nperson themselves. Required for a child, except to withdraw consent, restrict or object.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
-            "description": "`access` (see your data), `provide` (receive a copy), `rectify` (correct), `delete`, `restrict`\n(restrict processing), `object` (object to processing), `withdraw_consent` or `protect` (ask for protection\nmeasures).",
-            "example": "access",
+            "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
             "type": "string"
           },
           "purpose_id": {
@@ -42398,7 +42605,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -42429,6 +42636,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -42504,7 +42725,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -43050,7 +43271,7 @@
                 ]
               },
               "channel": {
-                "description": "`self` when the subject sent it through the API; otherwise the channel staff received it on.",
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
                 "type": "string"
               },
               "closed_at": {
@@ -43081,6 +43302,20 @@
                 "type": "integer"
               },
               "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
                 "type": [
                   "string",
                   "null"
@@ -43156,7 +43391,7 @@
                 "type": "string"
               },
               "subject_deleted_at": {
-                "description": "When the subject's account was deleted; such a request can no longer be lifted.",
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
                 "format": "date-time",
                 "type": [
                   "string",

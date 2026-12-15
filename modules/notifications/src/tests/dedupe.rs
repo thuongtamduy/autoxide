@@ -1,7 +1,7 @@
 //! Chống gửi trùng khi nhiều lần gửi cùng loại, cùng khoá chạy cùng lúc (job chạy lại, client gọi lại): đúng một tin
 //! mỗi kênh, đúng một mail, cùng một kết quả cho mọi lần gọi — cả `Notifier::notify` (module gọi) lẫn `POST /messages`
-//! (gửi tay). Cả SQLite và Postgres (khoá unique `(tenant_id, kind, dedupe_key, channel)` quyết định, không phải lần đọc
-//! trước khi ghi).
+//! (gửi tay). Cả SQLite và Postgres (khoá unique `(tenant_id, kind, dedupe_key, recipient_key, channel)` quyết định,
+//! không phải lần đọc trước khi ghi).
 
 use super::*;
 

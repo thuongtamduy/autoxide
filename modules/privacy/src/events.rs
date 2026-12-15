@@ -125,6 +125,11 @@ pub(crate) struct RequestSnapshot {
     pub lifted_at: Option<Timestamp>,
     /// The staff member who lifted it.
     pub lifted_by: Option<Uuid>,
+    /// How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff
+    /// recorded it from (`paper`, `call`, `sms`, `email`, `other`).
+    pub channel: String,
+    /// `parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.
+    pub guardian_relation: Option<String>,
 }
 
 impl From<&Request> for RequestSnapshot {
@@ -146,6 +151,8 @@ impl From<&Request> for RequestSnapshot {
             evidence: request.evidence.as_deref().and_then(|text| serde_json::from_str(text).ok()),
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
+            channel: request.channel.clone(),
+            guardian_relation: request.guardian_relation.clone(),
         }
     }
 }

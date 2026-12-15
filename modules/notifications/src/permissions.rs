@@ -18,13 +18,14 @@ pub(crate) const SEND_EXTERNAL: Permission = Permission::new(
 )
 .with_risk(Risk::Write);
 
-/// Gửi tới mọi người giữ một permission ở một đơn vị: tách khỏi `notifications.send` vì số người nhận (trả cho người
-/// gọi) lộ "bao nhiêu người có quyền gì ở đâu". Theo nút: chỉ nhắm được đơn vị mình giữ quyền này tại đó.
+/// Gửi tới mọi người giữ một permission hay mọi thành viên của một đơn vị: tách khỏi `notifications.send` vì số người
+/// nhận (trả cho người gọi) lộ "bao nhiêu người có quyền gì / ở đâu". Theo nút: chỉ nhắm được đơn vị mình giữ quyền này tại đó.
 pub(crate) const SEND_GROUP: ScopedPermission = ScopedPermission::new(
     "notifications.send_group",
-    "Send a notification to everyone who holds a given permission at a unit of the organization tree; only to the \
-     units where this permission is held (to include the units below, at the tenant's root). Reveals how many people \
-     hold that permission there, never who. Needs `notifications.send` too.",
+    "Send a notification to everyone who holds a given permission at a unit of the organization tree, or to every \
+     member of a unit; only to the units where this permission is held (to include the units below, at the tenant's \
+     root). Reveals how many people hold that permission or belong to that unit, never who. Needs \
+     `notifications.send` too.",
 )
 .with_risk(Risk::Write);
 

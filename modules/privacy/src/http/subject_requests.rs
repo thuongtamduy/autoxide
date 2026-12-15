@@ -1,0 +1,143 @@
+//! Yêu cầu của chủ thể không có tài khoản qua link trong thư (không đăng nhập), và token của link đó cho nhân sự.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::response::{Created, Data, Problem};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::NoStore;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::subjects::GuardianInput;
+use crate::entity::Request;
+use crate::permissions::REQUESTS_MANAGE;
+use crate::requests::NewRequest;
+use crate::service::PrivacyService;
+
+/// The token of a request link.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct RequestTokenResponse {
+    /// Put it in a link of a mail sent to the person; the page behind the link sends it with the request to
+    /// `POST /api/v1/privacy/subject-requests`. Lets whoever holds it make requests for this person: send it only to
+    /// the person's own address.
+    pub token: String,
+    /// When it stops working (30 days from now); get a new one after.
+    pub expires_at: Timestamp,
+}
+
+/// A data subject request made through a request link, without an account.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubjectRequestBody {
+    /// The token from the link.
+    #[schema(write_only)]
+    pub token: String,
+    /// See `kind` of `POST /api/v1/privacy/me/requests`.
+    #[schema(example = "access")]
+    pub kind: String,
+    /// What you ask, up to 5000 characters.
+    #[serde(default)]
+    pub details: String,
+    /// The purpose concerned (withdrawing consent, objecting, restricting).
+    pub purpose_id: Option<Uuid>,
+    /// A parent or guardian making the request for a child; omitted: the person themselves. Required for a child
+    /// (by the birth date recorded), except to withdraw consent, restrict or object.
+    pub guardian: Option<GuardianInput>,
+}
+
+/// A request received through a link: what the person needs to know, nothing more.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct SubjectRequestReceipt {
+    /// Id of the request, to quote when contacting the sender.
+    pub id: Uuid,
+    pub kind: String,
+    /// `received`.
+    pub status: String,
+    pub received_at: Timestamp,
+    /// Deadline for the first answer.
+    pub respond_by: Timestamp,
+    /// Deadline to carry it out.
+    pub due_at: Timestamp,
+}
+
+impl From<Request> for SubjectRequestReceipt {
+    fn from(request: Request) -> Self {
+        SubjectRequestReceipt {
+            id: request.id,
+            kind: request.kind,
+            status: request.status,
+            received_at: request.received_at,
+            respond_by: request.respond_by,
+            due_at: request.due_at,
+        }
+    }
+}
+
+/// Get the token of a link that lets a data subject without an account make requests.
+///
+/// Put it in a mail sent to the person's own address, so they can ask to see, correct or delete their data without an
+/// account (`POST /api/v1/privacy/subject-requests`). Valid for 30 days. Users sign in instead. Requires
+/// `privacy.requests.manage` for the whole tenant.
+#[endpoint(
+    get,
+    path = "/subjects/{id}/request-token",
+    permission = "privacy.requests.manage",
+    params(("id" = Uuid, Path, description = "Id of the subject.")),
+    responses(
+        (status = 200, description = "The token.", body = Data<RequestTokenResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No subject with this id — never registered or erased; code `privacy.subject_not_found`.", body = Problem),
+        (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
+    )
+)]
+pub(super) async fn get_subject_request_token(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<NoStore<Data<RequestTokenResponse>>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let issued = service.request_token_for(&tenant, &principal, id).await?;
+    Ok(NoStore(Data {
+        data: RequestTokenResponse { token: issued.token, expires_at: issued.expires_at },
+    }))
+}
+
+/// Make a request about your personal data through the link of a mail.
+///
+/// Needs no account: the token of the link names the person. The server records when it was received and the legal
+/// deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
+/// was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
+/// (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+#[endpoint(
+    post,
+    path = "/subject-requests",
+    public,
+    request_body = SubjectRequestBody,
+    responses(
+        (status = 201, description = "Received.", body = Data<SubjectRequestReceipt>),
+        (status = 400, description = "The token is not valid for this tenant (`privacy.invalid_request_token`) or has expired (`privacy.request_token_expired`).", body = Problem),
+        (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 409, description = "The person is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`).", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+        (status = 429, description = "The person already has 5 open requests made through links; code `privacy.too_many_open_requests`.", body = Problem),
+    )
+)]
+pub(super) async fn submit_subject_request(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    ValidJson(input): ValidJson<SubjectRequestBody>,
+) -> Result<Created<SubjectRequestReceipt>, Error> {
+    let request = NewRequest {
+        kind: input.kind,
+        details: input.details,
+        purpose_id: input.purpose_id,
+        guardian: input.guardian.map(Into::into),
+    };
+    let request = service.submit_by_token(&tenant, &input.token, request).await?;
+    Ok(Created::new(format!("/privacy/requests/{}", request.id), request.into()))
+}

@@ -275,7 +275,7 @@ pub enum Recipient {
     /// Every active administrator of the tenant (platform notifications to the tenant).
     TenantAdmins,
     /// Every person who holds a permission at a unit of the organization tree ("everyone who approves orders at
-    /// branch A"). Expanded in a background job, page by page, when the messages are written — `notify` returns an
+    /// branch A"), or every member of a unit ([`HolderGroup::members`]: "everyone in department B"). Expanded in a background job, page by page, when the messages are written — `notify` returns an
     /// empty [`Outcome`] at once. Each person gets their own messages (under a key the server makes, so no caller can set it) and goes
     /// through the same preferences, quiet hours and consent as a [`Recipient::User`]. More holders than
     /// `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` → `notifications.group_too_large`; a server without a module
@@ -283,8 +283,9 @@ pub enum Recipient {
     Holders(HolderGroup),
 }
 
-/// The people a [`Recipient::Holders`] notification goes to: the holders of a permission at a unit, with the same
-/// options as the kernel's `PermissionHolders` query. Service accounts are never included.
+/// The people a [`Recipient::Holders`] notification goes to: the holders of a permission at a unit
+/// ([`HolderGroup::new`]), or the members of a unit ([`HolderGroup::members`]), with the same options as the kernel's
+/// `PermissionHolders` queries (`HolderQuery`, `MemberQuery`). Service accounts are never included.
 ///
 /// ```
 /// use autoxide_notifications::api::HolderGroup;
@@ -302,14 +303,45 @@ pub struct HolderGroup {
     pub unit: Uuid,
     /// Grants inherited from the unit's ancestors (depth `subtree` / `tenant`) count. Default `true`.
     pub inherited: bool,
-    /// Grants held at units below `unit` count too. Default `false`.
+    /// Grants held at units below `unit` count too (for [`members`](Self::members): memberships at units below
+    /// count too). Default `false`.
     pub below: bool,
+    /// The group is every member of `unit` (an account with a membership there), not the holders of
+    /// `permission`. Set by [`HolderGroup::members`]; with `members`, a non-empty `permission` is refused
+    /// (validation error, `invalid` on `permission`) and `inherited` is unused.
+    pub members: bool,
 }
 
 impl HolderGroup {
     /// Everyone for whom the check of `permission` at `unit` passes.
     pub fn new(permission: impl Into<String>, unit: Uuid) -> Self {
-        HolderGroup { permission: permission.into(), unit, inherited: true, below: false }
+        HolderGroup {
+            permission: permission.into(),
+            unit,
+            inherited: true,
+            below: false,
+            members: false,
+        }
+    }
+
+    /// Every member of `unit`: each account given a role at the unit itself (whatever the role grants); add
+    /// [`including_below`](Self::including_below) for the whole branch.
+    ///
+    /// ```
+    /// use autoxide_notifications::api::HolderGroup;
+    ///
+    /// let department = uuid::Uuid::now_v7();
+    /// let group = HolderGroup::members(department).including_below();
+    /// assert!(group.members && group.below);
+    /// ```
+    pub fn members(unit: Uuid) -> Self {
+        HolderGroup {
+            permission: String::new(),
+            unit,
+            inherited: false,
+            below: false,
+            members: true,
+        }
     }
 
     /// Only grants that come from a membership at the unit itself.
@@ -343,8 +375,10 @@ pub struct Notification {
     pub link: Option<String>,
     /// Language (`vi`, `en`); `None`: the user's preferred language, English if none.
     pub locale: Option<String>,
-    /// Required, unique within the kind: calling again with the same kind and key does not create a second message
-    /// (e.g. the ID of the event that caused it); the same key with another kind is a new notification.
+    /// Required, unique within the kind and the recipient: calling again with the same kind, recipient and key does
+    /// not create a second message (e.g. the ID of the event that caused it); the same key with another kind or
+    /// another recipient (for [`Recipient::Holders`]: another group) is a new notification. Keys starting with `~`
+    /// are reserved.
     pub dedupe_key: String,
     /// Why the recipient gets it; `None`: derived from the kind and the recipient (see [`Reason`]).
     pub reason: Option<Reason>,
@@ -432,7 +466,7 @@ pub struct Skipped {
 #[schema(as = NotificationOutcome)]
 #[non_exhaustive]
 pub struct Outcome {
-    /// Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
+    /// Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).
     pub message_ids: Vec<Uuid>,
     /// Channels not used.
     pub skipped: Vec<Skipped>,
@@ -448,7 +482,8 @@ pub trait Notifier: Send + Sync {
     fn declare(&self, kind: NotificationKind) -> Result<(), Error>;
 
     /// Records the messages (one row per channel) + the send job in `notifications`' own transaction. Do NOT
-    /// call inside another module's write transaction. The same kind and `dedupe_key` → returns the existing
-    /// messages and creates no more (the key is unique within a kind only). A kind not declared → `notifications.kind_unknown`.
+    /// call inside another module's write transaction. The same kind, recipient and `dedupe_key` → returns
+    /// the existing messages and creates no more (the key is unique within a kind and a recipient only). A
+    /// [`Recipient::Holders`] group is expanded in the background: the outcome is always empty. A kind not declared → `notifications.kind_unknown`.
     async fn notify(&self, tenant: TenantId, notification: Notification) -> Result<Outcome, Error>;
 }

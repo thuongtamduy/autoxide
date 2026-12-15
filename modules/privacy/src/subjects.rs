@@ -374,6 +374,11 @@ impl PrivacyService {
             .filter(Subject::ID.eq(subject.id))
             .exec()
             .await?;
+        // Yêu cầu của họ: đóng các yêu cầu còn mở (xoá `completed`, còn lại `cancelled`), xoá nội dung tự do.
+        let actor = Actor::from(principal);
+        let by = principal.user_id();
+        crate::forget::erase_subject_requests(&transaction, &self.outbox, tenant, actor, id, by)
+            .await?;
         let event = events::SubjectErased(SubjectSnapshot::from(&subject));
         let name = events::subject_subject(id);
         self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
@@ -406,7 +411,7 @@ pub(crate) async fn forget_user(tenant: &TenantContext, user_id: Uuid) -> Result
     transaction.commit().await
 }
 
-fn subject_is_user(id: Uuid) -> Error {
+pub(crate) fn subject_is_user(id: Uuid) -> Error {
     Error::conflict(
         "privacy.subject_is_user",
         "Data subject `{id}` is a user account: export or delete its data through the account \

@@ -1,15 +1,21 @@
-//! Bản cài `PermissionHolders` của kernel mà module công bố: ai giữ một permission ở một nút. Luật ở
-//! `role::service::holders`; ở đây chỉ ghép rào quyền của khách.
+//! Bản cài `PermissionHolders` của kernel mà module công bố: ai giữ một permission ở một nút (luật ở
+//! `role::service::holders`; ở đây chỉ ghép rào quyền của khách), và ai là thành viên của một nút ([`members`]).
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::access::{Holder, HolderQuery, PermissionHolders};
+use autoxide_kernel::tenancy::{OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::access::{
+    Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
+};
+use autoxide_kernel::unstable::tenancy::ensure_serving;
 
 use crate::guardrail::GuardrailService;
 use crate::role::RoleService;
+use crate::role::entity::UserRoleRow;
+use crate::user::entity::{SERVICE, UserRow};
 
 pub(crate) struct Holders {
     pub roles: Arc<RoleService>,
@@ -28,4 +34,70 @@ impl PermissionHolders for Holders {
         let allowed = self.guardrails.allowed(tenant.id()).await?;
         crate::role::holders(tenant, self.roles.catalog(), allowed.as_deref(), query, page).await
     }
+
+    async fn members(
+        &self,
+        tenant: &TenantContext,
+        query: &MemberQuery,
+        page: &PageRequest,
+    ) -> Result<Page<Holder>, Error> {
+        members(tenant, query, page).await
+    }
+}
+
+/// Một trang thành viên của `query.unit` (hợp đồng ở `MemberQuery` của kernel): tài khoản có ít nhất một membership
+/// (dòng `auth_user_role`, role nào cũng được, kể cả role chờ MFA / đủ điều kiện chưa kích hoạt) ở chính nút — hay ở
+/// một nút trong nhánh khi `below`. Thành viên là "được xếp vào nút", không phải "có quyền gì ở nút": quyền kế thừa từ
+/// nút cha không làm ai thành thành viên.
+///
+/// Hai câu: kiểm nút thuộc khách (bảng closure), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con
+/// `user_id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = … AND org_id …)` đọc theo index
+/// `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (m0009); thêm câu đếm khi bên gọi xin `total`.
+pub(crate) async fn members(
+    tenant: &TenantContext,
+    query: &MemberQuery,
+    page: &PageRequest,
+) -> Result<Page<Holder>, Error> {
+    // Khách tạm khoá / bảo trì: lỗi như một request tới khách đó, không phải "không ai".
+    ensure_serving(tenant)?;
+    // Bản vừa commit: người vừa bị khoá, vừa rời nút không được liệt kê.
+    let read = tenant.db().read_latest();
+    let root = root_of(tenant.id());
+    let unit = query.unit;
+    // Nút không thuộc khách (kể cả nút của khách khác): 404 `org_not_found`, không phải "không ai".
+    OrgTree::ensure_exists(&read, tenant.id(), unit).await?;
+    // Nút không phải gốc đã có dòng closure của chính nó (vừa kiểm ở trên), nên "cả nhánh" chỉ cần câu con closure —
+    // không `OR` với "chính nút": `OR` làm Postgres bỏ index theo nút. Gốc thì có thể chưa có dòng closure (khách chưa
+    // dựng cây) và membership ở gốc có thể ghi `org_id` NULL.
+    let at = if unit != root {
+        if query.below {
+            // Nút dưới theo bảng closure của chính khách này (điều kiện mang `tenant`).
+            Cond::all().with(OrgTree::subtree(tenant, &[unit], UserRoleRow::ORG_ID))
+        } else {
+            Cond::all().with(UserRoleRow::ORG_ID.eq(Some(unit.as_uuid())))
+        }
+    } else {
+        let mut at = Cond::any()
+            .with(UserRoleRow::ORG_ID.is_null())
+            .with(UserRoleRow::ORG_ID.eq(Some(unit.as_uuid())));
+        if query.below {
+            at = at.with(OrgTree::subtree(tenant, &[unit], UserRoleRow::ORG_ID));
+        }
+        at
+    };
+    let memberships = read.sub(UserRoleRow::USER_ID).filter(at);
+    let mut find = read
+        .find::<UserRow>()
+        .filter(UserRow::DISABLED_AT.is_null())
+        // Như `realm_of`: giá trị khác `end_user` là nhân sự.
+        .filter(UserRow::REALM.ne("end_user".to_owned()))
+        .filter(UserRow::ID.in_sub(memberships));
+    if !query.service_accounts {
+        find = find.filter(UserRow::KIND.ne(SERVICE.to_owned()));
+    }
+    let found = find.page(UserRow::ID, page).await?;
+    Ok(found.map(|row| {
+        let kind = if row.kind == SERVICE { HolderKind::Service } else { HolderKind::Person };
+        Holder::new(row.id, kind)
+    }))
 }

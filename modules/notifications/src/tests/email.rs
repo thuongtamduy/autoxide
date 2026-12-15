@@ -82,8 +82,12 @@ async fn email_fixture(test: &TestDatabase) -> Email {
     let app = TestApp::builder(test)
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
-        .user("sender", 3, &["notifications.send", "notifications.send_external"])
-        .user("insider", 4, &["notifications.send"])
+        .user(
+            "sender",
+            3,
+            &["notifications.send", "notifications.send_external", "notifications.messages.read"],
+        )
+        .user("insider", 4, &["notifications.send", "notifications.messages.read"])
         .principal("robot", robot)
         .provide::<dyn Users>(users)
         .provide::<dyn Mailer>(mailer)

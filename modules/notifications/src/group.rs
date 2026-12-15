@@ -1,5 +1,6 @@
-//! Gửi theo nhóm: mọi người giữ permission X ở đơn vị Y (`Recipient::Holders`), tra bằng trait
-//! `PermissionHolders` của kernel (module `auth` cung cấp; không phụ thuộc `auth`).
+//! Gửi theo nhóm (`Recipient::Holders`): mọi người giữ permission X ở đơn vị Y, hay mọi thành viên của đơn vị Y
+//! (`HolderGroup::members`), tra bằng trait `PermissionHolders` của kernel (module `auth` cung cấp; không phụ thuộc
+//! `auth`).
 //!
 //! - Lúc nhận yêu cầu chỉ kiểm (quyền người gọi, permission có thật, số người ≤ trần) rồi xếp một job; danh sách người
 //!   nhận KHÔNG mở trong request.
@@ -16,9 +17,11 @@ use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use autoxide_kernel::unstable::access::{HolderKind, HolderQuery};
+use autoxide_kernel::unstable::access::{
+    Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -35,8 +38,8 @@ pub(crate) fn group_unavailable() -> Error {
     Error::new(
         ErrorKind::Validation,
         "notifications.group_unavailable",
-        "Sending to everyone who holds a permission needs a module that lists permission holders (`auth`); this \
-         server has none. Send to each user by `user_id` instead.",
+        "Sending to everyone who holds a permission or is a member of a unit needs a module that lists them \
+         (`auth`); this server has none. Send to each user by `user_id` instead.",
     )
 }
 
@@ -64,7 +67,11 @@ fn permission_unknown() -> Error {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct GroupSend {
     pub kind: String,
+    /// Rỗng khi `members`.
     pub permission: String,
+    /// Thành viên của đơn vị thay vì người giữ `permission` (job cũ không có trường này: người giữ quyền).
+    #[serde(default)]
+    pub members: bool,
     pub unit: Uuid,
     pub inherited: bool,
     pub below: bool,
@@ -87,11 +94,23 @@ impl Job for GroupSend {
     const KIND: &'static str = "notifications.group_send";
 }
 
-/// Mã của lần gửi theo nhóm loại `kind` khoá `dedupe_key`: 32 ký tự hex (băm), nên khoá job / khoá tin dựng từ nó
-/// có độ dài cố định (khoá job tối đa 200 ký tự) và hai lần gửi khác khoá không bao giờ đụng nhau.
-pub(crate) fn send_id(kind: &str, dedupe_key: &str) -> String {
+/// Mã của lần gửi theo nhóm loại `kind` khoá `dedupe_key` tới nhóm `group`: 32 ký tự hex (băm), nên khoá job / khoá
+/// tin dựng từ nó có độ dài cố định (khoá job tối đa 200 ký tự) và hai lần gửi khác khoá không bao giờ đụng nhau.
+///
+/// Bộ chọn nhóm nằm trong băm (khoá chống trùng duy nhất theo loại + người nhận + khoá, và "người nhận" ở đây là cả
+/// nhóm): nếu không, gửi cùng loại + khoá tới một nhóm khác trả `queued: false` và không gửi — người gọi biết đã có ai
+/// dùng khoá đó cho một nhóm, và nhóm mới lỡ tin. Gọi lại đúng yêu cầu cũ vẫn ra cùng mã, không gửi trùng.
+pub(crate) fn send_id(kind: &str, dedupe_key: &str, group: &HolderGroup) -> String {
     use sha2::Digest as _;
-    sha2::Sha256::digest(format!("{kind}\n{dedupe_key}").as_bytes())
+    let selector = if group.members {
+        format!("members\n{}\n{}", group.unit, group.below)
+    } else {
+        format!(
+            "holders\n{}\n{}\n{}\n{}",
+            group.permission, group.unit, group.inherited, group.below
+        )
+    };
+    sha2::Sha256::digest(format!("{kind}\n{dedupe_key}\n{selector}").as_bytes())
         .iter()
         .take(16)
         .map(|byte| format!("{byte:02x}"))
@@ -103,6 +122,36 @@ pub(crate) fn send_id(kind: &str, dedupe_key: &str) -> String {
 /// trước người đó khỏi lần gửi.
 pub(crate) fn member_key(send: &str, user: Uuid) -> String {
     format!("~group:{send}:{user}")
+}
+
+/// Lỗi của chính nhóm: cờ `members` cùng một permission (đặt tay trên `HolderGroup`, hay REST / MCP gửi cả hai) — nói
+/// rõ thay vì lặng lẽ bỏ permission.
+fn group_problems(group: &HolderGroup) -> Vec<FieldError> {
+    if group.members && !group.permission.is_empty() {
+        vec![FieldError::new("permission", "invalid", "must be left out when `members` is true")]
+    } else {
+        Vec::new()
+    }
+}
+
+/// Một trang người của nhóm: thành viên của đơn vị (`permission` `None`), hay người giữ `permission`.
+async fn group_page(
+    holders: &dyn PermissionHolders,
+    tenant: &TenantContext,
+    permission: Option<Permission>,
+    group: &HolderGroup,
+    request: &PageRequest,
+) -> Result<Page<Holder>, Error> {
+    match permission {
+        None => {
+            let mut query = MemberQuery::new(OrgId::from_uuid(group.unit));
+            if group.below {
+                query = query.including_below();
+            }
+            holders.members(tenant, &query, request).await
+        }
+        Some(permission) => holders.holders(tenant, &query_of(permission, group), request).await,
+    }
 }
 
 fn query_of(permission: Permission, group: &HolderGroup) -> HolderQuery {
@@ -130,6 +179,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         principal: &Principal,
         mut notification: Notification,
+        mut problems: Vec<FieldError>,
     ) -> Result<(u64, bool), Error> {
         principal.require(&SEND)?;
         principal.may_attempt(&SEND_GROUP)?;
@@ -149,18 +199,24 @@ impl NotificationsService {
                 )
                 .await?;
         }
+        problems.extend(group_problems(group));
         notification.reason = Some(Reason::Manual);
         let kind =
             self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
         if kind.is_server_only() {
             return Err(crate::registry::server_only_refused());
         }
-        crate::service::check_notification(&self.links, &notification)?;
+        // Lỗi chọn nhóm (từ thân yêu cầu và trên `HolderGroup`) cùng lỗi giá trị của thông báo: một lần 422, sau khi
+        // kiểm quyền (người không có quyền nhận 403, không biết gì về thân yêu cầu).
+        problems.extend(crate::service::notification_problems(&self.links, &notification));
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
         self.queue_group(tenant, &kind, notification).await
     }
 
     /// Xếp lần gửi tới nhóm `notification.recipient` (đã kiểm loại, giá trị, quyền người gọi nếu có): permission có
-    /// thật, có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại và khoá không xếp thêm. Trả số người và
+    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại, khoá và nhóm không xếp thêm. Trả số người và
     /// lần này có xếp job không.
     pub(crate) async fn queue_group(
         &self,
@@ -172,16 +228,24 @@ impl NotificationsService {
             return Err(Error::internal("queue_group needs a group recipient"));
         };
         let holders = self.holders.as_ref().ok_or_else(group_unavailable)?;
-        let permission =
-            self.declared_permission(&group.permission).ok_or_else(permission_unknown)?;
+        let permission = if group.members {
+            let problems = group_problems(group);
+            if !problems.is_empty() {
+                return Err(Error::validation(problems));
+            }
+            None
+        } else {
+            Some(self.declared_permission(&group.permission).ok_or_else(permission_unknown)?)
+        };
         // Một câu đếm (và kiểm đơn vị thuộc khách: không có → 404 `org_not_found` từ bên cung cấp).
-        let first = holders
-            .holders(
-                tenant,
-                &query_of(permission, group),
-                &PageRequest::first(1, Order::Asc).counted(),
-            )
-            .await?;
+        let first = group_page(
+            holders.as_ref(),
+            tenant,
+            permission,
+            group,
+            &PageRequest::first(1, Order::Asc).counted(),
+        )
+        .await?;
         // Bên cung cấp phải trả `total` khi được hỏi (hợp đồng `PermissionHolders`): thiếu thì không kiểm được trần.
         let count = first
             .pagination
@@ -193,7 +257,8 @@ impl NotificationsService {
         }
         let job = GroupSend {
             kind: kind.key().to_owned(),
-            permission: group.permission.clone(),
+            permission: if group.members { String::new() } else { group.permission.clone() },
+            members: group.members,
             unit: group.unit,
             inherited: group.inherited,
             below: group.below,
@@ -204,7 +269,7 @@ impl NotificationsService {
             reason: notification.reason.unwrap_or(Reason::Role),
             after: None,
             reached: 0,
-            send: send_id(kind.key(), &notification.dedupe_key),
+            send: send_id(kind.key(), &notification.dedupe_key, group),
             page: 0,
         };
         let transaction = tenant.db().begin_write().await?;
@@ -232,11 +297,14 @@ impl NotificationsService {
         job: &GroupSend,
     ) -> Result<(), Error> {
         // Loại bị gỡ, bên tra bị gỡ, permission bị gỡ giữa lúc xếp và lúc chạy: không còn gì để gửi.
-        let (Some(kind), Some(holders), Some(permission)) = (
-            self.kinds.get(&job.kind),
-            self.holders.as_ref(),
-            self.declared_permission(&job.permission),
-        ) else {
+        let permission = if job.members {
+            Some(None)
+        } else {
+            self.declared_permission(&job.permission).map(Some)
+        };
+        let (Some(kind), Some(holders), Some(permission)) =
+            (self.kinds.get(&job.kind), self.holders.as_ref(), permission)
+        else {
             tracing::warn!(kind = %job.kind, "group notification dropped: its kind, permission or holder list is gone");
             return Ok(());
         };
@@ -250,12 +318,13 @@ impl NotificationsService {
             unit: job.unit,
             inherited: job.inherited,
             below: job.below,
+            members: job.members,
         };
         let mut request = PageRequest::first(PAGE.min(left), Order::Asc);
         if let Some(after) = job.after {
             request = request.after(after);
         }
-        let page = holders.holders(tenant, &query_of(permission, &group), &request).await?;
+        let page = group_page(holders.as_ref(), tenant, permission, &group, &request).await?;
         let people: Vec<Uuid> = page
             .data
             .iter()
