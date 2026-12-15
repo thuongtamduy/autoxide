@@ -12,7 +12,7 @@ use autoxide_testkit::FakeHolders;
 
 use crate::api::HolderGroup;
 use crate::entity::Message;
-use crate::group::GroupSend;
+use crate::group::{GroupSend, member_key, send_id};
 use crate::service::NotificationsService;
 
 /// Permission người nhận giữ (phải có trong danh mục của máy chủ: lấy một permission của chính module).
@@ -241,12 +241,14 @@ async fn gui_nhom_nhieu_trang_chay_lai_khong_trung() {
             reason: crate::api::Reason::Role,
             after: None,
             reached: 0,
+            send: send_id(WAITING.key(), "w-1"),
+            page: 0,
         };
         service.send_group_page(&tenant, &page).await.unwrap();
         service
             .send_group_page(
                 &tenant,
-                &GroupSend { after: Some(Uuid::from_u128(59)), reached: 50, ..page },
+                &GroupSend { after: Some(Uuid::from_u128(59)), reached: 50, page: 1, ..page },
             )
             .await
             .unwrap();
@@ -317,7 +319,7 @@ async fn quyen_gui_nhom_theo_don_vi() {
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "branch", Some(body(fx.units.a, "a"))).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
         // Chỉ trả số người, không ID nào.
-        assert_eq!(answer["data"], json!({"recipients": 3}), "{answer}");
+        assert_eq!(answer["data"], json!({"recipients": 3, "queued": true}), "{answer}");
         assert!(!answer.to_string().contains(&Uuid::from_u128(10).to_string()));
         // Quyền ở gốc: được kèm nhánh dưới.
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(below)).await;
@@ -352,15 +354,15 @@ async fn quyen_gui_nhom_theo_don_vi() {
             .unwrap();
         assert_ne!(sent.is_error, Some(true), "{sent:?}");
         let sent = sent.structured_content.unwrap();
-        assert_eq!(sent["data"], json!({"recipients": 3}), "{sent}");
+        assert_eq!(sent["data"], json!({"recipients": 3, "queued": true}), "{sent}");
         drain(&fx.app).await;
         let tenant = fx.app.default_tenant();
         let inbox = rows(&tenant, WAITING.key(), Channel::InApp).await;
         // Khoá "a" tới 3 người ở A (tin gửi tay); không ai ở B nhận khoá "a".
-        let a: Vec<&Message> = inbox.iter().filter(|row| row.dedupe_key.starts_with("a:")).collect();
+        let a: Vec<&Message> = inbox.iter().filter(|row| row.dedupe_key.starts_with(&member_key(&send_id(WAITING.key(), "a"), Uuid::nil())[..40])).collect();
         assert_eq!(a.len(), 3);
         assert!(a.iter().all(|row| row.reason == "manual"));
-        assert!(!inbox.iter().any(|row| row.dedupe_key.starts_with("b:")));
+        assert!(!inbox.iter().any(|row| row.dedupe_key.starts_with(&member_key(&send_id(WAITING.key(), "b"), Uuid::nil())[..40])));
     })
     .await
     .unwrap();
@@ -466,6 +468,86 @@ async fn khong_co_ben_tra_nguoi_giu_quyen_thi_bao_loi() {
             .unwrap()
             .json();
         assert!(answer["detail"].as_str().unwrap().contains("Gửi tới mọi người"), "{answer}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lượt cùng một trang chạy song song (job bị nhận hai lần), hai yêu cầu cùng khoá song song: mỗi người đúng một
+/// tin, đúng một job đầu, đúng một job trang kế. Khoá dài tối đa (160 ký tự) vẫn xếp được trang kế.
+#[tokio::test]
+async fn dong_thoi_va_khoa_dai_khong_trung() {
+    TestDatabase::run(async |test| {
+        let holders = Arc::new(FakeHolders::new());
+        let fx = group_app(test, people(60), Some(holders.clone()), "1000").await;
+        hold(&holders, DEFAULT_TENANT, fx.units.a, 10..70);
+        let service = fx.app.api::<NotificationsService>().unwrap();
+        let tenant = fx.app.default_tenant();
+        let key = "k".repeat(160);
+        let (one, two) = tokio::join!(
+            service.queue_group(&tenant, &WAITING, to_group(&WAITING, fx.units.a, &key)),
+            service.queue_group(&tenant, &WAITING, to_group(&WAITING, fx.units.a, &key)),
+        );
+        let (one, two) = (one.unwrap(), two.unwrap());
+        assert_eq!((one.0, two.0), (60, 60));
+        assert!(one.1 ^ two.1, "đúng một lần xếp: {one:?} {two:?}");
+        let page = GroupSend {
+            kind: WAITING.key().to_owned(),
+            permission: HELD.to_owned(),
+            unit: fx.units.a.as_uuid(),
+            inherited: true,
+            below: false,
+            params: json!({"code": "DH9"}),
+            link: None,
+            locale: None,
+            dedupe_key: key.clone(),
+            reason: crate::api::Reason::Role,
+            after: None,
+            reached: 0,
+            send: send_id(WAITING.key(), &key),
+            page: 0,
+        };
+        let (first, second) = tokio::join!(
+            service.send_group_page(&tenant, &page),
+            service.send_group_page(&tenant, &page),
+        );
+        // Một lượt có thể thua tranh khoá ghi (SQLite) và được job thử lại; không lượt nào được gửi trùng.
+        assert!(first.is_ok() || second.is_ok(), "{first:?} {second:?}");
+        drain(&fx.app).await;
+        let inbox = rows(&tenant, WAITING.key(), Channel::InApp).await;
+        let mut users: Vec<Uuid> = inbox.iter().filter_map(|row| row.user_id).collect();
+        users.sort();
+        users.dedup();
+        assert_eq!((inbox.len(), users.len()), (60, 60));
+        // Người gọi không đặt được khoá dành riêng, nên không dò được ai có trong nhóm.
+        let probe = Notification::new(
+            WAITING.key(),
+            Recipient::User(Uuid::from_u128(10)),
+            json!({}),
+            member_key(&send_id(WAITING.key(), &key), Uuid::from_u128(10)),
+        );
+        let error = fx.notifier.notify(DEFAULT_TENANT, probe).await.unwrap_err();
+        assert_eq!(error.code(), "validation_failed");
+        // Gọi lại cùng khoá qua REST: không xếp thêm, nói rõ.
+        let (status, answer) = call(
+            &fx.app,
+            "POST",
+            "/messages/group",
+            "boss",
+            Some(json!({"kind": WAITING.key(), "permission": HELD, "unit_id": fx.units.a.as_uuid(), "dedupe_key": "r"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+        assert_eq!(answer["data"]["queued"], true);
+        let (_, again) = call(
+            &fx.app,
+            "POST",
+            "/messages/group",
+            "boss",
+            Some(json!({"kind": WAITING.key(), "permission": HELD, "unit_id": fx.units.a.as_uuid(), "dedupe_key": "r"})),
+        )
+        .await;
+        assert_eq!(again["data"]["queued"], false, "{again}");
     })
     .await
     .unwrap();

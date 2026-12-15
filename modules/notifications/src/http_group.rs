@@ -80,6 +80,9 @@ impl GroupRequest {
 pub(crate) struct GroupQueued {
     /// How many people held the permission when the send was queued (the people themselves are never listed).
     pub(crate) recipients: u64,
+    /// `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+    /// send goes on with its own group).
+    pub(crate) queued: bool,
 }
 
 /// Send a notification to everyone who holds a permission at a unit.
@@ -108,6 +111,7 @@ async fn send_group_notification(
     principal: Principal,
     ValidJson(input): ValidJson<GroupRequest>,
 ) -> Result<Accepted<GroupQueued>, Error> {
-    let recipients = service.send_group(&tenant, &principal, input.into_notification()).await?;
-    Ok(Accepted(GroupQueued { recipients }))
+    let (recipients, queued) =
+        service.send_group(&tenant, &principal, input.into_notification()).await?;
+    Ok(Accepted(GroupQueued { recipients, queued }))
 }

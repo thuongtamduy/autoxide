@@ -7350,6 +7350,10 @@
           "data": {
             "description": "A queued group notification.",
             "properties": {
+              "queued": {
+                "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+                "type": "boolean"
+              },
               "recipients": {
                 "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
                 "format": "int64",
@@ -7358,7 +7362,8 @@
               }
             },
             "required": [
-              "recipients"
+              "recipients",
+              "queued"
             ],
             "type": "object"
           }
@@ -16624,6 +16629,10 @@
       "NotificationGroupQueued": {
         "description": "A queued group notification.",
         "properties": {
+          "queued": {
+            "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+            "type": "boolean"
+          },
           "recipients": {
             "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
             "format": "int64",
@@ -16632,7 +16641,8 @@
           }
         },
         "required": [
-          "recipients"
+          "recipients",
+          "queued"
         ],
         "type": "object"
       },

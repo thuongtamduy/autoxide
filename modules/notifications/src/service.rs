@@ -154,6 +154,14 @@ pub(crate) fn notification_problems(
     if notification.dedupe_key.trim().is_empty() || notification.dedupe_key.len() > 160 {
         problems.push(FieldError::new("dedupe_key", "length", "must be 1 to 160 characters"));
     }
+    // `~…`: khoá máy chủ tự dựng (tin từng người của lần gửi theo nhóm), người gọi không được đặt.
+    if notification.dedupe_key.starts_with('~') {
+        problems.push(FieldError::new(
+            "dedupe_key",
+            "reserved",
+            "must not start with `~` (kept for keys the server makes)",
+        ));
+    }
     if let Some(link) = &notification.link
         && !links.valid(link)
     {

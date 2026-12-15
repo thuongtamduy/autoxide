@@ -4816,6 +4816,10 @@ class NotificationEmailRequest(TypedDict):
 class NotificationGroupQueued(TypedDict):
     """A queued group notification."""
 
+    #: `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+    #: send goes on with its own group).
+    queued: bool
+
     #: How many people held the permission when the send was queued (the people themselves are never listed).
     recipients: int
 

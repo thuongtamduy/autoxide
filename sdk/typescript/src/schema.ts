@@ -2699,6 +2699,11 @@ export type Data_NotificationDeviceToken = {
 export type Data_NotificationGroupQueued = {
   /** A queued group notification. */
   data: {
+    /**
+     * `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+     * send goes on with its own group).
+     */
+    queued: boolean;
     /** How many people held the permission when the send was queued (the people themselves are never listed). */
     recipients: number;
   };
@@ -5971,6 +5976,11 @@ export type NotificationEmailRequest = {
 
 /** A queued group notification. */
 export type NotificationGroupQueued = {
+  /**
+   * `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
+   * send goes on with its own group).
+   */
+  queued: boolean;
   /** How many people held the permission when the send was queued (the people themselves are never listed). */
   recipients: number;
 };
