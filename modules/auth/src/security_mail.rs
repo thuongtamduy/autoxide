@@ -9,8 +9,8 @@
 //! Cách làm: `auth` nghe chính event của mình (`StartContext::subscribe`). Event ghi trong CÙNG transaction với thay
 //! đổi, nên thao tác rollback thì không có thư, và thư gửi SAU commit, ngoài transaction ghi. Gửi lỗi thì bộ phát event
 //! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token dùng
-//! lại và token của phiên đã kết thúc CHUNG một khoá: tối đa một thư mỗi người mỗi giờ, để kẻ phát lại token nhiều lần
-//! không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
+//! lại, token của phiên đã kết thúc: mỗi loại tối đa một thư mỗi người mỗi giờ, để kẻ phát lại token nhiều lần không làm
+//! ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
 //!
 //! Thư không bao giờ mang secret: không token, không mã, không API key (cả phần đầu `prefix`); tên người dùng tự đặt
 //! (passkey, API key) viết trên một dòng, cắt ngắn, không còn dạng link (xem `clip`).
@@ -163,8 +163,8 @@ const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
     "A recovery code was used",
     concat!(
         "A recovery code was used in place of a two-step sign-in code for your account {email} at {at} UTC. \
-         Each code works once; {remaining} unused codes are left. If you lost your authenticator app, set up \
-         two-step sign-in again, which also makes new recovery codes.",
+         Each code works once. Unused recovery codes left: {remaining}. If you lost your authenticator app, or few \
+         codes are left, make new recovery codes (or set up two-step sign-in again).",
         sessions_hint!(),
         not_you!()
     ),
@@ -278,17 +278,19 @@ impl SecurityMail {
                     .filter(|c| c.len() == 2 && c.chars().all(|c| c.is_ascii_alphabetic()))
                     .unwrap_or_else(|| "-".to_owned());
                 params.push(("country", country));
-                // Tối đa một thư mỗi người mỗi giờ, chung cho hai loại: kẻ phát lại token nhiều lần, hay mở nhiều phiên
-                // rồi phát lại từng phiên, không làm ngập hộp thư của chủ. Khoá giữ nguyên tên cũ.
+                // Tối đa một thư mỗi loại mỗi người mỗi giờ: kẻ phát lại token nhiều lần, hay mở nhiều phiên rồi phát lại
+                // từng phiên, không làm ngập hộp thư của chủ. Mỗi loại một khoá: thư nhẹ ("phiên đã kết thúc") đến trước
+                // không chặn được thư nặng ("dùng lại token") trong cùng giờ.
+                let (kind, template) = if event.name == <events::RefreshTokenReused as Event>::NAME
+                {
+                    ("refresh_token_reused", REFRESH_TOKEN_REUSED)
+                } else {
+                    ("revoked_token_used", REVOKED_TOKEN_USED)
+                };
                 let dedupe = user.map_or(default_dedupe, |user: Uuid| {
                     let hour = event.occurred_at.format("%Y%m%d%H");
-                    format!("auth.security:refresh_token_reused:{user}:{hour}")
+                    format!("auth.security:{kind}:{user}:{hour}")
                 });
-                let template = if event.name == <events::RefreshTokenReused as Event>::NAME {
-                    REFRESH_TOKEN_REUSED
-                } else {
-                    REVOKED_TOKEN_USED
-                };
                 (user, template, dedupe)
             }
             _ => return Ok(None),

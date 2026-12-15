@@ -29,18 +29,13 @@ impl SessionService {
             return Ok(());
         };
         {
-            // Như `revoke_family_locked`, và ghi `signed_out`: chính người giữ token kết thúc phiên, nên token này gửi lại
-            // sau đó (tab cũ) không phải dấu hiệu bị đánh cắp. Chỉ dòng chưa thu hồi: phiên đã bị thu hồi theo đường
-            // khác (quản trị viên, đổi mật khẩu) giữ nguyên, kẻ cầm token không "đăng xuất" để xoá dấu được.
+            // `signed_out`: chính người giữ token sống của phiên kết thúc nó, nên token đó gửi lại sau này (tab cũ)
+            // không phải dấu hiệu bị đánh cắp. Đăng xuất bằng token đã đổi rồi (`used_at`) hay đã thu hồi thì không:
+            // người cầm token cũ không được tắt cảnh báo cho token đang sống của chủ. `revoke_family` chỉ đụng dòng
+            // chưa thu hồi: phiên đã bị thu hồi theo đường khác (quản trị viên, đổi mật khẩu) giữ nguyên.
+            let signed_out = row.used_at.is_none() && row.revoked_at.is_none();
             lock_user(&transaction, row.user_id).await?;
-            transaction
-                .update::<RefreshTokenRow>()
-                .set(RefreshTokenRow::REVOKED_AT, Some(now()))
-                .set(RefreshTokenRow::SIGNED_OUT, true)
-                .filter(RefreshTokenRow::FAMILY_ID.eq(row.family_id))
-                .filter(RefreshTokenRow::REVOKED_AT.is_null())
-                .exec()
-                .await?;
+            revoke_family(&transaction, row.family_id, signed_out).await?;
             let event = events::SignedOut::default();
             let subject = events::user_subject(row.user_id);
             self.outbox
@@ -213,11 +208,17 @@ pub(super) fn session_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// Thu hồi mọi refresh token của họ `family_id`.
-pub(super) async fn revoke_family(transaction: &TenantTx, family_id: Uuid) -> Result<(), Error> {
+/// Thu hồi mọi refresh token còn chưa thu hồi của họ `family_id`; `signed_out`: phiên kết thúc vì người giữ token
+/// sống của nó đăng xuất (xem `RefreshTokenRow::signed_out`).
+pub(super) async fn revoke_family(
+    transaction: &TenantTx,
+    family_id: Uuid,
+    signed_out: bool,
+) -> Result<(), Error> {
     transaction
         .update::<RefreshTokenRow>()
         .set(RefreshTokenRow::REVOKED_AT, Some(now()))
+        .set(RefreshTokenRow::SIGNED_OUT, signed_out)
         .filter(RefreshTokenRow::FAMILY_ID.eq(family_id))
         .filter(RefreshTokenRow::REVOKED_AT.is_null())
         .exec()

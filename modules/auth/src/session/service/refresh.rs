@@ -44,7 +44,12 @@ impl SessionService {
             // cũ làm mới sau đăng xuất là chuyện thường), hay token đã hết hạn (thiết bị để lâu không dùng). Client nhận
             // cùng một lỗi như trước: không lộ token này thuộc phiên đã kết thúc vì sao.
             if !row.signed_out && row.expires_at > now {
-                self.revoked_token_used(tenant, &row).await?;
+                // Phiên quá hạn tuyệt đối (khách vừa siết hạn, `expire_family`): kết thúc theo chính sách, không phải
+                // dấu hiệu bị đánh cắp.
+                let (_, max) = self.session_limits(tenant).await?;
+                if session_started(&row) + max > now {
+                    self.revoked_token_used(tenant, &row).await;
+                }
             }
             return Err(invalid_refresh_token());
         }
@@ -105,6 +110,18 @@ impl SessionService {
             .await?;
         if claimed == 0 {
             transaction.rollback().await?;
+            // Thua cuộc đua: lượt khác vừa đổi token này (dùng lại) hay vừa thu hồi phiên (đăng xuất, thu hồi) — đọc lại
+            // để biết. Thu hồi đồng thời không phải dấu hiệu bị đánh cắp: chỉ báo phiên đã kết thúc.
+            let fresh = tenant
+                .db()
+                .read_latest()
+                .find::<RefreshTokenRow>()
+                .filter(RefreshTokenRow::ID.eq(row.id))
+                .one()
+                .await?;
+            if fresh.is_some_and(|fresh| fresh.used_at.is_none()) {
+                return Err(invalid_refresh_token());
+            }
             return Err(self.reuse_detected(tenant, &row).await);
         }
         transaction.insert(new_row).exec().await?;
@@ -192,23 +209,29 @@ impl SessionService {
     }
 
     /// Ghi event `auth.revoked_refresh_token_used` cho token của phiên đã kết thúc (thư cảnh báo tới chủ tài khoản).
-    async fn revoked_token_used(
-        &self,
-        tenant: &TenantContext,
-        row: &RefreshTokenRow,
-    ) -> Result<(), Error> {
+    /// Cố gắng: ghi lỗi (database bận) thì chỉ log, client vẫn nhận 401 như mọi token hết dùng được — không thì client
+    /// thấy lỗi tạm thời và thử lại thay vì đăng nhập lại.
+    async fn revoked_token_used(&self, tenant: &TenantContext, row: &RefreshTokenRow) {
         tracing::warn!(
             user_id = %row.user_id,
             family_id = %row.family_id,
             "refresh token of an ended session was sent again"
         );
-        let transaction = tenant.db().begin_write().await?;
-        let event = events::RevokedRefreshTokenUsed {
-            after: events::EndedSession { session_id: row.family_id },
-        };
-        let subject = events::user_subject(row.user_id);
-        self.outbox.record(&transaction, tenant, Actor::user(row.user_id), subject, &event).await?;
-        transaction.commit().await
+        let recorded = async {
+            let transaction = tenant.db().begin_write().await?;
+            let event = events::RevokedRefreshTokenUsed {
+                after: events::EndedSession { session_id: row.family_id },
+            };
+            let subject = events::user_subject(row.user_id);
+            self.outbox
+                .record(&transaction, tenant, Actor::user(row.user_id), subject, &event)
+                .await?;
+            transaction.commit().await
+        }
+        .await;
+        if let Err(error) = recorded {
+            tracing::warn!(user_id = %row.user_id, error = %error, "could not record the ended-session alert");
+        }
     }
 
     pub(super) async fn reuse_detected(
@@ -284,5 +307,5 @@ pub(super) async fn revoke_family_locked(
     family_id: Uuid,
 ) -> Result<(), Error> {
     lock_user(transaction, user_id).await?;
-    revoke_family(transaction, family_id).await
+    revoke_family(transaction, family_id, false).await
 }

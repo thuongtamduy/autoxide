@@ -176,7 +176,7 @@ async fn dung_ma_du_phong_mot_thu_khong_lo_ma() {
         assert_eq!(status, StatusCode::OK, "{tokens}");
         settle(&app).await;
         let mail = one(&take(&services), "A recovery code was used");
-        assert!(mail.text.contains("9 unused codes are left"), "{}", mail.text);
+        assert!(mail.text.contains("Unused recovery codes left: 9."), "{}", mail.text);
         for code in &codes {
             assert!(!mail.text.contains(code.as_str()), "không lộ mã dự phòng");
         }
@@ -208,6 +208,29 @@ async fn tai_khoan_bi_khoa_khong_nhan_thu() {
         // Event vẫn ghi cho audit; tài khoản bị khoá không có gì để làm nên không thư.
         assert_eq!(revoked_events(&services).await, 1);
         assert!(take(&services).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dang_xuat_bang_token_cu_khong_tat_canh_bao() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let old = login(&app).await;
+        let body = json!({"refresh_token": old});
+        let (status, _, rotated) = call(&app, "POST", "/refresh", None, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{rotated}");
+        let live = rotated["data"]["refresh_token"].as_str().unwrap().to_owned();
+        // Kẻ cầm token cũ (đã đổi) đăng xuất phiên: chủ vẫn được báo khi token sống của họ bị từ chối.
+        let (status, _, _) = call(&app, "POST", "/logout", None, Some(body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        settle(&app).await;
+        services.mails.clear();
+        refused(&app, &live).await;
+        settle(&app).await;
+        assert_eq!(revoked_events(&services).await, 1);
+        one(&take(&services), ENDED);
     })
     .await
     .unwrap();

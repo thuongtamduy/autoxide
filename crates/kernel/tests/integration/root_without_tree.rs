@@ -129,6 +129,10 @@ async fn subtree_o_goc_phu_goc_khi_chua_dung_cay() {
                 .is_ok()
         );
 
+        // Toàn khách với rào ở gốc: chỉ bản ghi ở gốc (nút bịa, gốc của khách khác ngoài rào).
+        let whole = holding(user, root, Scope::Tenant).with_fence(root);
+        both(&whole, &at_root, "tenant, rào ở gốc").await;
+
         // Không mở rộng: `subtree` ở nút bịa hay ở gốc của khách khác không phủ gì, kể cả gốc của khách này.
         for org in [bogus, other_root] {
             let principal = holding(user, org, Scope::Subtree);

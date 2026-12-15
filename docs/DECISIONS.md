@@ -841,8 +841,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lại refresh token, gửi lại refresh token của phiên đã kết thúc. Đổi mật khẩu có thư của `notifications`, đổi email
   báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
   không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
-  `dedupe_key` theo ID event; dùng lại refresh token và token của phiên đã kết thúc CHUNG tối đa một thư mỗi người mỗi
-  giờ (mở nhiều phiên rồi phát lại từng phiên không làm ngập hộp thư). Thư không mang token, mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
+  `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
+  từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Thư không mang token,
+  mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
   bỏ `://`), vì người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật. Giới hạn: số điện thoại trong tên vẫn
@@ -859,16 +860,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thư nêu khả năng này). Không thư cho: duyệt key đang chờ; key tài khoản dịch vụ do nhân sự nền tảng (quyền hỗ trợ)
   tạo (người tạo ở khách khác). Người chưa đặt ngôn ngữ nhận tiếng Anh (event không mang ngôn ngữ của request).
 - **Refresh token của phiên đã kết thúc bị gửi lại** (`auth.revoked_refresh_token_used` + thư): chỉ khi token chưa hết
-  hạn và phiên KHÔNG kết thúc vì chính người giữ token đăng xuất bằng nó (cột `auth_refresh_token.signed_out`, chỉ
-  `logout` đặt, chỉ trên dòng chưa thu hồi — kẻ cầm token không "đăng xuất" sau khi phiên đã bị thu hồi để xoá dấu).
+  hạn, phiên chưa quá hạn tuyệt đối, và phiên KHÔNG kết thúc vì chính người giữ token sống đăng xuất bằng nó (cột
+  `auth_refresh_token.signed_out`, chỉ `logout` đặt, chỉ khi token gửi tới chưa dùng và chưa thu hồi, chỉ trên dòng
+  chưa thu hồi — kẻ cầm token cũ đã đổi, hay token của phiên đã bị thu hồi, không "đăng xuất" để tắt cảnh báo).
   Vẫn báo khi phiên kết thúc từ danh sách phiên, đổi mật khẩu, quản trị viên, khoá tài khoản (thư không gửi cho tài
-  khoản bị khoá), phát hiện dùng lại. Client nhận cùng lỗi `auth.invalid_refresh_token` như trước.
+  khoản bị khoá), phát hiện dùng lại. Client nhận cùng lỗi `auth.invalid_refresh_token` như trước; ghi event lỗi thì
+  chỉ log (client vẫn 401). Refresh thua cuộc đua với lệnh thu hồi / đăng xuất trả `auth.invalid_refresh_token`, không
+  coi là dùng lại. Thư "dùng lại" và thư "phiên đã kết thúc" mỗi loại một khoá chống trùng (tối đa một thư mỗi loại
+  mỗi giờ): thư nhẹ đến trước không chặn thư nặng.
   Vì: tab cũ làm mới sau khi đăng xuất là chuyện thường, báo thì thành thư rác; token hết hạn thì có thu hồi hay không
   cũng vô dụng (thiết bị để lâu). Thiết bị của chính người dùng sau khi đổi mật khẩu / "đăng xuất mọi nơi" vẫn ra thư —
   lời thư nêu khả năng này, giới hạn một thư mỗi giờ. Dòng cũ (trước m0008) là `signed_out = false`: báo thừa chứ
   không bỏ sót.
   Giới hạn: mỗi lần gửi lại ghi một event (như dùng lại token): kẻ cầm token làm sinh được dòng event, chặn bằng giới
-  hạn tần suất chung của HTTP; refresh thua cuộc đua với lệnh thu hồi vẫn báo "dùng lại" (như trước).
+  hạn tần suất chung của HTTP. Tab cũ đăng xuất bằng token đã đổi (tab khác vừa làm mới) không đặt `signed_out`, nên
+  token mới nhất gửi lại sau đó ra thư — đổi lấy việc người cầm token cũ không tắt được cảnh báo.
 - **Việc đổi cửa vào cần chứng minh lại** (bật TOTP, thêm passkey, tạo API key, đổi email, xoá tài khoản): đúng MỘT trong
   `current_password` / `reauth_token`, chỉ trong phiên — API key không làm được.
 - **Khôi phục do quản trị viên** (xoá MFA, gỡ passkey) không đổi mật khẩu, không đăng xuất; không có tool MCP cho khôi phục
