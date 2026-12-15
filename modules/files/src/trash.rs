@@ -90,6 +90,7 @@ async fn list_trashed_files(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id in the trash that you may see; code `files.file_not_found`.", body = Problem),
+        (status = 409, description = "The uploader's account was deleted and no record holds the file any more; code `files.file_unowned`.", body = Problem),
     )
 )]
 async fn restore_file(

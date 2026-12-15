@@ -102,7 +102,9 @@ const RECORD_ID_MAX: usize = 128;
 ///
 /// - `<module>` and `<kind>`: a lowercase letter, then lowercase letters, digits or `_`.
 /// - `<id>`: 1 to 128 characters among ASCII letters, digits, `-`, `_` and `.` (a UUID, a number, a slug). A UUID is
-///   stored in one form, lowercase with hyphens, so every spelling of it names the same record.
+///   stored in one form, lowercase with hyphens, so every spelling of it names the same record; so is any id of 32
+///   hex digits, which reads as a UUID ([`id`](Self::id) then returns the hyphenated form).
+/// - The whole key, after that, is at most 200 characters.
 ///
 /// ```
 /// use autoxide_files::api::RecordKey;
@@ -142,9 +144,6 @@ impl RecordKey {
     }
 
     fn check(key: &str) -> Option<Self> {
-        if key.len() > RECORD_KEY_MAX {
-            return None;
-        }
         let (kind, id) = key.split_once(':')?;
         let (module, name) = kind.split_once('.')?;
         let name_ok = |part: &str| {
@@ -162,7 +161,10 @@ impl RecordKey {
             Ok(uuid) => uuid.hyphenated().to_string(),
             Err(_) => id.to_owned(),
         };
-        Some(RecordKey { key: format!("{kind}:{id}"), split: kind.len() })
+        // Độ dài kiểm SAU khi chuẩn hoá (UUID viết liền dài thêm 4 ký tự): cột `record` là `varchar(200)`, Postgres từ
+        // chối chuỗi dài hơn còn SQLite thì nhận — kiểm ở đây để hai database cùng một kết quả.
+        let key = format!("{kind}:{id}");
+        (key.len() <= RECORD_KEY_MAX).then(|| RecordKey { key, split: kind.len() })
     }
 
     /// The whole key, `<module>.<kind>:<id>`.
@@ -208,7 +210,10 @@ impl std::fmt::Display for RecordKey {
 ///   [`detach_record`](Self::detach_record) (the owning module's duty: otherwise its files stay attached). A
 ///   module that declares a [`ResourceChange::Removed`](autoxide_kernel::unstable::resource::ResourceChange)
 ///   lifecycle event for its kind gets this done by `files` when the event is delivered. The files stay with their
-///   uploaders; a file whose uploader's account was deleted and that no record holds any more goes to the trash.
+///   uploaders; a file whose uploader's account was deleted and that no record holds any more goes to the trash
+///   (and cannot be restored: `files.file_unowned`).
+/// - Do not attach files to a record of a deleted user (a key whose id is that user's id): `files` removes such links
+///   while it erases the account, but cannot stop one made after.
 /// - A file attached to a record is kept when its uploader's account is deleted: it belongs to the record's
 ///   owner. Its `owner_id` is cleared (the file no longer points to the deleted person). Links to any record whose
 ///   id is the deleted user's id (`auth.user:<id>`, `hr.employee:<id>`) are removed first: a file held only there is

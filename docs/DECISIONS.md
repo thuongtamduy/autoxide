@@ -1507,7 +1507,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   người đó được gỡ lại trong từng lô (lệnh gắn chạy song song không giữ được file cá nhân). Mọi đường (gắn, gỡ, xoá
   tài khoản, dọn thùng rác) khoá dòng file theo ID tăng dần TRƯỚC dòng liên kết, nên không khoá chéo trên Postgres.
   UUID trong khoá bản ghi lưu một dạng (chữ thường, có gạch nối), nên khớp "bản ghi mang ID người đó" chỉ cần một dạng;
-  câu khớp đuôi quét bảng liên kết của khách — chấp nhận vì chỉ chạy khi xoá tài khoản. Không thêm `org_id`: quyền của `files` là toàn khách (chủ
+  câu khớp đuôi quét bảng liên kết của khách — chấp nhận vì chỉ chạy khi xoá tài khoản. Việc gỡ đó chạy cả đầu lẫn
+  cuối lượt xoá; lệnh gắn tới SAU khi xoá xong thì `files` không chặn được: module chủ không gắn vào bản ghi của người
+  đã xoá (ghi trong hợp đồng `api::Attachments`). File không chủ vào thùng rác vì không bản ghi nào giữ thì không
+  khôi phục được (`files.file_unowned`, 409): nó chỉ được sống khi một bản ghi giữ. Không thêm `org_id`: quyền của `files` là toàn khách (chủ
   file / `files.manage`), cột `org_id` không có luật phạm vi đi kèm chỉ là nhãn; file "thuộc tổ chức" được nói qua bản
   ghi nó gắn vào, bản ghi mang tổ chức.
   Căn cứ (do AI rà 15/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân — Luật 91/2025/QH15, NĐ
