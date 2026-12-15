@@ -432,7 +432,40 @@ async fn ghi_dong_thoi_khong_de_lai_lien_ket_treo() {
                     let opened = att(&files).open(&tenant, &record, second.id).await.unwrap();
                     assert_eq!(read(opened).await, b"b");
                 }
-                Err(_) => assert!(ids(&files, &tenant, &record).await.is_empty()),
+                Err(_) => {
+                    // File đã mất thì lệnh gắn không được báo thành công.
+                    assert!(attached.is_err());
+                    assert!(ids(&files, &tenant, &record).await.is_empty());
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Gỡ một bản ghi đua với gắn lại đúng cặp (bản ghi, file) của file không còn chủ: hai bên khoá cùng thứ tự (file trước,
+/// liên kết sau), nên không bên nào hỏng vì khoá chéo (Postgres báo 40P01 nếu khoá ngược thứ tự).
+#[tokio::test]
+async fn go_va_gan_lai_cung_cap_khong_khoa_cheo() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let boss = manager(Uuid::now_v7());
+        for round in 0..4 {
+            let ada = uploader(Uuid::now_v7());
+            let record = order(&format!("x{round}"));
+            let file = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"a").await;
+            att(&files).attach(&tenant, &ada, &record, file.id).await.unwrap();
+            files.handle(&user_deleted(&tenant, ada.user_id())).await.unwrap();
+            let (detached, attached) = tokio::join!(
+                att(&files).detach_record(&tenant, &boss, &record),
+                att(&files).attach(&tenant, &boss, &record, file.id),
+            );
+            detached.unwrap();
+            // Gỡ trước thì file không chủ vào thùng rác và lệnh gắn báo không có; gắn trước thì cả hai thành công.
+            if let Err(error) = attached {
+                assert_eq!(error.code(), "files.file_not_found");
             }
         }
     })

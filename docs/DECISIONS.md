@@ -1494,15 +1494,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khác (hoá đơn, hợp đồng tải lên thay tổ chức) là dữ liệu của chủ bản ghi, xoá theo người tải là mất dữ liệu của tổ
   chức. Giữ cả file đó trong thùng rác; `owner_id` đặt về UUID 0 (không người dùng nào mang, luật xem bỏ qua; API trả
   `null`; cột giữ NOT NULL như trên), xoá luôn ID người đó ở `deleted_by`, `revoked_by`; link người đó tạo bị xoá như
-  cũ. Liên kết tới bản ghi mang chính ID người đó (`auth.user:<id>`, hồ sơ cá nhân) là dữ liệu về người đó: gỡ trước
-  (không event), nên file chỉ gắn vào đó bị xoá như file cá nhân. Lệnh gắn chạy song song với việc xoá: mỗi lô file
+  cũ. Liên kết tới MỌI bản ghi có id bằng ID người đó (`auth.user:<id>`, hồ sơ cá nhân, cả `hr.employee:<id>`) là
+  dữ liệu về người đó: gỡ trước (không event), nên file chỉ gắn vào đó bị xoá như file cá nhân. Module cần giữ chứng
+  từ của tổ chức về người đó thì gắn vào bản ghi riêng của nó (hợp đồng, hồ sơ có ID riêng), không gắn vào khoá mang
+  ID người dùng. Lệnh gắn chạy song song với việc xoá: mỗi lô file
   được khoá và đọc lại liên kết; file sẽ xoá vào thùng rác trước khi xoá nội dung, nên không lệnh gắn nào nhận nó nữa.
-  Bảng liên kết không giữ ai gắn (event ghi người làm). Không thêm `org_id`: quyền của `files` là toàn khách (chủ
+  Bảng liên kết không giữ ai gắn (event ghi người làm). Giới hạn: người quản lý khôi phục file đúng lúc nội dung của
+  nó đang bị xoá thì dòng được giữ nhưng nội dung đã mất (thao tác tay trong khe vài giây). Không thêm `org_id`: quyền của `files` là toàn khách (chủ
   file / `files.manage`), cột `org_id` không có luật phạm vi đi kèm chỉ là nhãn; file "thuộc tổ chức" được nói qua bản
   ghi nó gắn vào, bản ghi mang tổ chức.
   Căn cứ (do AI rà 15/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân — Luật 91/2025/QH15, NĐ
   356/2025/NĐ-CP): xoá dữ liệu cá nhân là xoá dữ liệu VỀ người đó; phần giữ lại không còn ID người đã xoá ở bảng nào của
-  `files` (test kiểm), trừ event chờ giao trong `files_events` tới khi kernel dọn (như mọi module). Tên và nội dung file là chứng từ của tổ chức, có thể nhắc tới người đó (tên trên hợp đồng): tổ
+  `files` (test kiểm), trừ event chờ giao trong `files_events` tới khi kernel dọn (như mọi
+  module). Tên và nội dung file là chứng từ của tổ chức, có thể nhắc tới người đó (tên trên hợp đồng): tổ
   chức giữ theo căn cứ của mình và xử lý yêu cầu xoá của chủ thể qua module `privacy`, như mọi dữ liệu nghiệp vụ.
 - **Không có loại "file công khai" riêng** (chủ dự án, 14/12/2026): file cần công khai lâu dài (ảnh đại diện, ảnh sản
   phẩm) đi qua link chia sẻ; nếu cần link không hạn thì thêm tuỳ chọn đó kèm permission riêng, không mở đường truy cập thứ hai.

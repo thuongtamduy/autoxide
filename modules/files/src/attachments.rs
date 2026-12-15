@@ -121,18 +121,38 @@ impl FileService {
         record: &RecordKey,
         file_id: Option<Uuid>,
     ) -> Result<Vec<Uuid>, Error> {
+        let matching = || {
+            let find = transaction
+                .find::<AttachmentRow>()
+                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
+            match file_id {
+                Some(file_id) => find.filter(AttachmentRow::FILE_ID.eq(file_id)),
+                None => find,
+            }
+        };
         let mut delete = transaction
             .delete::<AttachmentRow>()
             .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
-        let mut find = transaction
-            .find::<AttachmentRow>()
-            .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
         if let Some(file_id) = file_id {
             delete = delete.filter(AttachmentRow::FILE_ID.eq(file_id));
-            find = find.filter(AttachmentRow::FILE_ID.eq(file_id));
         }
+        // Khoá dòng file TRƯỚC dòng liên kết, theo ID: cùng thứ tự với `attach_file` (khoá file rồi chèn liên kết), nên
+        // gỡ và gắn lại cùng cặp (bản ghi, file) không khoá chéo nhau trên Postgres.
+        let candidates: Vec<Uuid> =
+            matching().all().await?.into_iter().map(|row| row.file_id).collect();
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        transaction
+            .find::<FileRow>()
+            .with_deleted()
+            .filter(FileRow::ID.is_in(candidates))
+            .order_asc(FileRow::ID)
+            .for_update()
+            .all()
+            .await?;
         // Đọc có khoá rồi xoá: hai lệnh gỡ chạy song song không ghi hai event cho cùng một liên kết.
-        let rows = find.for_update().all().await?;
+        let rows = matching().for_update().all().await?;
         delete.exec().await?;
         for row in &rows {
             let event = events::FileDetached(snapshot(&row.record, row.file_id));
@@ -159,6 +179,7 @@ impl FileService {
             .find::<FileRow>()
             .filter(FileRow::ID.is_in(ids.iter().copied()))
             .filter(FileRow::OWNER_ID.eq(NO_OWNER))
+            .order_asc(FileRow::ID)
             .for_update()
             .all()
             .await?;
