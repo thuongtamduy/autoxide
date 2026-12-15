@@ -7572,7 +7572,8 @@ class Operations:
 
         Needs no account: the token of the link names the person. The server records when it was received and the legal
         deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-        was sent to. At most 5 open requests per person through links.
+        was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
+        (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
         """
         return cast(
             'SubjectRequestReceipt',

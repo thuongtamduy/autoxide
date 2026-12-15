@@ -378,3 +378,63 @@ async fn tool_mcp_yeu_cau_cua_chu_the() {
     .await
     .unwrap();
 }
+
+/// Gửi đồng thời: 4 yêu cầu đã mở, 10 lần gửi cùng lúc — đúng 1 lần được nhận (trần 5), còn lại 429.
+#[tokio::test]
+async fn tran_yeu_cau_mo_khi_gui_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = resolve(&app, "dpo", EMAIL).await;
+        let token = request_token(&app, "dpo", &id).await;
+        for _ in 0..4 {
+            let (status, _) = submit(&app, None, json!({"token": token, "kind": "protect"})).await;
+            assert_eq!(status, StatusCode::CREATED);
+        }
+        let body = json!({"token": token, "kind": "access"});
+        let send = || submit(&app, None, body.clone());
+        let (a, b, c, d, e, f, g, h, i, j) =
+            tokio::join!(send(), send(), send(), send(), send(), send(), send(), send(), send(), send());
+        let answers = [a, b, c, d, e, f, g, h, i, j];
+        let created = answers.iter().filter(|(status, _)| *status == StatusCode::CREATED).count();
+        let limited = answers
+            .iter()
+            .filter(|answer| code(answer) == (StatusCode::TOO_MANY_REQUESTS, Some("privacy.too_many_open_requests")))
+            .count();
+        assert_eq!((created, limited), (1, 9), "{answers:?}");
+        let (_, listed) = rest(&app, "GET", &format!("/requests?user_id={id}"), "dpo", None).await;
+        assert_eq!(listed["data"].as_array().unwrap().len(), 5);
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá chủ thể cùng lúc với các lần gửi: sau khi xong, không còn yêu cầu mở nào của chủ thể đã xoá (lần gửi trước lúc
+/// xoá bị đóng theo, lần gửi sau bị từ chối như token sai).
+#[tokio::test]
+async fn xoa_chu_the_dong_thoi_voi_gui_yeu_cau() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = resolve(&app, "dpo", EMAIL).await;
+        let token = request_token(&app, "dpo", &id).await;
+        let body = json!({"token": token, "kind": "access"});
+        let erase = format!("/subjects/{id}");
+        let (one, two, erased, three, four) = tokio::join!(
+            submit(&app, None, body.clone()),
+            submit(&app, None, body.clone()),
+            rest(&app, "DELETE", &erase, "dpo", None),
+            submit(&app, None, body.clone()),
+            submit(&app, None, body.clone()),
+        );
+        assert_eq!(erased.0, StatusCode::NO_CONTENT, "{erased:?}");
+        for answer in [&one, &two, &three, &four] {
+            let ok = answer.0 == StatusCode::CREATED
+                || code(answer) == (StatusCode::BAD_REQUEST, Some("privacy.invalid_request_token"));
+            assert!(ok, "{answer:?}");
+        }
+        let (_, listed) = rest(&app, "GET", &format!("/requests?user_id={id}"), "dpo", None).await;
+        let rows = listed["data"].as_array().unwrap();
+        assert!(rows.iter().all(|row| row["closed_at"].is_string() && row["status"] == "cancelled"), "{listed}");
+    })
+    .await
+    .unwrap();
+}

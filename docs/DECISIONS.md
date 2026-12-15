@@ -1804,9 +1804,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   cũ bị chuyển tiếp không dùng mãi được; bên kiểm soát vẫn xác minh trước khi trả dữ liệu, kênh trả lời là địa chỉ đã
   nhận link. Không dò được chủ thể: endpoint không nhận email / số điện thoại; token sai, của khách khác, của chủ thể
   chưa có / đã xoá trả cùng một lỗi `privacy.invalid_request_token`; chống lạm dụng: cần token do bên kiểm soát phát,
-  tối đa 5 yêu cầu còn mở qua link mỗi chủ thể (429; kiểm rồi ghi không khoá, hai lệnh cùng lúc có thể vượt một ít —
-  chấp nhận, vì chỉ người cầm token hợp lệ làm được), cộng giới hạn theo IP chung. Không phát token cho người dùng
-  (`409 privacy.subject_is_user`: đăng nhập để gửi). Trẻ em (theo ngày sinh đã ghi, mọi tuổi dưới 16): yêu cầu nêu
+  tối đa 5 yêu cầu còn mở qua link mỗi chủ thể (429; đếm trong transaction ghi sau khi khoá ghi dòng chủ thể, nên
+  lệnh gửi cùng lúc xếp hàng, không vượt trần), cộng giới hạn theo IP chung. Không phát token cho người dùng
+  (`409 privacy.subject_is_user`: đăng nhập để gửi). Trẻ em (theo ngày sinh đã ghi, mọi tuổi dưới 16, tuổi tính lúc nhận yêu cầu): yêu cầu nêu
   cha, mẹ / người giám hộ gửi thay (`guardian`, cột `guardian_relation` / `guardian_name`, migration
   `m0008_request_guardian`), thiếu thì `409 privacy.guardian_required` — trừ `withdraw_consent` / `restrict` /
   `object` (chỉ làm dừng xử lý: nhận cả khi trẻ tự gửi, hướng an toàn cho chủ thể, như link rút); người thành niên kèm

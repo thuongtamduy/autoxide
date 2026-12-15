@@ -13,7 +13,6 @@
 //! [`MAX_OPEN_BY_LINK`] yêu cầu còn mở gửi qua link (429), cộng giới hạn theo IP chung của server.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
@@ -114,6 +113,10 @@ impl PrivacyService {
         tenant: &TenantContext,
         subject: &crate::api::Subject,
     ) -> Result<RequestToken, Error> {
+        // Người dùng: từ chối trước khi đăng ký gì (không để lại dòng chủ thể hay event thừa).
+        if let crate::api::Subject::User(id) = subject {
+            return Err(crate::subjects::subject_is_user(*id));
+        }
         let identifier = crate::subjects::Identifier::of(subject)?;
         let found = self.resolve(tenant, Actor::system(), &identifier).await?;
         if found.kind == USER {
@@ -136,24 +139,8 @@ impl PrivacyService {
         if live.is_none_or(|subject| subject.kind == USER) {
             return Err(invalid_token());
         }
-        // Đếm trên index `(tenant_id, user_id, id)`: một chủ thể có ít yêu cầu.
-        let open = tenant
-            .db()
-            .read_latest()
-            .find::<Request>()
-            .filter(Request::USER_ID.eq(subject_id))
-            .filter(Request::CLOSED_AT.is_null())
-            .filter(Request::CHANNEL.eq(LINK_CHANNEL.to_owned()))
-            .count()
-            .await?;
-        if open >= MAX_OPEN_BY_LINK {
-            return Err(Error::too_many_requests(
-                "privacy.too_many_open_requests",
-                "You already have {max} open requests. Wait for an answer to them before making another.",
-            )
-            .with_param("max", MAX_OPEN_BY_LINK));
-        }
-        let by = Submitter { actor: Actor::public(), user_id: None };
+        // Trần đếm trong transaction ghi, sau khi khoá dòng chủ thể (index `(tenant_id, user_id, id)`).
+        let by = Submitter { actor: Actor::public(), user_id: None, open_cap: Some(MAX_OPEN_BY_LINK) };
         let request = self
             .insert_request(tenant, by, subject_id, input, LINK_CHANNEL, now(), Vec::new())
             .await;

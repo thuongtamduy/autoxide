@@ -100,7 +100,7 @@ impl PrivacyService {
         require_person(principal)?;
         let at = now();
         let actor = Actor::from(principal);
-        let by = Submitter { actor, user_id: Some(principal.user_id()) };
+        let by = Submitter { actor, user_id: Some(principal.user_id()), open_cap: None };
         self.insert_request(tenant, by, principal.user_id(), input, SELF_CHANNEL, at, Vec::new())
             .await
     }
@@ -116,7 +116,8 @@ impl PrivacyService {
         let mut problems = Vec::new();
         one_of(&mut problems, "channel", &input.channel, &STAFF_CHANNELS);
         let received = past_moment(&mut problems, "received_at", input.received_at, now());
-        let by = Submitter { actor: Actor::from(principal), user_id: Some(principal.user_id()) };
+        let by =
+            Submitter { actor: Actor::from(principal), user_id: Some(principal.user_id()), open_cap: None };
         self.insert_request(
             tenant,
             by,
@@ -151,12 +152,41 @@ impl PrivacyService {
         invalid(problems)?;
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
-        // Khoá chia sẻ dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới.
-        let subject = crate::subjects::subject_for_share(&transaction, user_id).await?;
+        // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
+        // yêu cầu mở thì khoá ghi: các lần gửi cùng lúc cho một chủ thể xếp hàng, đếm rồi ghi không vượt trần.
+        let subject = match by.open_cap {
+            Some(_) => {
+                transaction
+                    .find::<crate::entity::Subject>()
+                    .filter(crate::entity::Subject::SUBJECT_ID.eq(user_id))
+                    .for_update()
+                    .one()
+                    .await?
+            }
+            None => crate::subjects::subject_for_share(&transaction, user_id).await?,
+        };
         if subject.as_ref().is_some_and(|subject| subject.erased_at.is_some()) {
             return Err(crate::subjects::subject_not_found(user_id));
         }
-        let requires = self.requires(subject.and_then(|subject| subject.birth_date));
+        if let Some(cap) = by.open_cap {
+            let open = transaction
+                .find::<Request>()
+                .filter(Request::USER_ID.eq(user_id))
+                .filter(Request::CLOSED_AT.is_null())
+                .filter(Request::CHANNEL.eq(channel.to_owned()))
+                .count()
+                .await?;
+            if open >= cap {
+                return Err(Error::too_many_requests(
+                    "privacy.too_many_open_requests",
+                    "You already have {max} open requests. Wait for an answer to them before making another.",
+                )
+                .with_param("max", cap));
+            }
+        }
+        // Tuổi lúc NHẬN yêu cầu (nhân sự được ghi lùi ngày nhận): người đại diện là người đại diện khi đó.
+        let birth_date = subject.and_then(|subject| subject.birth_date);
+        let requires = crate::children::requires_at(&self.rules, birth_date, received_at);
         check_representative(requires, &input.kind, input.guardian.is_some(), user_id)?;
         // Mục đích nêu trong yêu cầu phải có thật.
         if let Some(purpose) = input.purpose_id {
@@ -572,6 +602,8 @@ fn entries(part: &Value) -> usize {
 pub(crate) struct Submitter {
     pub actor: Actor,
     pub user_id: Option<Uuid>,
+    /// Số yêu cầu còn mở tối đa của chủ thể trên cùng kênh (đếm trong transaction); `None`: không giới hạn.
+    pub open_cap: Option<i64>,
 }
 
 /// Loại yêu cầu chỉ làm DỪNG xử lý: nhận cả khi trẻ em tự gửi (hướng an toàn cho chủ thể, như rút đồng ý qua link).
