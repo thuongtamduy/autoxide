@@ -28,6 +28,8 @@ pub(crate) struct FileFilter {
     /// Tạo tới lúc này (gồm cả lúc này).
     pub created_to: Option<Timestamp>,
     pub scan_status: Option<String>,
+    /// Khoá bản ghi (`api::RecordKey`) mà file gắn vào.
+    pub attached_to: Option<String>,
 }
 
 /// Trang xin và bộ lọc, kiểm cùng lúc: cả hai sai thì một lỗi 422 mang mọi trường sai. Lỗi không phải lỗi trường
@@ -60,6 +62,7 @@ pub(crate) struct CheckedFilter {
     created_to: Option<Timestamp>,
     scan_status: Option<String>,
     q: Option<String>,
+    attached_to: Option<crate::api::RecordKey>,
 }
 
 const SCAN_STATUSES: [&str; 5] =
@@ -96,10 +99,23 @@ impl FileFilter {
                 "must not be before `created_from`",
             ));
         }
+        let attached_to = self.attached_to.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        let attached_to = attached_to.and_then(|raw| match crate::api::RecordKey::parse(raw) {
+            Ok(key) => Some(key),
+            Err(_) => {
+                problems.push(FieldError::new(
+                    "attached_to",
+                    "invalid",
+                    "must be a record key `<module>.<kind>:<id>`, e.g. `orders.order:0190a5b2-…`",
+                ));
+                None
+            }
+        });
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
         Ok(CheckedFilter {
+            attached_to,
             content_type,
             created_from: self.created_from,
             created_to: self.created_to,
@@ -154,6 +170,10 @@ impl CheckedFilter {
             select = select.filter(FileRow::SCAN_STATUS.eq(status.clone()));
         }
         select
+    }
+
+    pub(crate) fn attached_to(&self) -> Option<&crate::api::RecordKey> {
+        self.attached_to.as_ref()
     }
 
     pub(crate) fn q(&self) -> Option<&str> {

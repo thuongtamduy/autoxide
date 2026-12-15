@@ -513,7 +513,11 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         assert_eq!(variant_jobs(&database).await, 1);
 
         let expires_at = Timestamp::now() + Duration::from_hours(1);
-        let input = crate::share::NewShareLink { expires_at, max_downloads: None };
+        let input = crate::share::NewShareLink {
+            expires_at: Some(expires_at),
+            permanent: false,
+            max_downloads: None,
+        };
         let created = files.create_share_link(&tenant, &ada, file.id, input).await.unwrap();
         let raw = created.url.rsplit('/').next().unwrap().to_owned();
         let whole = crate::range::RangeRequest::default();
@@ -528,7 +532,11 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
         let error = files.download_shared(&tenant, &raw, &whole, |_| false).await.err().unwrap();
         assert_eq!(error.code(), "files.share_link_revoked");
         // Cũng không tạo link mới được cho file nhiễm.
-        let input = crate::share::NewShareLink { expires_at, max_downloads: None };
+        let input = crate::share::NewShareLink {
+            expires_at: Some(expires_at),
+            permanent: false,
+            max_downloads: None,
+        };
         let refused = files.create_share_link(&tenant, &ada, file.id, input).await.err().unwrap();
         assert_eq!(refused.code(), "files.infected");
     })

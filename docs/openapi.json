@@ -3055,9 +3055,12 @@
         "description": "A public share link to create.",
         "properties": {
           "expires_at": {
-            "description": "When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by\ndefault) from now.",
+            "description": "When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by\ndefault) from now. Required unless `permanent` is true; absent when it is.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "max_downloads": {
             "description": "How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every\nrequest counts as one download of the whole file (`Range` is not honoured).",
@@ -3068,11 +3071,12 @@
               "integer",
               "null"
             ]
+          },
+          "permanent": {
+            "description": "`true` for a link with no end date (profile pictures, product images), working until revoked. Needs\n`files.share_permanent` as well as `files.share`.",
+            "type": "boolean"
           }
         },
-        "required": [
-          "expires_at"
-        ],
         "type": "object"
       },
       "CreateUnitRequest": {
@@ -5795,9 +5799,12 @@
                 "x-autoxide-untrusted": true
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -5846,7 +5853,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -9450,8 +9456,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; `null` for a permanent link.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -9477,6 +9487,10 @@
                   "integer",
                   "null"
                 ]
+              },
+              "permanent": {
+                "description": "Whether the link has no end date (works until revoked).",
+                "type": "boolean"
               },
               "revoked_at": {
                 "format": "date-time",
@@ -9504,7 +9518,7 @@
               "id",
               "file_id",
               "status",
-              "expires_at",
+              "permanent",
               "downloads",
               "created_by",
               "created_at"
@@ -13011,9 +13025,12 @@
             "x-autoxide-untrusted": true
           },
           "owner_id": {
-            "description": "The user who uploaded the file.",
+            "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
             "format": "uuid",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "scan_status": {
             "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -13062,7 +13079,6 @@
           "content_type",
           "size",
           "sha256",
-          "owner_id",
           "scan_status",
           "created_at",
           "updated_at"
@@ -20264,9 +20280,12 @@
                   "x-autoxide-untrusted": true
                 },
                 "owner_id": {
-                  "description": "The user who uploaded the file.",
+                  "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                   "format": "uuid",
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "scan_status": {
                   "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -20315,7 +20334,6 @@
                 "content_type",
                 "size",
                 "sha256",
-                "owner_id",
                 "scan_status",
                 "created_at",
                 "updated_at"
@@ -24239,8 +24257,12 @@
                   "type": "integer"
                 },
                 "expires_at": {
+                  "description": "When the link stops working; `null` for a permanent link.",
                   "format": "date-time",
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "file_id": {
                   "description": "The shared file.",
@@ -24266,6 +24288,10 @@
                     "integer",
                     "null"
                   ]
+                },
+                "permanent": {
+                  "description": "Whether the link has no end date (works until revoked).",
+                  "type": "boolean"
                 },
                 "revoked_at": {
                   "format": "date-time",
@@ -24293,7 +24319,7 @@
                 "id",
                 "file_id",
                 "status",
-                "expires_at",
+                "permanent",
                 "downloads",
                 "created_by",
                 "created_at"
@@ -29026,8 +29052,12 @@
             "type": "integer"
           },
           "expires_at": {
+            "description": "When the link stops working; `null` for a permanent link.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "file_id": {
             "description": "The shared file.",
@@ -29053,6 +29083,10 @@
               "integer",
               "null"
             ]
+          },
+          "permanent": {
+            "description": "Whether the link has no end date (works until revoked).",
+            "type": "boolean"
           },
           "revoked_at": {
             "format": "date-time",
@@ -29080,7 +29114,7 @@
           "id",
           "file_id",
           "status",
-          "expires_at",
+          "permanent",
           "downloads",
           "created_by",
           "created_at"
@@ -53493,7 +53527,7 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.\nNewest first unless `order=asc` (with `q`, best name matches first).",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and\nthe record a file is attached to (`attached_to`).\nNewest first unless `order=asc` (with `q`, best name matches first).",
         "operationId": "files_list_files",
         "parameters": [
           {
@@ -53551,6 +53585,16 @@
             "example": "clean",
             "in": "query",
             "name": "scan_status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may\nsee anyway: the record gives no access.",
+            "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
+            "in": "query",
+            "name": "attached_to",
             "required": false,
             "schema": {
               "type": "string"
@@ -56106,7 +56150,7 @@
         ]
       },
       "post": {
-        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,\nor until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer\nholds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and\nevery download are recorded in the audit log.",
+        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until\nit is revoked. A permanent link (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; moving the file to the trash or a virus found in it revokes its links too. The answer\nholds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and\nevery download are recorded in the audit log.",
         "operationId": "files_create_share_link",
         "parameters": [
           {
@@ -56192,7 +56236,7 @@
                 }
               }
             },
-            "description": "Missing permission `files.share` or `files.upload`; code `permission_denied`."
+            "description": "Missing permission `files.share`, `files.upload`, or `files.share_permanent` for a permanent link; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -56222,7 +56266,7 @@
                 }
               }
             },
-            "description": "`expires_at` is in the past or too far away, or `max_downloads` is out of range; see `errors` (all problems at once)."
+            "description": "`expires_at` is missing, in the past or too far away (or given with `permanent`), or `max_downloads` is out of range; see `errors` (all problems at once)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

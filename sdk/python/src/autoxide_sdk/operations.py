@@ -3206,8 +3206,8 @@ class Operations:
         """`POST /api/v1/files/{id}/share-links`: Share a file with a public link.
 
         Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
-        lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
-        or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+        lets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until
+        it is revoked. A permanent link (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; moving the file to the trash or a virus found in it revokes its links too. The answer
         holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
         every download are recorded in the audit log.
         """
@@ -3363,6 +3363,7 @@ class Operations:
         created_from: str | None = None,
         created_to: str | None = None,
         scan_status: str | None = None,
+        attached_to: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -3371,12 +3372,13 @@ class Operations:
         """`GET /api/v1/files`: List files.
 
         Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
+        the record a file is attached to (`attached_to`).
         Newest first unless `order=asc` (with `q`, best name matches first).
         """
         return cast(
             'Page_FileResponse',
-            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'attached_to': attached_to, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_quarantined_files(

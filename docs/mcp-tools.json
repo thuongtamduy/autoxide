@@ -12290,9 +12290,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -12338,7 +12341,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -12514,16 +12516,19 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to create through MCP.",
         "maxProperties": 1000,
         "properties": {
           "expires_at": {
-            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).",
+            "description": "When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now). Required unless\n`permanent` is true.",
             "format": "date-time",
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "description": "Id of the file.",
@@ -12538,11 +12543,17 @@
               "integer",
               "null"
             ]
+          },
+          "permanent": {
+            "description": "`true` for a link with no end date, working until revoked; needs `files.share_permanent`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
-          "id",
-          "expires_at"
+          "id"
         ],
         "type": "object"
       },
@@ -12568,8 +12579,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; `null` for a permanent link.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -12596,6 +12611,10 @@
                   "null"
                 ]
               },
+              "permanent": {
+                "description": "Whether the link has no end date (works until revoked).",
+                "type": "boolean"
+              },
               "revoked_at": {
                 "format": "date-time",
                 "type": [
@@ -12620,7 +12639,7 @@
               "id",
               "file_id",
               "status",
-              "expires_at",
+              "permanent",
               "downloads",
               "created_by",
               "created_at"
@@ -12822,9 +12841,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -12870,7 +12892,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -12943,9 +12964,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -12991,7 +13015,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -13342,12 +13365,19 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time and scan state.",
+      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time, scan state and the record a file is attached to (`attached_to`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging and filter of `list_files`.",
         "maxProperties": 1000,
         "properties": {
+          "attached_to": {
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may\nsee anyway.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "content_type": {
             "description": "Only files of this media type: a full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`).",
             "type": [
@@ -13452,9 +13482,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -13500,7 +13533,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -13643,9 +13675,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -13691,7 +13726,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -13870,8 +13904,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; `null` for a permanent link.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -13898,6 +13936,10 @@
                   "null"
                 ]
               },
+              "permanent": {
+                "description": "Whether the link has no end date (works until revoked).",
+                "type": "boolean"
+              },
               "revoked_at": {
                 "format": "date-time",
                 "type": [
@@ -13922,7 +13964,7 @@
               "id",
               "file_id",
               "status",
-              "expires_at",
+              "permanent",
               "downloads",
               "created_by",
               "created_at"
@@ -14032,9 +14074,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14080,7 +14125,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14497,9 +14541,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14545,7 +14592,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14645,9 +14691,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14693,7 +14742,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14766,9 +14814,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14814,7 +14865,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -14951,9 +15001,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -14999,7 +15052,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -15092,9 +15144,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -15140,7 +15195,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"
@@ -15373,9 +15427,12 @@
                 "type": "string"
               },
               "owner_id": {
-                "description": "The user who uploaded the file.",
+                "description": "The user who uploaded the file; `null` when their account was deleted and the file was kept because a record\nof another module holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "scan_status": {
                 "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
@@ -15421,7 +15478,6 @@
               "content_type",
               "size",
               "sha256",
-              "owner_id",
               "scan_status",
               "created_at",
               "updated_at"

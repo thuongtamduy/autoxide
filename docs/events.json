@@ -6317,6 +6317,45 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A file was attached to a record of another module (`record`, `<module>.<kind>:<id>`).",
+      "module": "files",
+      "name": "files.file_attached",
+      "payload": {
+        "$defs": {
+          "AttachmentSnapshot": {
+            "description": "Payload of `files.file_attached` and `files.file_detached`.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record, `<module>.<kind>:<id>`.",
+                "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "file_id",
+              "record"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/AttachmentSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_attached`.",
+        "title": "FileAttached"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A file was moved to the trash; `before` holds its details.",
       "module": "files",
       "name": "files.file_deleted",
@@ -6338,9 +6377,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6357,8 +6399,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               },
@@ -6375,9 +6416,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6394,8 +6438,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               }
@@ -6407,6 +6450,45 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `files.file_deleted`: `before` is the file moved to the trash.",
         "title": "FileDeleted"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A file was detached from a record of another module (by a person, or because the record was removed).",
+      "module": "files",
+      "name": "files.file_detached",
+      "payload": {
+        "$defs": {
+          "AttachmentSnapshot": {
+            "description": "Payload of `files.file_attached` and `files.file_detached`.",
+            "properties": {
+              "file_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "record": {
+                "description": "The record, `<module>.<kind>:<id>`.",
+                "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "file_id",
+              "record"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/AttachmentSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `files.file_detached`.",
+        "title": "FileDetached"
       },
       "recipient": false,
       "scope": "tenant",
@@ -6434,9 +6516,12 @@
                 "x-autoxide-untrusted": true
               },
               "owner_id": {
-                "description": "The user who owns the file.",
+                "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                 "format": "uuid",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "sha256": {
                 "description": "SHA-256 of the content, hex.",
@@ -6453,8 +6538,7 @@
               "name",
               "content_type",
               "size",
-              "sha256",
-              "owner_id"
+              "sha256"
             ],
             "type": "object"
           }
@@ -6513,9 +6597,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6532,8 +6619,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               },
@@ -6550,9 +6636,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6569,8 +6658,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               }
@@ -6612,9 +6700,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6631,8 +6722,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               },
@@ -6649,9 +6739,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6668,8 +6761,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               }
@@ -6711,9 +6803,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6730,8 +6825,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               },
@@ -6748,9 +6842,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6767,8 +6864,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               }
@@ -6810,9 +6906,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6829,8 +6928,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               },
@@ -6847,9 +6945,12 @@
                     "x-autoxide-untrusted": true
                   },
                   "owner_id": {
-                    "description": "The user who owns the file.",
+                    "description": "The user who uploaded the file; absent when their account was deleted and the file was kept because a\nrecord holds it.",
                     "format": "uuid",
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "sha256": {
                     "description": "SHA-256 of the content, hex.",
@@ -6866,8 +6967,7 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256",
-                  "owner_id"
+                  "sha256"
                 ],
                 "type": "object"
               }
@@ -6907,8 +7007,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; absent: a permanent link (no end date).",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -6932,7 +7036,6 @@
               "link_id",
               "file_id",
               "created_by",
-              "expires_at",
               "downloads"
             ],
             "type": "object"
@@ -6970,8 +7073,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; absent: a permanent link (no end date).",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -6995,7 +7102,6 @@
               "link_id",
               "file_id",
               "created_by",
-              "expires_at",
               "downloads"
             ],
             "type": "object"
@@ -7033,8 +7139,12 @@
                 "type": "integer"
               },
               "expires_at": {
+                "description": "When the link stops working; absent: a permanent link (no end date).",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "file_id": {
                 "description": "The shared file.",
@@ -7058,7 +7168,6 @@
               "link_id",
               "file_id",
               "created_by",
-              "expires_at",
               "downloads"
             ],
             "type": "object"

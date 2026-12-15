@@ -1948,14 +1948,19 @@ A public share link to create.
 input CreateShareLinkRequestInput {
 	"""
 	When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-	default) from now.
+	default) from now. Required unless `permanent` is true; absent when it is.
 	"""
-	expires_at: String!
+	expires_at: String
 	"""
 	How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
 	request counts as one download of the whole file (`Range` is not honoured).
 	"""
 	max_downloads: Int64
+	"""
+	`true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+	`files.share_permanent` as well as `files.share`.
+	"""
+	permanent: Boolean
 }
 
 """
@@ -2825,7 +2830,8 @@ type FileResponse {
 	"""
 	name: String
 	"""
-	The user who uploaded the file.
+	The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+	of another module holds it.
 	"""
 	owner_id: ID
 	"""
@@ -6512,8 +6518,8 @@ type Mutation {
 	Share a file with a public link.
 	
 	Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
-	lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
-	or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+	lets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until
+	it is revoked. A permanent link (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; moving the file to the trash or a virus found in it revokes its links too. The answer
 	holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
 	every download are recorded in the audit log.
 	
@@ -12594,7 +12600,8 @@ type Query {
 	List files.
 	
 	Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+	`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
+	the record a file is attached to (`attached_to`).
 	Newest first unless `order=asc` (with `q`, best name matches first).
 	
 	REST: `GET /api/v1/files`. Permission: `files.upload` or `files.manage`.
@@ -12627,6 +12634,11 @@ type Query {
 		Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
 		"""
 		scan_status: String,
+		"""
+		Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may
+		see anyway: the record gives no access.
+		"""
+		attached_to: String,
 		"""
 		How many items to return (the REST `limit`).
 		"""
@@ -16758,6 +16770,9 @@ type ShareLinkResponse {
 	Downloads served so far.
 	"""
 	downloads: Int64
+	"""
+	When the link stops working; `null` for a permanent link.
+	"""
 	expires_at: String
 	"""
 	The shared file.
@@ -16769,6 +16784,10 @@ type ShareLinkResponse {
 	Most downloads the link allows; absent: no limit.
 	"""
 	max_downloads: Int64
+	"""
+	Whether the link has no end date (works until revoked).
+	"""
+	permanent: Boolean
 	revoked_at: String
 	"""
 	`active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to

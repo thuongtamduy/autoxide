@@ -1149,14 +1149,19 @@ export type CreateServiceAccountRequest = {
 export type CreateShareLinkRequest = {
   /**
    * When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-   * default) from now.
+   * default) from now. Required unless `permanent` is true; absent when it is.
    */
-  expires_at: string;
+  expires_at?: string | null;
   /**
    * How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
    * request counts as one download of the whole file (`Range` is not honoured).
    */
   max_downloads?: number | null;
+  /**
+   * `true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+   * `files.share_permanent` as well as `files.share`.
+   */
+  permanent?: boolean;
 };
 
 /** A new unit. */
@@ -2156,8 +2161,11 @@ export type Data_FileResponse = {
     id: string;
     /** File name given at upload. */
     name: string;
-    /** The user who uploaded the file. */
-    owner_id: string;
+    /**
+     * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+     * of another module holds it.
+     */
+    owner_id?: string | null;
     /**
      * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
      * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -3401,13 +3409,16 @@ export type Data_ShareLinkResponse = {
     created_by: string;
     /** Downloads served so far. */
     downloads: number;
-    expires_at: string;
+    /** When the link stops working; `null` for a permanent link. */
+    expires_at?: string | null;
     /** The shared file. */
     file_id: string;
     id: string;
     last_download_at?: string | null;
     /** Most downloads the link allows; absent: no limit. */
     max_downloads?: number | null;
+    /** Whether the link has no end date (works until revoked). */
+    permanent: boolean;
     revoked_at?: string | null;
     /**
      * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -4688,8 +4699,11 @@ export type FileResponse = {
   id: string;
   /** File name given at upload. */
   name: string;
-  /** The user who uploaded the file. */
-  owner_id: string;
+  /**
+   * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+   * of another module holds it.
+   */
+  owner_id?: string | null;
   /**
    * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
    * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -7149,8 +7163,11 @@ export type Page_FileResponse = {
     id: string;
     /** File name given at upload. */
     name: string;
-    /** The user who uploaded the file. */
-    owner_id: string;
+    /**
+     * The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+     * of another module holds it.
+     */
+    owner_id?: string | null;
     /**
      * Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
      * (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -8400,13 +8417,16 @@ export type Page_ShareLinkResponse = {
     created_by: string;
     /** Downloads served so far. */
     downloads: number;
-    expires_at: string;
+    /** When the link stops working; `null` for a permanent link. */
+    expires_at?: string | null;
     /** The shared file. */
     file_id: string;
     id: string;
     last_download_at?: string | null;
     /** Most downloads the link allows; absent: no limit. */
     max_downloads?: number | null;
+    /** Whether the link has no end date (works until revoked). */
+    permanent: boolean;
     revoked_at?: string | null;
     /**
      * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -10132,13 +10152,16 @@ export type ShareLinkResponse = {
   created_by: string;
   /** Downloads served so far. */
   downloads: number;
-  expires_at: string;
+  /** When the link stops working; `null` for a permanent link. */
+  expires_at?: string | null;
   /** The shared file. */
   file_id: string;
   id: string;
   last_download_at?: string | null;
   /** Most downloads the link allows; absent: no limit. */
   max_downloads?: number | null;
+  /** Whether the link has no end date (works until revoked). */
+  permanent: boolean;
   revoked_at?: string | null;
   /**
    * `active`, `expired`, `used_up` (no downloads left) or `revoked` (by hand, or because the file was moved to
@@ -14016,7 +14039,7 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; attached_to?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
         401: Problem;

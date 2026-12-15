@@ -27,6 +27,15 @@ pub(crate) const FILE_INFECTED: EventInfo = EventInfo::of::<FileInfected>(
 )
 .about_tenant();
 
+pub(crate) const FILE_ATTACHED: EventInfo = EventInfo::of::<FileAttached>(
+    "A file was attached to a record of another module (`record`, `<module>.<kind>:<id>`).",
+)
+.about_tenant();
+pub(crate) const FILE_DETACHED: EventInfo = EventInfo::of::<FileDetached>(
+    "A file was detached from a record of another module (by a person, or because the record was removed).",
+)
+.about_tenant();
+
 pub(crate) const SHARE_LINK_CREATED: EventInfo = EventInfo::of::<ShareLinkCreated>(
     "A public share link of a file was created (the link itself is never in the event).",
 )
@@ -46,7 +55,8 @@ pub(crate) struct ShareLinkSnapshot {
     pub file_id: Uuid,
     /// The user who created the link.
     pub created_by: Uuid,
-    pub expires_at: autoxide_kernel::time::Timestamp,
+    /// When the link stops working; absent: a permanent link (no end date).
+    pub expires_at: Option<autoxide_kernel::time::Timestamp>,
     /// Most downloads the link allows; absent: no limit.
     pub max_downloads: Option<i64>,
     /// Downloads served so far.
@@ -87,8 +97,34 @@ pub(crate) struct FileSnapshot {
     pub size: i64,
     /// SHA-256 of the content, hex.
     pub sha256: String,
-    /// The user who owns the file.
-    pub owner_id: Uuid,
+    /// The user who uploaded the file; absent when their account was deleted and the file was kept because a
+    /// record holds it.
+    pub owner_id: Option<Uuid>,
+}
+
+/// Payload of `files.file_attached` and `files.file_detached`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct AttachmentSnapshot {
+    pub file_id: Uuid,
+    /// The record, `<module>.<kind>:<id>`.
+    #[schema(example = "orders.order:0190a5b2-0000-7000-8000-000000000001")]
+    pub record: String,
+}
+
+/// Payload of `files.file_attached`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileAttached(pub AttachmentSnapshot);
+
+impl Event for FileAttached {
+    const NAME: &'static str = "files.file_attached";
+}
+
+/// Payload of `files.file_detached`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct FileDetached(pub AttachmentSnapshot);
+
+impl Event for FileDetached {
+    const NAME: &'static str = "files.file_detached";
 }
 
 /// Payload of `files.file_uploaded`: `after` is the new file.
@@ -153,6 +189,8 @@ pub(crate) fn all() -> Vec<EventInfo> {
         FILE_RESTORED,
         FILE_PURGED,
         FILE_INFECTED,
+        FILE_ATTACHED,
+        FILE_DETACHED,
         SHARE_LINK_CREATED,
         SHARE_LINK_REVOKED,
         SHARE_LINK_DOWNLOADED,
@@ -178,7 +216,7 @@ mod tests {
             content_type: "application/pdf".into(),
             size: 12,
             sha256: "ab".into(),
-            owner_id: owner,
+            owner_id: Some(owner),
         };
         let old = json!({
             "name": "a.pdf", "content_type": "application/pdf", "size": 12, "sha256": "ab", "owner_id": owner,

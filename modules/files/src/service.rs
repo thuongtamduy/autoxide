@@ -32,7 +32,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::{Limits, normalize_type};
-use crate::entity::FileRow;
+use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::filter::{FileFilter, NAME_SEARCH};
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
@@ -150,11 +150,21 @@ impl FileService {
             }
             None => Some(principal.user_id()),
         };
+        // `NO_OWNER` không phải người dùng: chỉ người quản lý xem các file đó (lọc `owner_id` = 0 cần `files.manage`).
+        if owner == Some(NO_OWNER) {
+            principal.require(&FILES_MANAGE)?;
+        }
         let checked = filter.check()?;
         let read = tenant.db().read();
         let mut find = read.find::<FileRow>();
         if let Some(owner) = owner {
             find = find.filter(FileRow::OWNER_ID.eq(owner));
+        }
+        if let Some(record) = checked.attached_to() {
+            let linked = read
+                .sub(AttachmentRow::FILE_ID)
+                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
+            find = find.filter(FileRow::ID.in_sub(linked));
         }
         NAME_SEARCH.page(checked.apply(find), checked.q(), page).await
     }
@@ -247,6 +257,9 @@ impl FileService {
             return find.page(FileRow::ID, page).await;
         }
         principal.require(&FILES_UPLOAD)?;
+        if principal.user_id() == NO_OWNER {
+            principal.require(&FILES_MANAGE)?;
+        }
         find.filter(FileRow::OWNER_ID.eq(principal.user_id())).page(FileRow::ID, page).await
     }
 
@@ -303,6 +316,7 @@ impl FileService {
             return Err(file_not_found(id));
         }
         let variants = crate::variants::drop_dependents(&transaction, &[id]).await?;
+        crate::attachments::drop_links(&transaction, &[id]).await?;
         let event = events::FilePurged(Change::deleted(details(&file)));
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -354,7 +368,7 @@ impl FileService {
     }
 }
 
-fn info(file: &FileRecord) -> crate::api::FileInfo {
+pub(crate) fn info(file: &FileRecord) -> crate::api::FileInfo {
     crate::api::FileInfo::new(
         file.id,
         file.name.clone(),
@@ -390,7 +404,8 @@ impl crate::api::Files for FileService {
     }
 }
 
-/// Người gọi xem được file nếu là chủ (và còn `files.upload`) hoặc có `files.manage`.
+/// Người gọi xem được file nếu là chủ (và còn `files.upload`) hoặc có `files.manage`. File gắn vào bản ghi của module
+/// khác không đổi luật này (module chủ bản ghi cho xem qua `api::Attachments`).
 /// Không được xem thì báo "không có" — không để lộ file của người khác có tồn tại.
 pub(crate) fn visible(
     principal: &Principal,
@@ -401,7 +416,11 @@ pub(crate) fn visible(
         principal.require(&FILES_UPLOAD)?;
     }
     let file = file.ok_or_else(|| file_not_found(id))?;
-    if file.owner_id == principal.user_id() && principal.has(&FILES_UPLOAD) {
+    // File không còn chủ (`NO_OWNER`, tài khoản người tải lên đã xoá) không bao giờ khớp người gọi nào.
+    if file.owner_id != NO_OWNER
+        && file.owner_id == principal.user_id()
+        && principal.has(&FILES_UPLOAD)
+    {
         return Ok(file);
     }
     if principal.has(&FILES_MANAGE) {
@@ -550,7 +569,8 @@ async fn export_of_user(tenant: &TenantContext, user_id: Uuid) -> Result<serde_j
     Ok(json!({"files": files, "uploads": uploads, "share_links": links}))
 }
 
-/// Tài khoản bị xoá thì xoá mọi file của người đó, từng lượt: nội dung trước, dòng sau; xoá nội dung lỗi thì
+/// Tài khoản bị xoá thì giữ file gắn vào bản ghi của module khác (bỏ dấu người tải, `keep_attached_files`) và xoá
+/// mọi file còn lại của người đó, từng lượt: nội dung trước, dòng sau; xoá nội dung lỗi thì
 /// trả lỗi khi dòng còn nguyên. Nhận lại event thì làm tiếp phần còn lại. Không có kho (`storage` là `None`,
 /// module tắt không mở được kho): trả lỗi, không xoá gì — event được thử lại.
 async fn erase_deleted_user(
@@ -571,6 +591,7 @@ async fn erase_deleted_user(
         ));
     };
     let store = TenantStorage::new(storage.clone(), tenant);
+    let kept = keep_attached_files(tenant, user_id).await?;
     // Lượt tải lên TRƯỚC file: một lệnh hoàn tất chạy song song thì hoặc thấy lượt đã mất (bỏ file chép dở), hoặc đã
     // tạo file trước đó — file ấy bị xoá ở vòng dưới.
     let uploads = crate::uploads::erase_user_uploads(tenant, &store, entitlements, user_id).await?;
@@ -610,6 +631,7 @@ async fn erase_deleted_user(
         }
         let transaction = tenant.db().begin_write().await?;
         let dropped = crate::variants::drop_dependents(&transaction, &ids).await?;
+        crate::attachments::drop_links(&transaction, &ids).await?;
         transaction.delete::<FileRow>().filter(FileRow::ID.is_in(ids)).exec().await?;
         transaction.commit().await?;
         // Ảnh thu nhỏ một job vừa lưu giữa lần đọc trên và transaction này: xoá nội dung sau commit (lỗi chỉ ghi log —
@@ -639,8 +661,42 @@ async fn erase_deleted_user(
         .exec()
         .await?;
     transaction.commit().await?;
-    tracing::info!(user_id = %user_id, files = removed, uploads, "files of a deleted user removed");
+    tracing::info!(user_id = %user_id, files = removed, kept, uploads, "files of a deleted user removed");
     Ok(())
+}
+
+/// File của người dùng `user_id` (vừa xoá tài khoản) đang gắn vào bản ghi của module khác thuộc về chủ bản ghi (tổ
+/// chức, khách), không phải dữ liệu riêng của người đó: giữ lại, bỏ dấu người tải lên (`owner_id` = [`NO_OWNER`]).
+/// Kể cả file trong thùng rác (khôi phục được như thường). Cùng lúc xoá dấu người đó ở chỗ khác của module: người đưa
+/// file vào thùng rác (`deleted_by`), người thu hồi link (`revoked_by`). Trả số file được giữ. Gọi lại: không còn gì
+/// khớp.
+async fn keep_attached_files(tenant: &TenantContext, user_id: Uuid) -> Result<u64, Error> {
+    let transaction = tenant.db().begin_write().await?;
+    let attached = transaction.sub(AttachmentRow::FILE_ID);
+    let kept = transaction
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::OWNER_ID, NO_OWNER)
+        .set(FileRow::UPDATED_AT, now())
+        .filter(FileRow::OWNER_ID.eq(user_id))
+        .filter(FileRow::ID.in_sub(attached))
+        .exec()
+        .await?;
+    transaction
+        .update::<FileRow>()
+        .with_deleted()
+        .set(FileRow::DELETED_BY, None)
+        .filter(FileRow::DELETED_BY.eq(Some(user_id)))
+        .exec()
+        .await?;
+    transaction
+        .update::<crate::entity::ShareLinkRow>()
+        .set(crate::entity::ShareLinkRow::REVOKED_BY, None)
+        .filter(crate::entity::ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(kept)
 }
 
 pub(crate) fn details(file: &FileRecord) -> crate::events::FileSnapshot {
@@ -649,8 +705,13 @@ pub(crate) fn details(file: &FileRecord) -> crate::events::FileSnapshot {
         content_type: file.content_type.clone(),
         size: file.size,
         sha256: file.sha256.clone(),
-        owner_id: file.owner_id,
+        owner_id: owner_of(file),
     }
+}
+
+/// Người tải lên của file; `None` khi tài khoản đó đã xoá mà file được giữ ([`NO_OWNER`]).
+pub(crate) fn owner_of(file: &FileRecord) -> Option<Uuid> {
+    (file.owner_id != NO_OWNER).then_some(file.owner_id)
 }
 
 pub(crate) fn file_not_found(id: Uuid) -> Error {
@@ -723,6 +784,7 @@ impl Purge for FileService {
         transaction.purge::<FileRow>().filter(ids).filter(due).exec().await?;
         let purged: Vec<Uuid> = files.iter().map(|file| file.id).collect();
         let variants = crate::variants::drop_dependents(&transaction, &purged).await?;
+        crate::attachments::drop_links(&transaction, &purged).await?;
         for file in &files {
             let event = events::FilePurged(Change::deleted(details(file)));
             let subject = events::file_subject(file.id);

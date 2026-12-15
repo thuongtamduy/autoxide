@@ -18,6 +18,13 @@ pub(crate) const FILES_SHARE: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
+pub(crate) const FILES_SHARE_PERMANENT: Permission = Permission::new(
+    "files.share_permanent",
+    "Create public download links with no end date (profile pictures, product images) to the files you may share; \
+     also needs `files.share`. Such a link works until it is revoked.",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) fn all() -> Vec<Permission> {
-    vec![FILES_UPLOAD, FILES_MANAGE, FILES_SHARE]
+    vec![FILES_UPLOAD, FILES_MANAGE, FILES_SHARE, FILES_SHARE_PERMANENT]
 }

@@ -36,8 +36,12 @@ pub(crate) fn routes(public: Arc<Public>) -> Routes {
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateShareLinkRequest {
     /// When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-    /// default) from now.
-    expires_at: Timestamp,
+    /// default) from now. Required unless `permanent` is true; absent when it is.
+    expires_at: Option<Timestamp>,
+    /// `true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+    /// `files.share_permanent` as well as `files.share`.
+    #[serde(default)]
+    permanent: bool,
     /// How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
     /// request counts as one download of the whole file (`Range` is not honoured).
     #[schema(example = 5)]
@@ -58,7 +62,10 @@ pub(crate) struct ShareLinkResponse {
     /// the trash or quarantined).
     #[schema(example = "active")]
     status: String,
-    expires_at: Timestamp,
+    /// When the link stops working; `null` for a permanent link.
+    expires_at: Option<Timestamp>,
+    /// Whether the link has no end date (works until revoked).
+    permanent: bool,
     /// Most downloads the link allows; absent: no limit.
     max_downloads: Option<u64>,
     /// Downloads served so far.
@@ -82,12 +89,14 @@ impl ShareLinkResponse {
         } else {
             "active"
         };
+        let permanent = super::is_permanent(&link);
         ShareLinkResponse {
             id: link.id,
             file_id: link.file_id,
             url,
             status: status.to_owned(),
-            expires_at: link.expires_at,
+            expires_at: (!permanent).then_some(link.expires_at),
+            permanent,
             max_downloads: link.max_downloads.map(crate::uploads::as_u64),
             downloads: crate::uploads::as_u64(link.downloads),
             last_download_at: link.last_download_at,
@@ -107,8 +116,8 @@ impl From<ShareLinkRow> for ShareLinkResponse {
 /// Share a file with a public link.
 ///
 /// Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link
-/// lets anyone download the file without signing in, until `expires_at` (required), until `max_downloads` is reached,
-/// or until it is revoked; moving the file to the trash or a virus found in it revokes its links too. The answer
+/// lets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until
+/// it is revoked. A permanent link (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; moving the file to the trash or a virus found in it revokes its links too. The answer
 /// holds the link (`url`) once: keep it. Only files cleared by the virus scan can be shared. Creating, revoking and
 /// every download are recorded in the audit log.
 #[endpoint(
@@ -121,10 +130,10 @@ impl From<ShareLinkRow> for ShareLinkResponse {
     responses(
         (status = 201, description = "The link, with its `url`. `Location` is the file's list of links.", body = Data<ShareLinkResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `files.share` or `files.upload`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `files.share`, `files.upload`, or `files.share_permanent` for a permanent link; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
         (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
-        (status = 422, description = "`expires_at` is in the past or too far away, or `max_downloads` is out of range; see `errors` (all problems at once).", body = Problem),
+        (status = 422, description = "`expires_at` is missing, in the past or too far away (or given with `permanent`), or `max_downloads` is out of range; see `errors` (all problems at once).", body = Problem),
     )
 )]
 async fn create_share_link(
@@ -134,8 +143,11 @@ async fn create_share_link(
     Path(id): Path<Uuid>,
     ValidJson(request): ValidJson<CreateShareLinkRequest>,
 ) -> Result<NoStore<Created<ShareLinkResponse>>, Error> {
-    let input =
-        NewShareLink { expires_at: request.expires_at, max_downloads: request.max_downloads };
+    let input = NewShareLink {
+        expires_at: request.expires_at,
+        permanent: request.permanent,
+        max_downloads: request.max_downloads,
+    };
     let created = public.service.create_share_link(&tenant, &principal, id, input).await?;
     let response = ShareLinkResponse::of(created.link, Some(created.url));
     // Câu trả lời mang token thô (chỉ lần này): không cache, lớp idempotency không lưu lại (database chỉ giữ băm).
@@ -272,8 +284,11 @@ pub(crate) struct ShareLinksInput {
 pub(crate) struct CreateShareLinkInput {
     /// Id of the file.
     id: Uuid,
-    /// When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now).
-    expires_at: Timestamp,
+    /// When the link stops working (at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days from now). Required unless
+    /// `permanent` is true.
+    expires_at: Option<Timestamp>,
+    /// `true` for a link with no end date, working until revoked; needs `files.share_permanent`.
+    permanent: Option<bool>,
     /// How many downloads the link allows; absent: no limit.
     max_downloads: Option<u64>,
 }
@@ -294,13 +309,15 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
         Tool::new(
             "create_share_link",
             "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for \
-             at most `max_downloads` downloads. The answer holds the `url` once. Needs `files.share` and seeing \
-             the file (`files.upload` for your own, `files.manage` for anyone's).",
+             at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, \
+             which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and \
+             seeing the file (`files.upload` for your own, `files.manage` for anyone's).",
             move |tenant: TenantContext, principal: Principal, input: CreateShareLinkInput| {
                 let service = create.clone();
                 async move {
                     let new = NewShareLink {
                         expires_at: input.expires_at,
+                        permanent: input.permanent.unwrap_or(false),
                         max_downloads: input.max_downloads,
                     };
                     let created =
