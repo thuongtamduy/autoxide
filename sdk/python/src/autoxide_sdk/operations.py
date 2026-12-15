@@ -6129,6 +6129,24 @@ class Operations:
             self._call('post', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/rollback', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def notifications_send_group_notification(
+        self,
+        *,
+        body: NotificationGroupRequest,
+        idempotency_key: str | None = None,
+    ) -> NotificationGroupQueued:
+        """`POST /api/v1/notifications/messages/group`: Send a notification to everyone who holds a permission at a unit.
+
+        Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
+        root). The people are looked up and sent to in the background, page by page; each one gets the message on the
+        kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
+        number of people is returned. Service accounts are never included.
+        """
+        return cast(
+            'NotificationGroupQueued',
+            self._call('post', '/api/v1/notifications/messages/group', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def notifications_send_notification(
         self,
         *,

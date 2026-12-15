@@ -2696,6 +2696,15 @@ export type Data_NotificationDeviceToken = {
 };
 
 /** Envelope of a single result. */
+export type Data_NotificationGroupQueued = {
+  /** A queued group notification. */
+  data: {
+    /** How many people held the permission when the send was queued (the people themselves are never listed). */
+    recipients: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_NotificationInboxItem = {
   /** A notification in your in-app inbox. */
   data: {
@@ -5958,6 +5967,40 @@ export type NotificationEmailRequest = {
   params?: Record<string, unknown>;
   /** Exactly one of `user_id` or `email`. */
   recipient: NotificationRecipient;
+};
+
+/** A queued group notification. */
+export type NotificationGroupQueued = {
+  /** How many people held the permission when the send was queued (the people themselves are never listed). */
+  recipients: number;
+};
+
+/** A notification to everyone who holds a permission at a unit. */
+export type NotificationGroupRequest = {
+  /**
+   * Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
+   * person never gets two messages of one send.
+   */
+  dedupe_key: string;
+  /** `true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root. */
+  include_below?: boolean;
+  /**
+   * `true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group
+   * is everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.
+   */
+  include_inherited?: boolean | null;
+  /** Key of a declared kind (`GET /kinds`). */
+  kind: string;
+  /** Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected. */
+  link?: string | null;
+  /** `en` or `vi`; default the language of each recipient, else English. */
+  locale?: string | null;
+  /** Values for the `{name}` places of the text (display text only). */
+  params?: Record<string, unknown>;
+  /** The permission the recipients hold, e.g. `orders.approve`. */
+  permission: string;
+  /** Id of the unit of the organization tree (the tenant's root unit for the whole tenant). */
+  unit_id: string;
 };
 
 /** A notification in your in-app inbox. */
@@ -16346,6 +16389,22 @@ export interface paths {
         422: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/notifications/messages/group": {
+    /** Send a notification to everyone who holds a permission at a unit. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: NotificationGroupRequest;
+      responses: {
+        202: Data_NotificationGroupQueued;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
         default: Problem;
       };
     };

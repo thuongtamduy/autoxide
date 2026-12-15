@@ -30946,6 +30946,112 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count; `include_below`: units below count too, needs `notifications.send_group` at the tenant's root). Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A notification to everyone who holds a permission at a unit.",
+        "maxProperties": 1000,
+        "properties": {
+          "dedupe_key": {
+            "description": "Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a\nperson never gets two messages of one send.",
+            "example": "order-123-waiting",
+            "type": "string"
+          },
+          "include_below": {
+            "description": "`true`: grants held at units below the unit count too. Needs `notifications.send_group` at the tenant's root.",
+            "type": "boolean"
+          },
+          "include_inherited": {
+            "description": "`true` (default): grants inherited from the unit's ancestors count (depth `subtree` / `tenant`), so the group\nis everyone the permission check at the unit lets through. `false`: only grants held at the unit itself.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Key of a declared kind (`GET /kinds`).",
+            "example": "orders.order_waiting",
+            "type": "string"
+          },
+          "link": {
+            "description": "Page opened from the notification: a path starting with `/` (preferred), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`. Other links are rejected.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locale": {
+            "description": "`en` or `vi`; default the language of each recipient, else English.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "description": "Values for the `{name}` places of the text (display text only).",
+            "maxProperties": 1000,
+            "type": "object"
+          },
+          "permission": {
+            "description": "The permission the recipients hold, e.g. `orders.approve`.",
+            "example": "orders.approve",
+            "type": "string"
+          },
+          "unit_id": {
+            "description": "Id of the unit of the organization tree (the tenant's root unit for the whole tenant).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "permission",
+          "unit_id",
+          "dedupe_key"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.send_group_notification",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A queued group notification.",
+            "properties": {
+              "recipients": {
+                "description": "How many people held the permission when the send was queued (the people themselves are never listed).",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "recipients"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "notifications.send_group"
+      ],
+      "stability": "official",
+      "title": "Send group notification"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
