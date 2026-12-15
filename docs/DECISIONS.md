@@ -1662,7 +1662,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giữ luật, ở module mail) lúc nhận yêu cầu, và mail kiểm lại lúc gửi.
 - **Khoá chống trùng duy nhất theo loại tin và người nhận** (`(tenant_id, kind, dedupe_key, recipient_key, channel)`,
   migration `m0006_dedupe_per_recipient`; `recipient_key` = `user:<id>` / `email:` / `phone:` + SHA-256 của địa chỉ đã
-  chuẩn hoá — không giữ địa chỉ vì cột không bị dọn theo hạn lưu). Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
+  chuẩn hoá; quá hạn lưu job dọn thay khoá băm thành `purged:<id tin>` vì băm số điện thoại dò ngược được). Gửi `tenant_admins` ghi cho mỗi quản trị viên khoá
   `~admins:<khoá>` (tiền tố `~` người gọi không đặt được). Giới hạn mỗi giờ của tin gửi nhiều người (`~admins`, `~group`)
   đếm ở ngăn riêng mỗi cách chọn (nếu chung ngăn với gửi thẳng thì `throttled` lộ ai trong nhóm; đổi lại một người có thể
   nhận tới 3 lần trần mỗi giờ). `POST /messages/{id}/retry` cần thêm `notifications.messages.read` (kết quả là dòng nhật
@@ -1671,7 +1671,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giữa các người nhận / cách chọn người nhận thì kết quả lộ tin của người khác — dò được ai là quản trị viên
   (`tenant_admins` khoá `K` rồi `user_id = X` khoá `K:X`) hay ai đã nhận một khoá. Kết quả một yêu cầu chỉ phụ thuộc tin
   trước đó của chính (loại, người nhận / `tenant_admins`, khoá); gọi lại y hệt vẫn không gửi trùng.
-  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần.
+  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần; gửi
+  lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
 - **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
   `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
   `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc

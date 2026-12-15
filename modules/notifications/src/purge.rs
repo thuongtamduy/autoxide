@@ -1,10 +1,10 @@
 //! Dọn theo hạn lưu (job `notifications.purge`, chạy hằng ngày, một job cho cả database): xoá địa chỉ, tham số, cc /
-//! bcc / đính kèm của nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
+//! bcc / đính kèm và khoá người nhận của địa chỉ thô trong nhật ký gửi cũ; xoá dòng hộp thư quá hạn và tin đã xong quá [`DONE_RETENTION_DAYS`] ngày. Tin người nhận đã
 //! lưu (`saved`) được giữ. Chạy lại vô hại: chỉ so cột thời gian của từng dòng.
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::AllTenants;
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -17,6 +17,9 @@ pub(crate) const PURGE: &str = "notifications.purge";
 
 /// Số ngày giữ tin người nhận đã đánh dấu xong, tính từ lúc đánh dấu.
 pub(crate) const DONE_RETENTION_DAYS: i64 = 90;
+
+/// Số dòng mỗi lượt đọc khi thay khoá người nhận của địa chỉ thô quá hạn.
+const PURGE_BATCH: u64 = 500;
 
 /// Số dòng job đã đổi.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -62,6 +65,34 @@ async fn purge(
             .filter(Message::ADDRESS.is_not_null())
             .exec()
             .await?;
+        // Khoá người nhận của địa chỉ thô (bản băm email / số điện thoại — băm số điện thoại dò ngược được) cũng là
+        // dữ liệu cá nhân: quá hạn thì thay bằng `purged:<id tin>` (duy nhất từng dòng, nên không đụng khoá unique
+        // `(tenant_id, kind, dedupe_key, recipient_key, channel)`; chuỗi rỗng chung thì hai dòng cùng khoá sẽ trùng).
+        // Lọc theo tiền tố, không theo `address`: dòng kênh bị bỏ qua không có địa chỉ nhưng vẫn mang khoá. Gửi lại
+        // cùng yêu cầu sau hạn lưu thì gửi thêm một lần (không còn gì để nhận ra người nhận cũ).
+        let cutoff = at - Duration::from_days(config.retention_days);
+        for prefix in ["email:", "phone:"] {
+            loop {
+                let rows = transaction
+                    .find::<Message>()
+                    .filter(Message::CREATED_AT.lt(cutoff))
+                    .filter(Message::RECIPIENT_KEY.starts_with_verbatim(prefix))
+                    .limit(PURGE_BATCH)
+                    .all()
+                    .await?;
+                for row in &rows {
+                    transaction
+                        .update::<Message>()
+                        .set(Message::RECIPIENT_KEY, format!("purged:{}", row.id))
+                        .filter(Message::ID.eq(row.id))
+                        .exec()
+                        .await?;
+                }
+                if (rows.len() as u64) < PURGE_BATCH {
+                    break;
+                }
+            }
+        }
         let expired = transaction
             .delete::<Inbox>()
             .filter(Inbox::CREATED_AT.lt(at - Duration::from_days(config.inbox_retention_days)))

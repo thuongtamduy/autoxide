@@ -4,7 +4,7 @@
   key for another recipient (`tenant_admins` with key `K`, then `user_id = X` with key `K:X`, returned the
   old message only when X was an admin). Retrying the same request with the same key still sends nothing new;
   the same key to another recipient is now a new notification. REST, MCP and manual email alike. Raw
-  addresses are kept only as a SHA-256 hash in `recipient_key`.
+  addresses are kept only as a SHA-256 hash in `recipient_key`, replaced by the retention purge like `address`.
 - Module `notifications`: `POST /messages/{id}/retry` and the MCP tool `notifications.retry_message` now also need
   `notifications.messages.read`, since the answer is the send log row (recipient and address); with only
   `notifications.send`, retrying the messages of a `tenant_admins` send revealed the admins' email addresses.
