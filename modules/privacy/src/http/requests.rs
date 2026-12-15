@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::RequestResponse;
+use super::{GuardianInput, RequestResponse};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
 use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
 use crate::service::PrivacyService;
@@ -34,13 +34,16 @@ pub(crate) struct SubmitRequest {
     pub details: String,
     /// The purpose concerned (withdrawing consent, objecting, restricting).
     pub purpose_id: Option<Uuid>,
+    /// A parent or guardian making the request for a child; omitted: the person themselves. Required for a child
+    /// (by the birth date recorded), except to withdraw consent, restrict or object.
+    pub guardian: Option<GuardianInput>,
 }
 
 /// A request a data subject made on another channel (letter, paper form, phone), recorded by staff.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RecordRequestBody {
-    /// The data subject.
+    /// The data subject: a user id, or the id of a subject without an account (`POST /api/v1/privacy/subjects/resolve`).
     pub user_id: Uuid,
     /// See `kind` of `POST /api/v1/privacy/me/requests`.
     pub kind: String,
@@ -51,6 +54,9 @@ pub(crate) struct RecordRequestBody {
     pub channel: String,
     /// When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
     pub received_at: Option<Timestamp>,
+    /// A parent or guardian who made the request for a child; omitted: the person themselves. Required for a child
+    /// (by the birth date recorded), except to withdraw consent, restrict or object.
+    pub guardian: Option<GuardianInput>,
 }
 
 /// Changes to an open request; omitted fields stay as they are.
@@ -115,7 +121,12 @@ pub(crate) struct RequestsFilter {
 
 impl From<SubmitRequest> for NewRequest {
     fn from(input: SubmitRequest) -> Self {
-        NewRequest { kind: input.kind, details: input.details, purpose_id: input.purpose_id }
+        NewRequest {
+            kind: input.kind,
+            details: input.details,
+            purpose_id: input.purpose_id,
+            guardian: input.guardian.map(Into::into),
+        }
     }
 }
 
@@ -134,6 +145,7 @@ impl From<SubmitRequest> for NewRequest {
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`.", body = Problem),
         (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 409, description = "The subject is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -201,7 +213,9 @@ pub(super) async fn get_my_request(
 
 /// Record a request a data subject made on another channel.
 ///
-/// Deadlines count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
+/// For a person with or without an account (find or register the latter with `POST /api/v1/privacy/subjects/resolve`),
+/// received in person, on paper, by phone or mail; with `guardian`, made by a parent or guardian for a child. Deadlines
+/// count from `received_at`. Requires `privacy.requests.manage` for the whole tenant.
 #[endpoint(
     post,
     path = "/requests",
@@ -210,7 +224,8 @@ pub(super) async fn get_my_request(
     responses(
         (status = 201, description = "Recorded.", body = Data<RequestResponse>),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 404, description = "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject (`privacy.subject_not_found`).", body = Problem),
+        (status = 409, description = "The subject is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -227,6 +242,7 @@ pub(super) async fn record_privacy_request(
             kind: input.kind,
             details: input.details,
             purpose_id: input.purpose_id,
+            guardian: input.guardian.map(Into::into),
         },
         channel: input.channel,
         received_at: input.received_at,

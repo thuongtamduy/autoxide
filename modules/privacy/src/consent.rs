@@ -288,8 +288,8 @@ impl PrivacyService {
             if matches!(input.party, Party::Guardian(_)) && requires == Requires::Subject {
                 return Err(Error::conflict(
                     "privacy.not_a_child",
-                    "Data subject `{id}` is not a child by the birth date recorded: a parent or guardian cannot consent \
-                     for them. Record the birth date first (`PUT /api/v1/privacy/subjects/{id}/birth-date`).",
+                    "Data subject `{id}` is not a child by the birth date recorded: a parent or guardian cannot act for \
+                     them. Record the birth date first (`PUT /api/v1/privacy/subjects/{id}/birth-date`).",
                 )
                 .with_param("id", subject_id));
             }

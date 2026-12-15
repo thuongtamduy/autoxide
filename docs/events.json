@@ -12361,6 +12361,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12382,6 +12387,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12451,7 +12464,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               },
@@ -12465,6 +12479,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12486,6 +12505,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12555,7 +12582,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               }
@@ -12636,6 +12664,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12657,6 +12690,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12726,7 +12767,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               },
@@ -12740,6 +12782,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12761,6 +12808,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12830,7 +12885,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               }
@@ -12868,6 +12924,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12889,6 +12950,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -12958,7 +13027,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               },
@@ -12972,6 +13042,11 @@
                       "null"
                     ]
                   },
+                  "channel": {
+                    "description": "How it was received: `self` (signed in), `link` (a request link, without an account), or the channel staff\nrecorded it from (`paper`, `call`, `sms`, `email`, `other`).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "closed_at": {
                     "format": "date-time",
                     "type": [
@@ -12993,6 +13068,14 @@
                   "extension_days": {
                     "format": "int32",
                     "type": "integer"
+                  },
+                  "guardian_relation": {
+                    "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "id": {
                     "format": "uuid",
@@ -13062,7 +13145,8 @@
                   "respond_by",
                   "due_at",
                   "third_parties",
-                  "extension_days"
+                  "extension_days",
+                  "channel"
                 ],
                 "type": "object"
               }

@@ -258,4 +258,9 @@ pub trait SubjectConsents: Send + Sync {
         subject: &Subject,
         purpose: &str,
     ) -> Result<String, Error>;
+
+    /// A token that lets `subject` (registering it the first time) make a data subject request without an account,
+    /// at `POST /api/v1/privacy/subject-requests`, to put in a link of a mail sent to them. Valid for 30 days. A
+    /// [`Subject::User`] is refused with `privacy.subject_is_user`: users sign in to make requests.
+    async fn request_token(&self, tenant: &TenantContext, subject: &Subject) -> Result<String, Error>;
 }

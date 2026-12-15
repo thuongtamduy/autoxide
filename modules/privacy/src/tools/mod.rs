@@ -23,13 +23,45 @@ use crate::dossiers::{DossierChanges, DossierFilter};
 use crate::http::{
     BreachRequest, BreachResponse, ConsentRequest, ConsentStateResponse, ControllerRequest,
     ControllerResponse, DossierExport, DossierRequest, DossierResponse, PurposeResponse,
-    RequestResponse, SubmitRequest,
+    RequestResponse,
 };
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
 };
 use crate::requests::RequestFilter;
 use crate::service::PrivacyService;
+
+/// A request about your personal data (fields of `POST /api/v1/privacy/me/requests`, flat for MCP).
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubmitRequestInput {
+    /// `access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.
+    kind: String,
+    /// What you ask, up to 5000 characters.
+    #[serde(default)]
+    details: String,
+    /// The purpose concerned (withdrawing consent, objecting, restricting).
+    purpose_id: Option<Uuid>,
+    /// A parent or guardian making the request for a child: `parent`, `guardian` or `court_appointed`; omitted: the
+    /// person themselves. Required for a child, except to withdraw consent, restrict or object.
+    guardian_relation: Option<String>,
+    /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
+    guardian_name: Option<String>,
+}
+
+/// Người gửi thay trẻ em từ hai trường phẳng của tool (MCP không lồng kiểu): thiếu cả hai là chính chủ thể; thiếu một
+/// thì service báo lỗi trường đó.
+pub(crate) fn guardian(
+    relation: Option<String>,
+    name: Option<String>,
+) -> Option<crate::api::Guardian> {
+    match (relation, name) {
+        (None, None) => None,
+        (relation, name) => {
+            Some(crate::api::Guardian::new(relation.unwrap_or_default(), name.unwrap_or_default()))
+        }
+    }
+}
 
 /// Your answer to one purpose.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -228,10 +260,16 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
             "submit_my_request",
             "Make a request about your personal data: access, provide, rectify, delete, restrict, object, \
              withdraw_consent or protect. The answer has its legal deadlines.",
-            move |tenant: TenantContext, principal: Principal, input: SubmitRequest| {
+            move |tenant: TenantContext, principal: Principal, input: SubmitRequestInput| {
                 let service = submit.clone();
                 async move {
-                    let request = service.submit_own_request(&tenant, &principal, input.into()).await?;
+                    let request = crate::requests::NewRequest {
+                        kind: input.kind,
+                        details: input.details,
+                        purpose_id: input.purpose_id,
+                        guardian: guardian(input.guardian_relation, input.guardian_name),
+                    };
+                    let request = service.submit_own_request(&tenant, &principal, request).await?;
                     Ok::<_, Error>(RequestResponse::from(request))
                 }
             },
