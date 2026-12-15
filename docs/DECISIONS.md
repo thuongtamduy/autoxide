@@ -1179,6 +1179,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không vào khách khác.
 - **Client:** CIMD là đường chính; DCR deprecated, tắt được. Chỉ public client, `authorization_code` + PKCE `S256`.
   Code / refresh token dùng lại → thu hồi grant, không ân hạn.
+- **Refresh token OAuth đã xoay vòng bị gửi lại → cảnh báo người duyệt** (`auth.oauth_refresh_token_reused` + thư
+  `security_mail.rs`): event ghi cùng transaction với lần thu hồi grant (`auth.oauth_revoked`, `refresh_reused`), chỉ
+  khi chính lượt đó thu hồi (`revoke_in` trả `true`) — nhiều lượt dùng lại đồng thời ra một event. Event mang
+  `grant_id`, `client_id`, `client_host`, `client_name`, không token; thư nêu tên client (chữ tự khai, qua `clip`) và
+  host của `client_id` (`-` với client đăng ký động); tối đa một thư mỗi người mỗi giờ (khoá riêng). Client nhận
+  `invalid_grant` y như token lạ.
+  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây);
+  token của grant ĐÃ bị thu hồi trước đó (thu hồi xoá token, nên gửi lại trông như token lạ — muốn báo thì phải giữ
+  dòng token, cần migration).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng

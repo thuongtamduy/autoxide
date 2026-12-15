@@ -253,6 +253,26 @@ pub(crate) struct RevokedOauthGrant {
     pub reason: String,
 }
 
+/// Payload of `auth.oauth_refresh_token_reused`; the subject names the person who approved the client.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct OauthRefreshTokenReused {
+    /// The approval that was revoked because one of its refresh tokens was sent again.
+    pub after: ReusedOauthGrant,
+}
+
+/// An approval of an MCP / OAuth client revoked because a used refresh token was sent again. Never the token.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReusedOauthGrant {
+    /// The approval's id.
+    pub grant_id: Uuid,
+    /// The client: for a metadata-document client, the URL of the document.
+    pub client_id: String,
+    /// Host of `client_id`.
+    pub client_host: String,
+    /// Name the client gave itself when approved (unverified).
+    pub client_name: String,
+}
+
 // --- Rào khách ---
 
 /// Payload of `auth.guardrail_set`.

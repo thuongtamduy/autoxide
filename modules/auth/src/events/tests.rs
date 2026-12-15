@@ -349,3 +349,25 @@ fn event_mang_email_khai_personal() {
     assert!(super::USER_CREATED.personal_permission().is_some());
     assert!(super::SIGNED_IN.personal_permission().is_none());
 }
+
+#[test]
+fn oauth_refresh_token_dung_lai_giu_nguyen_json() {
+    let id = Uuid::nil();
+    let payload = OauthRefreshTokenReused {
+        after: ReusedOauthGrant {
+            grant_id: id,
+            client_id: "https://app.example/client.json".to_owned(),
+            client_host: "app.example".to_owned(),
+            client_name: "App".to_owned(),
+        },
+    };
+    assert_eq!(
+        value(&payload),
+        json!({"after": {
+            "grant_id": id,
+            "client_id": "https://app.example/client.json",
+            "client_host": "app.example",
+            "client_name": "App",
+        }})
+    );
+}

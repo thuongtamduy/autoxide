@@ -173,7 +173,7 @@ impl OAuthService {
         if !claimed {
             // Mã dùng lại: có thể đã bị đánh cắp. Thu hồi mọi thứ sinh từ nó trong CÙNG transaction với lúc phát hiện:
             // tiến trình chết giữa chừng thì không có trạng thái "đã phát hiện mà grant vẫn sống".
-            reuse_detected(&transaction, &tenant, &self.outbox, row.grant_id, "code_reused")
+            reuse_detected(&transaction, &tenant, &self.outbox, row.grant_id, Reused::Code)
                 .await?;
             transaction.commit().await?;
             return Err(invalid());
@@ -235,7 +235,7 @@ impl OAuthService {
         if row.used_at.is_some() {
             // Refresh token đã dùng bị gửi lại: thu hồi ngay, trước mọi kiểm khác (client, scope), cùng transaction.
             metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
-            reuse_detected(&transaction, &tenant, &self.outbox, row.grant_id, "refresh_reused")
+            reuse_detected(&transaction, &tenant, &self.outbox, row.grant_id, Reused::Refresh)
                 .await?;
             transaction.commit().await?;
             return Err(invalid());
@@ -264,7 +264,7 @@ impl OAuthService {
                 // 2.1 §4.3.1), cùng transaction với lúc phát hiện. Client phải làm mới tuần tự. Đếm để đo báo nhầm
                 // (client làm mới song song) so với đánh cắp thật; grant bị thu hồi giữa chừng không bị đếm.
                 metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
-                reuse_detected(&transaction, &tenant, &self.outbox, grant.id, "refresh_reused")
+                reuse_detected(&transaction, &tenant, &self.outbox, grant.id, Reused::Refresh)
                     .await?;
             }
             transaction.commit().await?;
@@ -537,18 +537,59 @@ fn pkce_matches(verifier: &str, challenge: &str) -> bool {
             == 0
 }
 
+/// Thứ bị dùng lại.
+#[derive(Clone, Copy)]
+enum Reused {
+    /// Mã uỷ quyền.
+    Code,
+    /// Refresh token đã xoay vòng.
+    Refresh,
+}
+
 /// Phát hiện mã hay refresh token bị dùng lại: thu hồi grant `grant_id` trong transaction `transaction` của bên gọi,
 /// để phát hiện và thu hồi cùng commit.
+///
+/// Refresh token dùng lại (grant còn hạn) còn ghi `auth.oauth_refresh_token_reused` cùng transaction: thư cảnh báo
+/// tới người đã duyệt client (`security_mail.rs`). Chỉ lượt thật sự thu hồi grant ghi event: nhiều lượt dùng lại đồng
+/// thời (hay gửi lại sau khi grant đã bị thu hồi) không sinh thêm event. Mã dùng lại không cảnh báo: client gửi lại
+/// lệnh đổi mã khi mạng chập chờn là chuyện thường, và mã chỉ sống 60 giây.
 async fn reuse_detected(
     transaction: &TenantTx,
     tenant: &TenantContext,
     outbox: &autoxide_kernel::event::Outbox,
     grant_id: Uuid,
-    reason: &'static str,
+    reused: Reused,
 ) -> Result<(), Error> {
-    super::grants::revoke_in(transaction, tenant, outbox, Actor::system(), grant_id, reason)
-        .await?;
+    let reason = match reused {
+        Reused::Code => "code_reused",
+        Reused::Refresh => "refresh_reused",
+    };
+    let revoked =
+        super::grants::revoke_in(transaction, tenant, outbox, Actor::system(), grant_id, reason)
+            .await?;
     tracing::info!(grant_id = %grant_id, reason, "OAuth grant revoked");
+    if revoked && matches!(reused, Reused::Refresh) {
+        let grant =
+            transaction.find::<GrantRow>().filter(GrantRow::ID.eq(grant_id)).one().await?;
+        // Grant đã hết hạn (job dọn chưa xoá token): token của nó vô dụng, thư "đã thu hồi quyền" sẽ sai ngữ cảnh.
+        if let Some(grant) = grant.filter(|grant| grant.expires_at > Timestamp::now()) {
+            tracing::warn!(
+                grant_id = %grant.id,
+                user_id = %grant.user_id,
+                "OAuth refresh token reused; approval revoked"
+            );
+            let event = crate::events::OauthRefreshTokenReused {
+                after: crate::events::ReusedOauthGrant {
+                    grant_id: grant.id,
+                    client_host: super::clients::host_of(&grant.client_id),
+                    client_id: grant.client_id,
+                    client_name: grant.client_name,
+                },
+            };
+            let subject = crate::events::user_subject(grant.user_id);
+            outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+        }
+    }
     Ok(())
 }
 
