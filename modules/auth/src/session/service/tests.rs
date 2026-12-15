@@ -342,6 +342,7 @@ async fn dang_xuat_dong_thoi_voi_refresh_cung_phien() {
     TestDatabase::run(async |test| {
         let (sessions, _, _, tenant) = setup(test).await;
         for _ in 0..40 {
+            let before = alerts(&tenant).await;
             let tokens =
                 sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap().tokens();
             let (refresher, in_refresh) = (sessions.clone(), tenant.clone());
@@ -352,14 +353,44 @@ async fn dang_xuat_dong_thoi_voi_refresh_cung_phien() {
             let token = tokens.refresh_token.clone();
             let logout = tokio::spawn(async move { leaver.logout(Some(&in_logout), &token).await });
             logout.await.unwrap().unwrap();
-            if let Ok(renewed) = refresh.await.unwrap() {
-                let after = sessions.refresh(Some(&tenant), &renewed.refresh_token).await;
-                assert!(after.is_err(), "token cấp trong lúc đăng xuất vẫn dùng được");
+            match refresh.await.unwrap() {
+                Ok(renewed) => {
+                    let after = sessions.refresh(Some(&tenant), &renewed.refresh_token).await;
+                    assert!(after.is_err(), "token cấp trong lúc đăng xuất vẫn dùng được");
+                }
+                // Thua cuộc đua với đăng xuất: phiên đã kết thúc, không phải "dùng lại", không event cảnh báo.
+                Err(error) => {
+                    assert_eq!(error.code(), "auth.invalid_refresh_token");
+                    assert_eq!(
+                        alerts(&tenant).await,
+                        before,
+                        "đăng xuất thắng không sinh cảnh báo"
+                    );
+                }
             }
         }
+        // Đăng xuất thắng thì token gửi tới là token sống đã đăng xuất: không bao giờ là "dùng lại".
+        assert_eq!(alerts(&tenant).await.0, 0);
     })
     .await
     .unwrap();
+}
+
+/// Số event (`auth.refresh_token_reused`, `auth.revoked_refresh_token_used`) đã ghi trong khách.
+async fn alerts(tenant: &TenantContext) -> (usize, usize) {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let rows: Vec<(String,)> = tenant
+        .db()
+        .read_latest()
+        .sql(
+            "SELECT name FROM auth_events WHERE tenant_id = :tenant AND name IN \
+             ('auth.refresh_token_reused', 'auth.revoked_refresh_token_used')",
+        )
+        .all()
+        .await
+        .unwrap();
+    let reused = rows.iter().filter(|(name,)| name == "auth.refresh_token_reused").count();
+    (reused, rows.len() - reused)
 }
 
 /// Như trên với phát hiện dùng lại: token cũ bị gửi lại trong lúc token mới nhất đang được đổi — cả họ bị thu

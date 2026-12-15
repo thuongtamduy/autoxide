@@ -49,10 +49,15 @@ pub(crate) async fn holders(
     let root = root_of(tenant.id());
     let unit = query.unit;
     // Chuỗi nút cha (kể cả chính nó) đọc từ bảng closure, như `Reach::covers` tra `subtree`; rỗng: nút không có trong
-    // cây — nút gốc vẫn là một nút của khách (kernel coi gốc luôn có, kể cả trước khi dựng cây).
-    let ancestors = OrgTree::ancestors(&read, tenant.id(), unit).await?;
-    if ancestors.is_empty() && unit != root {
-        OrgTree::ensure_exists(&read, tenant.id(), unit).await?;
+    // cây. Nút gốc vẫn là một nút của khách kể cả trước khi dựng cây, và là chuỗi cha của chính nó — kernel cho grant
+    // `subtree` ở gốc phủ gốc dù closure chưa có dòng nào.
+    let mut ancestors = OrgTree::ancestors(&read, tenant.id(), unit).await?;
+    if ancestors.is_empty() {
+        if unit == root {
+            ancestors.push(root);
+        } else {
+            OrgTree::ensure_exists(&read, tenant.id(), unit).await?;
+        }
     }
     let name = query.permission.name();
     // Permission ngoài danh mục (module khai nó không bật) hay ngoài rào của khách: không ai dùng được. Có theo nút hay
@@ -224,16 +229,12 @@ fn reaches<H: Handle<Access = InTenant>>(
     // Grant theo nút của membership (không kế thừa / cả nhánh dưới) chỉ của người KHÔNG có role toàn quyền có hiệu lực:
     // người đó chỉ có grant ở gốc. Ở gốc thì họ đã được tính qua `admin()`.
     let not_full = || !UserRoleRow::USER_ID.in_sub(full());
-    // Khách chưa dựng cây (bảng closure không có cả dòng của gốc — chỉ có thể khi hỏi ở gốc): `Reach::covers` tra
-    // `subtree` qua closure nên grant `subtree` ở gốc không tới được gốc, còn `unit` / `own` / `tenant` thì tới. Theo
-    // định nghĩa của `not_inherited` (nơi giữ grant) thì vẫn tính.
-    let here = if scoped && query.inherited && ancestors.is_empty() {
-        granting(read, name).filter(RolePermissionRow::SCOPE.ne(Scope::Subtree.as_str().to_owned()))
-    } else {
-        granting(read, name)
-    };
-    let mut reach = Cond::any()
-        .with(Cond::all().with(role_in(here)).with(at(&[query.unit], root)).with(not_full()));
+    let mut reach = Cond::any().with(
+        Cond::all()
+            .with(role_in(granting(read, name)))
+            .with(at(&[query.unit], root))
+            .with(not_full()),
+    );
     if query.unit == root || query.inherited {
         reach = reach.with(admin());
     }
@@ -249,7 +250,7 @@ fn reaches<H: Handle<Access = InTenant>>(
             granting(read, name)
         };
         reach = reach.with(role_in(tenant_wide));
-        // Độ sâu `subtree` ở một nút cha (kể cả chính nút) theo bảng closure.
+        // Độ sâu `subtree` ở một nút cha (kể cả chính nút) theo bảng closure (gốc khi chưa dựng cây: chính nó).
         if scoped && !ancestors.is_empty() {
             let subtree = granting(read, name)
                 .filter(RolePermissionRow::SCOPE.eq(Scope::Subtree.as_str().to_owned()));

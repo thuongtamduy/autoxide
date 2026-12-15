@@ -1,0 +1,248 @@
+//! Tool MCP về chủ thể không tài khoản, ngày sinh (trẻ em), đồng ý của họ hay của cha mẹ / người giám hộ, link rút,
+//! xuất / xoá: cùng service, cùng permission với REST `/privacy/subjects…`. Rút qua link (`POST /privacy/withdrawals`)
+//! không có tool: việc của chính người nhận thư, không đăng nhập.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::mcp::Tool;
+use autoxide_kernel::pagination::Page;
+use autoxide_kernel::tenancy::TenantContext;
+use serde::Deserialize;
+use uuid::Uuid;
+
+use crate::consent::{ConsentInput, Party};
+use crate::http::{
+    ConsentRecordResponse, ConsentStateResponse, SubjectExport, SubjectResponse,
+    WithdrawalTokenResponse,
+};
+use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
+use crate::service::PrivacyService;
+
+/// A data subject to find, or register the first time.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResolveSubjectInput {
+    /// `email`, `phone` (international format, `+84…`), `contact` (id of a person record of another module) or
+    /// `user` (a user id).
+    kind: String,
+    /// The email address, phone number or id. Kept only as a keyed hash.
+    value: String,
+}
+
+/// One data subject.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubjectIdInput {
+    /// Id of the subject.
+    id: Uuid,
+}
+
+/// The birth date of a data subject.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BirthDateInput {
+    /// Id of the subject.
+    id: Uuid,
+    /// `YYYY-MM-DD`; `null` clears it.
+    birth_date: Option<String>,
+}
+
+/// A data subject whose consents to list, paged.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubjectPageInput {
+    /// Id of the subject.
+    id: Uuid,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// Where to continue: the `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` on the first page.
+    count: Option<bool>,
+}
+
+/// A consent or withdrawal of a data subject, or of a child's parent or guardian.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecordSubjectConsentInput {
+    /// Id of the subject.
+    id: Uuid,
+    /// Id of the purpose.
+    purpose_id: Uuid,
+    /// `true`: consent; `false`: refuse or withdraw.
+    granted: bool,
+    /// The notice version the person read; must be the one in use.
+    notice_version: i32,
+    /// `paper`, `call`, `sms`, `email` or `other`.
+    channel: String,
+    /// Proof of the answer, up to 500 characters.
+    evidence: Option<String>,
+    /// A parent or guardian answers on behalf of a child: `parent`, `guardian` or `court_appointed`; omitted: the person themselves.
+    guardian_relation: Option<String>,
+    /// Name of the parent or guardian answering, 1 to 200 characters (with `guardian_relation`).
+    guardian_name: Option<String>,
+}
+
+/// A data subject and a purpose.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WithdrawalTokenInput {
+    /// Id of the subject or user.
+    id: Uuid,
+    /// Id of the purpose.
+    purpose_id: Uuid,
+}
+
+pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
+    let (resolve, get, birth) = (service.clone(), service.clone(), service.clone());
+    let (consents, history, record) = (service.clone(), service.clone(), service.clone());
+    let (token, export, erase) = (service.clone(), service.clone(), service.clone());
+    vec![
+        Tool::new(
+            "resolve_subject",
+            "Find a data subject without an account by email, phone number or contact id (or a user by id), \
+             registering it the first time; the email or phone number is never returned.",
+            move |tenant: TenantContext, principal: Principal, input: ResolveSubjectInput| {
+                let service = resolve.clone();
+                async move {
+                    let subject =
+                        service.resolve_subject(&tenant, &principal, &input.kind, &input.value).await?;
+                    Ok::<_, Error>(SubjectResponse::of(&service, subject))
+                }
+            },
+        )
+        .requires(CONSENTS_RECORD)
+        .idempotent(),
+        Tool::new(
+            "get_subject",
+            "Get a data subject: kind, birth date, and whose consent counts for them now (`requires`).",
+            move |tenant: TenantContext, principal: Principal, input: SubjectIdInput| {
+                let service = get.clone();
+                async move {
+                    let subject = service.get_subject(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(SubjectResponse::of(&service, subject))
+                }
+            },
+        )
+        .requires(CONSENTS_READ)
+        .read_only(),
+        Tool::new(
+            "set_subject_birth_date",
+            "Record or clear the birth date of a data subject: a child then needs a parent's or guardian's consent.",
+            move |tenant: TenantContext, principal: Principal, input: BirthDateInput| {
+                let service = birth.clone();
+                async move {
+                    let subject =
+                        service.set_birth_date(&tenant, &principal, input.id, input.birth_date).await?;
+                    Ok::<_, Error>(SubjectResponse::of(&service, subject))
+                }
+            },
+        )
+        .requires(CONSENTS_RECORD)
+        .idempotent(),
+        Tool::new(
+            "list_subject_consents",
+            "List a data subject's latest answer to each purpose, whether it counts now and whose consent is required.",
+            move |tenant: TenantContext, principal: Principal, input: SubjectPageInput| {
+                let service = consents.clone();
+                async move {
+                    let page = super::paging(input.limit, input.cursor, input.order, input.count)?;
+                    let page = service.list_consents(&tenant, &principal, input.id, &page).await?;
+                    Ok::<Page<ConsentStateResponse>, Error>(page.map(ConsentStateResponse::from))
+                }
+            },
+        )
+        .requires(CONSENTS_READ)
+        .read_only(),
+        Tool::new(
+            "list_subject_consent_history",
+            "List the history of a data subject's consents and withdrawals, including a guardian's, newest first.",
+            move |tenant: TenantContext, principal: Principal, input: SubjectPageInput| {
+                let service = history.clone();
+                async move {
+                    let page = super::paging(input.limit, input.cursor, input.order, input.count)?;
+                    let page = service.consent_history(&tenant, &principal, input.id, &page).await?;
+                    Ok::<Page<ConsentRecordResponse>, Error>(page.map(ConsentRecordResponse::from))
+                }
+            },
+        )
+        .requires(CONSENTS_READ)
+        .read_only(),
+        Tool::new(
+            "record_subject_consent",
+            "Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with `guardian`, \
+             a parent or guardian answers for a child. A withdrawal ends both answers.",
+            move |tenant: TenantContext, principal: Principal, input: RecordSubjectConsentInput| {
+                let service = record.clone();
+                async move {
+                    let consent = ConsentInput {
+                        purpose_id: input.purpose_id,
+                        granted: input.granted,
+                        notice_version: input.notice_version,
+                        channel: input.channel,
+                        evidence: input.evidence,
+                        party: match (input.guardian_relation, input.guardian_name) {
+                            (None, None) => Party::Subject,
+                            (relation, name) => Party::Guardian(crate::api::Guardian::new(
+                                relation.unwrap_or_default(),
+                                name.unwrap_or_default(),
+                            )),
+                        },
+                    };
+                    let state =
+                        service.record_subject_consent_for(&tenant, &principal, input.id, consent).await?;
+                    Ok::<_, Error>(ConsentStateResponse::from(state))
+                }
+            },
+        )
+        .requires(CONSENTS_RECORD),
+        Tool::new(
+            "get_subject_withdrawal_token",
+            "Get the token of a link that lets a data subject withdraw consent to a purpose without an account, to \
+             put in the mails sent to them.",
+            move |tenant: TenantContext, principal: Principal, input: WithdrawalTokenInput| {
+                let service = token.clone();
+                async move {
+                    let token = service
+                        .withdrawal_token_for(&tenant, &principal, input.id, input.purpose_id)
+                        .await?;
+                    Ok::<_, Error>(WithdrawalTokenResponse { token })
+                }
+            },
+        )
+        .requires(CONSENTS_RECORD)
+        .idempotent(),
+        Tool::new(
+            "export_subject",
+            "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",
+            move |tenant: TenantContext, principal: Principal, input: SubjectIdInput| {
+                let service = export.clone();
+                async move {
+                    let exported = service.export_subject(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(SubjectExport::of(&service, exported))
+                }
+            },
+        )
+        .requires(REQUESTS_EXPORT)
+        .read_only(),
+        Tool::new(
+            "erase_subject",
+            "Erase a data subject without an account: their identifier, birth date and current consents; the consent \
+             history stays under the bare id as proof.",
+            move |tenant: TenantContext, principal: Principal, input: SubjectIdInput| {
+                let service = erase.clone();
+                async move {
+                    service.erase_subject(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
+                }
+            },
+        )
+        .requires(REQUESTS_MANAGE)
+        .requires_approval_for_agent(),
+    ]
+}

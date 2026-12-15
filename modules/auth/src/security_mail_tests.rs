@@ -567,3 +567,22 @@ async fn quan_tri_tat_mfa_dong_thoi_voi_cai_dat_khong_sinh_event_gia() {
     .await
     .unwrap();
 }
+
+/// Số event `auth.revoked_refresh_token_used` đã ghi trong khách mặc định.
+async fn revoked_events(services: &Services) -> usize {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let rows: Vec<(String,)> = services
+        .tenant
+        .db()
+        .read_latest()
+        .sql(
+            "SELECT name FROM auth_events WHERE tenant_id = :tenant \
+             AND name = 'auth.revoked_refresh_token_used'",
+        )
+        .all()
+        .await
+        .unwrap();
+    rows.len()
+}
+
+mod revoked;

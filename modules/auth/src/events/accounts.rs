@@ -199,6 +199,27 @@ pub(crate) struct RefreshTokenReused {
     pub after: EndedSession,
 }
 
+/// Payload of `auth.revoked_refresh_token_used`; the subject names the user.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct RevokedRefreshTokenUsed {
+    /// The ended session whose refresh token was sent again.
+    pub after: EndedSession,
+}
+
+/// Payload of `auth.recovery_code_used`; the subject names the user.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct RecoveryCodeUsed {
+    /// What is left after the use.
+    pub after: RecoveryCodesLeft,
+}
+
+/// Unused recovery codes after one was used.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct RecoveryCodesLeft {
+    /// How many unused recovery codes the user has left.
+    pub remaining: u64,
+}
+
 /// Payload of `auth.sessions_revoked`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct SessionsRevoked {

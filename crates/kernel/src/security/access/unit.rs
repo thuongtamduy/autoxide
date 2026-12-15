@@ -85,7 +85,7 @@ impl Principal {
             let inside = if above.contains(&grant.org) {
                 grant.org == fence
             } else {
-                OrgTree::is_within(db, self.tenant, grant.org, &[fence]).await?
+                super::branch::within(db, self.tenant, grant.org, &[fence]).await?
             };
             if inside {
                 units.push(grant.org);

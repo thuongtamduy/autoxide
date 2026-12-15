@@ -23,6 +23,14 @@ pub(crate) const PER_RECIPIENT_PER_HOUR: Setting = Setting::new(
 )
 .with_default("20");
 
+pub(crate) const GROUP_MAX_RECIPIENTS: Setting = Setting::new(
+    "AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS",
+    "Most people one notification to a group (everyone holding a permission at a unit) may reach (1 to 100000). A \
+     larger group is refused when the send is asked for (`notifications.group_too_large`); people who join the group \
+     while it is sent past this number are not reached.",
+)
+.with_default("1000");
+
 pub(crate) const LINK_HOSTS: Setting = Setting::new(
     "AUTOXIDE_NOTIFICATIONS_LINK_HOSTS",
     "Extra hosts a notification link may point to, comma-separated (`host` or `host:port`, https only), besides \
@@ -37,6 +45,8 @@ pub(crate) struct NotificationsConfig {
     pub retention_days: i64,
     pub inbox_retention_days: i64,
     pub per_recipient_per_hour: u32,
+    /// Trần số người nhận một lần gửi theo nhóm.
+    pub group_max_recipients: u32,
     /// Host (ngoài host của site) mà link tuyệt đối trong thông báo được trỏ tới.
     pub link_hosts: Vec<String>,
 }
@@ -47,6 +57,7 @@ impl Default for NotificationsConfig {
             retention_days: 90,
             inbox_retention_days: 180,
             per_recipient_per_hour: 20,
+            group_max_recipients: 1000,
             link_hosts: Vec::new(),
         }
     }
@@ -57,6 +68,8 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
     let inbox = reader.get_with(&INBOX_RETENTION_DAYS, |raw| parse_in_range(raw, 1i64, 3650));
     let per_hour =
         reader.get_with(&PER_RECIPIENT_PER_HOUR, |raw| parse_in_range(raw, 1u32, 10_000));
+    let group_max =
+        reader.get_with(&GROUP_MAX_RECIPIENTS, |raw| parse_in_range(raw, 1u32, 100_000));
     let link_hosts = reader.optional_with(&LINK_HOSTS, |raw| {
         raw.split(',')
             .map(str::trim)
@@ -68,6 +81,7 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
         retention_days: retention?,
         inbox_retention_days: inbox?,
         per_recipient_per_hour: per_hour?,
+        group_max_recipients: group_max?,
         link_hosts: link_hosts?.unwrap_or_default(),
     })
 }

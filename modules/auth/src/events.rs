@@ -45,6 +45,7 @@ events! {
     SESSIONS_REVOKED, SessionsRevoked, about_tenant, "auth.sessions_revoked", "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.";
     SESSION_EXPIRED, SessionExpired, about_tenant, "auth.session_expired", "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.";
     REFRESH_TOKEN_REUSED, RefreshTokenReused, about_tenant, "auth.refresh_token_reused", "A used refresh token was sent again; the session (`after.session_id`) was ended in case it was stolen.";
+    REVOKED_REFRESH_TOKEN_USED, RevokedRefreshTokenUsed, about_tenant, "auth.revoked_refresh_token_used", "A refresh token of a session that had already been ended (from the session list, by a password change, by an administrator…) and was not yet expired was sent again and refused: it may have been stolen. Not recorded when the session ended because its holder signed out with it. `after.session_id` names the session.";
     ROLE_CREATED, RoleCreated, about_tenant, "auth.role_created", "A role was created.";
     ROLE_UPDATED, RoleUpdated, about_tenant, "auth.role_updated", "A role's name, description or permissions changed.";
     ROLE_DELETED, RoleDeleted, about_tenant, "auth.role_deleted", "A role was deleted.";
@@ -68,6 +69,7 @@ events! {
     EMAIL_CHANGE_CANCELLED, EmailChangeCancelled, about_tenant + personal, "auth.email_change_cancelled", "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.";
     PASSKEY_REMOVED, PasskeyRemoved, about_tenant, "auth.passkey_removed", "A passkey was removed; `before.name` is its name, `after.by_administrator` is `true` when an administrator (or the server operator) removed it.";
     RECOVERY_CODES_REPLACED, RecoveryCodesReplaced, about_tenant, "auth.recovery_codes_replaced", "A user made new recovery codes.";
+    RECOVERY_CODE_USED, RecoveryCodeUsed, about_tenant, "auth.recovery_code_used", "A recovery code was used in place of a two-step sign-in code (signing in or confirming the user); `after.remaining` is how many unused codes are left. Never the code.";
     LOGIN_LINK_USED, LoginLinkUsed, about_tenant, "auth.login_link_used", "A user signed in with a link sent by email (two-step sign-in, when on, still followed).";
     INVITATION_CREATED, InvitationCreated, about_unit + personal, "auth.invitation_created", "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).";
     INVITATION_ACCEPTED, InvitationAccepted, about_unit, "auth.invitation_accepted", "An invitation was accepted: the person (`after.user_id`, created when new) got its roles at its unit.";

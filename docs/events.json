@@ -2851,6 +2851,49 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A recovery code was used in place of a two-step sign-in code (signing in or confirming the user); `after.remaining` is how many unused codes are left. Never the code.",
+      "module": "auth",
+      "name": "auth.recovery_code_used",
+      "payload": {
+        "$defs": {
+          "RecoveryCodesLeft": {
+            "description": "Unused recovery codes after one was used.",
+            "properties": {
+              "remaining": {
+                "description": "How many unused recovery codes the user has left.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "remaining"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.recovery_code_used`; the subject names the user.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/RecoveryCodesLeft",
+            "description": "What is left after the use."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "RecoveryCodeUsed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A user made new recovery codes.",
       "module": "auth",
       "name": "auth.recovery_codes_replaced",
@@ -2900,6 +2943,48 @@
           "after"
         ],
         "title": "RefreshTokenReused",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A refresh token of a session that had already been ended (from the session list, by a password change, by an administrator…) and was not yet expired was sent again and refused: it may have been stolen. Not recorded when the session ended because its holder signed out with it. `after.session_id` names the session.",
+      "module": "auth",
+      "name": "auth.revoked_refresh_token_used",
+      "payload": {
+        "$defs": {
+          "EndedSession": {
+            "description": "A session ended from the session list, or one that reached its lifetime.",
+            "properties": {
+              "session_id": {
+                "description": "The session's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.revoked_refresh_token_used`; the subject names the user.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/EndedSession",
+            "description": "The ended session whose refresh token was sent again."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "RevokedRefreshTokenUsed",
         "type": "object"
       },
       "recipient": false,
@@ -11276,7 +11361,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A person gave or withdrew consent to a purpose (`after.granted`). Stop processing for that purpose when it is `false`.",
+      "description": "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when it is `false`.",
       "module": "privacy",
       "name": "privacy.consent_recorded",
       "payload": {
@@ -11292,7 +11377,7 @@
                     "x-autoxide-untrusted": true
                   },
                   "granted": {
-                    "description": "`true`: consent given; `false`: withdrawn.",
+                    "description": "`true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.",
                     "type": "boolean"
                   },
                   "id": {
@@ -11304,6 +11389,11 @@
                     "format": "int32",
                     "type": "integer"
                   },
+                  "party": {
+                    "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink from a mail).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": "string"
@@ -11312,18 +11402,33 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
-                  "user_id": {
-                    "description": "The data subject.",
+                  "subject_id": {
+                    "description": "The data subject: the user id for a user, else the id of the subject (`GET /api/v1/privacy/subjects/{id}`).",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "subject_kind": {
+                    "description": "`user`, `email`, `phone` or `contact`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "user_id": {
+                    "description": "The user, for a subject of kind `user`; `null` for a person without an account.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
                   "id",
-                  "user_id",
+                  "subject_id",
+                  "subject_kind",
                   "purpose_id",
                   "purpose_key",
                   "granted",
+                  "party",
                   "notice_version",
                   "channel"
                 ],
@@ -11337,7 +11442,7 @@
                     "x-autoxide-untrusted": true
                   },
                   "granted": {
-                    "description": "`true`: consent given; `false`: withdrawn.",
+                    "description": "`true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.",
                     "type": "boolean"
                   },
                   "id": {
@@ -11349,6 +11454,11 @@
                     "format": "int32",
                     "type": "integer"
                   },
+                  "party": {
+                    "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink from a mail).",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "purpose_id": {
                     "format": "uuid",
                     "type": "string"
@@ -11357,18 +11467,33 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
-                  "user_id": {
-                    "description": "The data subject.",
+                  "subject_id": {
+                    "description": "The data subject: the user id for a user, else the id of the subject (`GET /api/v1/privacy/subjects/{id}`).",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "subject_kind": {
+                    "description": "`user`, `email`, `phone` or `contact`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "user_id": {
+                    "description": "The user, for a subject of kind `user`; `null` for a person without an account.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
                   "id",
-                  "user_id",
+                  "subject_id",
+                  "subject_kind",
                   "purpose_id",
                   "purpose_key",
                   "granted",
+                  "party",
                   "notice_version",
                   "channel"
                 ],
@@ -12948,6 +13073,232 @@
         "$ref": "#/$defs/Change_RequestSnapshot",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "RequestUpdated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+      "module": "privacy",
+      "name": "privacy.subject_erased",
+      "payload": {
+        "$defs": {
+          "SubjectSnapshot": {
+            "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+            "properties": {
+              "birth_date_recorded": {
+                "description": "A birth date is recorded (whether the person is a child is then decided by age).",
+                "type": "boolean"
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "subject_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "subject_id",
+              "kind",
+              "birth_date_recorded"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/SubjectSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "SubjectErased"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A data subject without an account (an email address, a phone number, a person record of another module) was registered, or a user got a subject record. Carries no email or phone number.",
+      "module": "privacy",
+      "name": "privacy.subject_registered",
+      "payload": {
+        "$defs": {
+          "Change_SubjectSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+                "properties": {
+                  "birth_date_recorded": {
+                    "description": "A birth date is recorded (whether the person is a child is then decided by age).",
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "description": "The person record of another module, for kind `contact`.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "description": "`user`, `email`, `phone` or `contact`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "subject_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject_id",
+                  "kind",
+                  "birth_date_recorded"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+                "properties": {
+                  "birth_date_recorded": {
+                    "description": "A birth date is recorded (whether the person is a child is then decided by age).",
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "description": "The person record of another module, for kind `contact`.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "description": "`user`, `email`, `phone` or `contact`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "subject_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject_id",
+                  "kind",
+                  "birth_date_recorded"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_SubjectSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "SubjectRegistered"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The birth date of a data subject was recorded, changed or cleared: whether their consent counts may have changed (a child needs a parent's or guardian's consent).",
+      "module": "privacy",
+      "name": "privacy.subject_updated",
+      "payload": {
+        "$defs": {
+          "Change_SubjectSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+                "properties": {
+                  "birth_date_recorded": {
+                    "description": "A birth date is recorded (whether the person is a child is then decided by age).",
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "description": "The person record of another module, for kind `contact`.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "description": "`user`, `email`, `phone` or `contact`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "subject_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject_id",
+                  "kind",
+                  "birth_date_recorded"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A data subject known to the module (without its email or phone number, which the module never keeps).",
+                "properties": {
+                  "birth_date_recorded": {
+                    "description": "A birth date is recorded (whether the person is a child is then decided by age).",
+                    "type": "boolean"
+                  },
+                  "contact_id": {
+                    "description": "The person record of another module, for kind `contact`.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "description": "`user`, `email`, `phone` or `contact`.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "subject_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "subject_id",
+                  "kind",
+                  "birth_date_recorded"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_SubjectSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "SubjectUpdated"
       },
       "recipient": false,
       "scope": "tenant",

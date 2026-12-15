@@ -114,6 +114,20 @@ impl DossierRule {
     }
 }
 
+/// Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time).
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChildrenRule {
+    /// A person younger than this is a child: their consent counts only with the consent of a parent or guardian.
+    #[schema(example = 16)]
+    pub child_under_age: i64,
+    /// From this age a child must consent too, besides the parent or guardian.
+    #[schema(example = 7)]
+    pub own_consent_from_age: i64,
+    /// The legal basis (Vietnamese citation).
+    pub basis: String,
+}
+
 /// How long before a deadline the reminder event is sent.
 #[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[serde(deny_unknown_fields)]
@@ -135,6 +149,8 @@ pub(crate) struct RuleVersion {
     pub requests: BTreeMap<String, RequestRule>,
     pub breach: BreachRule,
     pub reminders: Reminders,
+    /// Who must consent for a child.
+    pub children: ChildrenRule,
     /// What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
     pub dossiers: BTreeMap<String, DossierRule>,
 }
@@ -251,6 +267,16 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
         )));
     }
     check_dossiers(version)?;
+    let children = &version.children;
+    if !(1..=25).contains(&children.own_consent_from_age)
+        || children.own_consent_from_age >= children.child_under_age
+        || children.child_under_age > 25
+    {
+        return Err(Error::internal(format!(
+            "privacy rules {}: children ages must satisfy 1 <= own_consent_from_age < child_under_age <= 25",
+            version.effective_from
+        )));
+    }
     let breach = &version.breach;
     let reminders = &version.reminders;
     let numbers = [
@@ -314,7 +340,7 @@ fn check_dossiers(version: &RuleVersion) -> Result<(), Error> {
 }
 
 /// Ngày theo giờ Việt Nam (UTC+7, không có giờ mùa hè).
-fn vietnam_date(at: Timestamp) -> Date {
+pub(crate) fn vietnam_date(at: Timestamp) -> Date {
     (at + Duration::from_hours(7)).date_utc()
 }
 
@@ -384,6 +410,36 @@ mod tests {
             1,
         );
         assert!(Rules::parse(&unordered).is_err());
+    }
+
+    /// Ngưỡng tuổi trẻ em là dữ liệu có ngày hiệu lực: một bản mới đổi ngưỡng thì cùng một người được tính theo bản đang
+    /// hiệu lực vào ngày hỏi.
+    #[test]
+    fn nguong_tuoi_tre_em_doi_theo_ngay_hieu_luc() {
+        use crate::children::{Requires, requires_at};
+        let file: serde_json::Value = serde_json::from_str(VN).unwrap();
+        let mut later = file["versions"].as_array().unwrap().last().unwrap().clone();
+        later["effective_from"] = serde_json::Value::from("2030-01-01");
+        later["children"]["child_under_age"] = serde_json::Value::from(18);
+        later["children"]["own_consent_from_age"] = serde_json::Value::from(13);
+        let text = VN.replacen("\n  ]\n}", &format!(",{later}\n  ]\n}}"), 1);
+        let rules = Rules::parse(&text).unwrap();
+        let born = Some(Date::parse_from_str("2013-06-01", "%Y-%m-%d").unwrap());
+        // 2029-12-01: 16 tuổi, bản 2026 (dưới 16 là trẻ em) — thành niên với luật dữ liệu.
+        let before = Timestamp::parse_rfc3339("2029-12-01T00:00:00Z").unwrap();
+        assert_eq!(requires_at(&rules, born, before), Requires::Subject);
+        // 2030-02-01: vẫn 16 tuổi, bản 2030 (dưới 18) — trẻ em, cần cả hai.
+        let after = Timestamp::parse_rfc3339("2030-02-01T00:00:00Z").unwrap();
+        assert_eq!(requires_at(&rules, born, after), Requires::GuardianAndSubject);
+        // 2026: 12 tuổi → cả hai; 2030 với 6 tuổi (sinh 2023) → chỉ người giám hộ.
+        let now = Timestamp::parse_rfc3339("2026-12-15T00:00:00Z").unwrap();
+        assert_eq!(requires_at(&rules, born, now), Requires::GuardianAndSubject);
+        let small = Some(Date::parse_from_str("2023-06-01", "%Y-%m-%d").unwrap());
+        assert_eq!(requires_at(&rules, small, after), Requires::Guardian);
+        assert_eq!(requires_at(&rules, None, after), Requires::Subject);
+        // Ngưỡng sai bị từ chối.
+        let broken = VN.replacen("\"own_consent_from_age\": 7", "\"own_consent_from_age\": 16", 1);
+        assert!(Rules::parse(&broken).is_err());
     }
 
     #[test]

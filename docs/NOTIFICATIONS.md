@@ -42,7 +42,8 @@ kinds cannot require consent; plain transactional kinds never ask.
 ## How a notification is sent
 
 1. A module calls `Notifier::notify` (from an event handler or job, never inside its own write transaction) with kind,
-   recipient (user, email, phone number, or every tenant admin), text values, optional link and a **required**
+   recipient (user, email, phone number, every tenant admin, or [everyone holding a permission at a
+   unit](#sending-to-a-group)), text values, optional link and a **required**
    `dedupe_key`.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
    address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
@@ -141,6 +142,20 @@ their own and read more rows), `POST /messages/{id}/retry` (`notifications.send`
 for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; `category` `transactional` (admins may turn it off) or `security`.
+
+### Sending to a group
+
+`POST /messages/group` (MCP `send_group_notification`, `Recipient::Holders(HolderGroup)` for modules): everyone who
+holds `permission` at the unit `unit_id` — by default exactly those the permission check at that unit lets through
+(`include_inherited: false`: only grants held at the unit; `include_below: true`: grants anywhere below it too). Needs
+`notifications.send` and the unit-scoped `notifications.send_group` at that unit (at the tenant's root with
+`include_below`). Service accounts are never included. Needs a module that lists permission holders (`auth`), else 422
+`notifications.group_unavailable`. The answer is 202 with only `recipients` (the group's size) and `queued` (`false`
+when this kind and `dedupe_key` were sent before); the people are never listed. More than
+`AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (1000) people → 422 `notifications.group_too_large`; a group that grows
+past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
+quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (reserved for the keys of each person's
+messages).
 
 Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
 [`mcp-tools.json`](mcp-tools.json)), except publishing, unpublishing and rolling back a template, which stay REST only

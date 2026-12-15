@@ -44,17 +44,17 @@ use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 
 mod devices;
+mod issue;
 mod proof;
 mod refresh;
 use devices::*;
+pub(crate) use issue::acr;
+use issue::{SessionDetails, new_refresh_token};
 use proof::{Proof, lock_active_user, lock_user};
 pub(crate) use proof::{lock_grant, session_live_in};
 
 /// Mã lỗi khi sai email hoặc mật khẩu (tạo ở `user::service`).
 const INVALID_CREDENTIALS: &str = "auth.invalid_credentials";
-
-/// Số byte ngẫu nhiên của một refresh token: 256 bit.
-const REFRESH_TOKEN_BYTES: usize = 32;
 
 /// Cặp token trả cho client sau khi đăng nhập hoặc đổi token.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -706,7 +706,6 @@ fn live_tokens(user_id: Uuid, now: Timestamp) -> autoxide_kernel::db::Cond<Refre
         .with(RefreshTokenRow::EXPIRES_AT.gt(now))
 }
 
-/// Thông tin của một phiên, chép sang mỗi refresh token của nó.
 /// Phiên (họ refresh token) và lần xác thực gần nhất của nó, cho access token sắp cấp.
 #[derive(Clone, Copy)]
 pub(crate) struct Stamp {
@@ -717,58 +716,6 @@ pub(crate) struct Stamp {
     /// Hạn của refresh token đang sống của phiên (không quá hạn tuyệt đối của phiên): access token cấp kèm không sống
     /// quá mốc này, để phiên hết hạn thì mọi token của nó cũng hết.
     pub ends_at: Timestamp,
-}
-
-struct SessionDetails {
-    started_at: Timestamp,
-    /// Lần xác thực gần nhất (đăng nhập, xác nhận lại).
-    authenticated_at: Timestamp,
-    /// Lần đó có yếu tố thứ hai hay passkey.
-    multi_factor: bool,
-    user_agent: Option<String>,
-    sign_in_method: Option<String>,
-    country: Option<String>,
-}
-
-/// Sinh một refresh token mới và dòng database tương ứng (chưa ghi).
-fn new_refresh_token(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    family_id: Uuid,
-    now: Timestamp,
-    expires_at: Timestamp,
-    session: SessionDetails,
-) -> Result<(String, RefreshTokenRow), Error> {
-    let token = token::random_token(REFRESH_TOKEN_BYTES)?;
-    let row = RefreshTokenRow {
-        id: Uuid::now_v7(),
-        tenant_id: TenantKey::new(tenant.id()),
-        family_id,
-        user_id,
-        token_hash: token::hash_refresh_token(&token),
-        expires_at,
-        used_at: None,
-        revoked_at: None,
-        created_at: now,
-        user_agent: session.user_agent,
-        session_started_at: Some(session.started_at),
-        sign_in_method: session.sign_in_method,
-        country: session.country,
-        authenticated_at: Some(session.authenticated_at),
-        authenticated_acr: Some(acr(session.multi_factor).to_owned()),
-    };
-    Ok((token, row))
-}
-
-// `mfa` chỉ khi lần xác thực có mã TOTP hay passkey của Autoxide; OIDC không kèm mã đó là `pwd` vì không biết nhà
-// cung cấp ngoài đã hỏi yếu tố thứ hai chưa.
-/// Giá trị cột `authenticated_acr` / claim `acr`.
-pub(crate) fn acr(multi_factor: bool) -> &'static str {
-    if multi_factor {
-        autoxide_kernel::unstable::access::ACR_MULTI_FACTOR
-    } else {
-        autoxide_kernel::unstable::access::ACR_SINGLE_FACTOR
-    }
 }
 
 /// Lấy token từ giá trị header `Authorization: Bearer <token>` (RFC 6750). Chữ

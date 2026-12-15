@@ -352,7 +352,7 @@ impl Principal {
         if !allowed && !relations.is_empty() {
             allowed = is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
             if allowed && let Some(fence) = self.fence() {
-                allowed = OrgTree::is_within(db, tenant, target.org, &[fence]).await?;
+                allowed = super::branch::within(db, tenant, target.org, &[fence]).await?;
             }
         }
         if allowed && self.has_record_fence() {
@@ -456,7 +456,7 @@ impl Principal {
         };
         if let Some(fence) = self.fence() {
             condition = condition.with(crate::db::Cond::from_condition(
-                OrgTree::subtree_condition_on(self.tenant_id(), &[fence], org.sq()),
+                super::branch::condition_on(self.tenant_id(), &[fence], org.sq()),
             ));
         }
         if self.has_record_fence() {

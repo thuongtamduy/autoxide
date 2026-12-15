@@ -355,8 +355,10 @@ fn quy_tac_ben_kiem_soat() {
     use autoxide_kernel::time::Timestamp;
     use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
-    use crate::consent::{counts, material_change};
+    use crate::children::Requires;
+    use crate::consent::counts_for;
     use crate::entity::{ConsentState, Notice, Purpose};
+    use crate::purposes::material_change;
 
     let at = Timestamp::now();
     let tenant_key = TenantKey::new(DEFAULT_TENANT);
@@ -382,10 +384,13 @@ fn quy_tac_ben_kiem_soat() {
         notice_version: 1,
         channel: "web".to_owned(),
         updated_at: at,
+        guardian_granted: false,
+        guardian_notice_version: None,
+        guardian_updated_at: None,
     };
-    assert!(counts(&purpose, &state));
+    assert!(counts_for(&purpose, &state, Requires::Subject));
     purpose.controller_id = Uuid::now_v7();
-    assert!(!counts(&purpose, &state), "thông báo của bên kiểm soát khác");
+    assert!(!counts_for(&purpose, &state, Requires::Subject), "thông báo của bên kiểm soát khác");
 
     let notice = Notice {
         id: Uuid::now_v7(),

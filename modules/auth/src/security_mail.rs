@@ -1,5 +1,6 @@
 //! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
-//! phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại.
+//! phòng, dùng một mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại hay
+//! token của phiên đã kết thúc bị gửi lại.
 //!
 //! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
 //! cho chủ biết để kịp đổi mật khẩu. Đổi mật khẩu đã có thư của `notifications`, đổi email có thư tới địa chỉ cũ
@@ -7,8 +8,9 @@
 //!
 //! Cách làm: `auth` nghe chính event của mình (`StartContext::subscribe`). Event ghi trong CÙNG transaction với thay
 //! đổi, nên thao tác rollback thì không có thư, và thư gửi SAU commit, ngoài transaction ghi. Gửi lỗi thì bộ phát event
-//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token: một
-//! thư mỗi người mỗi giờ, để kẻ phát lại token nhiều lần không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
+//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token dùng
+//! lại, token của phiên đã kết thúc: mỗi loại tối đa một thư mỗi người mỗi giờ, để kẻ phát lại token nhiều lần không làm
+//! ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
 //!
 //! Thư không bao giờ mang secret: không token, không mã, không API key (cả phần đầu `prefix`); tên người dùng tự đặt
 //! (passkey, API key) viết trên một dòng, cắt ngắn, không còn dạng link (xem `clip`).
@@ -144,8 +146,32 @@ const REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const REVOKED_TOKEN_USED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_revoked_token_used",
+    "An ended session of your account tried to continue",
+    concat!(
+        "At {at} UTC a device tried to continue a session of your account {email} that had already been ended \
+         (from your list of sessions, by a password change or by an administrator). It was refused. If you ended \
+         sessions or changed your password recently, this is most likely one of your own devices that had not yet \
+         noticed.\n\nCountry where the session was opened: {country}.",
+        not_you!()
+    ),
+);
+
+const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_recovery_code_used",
+    "A recovery code was used",
+    concat!(
+        "A recovery code was used in place of a two-step sign-in code for your account {email} at {at} UTC. \
+         Each code works once. Unused recovery codes left: {remaining}. If you lost your authenticator app, or few \
+         codes are left, make new recovery codes (or set up two-step sign-in again).",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
 /// Event mà thư này nghe.
-const LISTENED: [&str; 7] = [
+const LISTENED: [&str; 9] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -153,6 +179,8 @@ const LISTENED: [&str; 7] = [
     <events::ApiKeyCreated as Event>::NAME,
     <events::IdentityLinked as Event>::NAME,
     <events::RefreshTokenReused as Event>::NAME,
+    <events::RevokedRefreshTokenUsed as Event>::NAME,
+    <events::RecoveryCodeUsed as Event>::NAME,
 ];
 
 /// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
@@ -212,6 +240,11 @@ impl SecurityMail {
             name if name == <events::RecoveryCodesReplaced as Event>::NAME => {
                 (subject_user(event), RECOVERY_CODES, default_dedupe)
             }
+            name if name == <events::RecoveryCodeUsed as Event>::NAME => {
+                let remaining = payload["after"]["remaining"].as_u64().unwrap_or_default();
+                params.push(("remaining", remaining.to_string()));
+                (subject_user(event), RECOVERY_CODE_USED, default_dedupe)
+            }
             name if name == <events::PasskeyAdded as Event>::NAME => {
                 params.push(("name", one_line(&payload["after"]["name"])));
                 (subject_user(event), PASSKEY_ADDED, default_dedupe)
@@ -227,7 +260,9 @@ impl SecurityMail {
             name if name == <events::ApiKeyCreated as Event>::NAME => {
                 return self.api_key_alert(event, default_dedupe).await;
             }
-            name if name == <events::RefreshTokenReused as Event>::NAME => {
+            name if name == <events::RefreshTokenReused as Event>::NAME
+                || name == <events::RevokedRefreshTokenUsed as Event>::NAME =>
+            {
                 let session =
                     payload["after"]["session_id"].as_str().and_then(|id| id.parse().ok());
                 let user = subject_user(event);
@@ -243,13 +278,20 @@ impl SecurityMail {
                     .filter(|c| c.len() == 2 && c.chars().all(|c| c.is_ascii_alphabetic()))
                     .unwrap_or_else(|| "-".to_owned());
                 params.push(("country", country));
-                // Tối đa một thư mỗi người mỗi giờ: kẻ phát lại token nhiều lần, hay mở nhiều phiên rồi phát lại
-                // từng phiên, không làm ngập hộp thư của chủ.
+                // Tối đa một thư mỗi loại mỗi người mỗi giờ: kẻ phát lại token nhiều lần, hay mở nhiều phiên rồi phát lại
+                // từng phiên, không làm ngập hộp thư của chủ. Mỗi loại một khoá: thư nhẹ ("phiên đã kết thúc") đến trước
+                // không chặn được thư nặng ("dùng lại token") trong cùng giờ.
+                let (kind, template) = if event.name == <events::RefreshTokenReused as Event>::NAME
+                {
+                    ("refresh_token_reused", REFRESH_TOKEN_REUSED)
+                } else {
+                    ("revoked_token_used", REVOKED_TOKEN_USED)
+                };
                 let dedupe = user.map_or(default_dedupe, |user: Uuid| {
                     let hour = event.occurred_at.format("%Y%m%d%H");
-                    format!("auth.security:refresh_token_reused:{user}:{hour}")
+                    format!("auth.security:{kind}:{user}:{hour}")
                 });
-                (user, REFRESH_TOKEN_REUSED, dedupe)
+                (user, template, dedupe)
             }
             _ => return Ok(None),
         };

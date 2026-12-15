@@ -30,6 +30,7 @@ pub use snapshot::PrincipalSnapshot;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod authenticator;
 mod bound;
+mod branch;
 pub(crate) mod catalog;
 pub(crate) mod decision;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
@@ -70,7 +71,7 @@ pub use types::{
 
 use crate::error::Error;
 
-use crate::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantId, root_of};
+use crate::tenancy::{DEFAULT_TENANT, OrgId, TenantId, root_of};
 
 /// The authenticated caller of the API: which user and which permissions they have.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -429,7 +430,7 @@ impl Principal {
         // Rào nút của API key: mọi grant chỉ có hiệu lực trong nhánh rào, như `check` / `scope`.
         if let Some(fence) = self.fence()
             && fence != org
-            && !OrgTree::is_within(db, self.tenant, org, &[fence]).await?
+            && !branch::within(db, self.tenant, org, &[fence]).await?
         {
             return Ok(false);
         }
@@ -446,7 +447,7 @@ impl Principal {
         if subtrees.is_empty() {
             return Ok(false);
         }
-        OrgTree::is_within(db, self.tenant, org, &subtrees).await
+        branch::within(db, self.tenant, org, &subtrees).await
     }
 
     /// The grants of `permission`, for the kernel's own filters (modules use [`check`](Self::check),

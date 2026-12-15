@@ -12,9 +12,10 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::consent::{ConsentInput, NewNotice, NewPurpose, PurposeChanges};
+use crate::consent::{ConsentInput, Party};
 use crate::http::{ConsentRecordResponse, ConsentStateResponse, NoticeResponse, PurposeResponse};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, PURPOSES_MANAGE};
+use crate::purposes::{NewNotice, NewPurpose, PurposeChanges};
 use crate::rules::RuleVersion;
 use crate::service::PrivacyService;
 
@@ -306,6 +307,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         notice_version: input.notice_version,
                         channel: input.channel,
                         evidence: input.evidence,
+                        party: Party::Subject,
                     };
                     let state =
                         service.record_consent_for(&tenant, &principal, input.user_id, consent).await?;

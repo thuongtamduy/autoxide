@@ -236,6 +236,7 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),
+                secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
             },
         );
         let deleted = Delivered::new(
@@ -418,6 +419,7 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
                 export: app.modules().personal_data(),
                 processors: Default::default(),
                 retention: Default::default(),
+                secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
             },
         );
         service

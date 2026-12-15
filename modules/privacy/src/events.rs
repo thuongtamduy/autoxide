@@ -8,7 +8,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::entity::{Breach, Controller, Dossier, Purpose, Request};
+use crate::entity::{Breach, Consent, Controller, Dossier, Purpose, Request, Subject};
 
 /// What a purpose looked like.
 #[derive(Debug, Clone, Serialize, Schema)]
@@ -42,14 +42,61 @@ impl From<&Purpose> for PurposeSnapshot {
 pub(crate) struct ConsentSnapshot {
     /// Id of the record in the consent history.
     pub id: Uuid,
-    /// The data subject.
-    pub user_id: Uuid,
+    /// The data subject: the user id for a user, else the id of the subject (`GET /api/v1/privacy/subjects/{id}`).
+    pub subject_id: Uuid,
+    /// `user`, `email`, `phone` or `contact`.
+    pub subject_kind: String,
+    /// The user, for a subject of kind `user`; `null` for a person without an account.
+    pub user_id: Option<Uuid>,
     pub purpose_id: Uuid,
     pub purpose_key: String,
-    /// `true`: consent given; `false`: withdrawn.
+    /// `true`: consent given; `false`: withdrawn — by anyone, which ends the person's and the guardian's consent.
     pub granted: bool,
+    /// Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
+    /// link from a mail).
+    pub party: String,
     pub notice_version: i32,
     pub channel: String,
+}
+
+impl ConsentSnapshot {
+    pub(crate) fn of(record: &Consent, kind: &str, purpose_key: &str) -> Self {
+        ConsentSnapshot {
+            id: record.id,
+            subject_id: record.user_id,
+            subject_kind: kind.to_owned(),
+            user_id: (kind == crate::subjects::USER).then_some(record.user_id),
+            purpose_id: record.purpose_id,
+            purpose_key: purpose_key.to_owned(),
+            granted: record.granted,
+            party: record.party.clone(),
+            notice_version: record.notice_version,
+            channel: record.channel.clone(),
+        }
+    }
+}
+
+/// A data subject known to the module (without its email or phone number, which the module never keeps).
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct SubjectSnapshot {
+    pub subject_id: Uuid,
+    /// `user`, `email`, `phone` or `contact`.
+    pub kind: String,
+    /// The person record of another module, for kind `contact`.
+    pub contact_id: Option<Uuid>,
+    /// A birth date is recorded (whether the person is a child is then decided by age).
+    pub birth_date_recorded: bool,
+}
+
+impl From<&Subject> for SubjectSnapshot {
+    fn from(subject: &Subject) -> Self {
+        SubjectSnapshot {
+            subject_id: subject.subject_id,
+            kind: subject.kind.clone(),
+            contact_id: subject.contact_id,
+            birth_date_recorded: subject.birth_date.is_some(),
+        }
+    }
 }
 
 /// What a data subject request looked like (without its free text).
@@ -240,6 +287,9 @@ event!(DossierCreated, Change<DossierSnapshot>, "privacy.dossier_created");
 event!(DossierUpdated, Change<DossierSnapshot>, "privacy.dossier_updated");
 event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
 event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_updated");
+event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered");
+event!(SubjectUpdated, Change<SubjectSnapshot>, "privacy.subject_updated");
+event!(SubjectErased, SubjectSnapshot, "privacy.subject_erased");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -251,8 +301,24 @@ pub(crate) fn all() -> Vec<EventInfo> {
         )
         .about_tenant(),
         EventInfo::of::<ConsentRecorded>(
-            "A person gave or withdrew consent to a purpose (`after.granted`). Stop processing for that purpose \
-             when it is `false`.",
+            "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose \
+             (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when \
+             it is `false`.",
+        )
+        .about_tenant(),
+        EventInfo::of::<SubjectRegistered>(
+            "A data subject without an account (an email address, a phone number, a person record of another module) \
+             was registered, or a user got a subject record. Carries no email or phone number.",
+        )
+        .about_tenant(),
+        EventInfo::of::<SubjectUpdated>(
+            "The birth date of a data subject was recorded, changed or cleared: whether their consent counts may have \
+             changed (a child needs a parent's or guardian's consent).",
+        )
+        .about_tenant(),
+        EventInfo::of::<SubjectErased>(
+            "A data subject without an account was erased: their identifier, birth date and current consents are gone; \
+             the consent history stays under the bare id. Delete what you keep about `contact_id`.",
         )
         .about_tenant(),
         EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),
@@ -327,4 +393,8 @@ pub(crate) fn dossier_subject(id: Uuid) -> Option<String> {
 
 pub(crate) fn controller_subject(id: Uuid) -> Option<String> {
     Some(format!("privacy.controller:{id}"))
+}
+
+pub(crate) fn subject_subject(id: Uuid) -> Option<String> {
+    Some(format!("privacy.subject:{id}"))
 }

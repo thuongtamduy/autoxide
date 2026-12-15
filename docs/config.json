@@ -1270,6 +1270,15 @@
       "tier": "stable"
     },
     {
+      "default": "1000",
+      "description": "Most people one notification to a group (everyone holding a permission at a unit) may reach (1 to 100000). A larger group is refused when the send is asked for (`notifications.group_too_large`); people who join the group while it is sent past this number are not reached.",
+      "name": "AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "180",
       "description": "Days a notification stays in the in-app inbox before a daily job deletes it (1 to 3650).",
       "name": "AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS",

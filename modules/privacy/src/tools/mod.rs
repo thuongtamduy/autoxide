@@ -5,6 +5,7 @@
 mod breaches;
 mod consent;
 mod requests;
+mod subjects;
 
 use std::sync::Arc;
 
@@ -338,6 +339,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
     .chain(consent::tools(service))
     .chain(requests::tools(service))
     .chain(breaches::tools(service))
+    .chain(subjects::tools(service))
     .chain(dossier_tools(service))
     .chain(controller_tools(service))
     .collect()
