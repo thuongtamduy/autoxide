@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MASK","USER_DELETED"],"enum":["DataCategory","Keep","ProcessorService"],"fn":["deleted_user","mask_email","mask_phone","mask_text","mask_url"],"mod":["data_kind"],"struct":["DataProcessorRegistry","PersonalDataExport","Processor","RetentionCatalog","RetentionPolicy","SensitiveReads"],"trait":["DataProcessors","PersonalData"]};

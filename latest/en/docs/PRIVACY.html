@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.7</title>
+        <title>Personal data compliance (privacy) - Autoxide documentation v0.0.8</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
+            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -275,10 +275,11 @@ history. <code>DELETE /subjects/{id}</code> (<code>privacy.requests.manage</code
 the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
 (<code>404 privacy.subject_not_found</code>); the same email registers a new subject. <code>privacy.subject_erased</code> tells modules to
 delete what they keep about the <code>contact_id</code>. Users are exported and erased through their account instead
-(<code>409 privacy.subject_is_user</code>).</p>
+(<code>409 privacy.subject_is_user</code>). Erasing a subject also closes their open requests like an account deletion
+(evidence <code>{"subject_erased": {"by": …}}</code>).</p>
 </li>
 <li>
-<p>Data subject requests (<code>/requests</code>) are still for users only.</p>
+<p>Requests without an account: see <a href="#data-subject-requests">Data subject requests</a>.</p>
 </li>
 </ul>
 <h2 id="children"><a class="header" href="#children">Children</a></h2>
@@ -301,13 +302,30 @@ required is given to a notice version still in force.</li>
 <li>A withdrawal by anyone (the child, the guardian, a withdrawal link) ends both consents (Law 91/2025, Article 24,
 clause 3). Ask again for every consent required. A <code>restrict</code> / <code>object</code> request is lifted for a purpose only once
 every consent required was given again after it.</li>
+<li>A request for a child is made by the parent or guardian (Law 91/2025, Article 24, clause 2: the legal
+representative exercises the child’s rights): <code>guardian</code> on every way to make a request, else
+<code>409 privacy.guardian_required</code> — except <code>withdraw_consent</code>, <code>restrict</code> and <code>object</code>, which only stop processing
+and are accepted from the child too. <code>guardian</code> for an adult: <code>409 privacy.not_a_child</code>.</li>
 <li>Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
 Their status is decided by a court, so no age rule can capture it.</li>
 </ul>
 <h2 id="data-subject-requests"><a class="header" href="#data-subject-requests">Data subject requests</a></h2>
-<p>A person sends <code>POST /me/requests</code> (<code>access</code>, <code>provide</code>, <code>rectify</code>, <code>delete</code>, <code>restrict</code>, <code>object</code>,
-<code>withdraw_consent</code>, <code>protect</code>); staff record other channels with <code>POST /requests</code> (<code>received_at</code> may be past). Two
-deadlines per request (Decree 356/2025, Article 5):</p>
+<p>Every data subject has these rights, with or without an account (Law 91/2025, Article 4). Three ways in, same
+deadlines and reminders:</p>
+<ul>
+<li>A signed-in user sends <code>POST /me/requests</code> (<code>access</code>, <code>provide</code>, <code>rectify</code>, <code>delete</code>, <code>restrict</code>, <code>object</code>,
+<code>withdraw_consent</code>, <code>protect</code>).</li>
+<li>A person <strong>without an account</strong> uses a link mailed to their own address: its token comes from
+<code>GET /subjects/{id}/request-token</code> (<code>privacy.requests.manage</code>, MCP <code>privacy.get_subject_request_token</code>) or
+<code>SubjectConsents::request_token</code>; the page behind the link sends it with the request to the public
+<code>POST /subject-requests</code> (channel <code>link</code>). The token is signed per tenant and valid 30 days. The endpoint takes no
+email or phone number, and a forged token, another tenant’s, or one of an erased subject all answer the same
+<code>400 privacy.invalid_request_token</code> (<code>privacy.request_token_expired</code> once expired), so nobody can probe which
+subjects exist. At most 5 open link requests per subject (<code>429 privacy.too_many_open_requests</code>).</li>
+<li>Staff record a request received in person, on paper, by phone or mail with <code>POST /requests</code> (<code>received_at</code> may be
+past), for a user id or the id of a subject without an account (<code>POST /subjects/resolve</code>).</li>
+</ul>
+<p>Two deadlines per request (Decree 356/2025, Article 5):</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -439,7 +457,8 @@ key and is not found again by its value (a new lookup registers a new subject, w
 <h2 id="reminders"><a class="header" href="#reminders">Reminders</a></h2>
 <p>Hourly job <code>privacy.remind</code> records <code>privacy.request_deadline</code> / <code>privacy.breach_deadline</code> events before a deadline
 (48 hours for requests, 24 for breaches) and when it passes (<code>overdue: true</code>); they reach the audit log, webhooks and
-other listeners, and <code>notifications</code> sends them to tenant admins (<a href="NOTIFICATIONS.html#built-in-notifications">built-in notifications</a>).</p>
+other listeners, and <code>notifications</code> sends them to the holders of <code>privacy.requests.manage</code> / <code>privacy.breaches.manage</code>, or to
+tenant admins when nobody holds them (<a href="NOTIFICATIONS.html#built-in-notifications">built-in notifications</a>).</p>
 <h2 id="permissions"><a class="header" href="#permissions">Permissions</a></h2>
 <p>Staff permissions apply to the whole tenant and must be granted at the root unit (a branch grant → <code>org_out_of_scope</code>).
 Reading purposes, answering for yourself and sending your own requests need only sign-in; withdrawing through a mail

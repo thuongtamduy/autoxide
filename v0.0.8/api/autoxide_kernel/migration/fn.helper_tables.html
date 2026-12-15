@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Adds the steps that create the kernel’s helper tables `tables` for `module`, in their current shape, to `plan`. Call it in the `up` of the module’s migration, and `drop_helper_tables` with the same tables in its `down`:"><title>helper_tables in autoxide_kernel::migration - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc fn"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">helper_tables</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.0.8</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"><h2><a href="index.html">In autoxide_<wbr>kernel::<wbr>migration</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a>::<wbr><a href="index.html">migration</a></div><h1>Function <span class="fn">helper_<wbr>tables</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/data/migration/helpers.rs.html#59-69">Source</a> </span></div><pre class="rust item-decl"><code>pub fn helper_tables(plan: &amp;mut <a class="struct" href="struct.Plan.html" title="struct autoxide_kernel::migration::Plan">Plan</a>, module: &amp;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.str.html">str</a>, tables: &amp;[<a class="enum" href="enum.HelperTable.html" title="enum autoxide_kernel::migration::HelperTable">HelperTable</a>])</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Adds the steps that create the kernel’s helper tables <code>tables</code> for <code>module</code>, in their current shape, to
+<code>plan</code>. Call it in the <code>up</code> of the module’s migration, and <a href="fn.drop_helper_tables.html" title="fn autoxide_kernel::migration::drop_helper_tables"><code>drop_helper_tables</code></a> with the same tables in its
+<code>down</code>:</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>autoxide_kernel::migration::{HelperTable, Migration, Plan, drop_helper_tables, helper_tables};
+
+<span class="kw">const </span>HELPERS: <span class="kw-2">&amp;</span>[HelperTable] = <span class="kw-2">&amp;</span>[HelperTable::Events, HelperTable::Jobs];
+
+<span class="kw">struct </span>CreateBookmarks;
+
+<span class="kw">impl </span>Migration <span class="kw">for </span>CreateBookmarks {
+    <span class="kw">fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str {
+        <span class="string">"m0001_create_bookmarks"
+    </span>}
+
+    <span class="kw">fn </span>up(<span class="kw-2">&amp;</span><span class="self">self</span>, plan: <span class="kw-2">&amp;mut </span>Plan) {
+        <span class="comment">// … the module's own tables …
+        </span>helper_tables(plan, <span class="string">"bookmarks"</span>, HELPERS);
+    }
+
+    <span class="kw">fn </span>down(<span class="kw-2">&amp;</span><span class="self">self</span>, plan: <span class="kw-2">&amp;mut </span>Plan) {
+        drop_helper_tables(plan, <span class="string">"bookmarks"</span>, HELPERS);
+        <span class="comment">// … the module's own tables …
+    </span>}
+}</code></pre></div>
+<p>The order of <code>tables</code> does not matter; a table named twice counts once.</p>
+<p>Call it the same way on both databases: the kernel finds which helper tables a migration creates (to add its
+helper upgrades right after it) by recording the migration’s <code>up</code> once with the SQLite backend, so a call made
+only on the Postgres branch of a migration is missed.</p>
+</div></details></section></div></main></body></html>

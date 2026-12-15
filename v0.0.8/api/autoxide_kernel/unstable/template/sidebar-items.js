@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Output"],"fn":["format_date","format_money","format_number"],"struct":["TemplateEngine","TemplateSchema","Variable"]};

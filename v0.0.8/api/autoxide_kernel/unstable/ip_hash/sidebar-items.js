@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["bucket","client_fingerprint","fingerprint","prefix"]};

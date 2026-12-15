@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Verifying a release - Autoxide documentation v0.0.7</title>
+        <title>Verifying a release - Autoxide documentation v0.0.8</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
+            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -235,7 +235,7 @@ It lets you verify offline, without asking GitHub for the attestation:</p>
 <pre><code class="language-sh">gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
   --bundle autoxide-X.Y.Z.intoto.jsonl &amp;&amp; echo "VERIFIED" || echo "FAILED: do not run this file"
 </code></pre>
-<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
+<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
 <h2 id="the-linux-binaries"><a class="header" href="#the-linux-binaries">The Linux binaries</a></h2>
 <p><code>…-x86_64-unknown-linux-gnu.tar.gz</code> and <code>…-aarch64-unknown-linux-gnu.tar.gz</code> hold the image’s <code>autoxide</code> binary plus
 licence files. Built on Debian 13: needs glibc at least as new. <code>GLIBC_2.… not found</code> → use the image.</p>
@@ -260,7 +260,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p><code>X.Y.Z-rc.N</code>: signed and checked the same; GitHub pre-release; image tagged only <code>X.Y.Z-rc.N</code> (never <code>latest</code> or
 <code>X.Y</code>). Not for production.</p>
 <h2 id="if-a-check-fails"><a class="header" href="#if-a-check-fails">If a check fails</a></h2>
-<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 
                     </main>
 

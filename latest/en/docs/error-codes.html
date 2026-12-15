@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.0.7</title>
+        <title>Error codes - Autoxide documentation v0.0.8</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
+            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -718,7 +718,7 @@
 <tr><td><a id="notifications.attachments_unavailable"></a><code>notifications.attachments_unavailable</code></td><td><a href="#status-503">503</a></td><td>Attachments need the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="notifications.device_token_not_found"></a><code>notifications.device_token_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such device of yours.</td></tr>
 <tr><td><a id="notifications.group_too_large"></a><code>notifications.group_too_large</code></td><td><a href="#status-422">422</a></td><td>This group has {count} people; one notification may reach at most {max} (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Pick a smaller unit, leave out inherited or lower grants, or split the send.</td></tr>
-<tr><td><a id="notifications.group_unavailable"></a><code>notifications.group_unavailable</code></td><td><a href="#status-422">422</a></td><td>Sending to everyone who holds a permission needs a module that lists permission holders (<code>auth</code>); this server has none. Send to each user by <code>user_id</code> instead.</td></tr>
+<tr><td><a id="notifications.group_unavailable"></a><code>notifications.group_unavailable</code></td><td><a href="#status-422">422</a></td><td>Sending to everyone who holds a permission or is a member of a unit needs a module that lists them (<code>auth</code>); this server has none. Send to each user by <code>user_id</code> instead.</td></tr>
 <tr><td><a id="notifications.inbox_not_found"></a><code>notifications.inbox_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such notification in your inbox.</td></tr>
 <tr><td><a id="notifications.kind_unknown"></a><code>notifications.kind_unknown</code></td><td><a href="#status-422">422</a></td><td>There is no notification kind <code>{kind}</code>; see <code>GET /api/v1/notifications/kinds</code>.</td></tr>
 <tr><td><a id="notifications.message_busy"></a><code>notifications.message_busy</code></td><td><a href="#status-409">409</a></td><td>The last delivery attempt of this message is still finishing; try again in a minute.</td></tr>
@@ -783,8 +783,10 @@
 <tr><td><a id="privacy.dossier_not_final"></a><code>privacy.dossier_not_final</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> is a draft; complete it (<code>POST /privacy/dossiers/{id}/finalize</code>) before recording that it was filed.</td></tr>
 <tr><td><a id="privacy.dossier_not_found"></a><code>privacy.dossier_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no dossier <code>{id}</code>.</td></tr>
 <tr><td><a id="privacy.dossier_superseded"></a><code>privacy.dossier_superseded</code></td><td><a href="#status-409">409</a></td><td>Dossier version <code>{id}</code> was replaced by a newer version; work on the latest one.</td></tr>
+<tr><td><a id="privacy.guardian_required"></a><code>privacy.guardian_required</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a child by the birth date recorded: a parent or guardian makes this request on their behalf. Send <code>guardian</code> with their relation and name.</td></tr>
+<tr><td><a id="privacy.invalid_request_token"></a><code>privacy.invalid_request_token</code></td><td><a href="#status-400">400</a></td><td>This request link is not valid. Use the link you were sent as it is, or contact the sender to make your request.</td></tr>
 <tr><td><a id="privacy.invalid_withdrawal_token"></a><code>privacy.invalid_withdrawal_token</code></td><td><a href="#status-400">400</a></td><td>This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent.</td></tr>
-<tr><td><a id="privacy.not_a_child"></a><code>privacy.not_a_child</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is not a child by the birth date recorded: a parent or guardian cannot consent for them. Record the birth date first (<code>PUT /api/v1/privacy/subjects/{id}/birth-date</code>).</td></tr>
+<tr><td><a id="privacy.not_a_child"></a><code>privacy.not_a_child</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is not a child by the birth date recorded: a parent or guardian cannot act for them. Record the birth date first (<code>PUT /api/v1/privacy/subjects/{id}/birth-date</code>).</td></tr>
 <tr><td><a id="privacy.not_a_person"></a><code>privacy.not_a_person</code></td><td><a href="#status-403">403</a></td><td>A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person’s request or consent with the staff endpoints instead.</td></tr>
 <tr><td><a id="privacy.notice_of_other_controller"></a><code>privacy.notice_of_other_controller</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> was published by another tenant that was merged into this one. Publish your own notice version before asking for consent.</td></tr>
 <tr><td><a id="privacy.notice_outdated"></a><code>privacy.notice_outdated</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> is now version {version}. Show it to the person and send that version.</td></tr>
@@ -801,9 +803,11 @@
 <tr><td><a id="privacy.request_not_restricting"></a><code>privacy.request_not_restricting</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is not a request to restrict or object to processing; only those can be lifted.</td></tr>
 <tr><td><a id="privacy.request_overdue"></a><code>privacy.request_overdue</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is past its deadline; its deadline can no longer be moved later.</td></tr>
 <tr><td><a id="privacy.request_subject_deleted"></a><code>privacy.request_subject_deleted</code></td><td><a href="#status-409">409</a></td><td>The account of the subject of request <code>{id}</code> was deleted; there is no processing to resume.</td></tr>
+<tr><td><a id="privacy.request_token_expired"></a><code>privacy.request_token_expired</code></td><td><a href="#status-400">400</a></td><td>This request link has expired. Ask the sender for a new link, or contact them to make your request.</td></tr>
 <tr><td><a id="privacy.subject_id_taken"></a><code>privacy.subject_id_taken</code></td><td><a href="#status-409">409</a></td><td>Id <code>{id}</code> already names another data subject of this tenant, or an erased one.</td></tr>
 <tr><td><a id="privacy.subject_is_user"></a><code>privacy.subject_is_user</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a user account: export or delete its data through the account (<code>GET /api/v1/auth/me/export</code>, account deletion).</td></tr>
 <tr><td><a id="privacy.subject_not_found"></a><code>privacy.subject_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no data subject <code>{id}</code>. Find or register it with <code>POST /api/v1/privacy/subjects/resolve</code>.</td></tr>
+<tr><td><a id="privacy.too_many_open_requests"></a><code>privacy.too_many_open_requests</code></td><td><a href="#status-429">429</a></td><td>You already have {max} open requests. Wait for an answer to them before making another.</td></tr>
 </tbody>
 </table>
 </div>

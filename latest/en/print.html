@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Autoxide documentation v0.0.7</title>
+        <title>Autoxide documentation v0.0.8</title>
         <meta name="robots" content="noindex">
 
 
@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-3e092d20.js";
+            window.path_to_searchindex_js = "searchindex-0b78bfa0.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-f587e06e.js"></script>
@@ -138,7 +138,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
 
                     <div class="right-buttons">
                         <a href="print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                     <main>
                         <h1 id="autoxide"><a class="header" href="#autoxide">Autoxide</a></h1>
 <p><a href="https://www.bestpractices.dev/projects/18018"><img src="https://www.bestpractices.dev/projects/18018/badge" alt="OpenSSF Best Practices"></a></p>
-<p><strong>English</strong> · <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/README.vi.md">Tiếng Việt</a></p>
+<p><strong>English</strong> · <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/README.vi.md">Tiếng Việt</a></p>
 <p>Open-source backend core in Rust: a multi-tenant kernel plus foundation modules (accounts and permissions,
 organizations, files, mail, notifications, webhooks, audit, personal data compliance, Vietnamese administrative units).
 One code base on <strong>SQLite and PostgreSQL</strong>; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
@@ -279,24 +279,24 @@ cargo autoxide new bookmarks &amp;&amp; cd bookmarks &amp;&amp; ./check.sh
 <tr><td>Install, deploy, settings, backups</td><td><a href="#installing-autoxide"><code>docs/DEPLOY.md</code></a>, <a href="#operating-autoxide"><code>docs/OPERATIONS.md</code></a>, <a href="#runbook"><code>docs/RUNBOOK.md</code></a></td></tr>
 <tr><td>Features and modules, <code>AUTOXIDE_MODULES</code></td><td><a href="#features-and-modules"><code>docs/MODULES.md</code></a></td></tr>
 <tr><td>Using the API (curl, TypeScript, MCP, GraphQL)</td><td><a href="docs/guides/README.html"><code>docs/guides/</code></a></td></tr>
-<tr><td>Contracts</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json"><code>docs/openapi.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/schema.graphql"><code>docs/schema.graphql</code></a></td></tr>
-<tr><td>Clients</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/sdk/typescript/README.md"><code>sdk/typescript/</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/sdk/python/README.md"><code>sdk/python/</code></a></td></tr>
+<tr><td>Contracts</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json"><code>docs/openapi.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/schema.graphql"><code>docs/schema.graphql</code></a></td></tr>
+<tr><td>Clients</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/sdk/typescript/README.md"><code>sdk/typescript/</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/sdk/python/README.md"><code>sdk/python/</code></a></td></tr>
 <tr><td>Access, audit, privacy, notifications, addresses</td><td><a href="#access-control"><code>ACCESS</code></a>, <a href="#audit-log"><code>AUDIT</code></a>, <a href="#personal-data-compliance-privacy"><code>PRIVACY</code></a>, <a href="#notifications"><code>NOTIFICATIONS</code></a>, <a href="#administrative-units-and-addresses"><code>ADDRESS</code></a></td></tr>
-<tr><td>Writing modules</td><td><a href="#writing-a-module"><code>docs/MODULE_GUIDE.md</code></a>, <a href="#the-module-ecosystem"><code>docs/MODULE_ECOSYSTEM.md</code></a>, sample <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/modules/notes"><code>modules/notes</code></a></td></tr>
+<tr><td>Writing modules</td><td><a href="#writing-a-module"><code>docs/MODULE_GUIDE.md</code></a>, <a href="#the-module-ecosystem"><code>docs/MODULE_ECOSYSTEM.md</code></a>, sample <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/modules/notes"><code>modules/notes</code></a></td></tr>
 <tr><td>Stability promises</td><td><a href="#compatibility-policy"><code>docs/COMPATIBILITY.md</code></a></td></tr>
-<tr><td>Security</td><td><a href="#threat-model-of-the-core"><code>docs/THREAT_MODEL.md</code></a>; report vulnerabilities privately: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>.github/SECURITY.md</code></a></td></tr>
+<tr><td>Security</td><td><a href="#threat-model-of-the-core"><code>docs/THREAT_MODEL.md</code></a>; report vulnerabilities privately: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>.github/SECURITY.md</code></a></td></tr>
 <tr><td>Help</td><td><a href="https://github.com/thuongtamduy/autoxide/discussions">Discussions</a> (community project: no paid support, no guaranteed response time); bugs and features: <a href="https://github.com/thuongtamduy/autoxide/issues/new/choose">issues</a>; include <code>autoxide doctor</code> output, version, database, how you run it; never paste secrets</td></tr>
-<tr><td>Changes</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/CHANGELOG.md"><code>CHANGELOG.md</code></a>; images at <code>ghcr.io/thuongtamduy/autoxide</code></td></tr>
-<tr><td>Contributing</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/AGENTS.md"><code>AGENTS.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> (gate, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/DCO">DCO</a> <code>git commit -s</code>), <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/GOVERNANCE.md"><code>GOVERNANCE</code></a>, <a href="#using-the-autoxide-name"><code>TRADEMARK</code></a></td></tr>
-<tr><td>Internal (Vietnamese)</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/CLAUDE.md"><code>CLAUDE.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/STACK.md"><code>docs/STACK.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a></td></tr>
+<tr><td>Changes</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/CHANGELOG.md"><code>CHANGELOG.md</code></a>; images at <code>ghcr.io/thuongtamduy/autoxide</code></td></tr>
+<tr><td>Contributing</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/AGENTS.md"><code>AGENTS.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/CONTRIBUTING.md"><code>.github/CONTRIBUTING.md</code></a> (gate, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/DCO">DCO</a> <code>git commit -s</code>), <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/GOVERNANCE.md"><code>GOVERNANCE</code></a>, <a href="#using-the-autoxide-name"><code>TRADEMARK</code></a></td></tr>
+<tr><td>Internal (Vietnamese)</td><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/CLAUDE.md"><code>CLAUDE.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/STACK.md"><code>docs/STACK.md</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a></td></tr>
 </tbody>
 </table>
 </div>
 <h2 id="license"><a class="header" href="#license">License</a></h2>
 <p>Licensed under either of</p>
 <ul>
-<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
-<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/LICENSE-MIT">LICENSE-MIT</a>)</li>
+<li>Apache License, Version 2.0 (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/LICENSE-APACHE">LICENSE-APACHE</a>)</li>
+<li>MIT license (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/LICENSE-MIT">LICENSE-MIT</a>)</li>
 </ul>
 <p>at your option.</p>
 <p>Unless you explicitly state otherwise, any contribution intentionally submitted
@@ -1153,7 +1153,7 @@ use PgBouncer in session mode. Several servers: <a href="#running-several-server
 <h2 id="tested-with-several-servers"><a class="header" href="#tested-with-several-servers">Tested with several servers</a></h2>
 <p>Every pull request, on SQLite and PostgreSQL: three servers (own pool, modules, job worker, event dispatcher) start
 together on an empty database and work in parallel
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
 <code>crates/app/src/e2e/startup.rs</code>).</p>
 <div class="table-wrapper">
 <table>
@@ -1171,7 +1171,7 @@ together on an empty database and work in parallel
 <p>SQLite passes too, but production SQLite is still one process (no shared SQLite file over a network file system).</p>
 <h2 id="fault-tests"><a class="header" href="#fault-tests">Fault tests</a></h2>
 <p>Every pull request, both databases: the system recovers by itself, no lost or doubled finished work, no half-written
-data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
+data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -1197,7 +1197,7 @@ data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/crates/kerne
 <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -1422,7 +1422,7 @@ what <code>examples/external-module</code> uses:</p>
 <p>The table is the promise, whatever path an item has today. Everything else public in <code>autoxide-kernel</code> and
 <code>autoxide-testkit</code> is <strong>unstable</strong> (see <a href="#contract-tiers-of-the-rust-api">Contract tiers</a>); the Rust <code>api</code> of every
 module crate (core and official included) is not a contract — use a module through its REST API, MCP tools and events.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -1480,7 +1480,7 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> carry no promise, including those still
+<p>Public items outside <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a> carry no promise, including those still
 listed in <code>xtask/stable-surface-baseline.txt</code>. Promoting an item to stable is a recorded decision. A
 <a href="#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -1659,7 +1659,7 @@ Release and attested; the image carries an SPDX SBOM (<code>sbom.spdx.json</code
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>
@@ -1702,7 +1702,7 @@ release never has new features, new required settings or contract changes, so it
 <p><strong>From a file</strong> (Docker or Kubernetes secrets, systemd credentials): every secret setting also reads <code>&lt;NAME&gt;_FILE</code>, the
 path of a file holding the value (surrounding whitespace is removed): <code>DATABASE_URL_FILE</code>, <code>DATABASE_READ_URL_FILE</code>,
 <code>AUTOXIDE_SECRET_KEY_FILE</code>, <code>AUTOXIDE_AUTH_TOKEN_SECRET_FILE</code>, <code>AUTOXIDE_MAIL_SMTP_URL_FILE</code>,
-<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.env.example"><code>.env.example</code></a>). Set the name or
+<code>AWS_SECRET_ACCESS_KEY_FILE</code>, and so on (a setting marked secret in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.env.example"><code>.env.example</code></a>). Set the name or
 its <code>_FILE</code>, not both: the server refuses to start. <code>AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE</code> reads the first line.</p>
 <h2 id="a-docker-compose-with-postgresql"><a class="header" href="#a-docker-compose-with-postgresql">A. Docker Compose with PostgreSQL</a></h2>
 <h3 id="1-get-the-code-and-set-the-secrets"><a class="header" href="#1-get-the-code-and-set-the-secrets">1. Get the code and set the secrets</a></h3>
@@ -1767,7 +1767,7 @@ connection: <code>keepalive 20s</code> in Caddy’s <code>transport http</code> 
 header. Behind the proxy every connection comes from the proxy: list its address in <code>AUTOXIDE_HTTP_TRUSTED_PROXIES</code>
 (not counted then), or set the per-address limit above the connections the proxy opens, or <code>0</code>.</p>
 <p>Several proxies, a CDN, forged forwarding headers: <a href="#reverse-proxy-and-client-addresses">OPERATIONS.md</a>.
-Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
+Other settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.env.example"><code>.env.example</code></a>; settings <code>compose.yml</code> does not pass on go under <code>environment:</code>
 of its <code>x-autoxide</code> block.</p>
 <h3 id="5-update"><a class="header" href="#5-update">5. Update</a></h3>
 <pre><code class="language-bash">git pull
@@ -1947,7 +1947,7 @@ $RUN -v "$PWD/backups:/backups" $IMAGE restore /backups/2026-11-11
 <ul>
 <li><a href="https://rustup.rs">Rust</a> (<code>rustup</code> installs the toolchain pinned in <code>rust-toolchain.toml</code>) and a C compiler (SQLite
 and libwebp are bundled; Debian/Ubuntu: <code>sudo apt install build-essential</code>). Working on the code, tests and the gate:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</li>
 <li>The first build (<code>cargo build --release</code> or <code>docker build</code>) takes 20 minutes to over an hour and needs at least 4 GB
 of memory (8 GB comfortable; raise Docker Desktop’s limit if the build is killed).</li>
 <li>Behind a company proxy: <code>cargo</code> and <code>rustup</code> read <code>HTTPS_PROXY</code>, <code>HTTP_PROXY</code>, <code>NO_PROXY</code>; <code>docker build</code> does not
@@ -2072,11 +2072,11 @@ PostgreSQL, port 8080), or on your own machine:</p>
 <pre><code class="language-bash">cargo xtask doctor      # read-only: the tools you need, one install command each
 ./gate.sh --quick       # what "done" means before a commit
 </code></pre>
-<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
+<p>Rules: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/AGENTS.md"><code>AGENTS.md</code></a> and <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/CONTRIBUTING.md"><code>CONTRIBUTING.md</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="features-and-modules"><a class="header" href="#features-and-modules">Features and modules</a></h1>
 <p>The one list of what Autoxide contains. Endpoints, fields and permissions: the OpenAPI document
-(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/config.json"><code>config.json</code></a> and
+(<code>/api/v1/openapi.json</code>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json"><code>openapi.json</code></a>); settings: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/config.json"><code>config.json</code></a> and
 <a href="#settings-worth-knowing"><code>OPERATIONS.md</code></a>.</p>
 <h2 id="core"><a class="header" href="#core">Core</a></h2>
 <p>The kernel, always present. No business concepts: catalog, orders, posts, payments, e-invoices… belong to modules of
@@ -2367,7 +2367,7 @@ The list is not an endorsement.</p>
 <tr><th>Module</th><th>Summary</th><th>Autoxide versions</th><th>Repository</th></tr>
 </thead>
 <tbody>
-<tr><td><em>none</em></td><td>The reference example is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/examples/external-module/README.md"><code>examples/external-module</code></a></td><td>the release of this repository</td><td>in this repository</td></tr>
+<tr><td><em>none</em></td><td>The reference example is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/examples/external-module/README.md"><code>examples/external-module</code></a></td><td>the release of this repository</td><td>in this repository</td></tr>
 </tbody>
 </table>
 </div>
@@ -2375,7 +2375,7 @@ The list is not an endorsement.</p>
 <p>Official modules are the foundation modules in <code>modules/</code> of this repository, maintained by the Autoxide maintainers,
 held to the full gate and labelled by contract tier (stable or experimental). Business modules are community modules:
 maintained by their authors in their own repositories, with no promise from the Autoxide project. A foundation that
-many business modules need can be proposed for the core with an <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process">RFC</a>.</p>
+many business modules need can be proposed for the core with an <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/GOVERNANCE.md#proposing-a-change-the-rfc-process">RFC</a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="writing-a-module"><a class="header" href="#writing-a-module">Writing a module</a></h1>
 <p>Business features live in modules, not in the core. A module is one crate that owns its tables, declares itself to
@@ -2391,9 +2391,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
 </tbody>
 </table>
 </div>
@@ -2694,7 +2694,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -2906,10 +2906,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>
@@ -3037,8 +3037,9 @@ unit</a>), text values, optional link and a <strong>required</strong>
 <li>Channels = the kind’s, minus those the person turned off (security ignores preferences), minus those without an
 address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
 at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transactional notifications per hour.</li>
-<li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind and <code>dedupe_key</code> returns
-the same messages and sends nothing new: retry safely.</li>
+<li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and <code>dedupe_key</code>
+returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
+notification (<code>tenant_admins</code> counts as its own recipient).</li>
 <li>The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
 provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
 mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
@@ -3126,24 +3127,27 @@ With <code>notifications.send</code> alone a manual notification reaches only us
 a raw recipient <code>email</code> or <code>phone</code>, and any <code>cc</code> / <code>bcc</code>, also needs <code>notifications.send_external</code> (403
 <code>permission_denied</code> otherwise, nothing recorded) — the same over REST and MCP. Send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>;
 each filter <code>status</code>, <code>kind</code>, <code>channel</code>, <code>user_id</code> alone follows its own index, while combined filters have no index of
-their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code>, plus <code>notifications.send_external</code>
-for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
+their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code> and <code>notifications.messages.read</code>, plus
+<code>notifications.send_external</code> for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
 <h3 id="sending-to-a-group"><a class="header" href="#sending-to-a-group">Sending to a group</a></h3>
 <p><code>POST /messages/group</code> (MCP <code>send_group_notification</code>, <code>Recipient::Holders(HolderGroup)</code> for modules): everyone who
 holds <code>permission</code> at the unit <code>unit_id</code> — by default exactly those the permission check at that unit lets through
-(<code>include_inherited: false</code>: only grants held at the unit; <code>include_below: true</code>: grants anywhere below it too). Needs
+(<code>include_inherited: false</code>: only grants held at the unit; <code>include_below: true</code>: grants anywhere below it too). With
+<code>members: true</code> and no <code>permission</code> (<code>HolderGroup::members</code>), the group is every member of the unit instead: each account
+given a role at the unit, whatever the role grants (<code>include_below: true</code>: at any unit below it too). Needs
 <code>notifications.send</code> and the unit-scoped <code>notifications.send_group</code> at that unit (at the tenant’s root with
-<code>include_below</code>). Service accounts are never included. Needs a module that lists permission holders (<code>auth</code>), else 422
+<code>include_below</code>). Service accounts are never included. Needs a module that lists permission holders and members (<code>auth</code>), else 422
 <code>notifications.group_unavailable</code>. The answer is 202 with only <code>recipients</code> (the group’s size) and <code>queued</code> (<code>false</code>
-when this kind and <code>dedupe_key</code> were sent before); the people are never listed. More than
+when this kind and <code>dedupe_key</code> were sent to this same group before); the people are never listed. More than
 <code>AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS</code> (1000) people → 422 <code>notifications.group_too_large</code>; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A <code>dedupe_key</code> may not start with <code>~</code> (reserved for the keys of each person’s
-messages).</p>
+messages). Sending the same kind and <code>dedupe_key</code> to the same group again queues nothing new (<code>queued: false</code>); the same key
+with another group (another permission, unit, option or <code>members</code>) is a send of its own.</p>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -3160,8 +3164,8 @@ accepts <code>notifications.templates.manage</code>).</p>
 <tr><td><code>auth.emergency_sign_in</code></td><td><code>notifications.emergency_sign_in</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
 <tr><td><code>auth.password_changed</code></td><td><code>notifications.password_changed</code></td><td>the account owner (skipped when the account is deleted)</td><td>email</td></tr>
 <tr><td><code>auth.support_access_requested</code></td><td><code>notifications.support_access_requested</code></td><td>every admin of the tenant (once per request)</td><td>in-app, email</td></tr>
-<tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
-<tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.requests.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.breaches.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
 <tr><td><code>webhooks.endpoint_paused</code></td><td><code>notifications.webhook_paused</code></td><td>every admin of the tenant (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
 <tr><td><code>files.file_infected</code></td><td><code>notifications.file_infected</code></td><td>every admin of the tenant (once per UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>mail.address_suppressed</code></td><td><code>notifications.mail_suppressed</code></td><td>every admin of the tenant (once per UTC hour; not for a manual suppression)</td><td>in-app, email</td></tr>
@@ -3173,8 +3177,14 @@ accepts <code>notifications.templates.manage</code>).</p>
 held, so a legal deadline, access request or malware is not missed.</li>
 <li>Incident notices carry ids and reason codes only (the webhook’s <code>scheme://host</code>, the scanner’s threat name), never an
 email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.</li>
-<li>“Every admin” = active users holding the <code>admin</code> role; a person holding only the <code>privacy.*</code> or
-<code>auth.support_access.approve</code> permissions without being admin does not get them.</li>
+<li>“Every admin” = active users holding the <code>admin</code> role; a person holding only <code>auth.support_access.approve</code> without
+being admin does not get the support request.</li>
+<li>Privacy deadlines go to the holders found by <code>PermissionHolders</code> (provided by <code>auth</code>), each one directly (no
+background group send). Only grants from a membership at the tenant’s root count, as <code>privacy</code> checks them there; with
+<code>auth</code>, holders of the full-access role are always among them. Every admin gets them instead when no module lists
+holders, nobody holds the permission, every holder is skipped (deleted account), or the lookup is refused (suspended
+tenant), so a legal deadline is never dropped. At most 100 holders get one (fewer when
+<code>AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS</code> is lower).</li>
 <li>These kinds, <code>notifications.digest</code>, <code>notifications.platform_notice</code> and <code>notifications.platform_security_notice</code>
 are <a href="#server-only-kinds">server-only</a>: nobody can fake a “password changed” email or a platform notice with their
 own link.</li>
@@ -3240,7 +3250,7 @@ are removed (send-log rows stay without address or values).</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="#installing-autoxide">installing</a>. Incidents: <a href="#runbook"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -3258,7 +3268,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -3384,7 +3394,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -3853,9 +3863,9 @@ does not take every server out of rotation, and a hanging one cannot slow the pr
 5 seconds and sets the gauge <code>database_read_replica_up</code> (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert <code>AutoxideReadReplicaDown</code> watches that gauge.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> and <code>module</code> (past <code>AUTOXIDE_METRICS_MAX_DATABASE_LABELS</code>,
@@ -3980,10 +3990,11 @@ history. <code>DELETE /subjects/{id}</code> (<code>privacy.requests.manage</code
 the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
 (<code>404 privacy.subject_not_found</code>); the same email registers a new subject. <code>privacy.subject_erased</code> tells modules to
 delete what they keep about the <code>contact_id</code>. Users are exported and erased through their account instead
-(<code>409 privacy.subject_is_user</code>).</p>
+(<code>409 privacy.subject_is_user</code>). Erasing a subject also closes their open requests like an account deletion
+(evidence <code>{"subject_erased": {"by": …}}</code>).</p>
 </li>
 <li>
-<p>Data subject requests (<code>/requests</code>) are still for users only.</p>
+<p>Requests without an account: see <a href="#data-subject-requests">Data subject requests</a>.</p>
 </li>
 </ul>
 <h2 id="children"><a class="header" href="#children">Children</a></h2>
@@ -4006,13 +4017,30 @@ required is given to a notice version still in force.</li>
 <li>A withdrawal by anyone (the child, the guardian, a withdrawal link) ends both consents (Law 91/2025, Article 24,
 clause 3). Ask again for every consent required. A <code>restrict</code> / <code>object</code> request is lifted for a purpose only once
 every consent required was given again after it.</li>
+<li>A request for a child is made by the parent or guardian (Law 91/2025, Article 24, clause 2: the legal
+representative exercises the child’s rights): <code>guardian</code> on every way to make a request, else
+<code>409 privacy.guardian_required</code> — except <code>withdraw_consent</code>, <code>restrict</code> and <code>object</code>, which only stop processing
+and are accepted from the child too. <code>guardian</code> for an adult: <code>409 privacy.not_a_child</code>.</li>
 <li>Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
 Their status is decided by a court, so no age rule can capture it.</li>
 </ul>
 <h2 id="data-subject-requests"><a class="header" href="#data-subject-requests">Data subject requests</a></h2>
-<p>A person sends <code>POST /me/requests</code> (<code>access</code>, <code>provide</code>, <code>rectify</code>, <code>delete</code>, <code>restrict</code>, <code>object</code>,
-<code>withdraw_consent</code>, <code>protect</code>); staff record other channels with <code>POST /requests</code> (<code>received_at</code> may be past). Two
-deadlines per request (Decree 356/2025, Article 5):</p>
+<p>Every data subject has these rights, with or without an account (Law 91/2025, Article 4). Three ways in, same
+deadlines and reminders:</p>
+<ul>
+<li>A signed-in user sends <code>POST /me/requests</code> (<code>access</code>, <code>provide</code>, <code>rectify</code>, <code>delete</code>, <code>restrict</code>, <code>object</code>,
+<code>withdraw_consent</code>, <code>protect</code>).</li>
+<li>A person <strong>without an account</strong> uses a link mailed to their own address: its token comes from
+<code>GET /subjects/{id}/request-token</code> (<code>privacy.requests.manage</code>, MCP <code>privacy.get_subject_request_token</code>) or
+<code>SubjectConsents::request_token</code>; the page behind the link sends it with the request to the public
+<code>POST /subject-requests</code> (channel <code>link</code>). The token is signed per tenant and valid 30 days. The endpoint takes no
+email or phone number, and a forged token, another tenant’s, or one of an erased subject all answer the same
+<code>400 privacy.invalid_request_token</code> (<code>privacy.request_token_expired</code> once expired), so nobody can probe which
+subjects exist. At most 5 open link requests per subject (<code>429 privacy.too_many_open_requests</code>).</li>
+<li>Staff record a request received in person, on paper, by phone or mail with <code>POST /requests</code> (<code>received_at</code> may be
+past), for a user id or the id of a subject without an account (<code>POST /subjects/resolve</code>).</li>
+</ul>
+<p>Two deadlines per request (Decree 356/2025, Article 5):</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -4144,7 +4172,8 @@ key and is not found again by its value (a new lookup registers a new subject, w
 <h2 id="reminders"><a class="header" href="#reminders">Reminders</a></h2>
 <p>Hourly job <code>privacy.remind</code> records <code>privacy.request_deadline</code> / <code>privacy.breach_deadline</code> events before a deadline
 (48 hours for requests, 24 for breaches) and when it passes (<code>overdue: true</code>); they reach the audit log, webhooks and
-other listeners, and <code>notifications</code> sends them to tenant admins (<a href="#built-in-notifications">built-in notifications</a>).</p>
+other listeners, and <code>notifications</code> sends them to the holders of <code>privacy.requests.manage</code> / <code>privacy.breaches.manage</code>, or to
+tenant admins when nobody holds them (<a href="#built-in-notifications">built-in notifications</a>).</p>
 <h2 id="permissions-1"><a class="header" href="#permissions-1">Permissions</a></h2>
 <p>Staff permissions apply to the whole tenant and must be granted at the root unit (a branch grant → <code>org_out_of_scope</code>).
 Reading purposes, answering for yourself and sending your own requests need only sign-in; withdrawing through a mail
@@ -4184,7 +4213,7 @@ backups copied off their storage and a restore practised (<a href="#restoring-st
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -4407,12 +4436,12 @@ in your own process at once. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="threat-model-of-the-core"><a class="header" href="#threat-model-of-the-core">Threat model of the core</a></h1>
 <p>Maintainers’ model of what an attacker could target in an Autoxide server, today’s controls and what is open. Written
 with AI assistance from the code as input for outside penetration testing. <strong>Not an audit</strong>; no claim that Autoxide is
-free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+free of vulnerabilities. Report problems via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <ul>
 <li><strong>Date:</strong> 2026-12-09. The core holds no business modules or provider connectors and calls no AI provider (B8).</li>
 <li><strong>Builds on:</strong> the maintainers’ code review and black-box tests of the core on both databases.</li>
@@ -4422,7 +4451,7 @@ boundary (Spoofing, Tampering, Repudiation, Information disclosure, Denial of se
 <h2 id="how-to-read-this-document"><a class="header" href="#how-to-read-this-document">How to read this document</a></h2>
 <p>Per boundary: <strong>assets</strong>, <strong>entry points</strong>, <strong>trust assumptions</strong> (a test that breaks one is a finding) and a STRIDE
 table: threat → control → residual risk → level. Controls name a code path (<code>kernel/…</code> = <code>crates/kernel/src/…</code>), a
-topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
+topic of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a> or a <code>cargo xtask check</code> rule. <strong>(to verify)</strong>: described by design or
 docs, not traced end to end in code (<a href="#controls-to-verify">list</a>).</p>
 <p><strong>Level</strong> = residual risk with today’s controls:</p>
 <div class="table-wrapper">
@@ -4493,7 +4522,7 @@ serves many tenants from one process: most boundaries, the mode to test.</p>
 <tr><td>Anonymous visitor</td><td>none</td><td>one tenant’s public routes (sign-up, sign-in, public reads, your modules’ public routes)</td></tr>
 <tr><td>End user</td><td>end-user access token</td><td>own records; never staff data</td></tr>
 <tr><td>Tenant staff</td><td>access token, optional TOTP / passkey; role permissions, possibly scoped to an organization unit and conditions (IP range, time window)</td><td>what the permissions allow, inside their tenant and branch</td></tr>
-<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
+<tr><td>Tenant administrator</td><td>as staff, with admin-equivalent permissions</td><td>all of their tenant; <strong>not</strong> other tenants (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a>)</td></tr>
 <tr><td>Machine / AI agent</td><td>API key <code>axk1_…</code> (scope ∩ owner’s current rights, optional IP fence and record list)</td><td>the key’s scope; never more than the owner</td></tr>
 <tr><td>MCP client (OAuth)</td><td>access token <code>axo1_…</code> from the built-in authorization server</td><td>grant ∩ the user’s current rights, for one resource (<code>/mcp</code>, <code>/mcp/&lt;module&gt;</code>, <code>/api/v1</code>)</td></tr>
 <tr><td>SCIM client</td><td>SCIM token bound to its creator’s current rights; refused once the creator cannot manage SCIM</td><td>provisioning within its creator’s reach</td></tr>
@@ -4736,7 +4765,7 @@ feature runs on SQLite and PostgreSQL.</p>
 </thead>
 <tbody>
 <tr><td>T</td><td>A request writes through the read connection</td><td>Read handles read-only on both databases (SQLite <code>read_only</code>, PostgreSQL <code>BEGIN READ ONLY</code>); the <code>db.sql</code> guard refuses statements changing the session, transaction or temporary tables (<code>kernel/data/db/sql/session.rs</code>)</td><td>The guard reads text; the real boundary would be a read-only PostgreSQL role (an operator step today); SQLite <code>mode=ro</code> can still write the temp schema</td><td>Low</td></tr>
-<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
+<tr><td>T</td><td>SQL injection in hand-written statements</td><td><code>db.sql</code> with named bound parameters (<code>kernel/data/db/sql.rs</code>); raw SQL only where measured, reason in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/DECISIONS.md"><code>docs/DECISIONS.md</code></a>; <code>cargo xtask check</code> counts uses</td><td>The renderer also replaces <code>:name</code> inside string literals (wrong query, not injection)</td><td>Low</td></tr>
 <tr><td>T</td><td>Two processes migrate at once</td><td>Migration lock: PostgreSQL advisory lock, OS file lock for SQLite (<code>kernel/data/migration/lock.rs</code>); released migrations never edited</td><td>None known</td><td>Low</td></tr>
 <tr><td>T</td><td>Undetected edits to audit rows</td><td>Hash chain; each new row and chain head is an HMAC under a per-tenant chain key in <code>kernel_data_keys</code>, wrapped with the installation key from <code>AUTOXIDE_SECRET_KEY</code> (<code>modules/audit/src/chain.rs</code>, <code>kernel/security/keys/</code>); signed Ed25519 checkpoints every 15 minutes outside the database when <code>AUTOXIDE_AUDIT_ANCHOR_DIR</code> is set (<code>modules/audit/src/anchor.rs</code>); compared by <code>autoxide doctor</code> and <code>autoxide task audit.verify_anchors</code></td><td>Without checkpoints (off by default) a database writer can restore an older signed head and drop later entries, or restore an older consistent copy. With them: <strong>the <code>audit.anchor</code> schedule is in the same database, so a writer can block the job, cut the chain back to the last checkpoint and unblock it without a trace</strong> if the block lasts under the 45 minutes after which <code>doctor</code> reports entries without a checkpoint (24 hours while a tenant moves; no signed heartbeat yet); the public key is inside the checkpoint, so outsiders cannot pin it; with <code>AUTOXIDE_SECRET_KEY</code> unset (development only; required in production) whoever reads the database can compute the chain key (<code>doctor</code> warns)</td><td>Medium</td></tr>
 <tr><td>T</td><td>A sealed secret swapped in the database</td><td>AES-256-GCM bound to purpose, tenant and row (<code>kernel/security/seal.rs</code>)</td><td>Values without the <code>sealed:</code> prefix are refused, but placement URLs (<code>kernel/data/tenancy/registry.rs</code>) still accept a plaintext URL written by hand into the control-plane table</td><td>Low</td></tr>
@@ -4820,7 +4849,7 @@ drafts.</p>
 <h2 id="out-of-scope"><a class="header" href="#out-of-scope">Out of scope</a></h2>
 <ul>
 <li>The operator (shell, environment, database, file store, backups); misconfigurations listed in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md#what-is-not-a-vulnerability"><code>SECURITY.md</code></a> (CORS <code>*</code>, public <code>/metrics</code>, rate limits at
 <code>0</code>, client-address header without a proxy, unset secrets).</li>
 <li>Volumetric DoS (cheap single-request amplification <strong>is</strong> in scope).</li>
 <li>Administrators doing what administrators may do in their own tenant.</li>
@@ -4859,7 +4888,7 @@ runtime, DNS of tenants’ domains.</li>
 </div>
 <h2 id="residual-risks-without-a-full-control"><a class="header" href="#residual-risks-without-a-full-control">Residual risks without a full control</a></h2>
 <p>The <strong>Medium</strong> rows; none High at the time of writing. Maintainers track every item; only classes are named here,
-details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+details of open issues are shared privately via <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -4897,7 +4926,7 @@ tokens, jobs).</li>
 <li><strong>Each control in <a href="#controls-to-verify">Controls to verify</a>.</strong></li>
 </ol>
 <p><strong>Reporting.</strong> Severity by <a href="https://www.first.org/cvss/v4-0/">CVSS v4.0</a> (Critical, High, Medium, Low), private
-channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
+channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>; name the boundary (B1–B9) and STRIDE category.</p>
 <h2 id="controls-to-verify"><a class="header" href="#controls-to-verify">Controls to verify</a></h2>
 <p>Described by design or documentation, not traced end to end in code:</p>
 <ol>
@@ -4911,8 +4940,8 @@ channel of <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github
 callback, outbound protocol) or a control listed here.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="using-the-autoxide-name"><a class="header" href="#using-the-autoxide-name">Using the Autoxide name</a></h1>
-<p>The <strong>code</strong> is free under MIT or Apache-2.0, at your option (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/LICENSE-MIT"><code>LICENSE-MIT</code></a>,
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/LICENSE-APACHE"><code>LICENSE-APACHE</code></a>). Those licenses grant no rights to the <strong>name and logo</strong> “Autoxide”. This
+<p>The <strong>code</strong> is free under MIT or Apache-2.0, at your option (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/LICENSE-MIT"><code>LICENSE-MIT</code></a>,
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/LICENSE-APACHE"><code>LICENSE-APACHE</code></a>). Those licenses grant no rights to the <strong>name and logo</strong> “Autoxide”. This
 plain-language project policy keeps people from being misled about what is official. It is not legal advice; the
 project claims no registered trademark.</p>
 <h2 id="you-may-without-asking"><a class="header" href="#you-may-without-asking">You may, without asking</a></h2>
@@ -5005,7 +5034,7 @@ It lets you verify offline, without asking GitHub for the attestation:</p>
 <pre><code class="language-sh">gh attestation verify autoxide-X.Y.Z-x86_64-unknown-linux-gnu.tar.gz --repo thuongtamduy/autoxide \
   --bundle autoxide-X.Y.Z.intoto.jsonl &amp;&amp; echo "VERIFIED" || echo "FAILED: do not run this file"
 </code></pre>
-<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
+<p>Same exit-code rule as above. How the file is made: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/RELEASING.md"><code>RELEASING.md</code></a>.</p>
 <h2 id="the-linux-binaries"><a class="header" href="#the-linux-binaries">The Linux binaries</a></h2>
 <p><code>…-x86_64-unknown-linux-gnu.tar.gz</code> and <code>…-aarch64-unknown-linux-gnu.tar.gz</code> hold the image’s <code>autoxide</code> binary plus
 licence files. Built on Debian 13: needs glibc at least as new. <code>GLIBC_2.… not found</code> → use the image.</p>
@@ -5030,7 +5059,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p><code>X.Y.Z-rc.N</code>: signed and checked the same; GitHub pre-release; image tagged only <code>X.Y.Z-rc.N</code> (never <code>latest</code> or
 <code>X.Y</code>). Not for production.</p>
 <h2 id="if-a-check-fails"><a class="header" href="#if-a-check-fails">If a check fails</a></h2>
-<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+<p>Do not run it. Download again; still failing → report privately per <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/.github/SECURITY.md"><code>SECURITY.md</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div><!-- Generated by `cargo xtask regen` from the source code (xtask/src/error_catalog.rs). Do not edit. -->
 <h1 id="error-codes-1"><a class="header" href="#error-codes-1">Error codes</a></h1>
 <p>Every error code, with its HTTP status and English message (<code>{name}</code> is filled from the request; <code>Accept-Language: vi</code> gets the Vietnamese text from the crate’s <code>locales/vi.json</code>). An error’s <code>type</code> links to its row. <em>Varies with the cause</em>: the text depends on where the error happened. A code not listed comes from a module outside this repository (its <code>type</code> links to that module’s page when it declares <code>Manifest::error_docs</code>). Reading errors: <a href="#reading-errors"><code>guides/errors.md</code></a>.</p>
@@ -5572,7 +5601,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="notifications.attachments_unavailable"></a><code>notifications.attachments_unavailable</code></td><td><a href="#status-503">503</a></td><td>Attachments need the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="notifications.device_token_not_found"></a><code>notifications.device_token_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such device of yours.</td></tr>
 <tr><td><a id="notifications.group_too_large"></a><code>notifications.group_too_large</code></td><td><a href="#status-422">422</a></td><td>This group has {count} people; one notification may reach at most {max} (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Pick a smaller unit, leave out inherited or lower grants, or split the send.</td></tr>
-<tr><td><a id="notifications.group_unavailable"></a><code>notifications.group_unavailable</code></td><td><a href="#status-422">422</a></td><td>Sending to everyone who holds a permission needs a module that lists permission holders (<code>auth</code>); this server has none. Send to each user by <code>user_id</code> instead.</td></tr>
+<tr><td><a id="notifications.group_unavailable"></a><code>notifications.group_unavailable</code></td><td><a href="#status-422">422</a></td><td>Sending to everyone who holds a permission or is a member of a unit needs a module that lists them (<code>auth</code>); this server has none. Send to each user by <code>user_id</code> instead.</td></tr>
 <tr><td><a id="notifications.inbox_not_found"></a><code>notifications.inbox_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such notification in your inbox.</td></tr>
 <tr><td><a id="notifications.kind_unknown"></a><code>notifications.kind_unknown</code></td><td><a href="#status-422">422</a></td><td>There is no notification kind <code>{kind}</code>; see <code>GET /api/v1/notifications/kinds</code>.</td></tr>
 <tr><td><a id="notifications.message_busy"></a><code>notifications.message_busy</code></td><td><a href="#status-409">409</a></td><td>The last delivery attempt of this message is still finishing; try again in a minute.</td></tr>
@@ -5637,8 +5666,10 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="privacy.dossier_not_final"></a><code>privacy.dossier_not_final</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> is a draft; complete it (<code>POST /privacy/dossiers/{id}/finalize</code>) before recording that it was filed.</td></tr>
 <tr><td><a id="privacy.dossier_not_found"></a><code>privacy.dossier_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no dossier <code>{id}</code>.</td></tr>
 <tr><td><a id="privacy.dossier_superseded"></a><code>privacy.dossier_superseded</code></td><td><a href="#status-409">409</a></td><td>Dossier version <code>{id}</code> was replaced by a newer version; work on the latest one.</td></tr>
+<tr><td><a id="privacy.guardian_required"></a><code>privacy.guardian_required</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a child by the birth date recorded: a parent or guardian makes this request on their behalf. Send <code>guardian</code> with their relation and name.</td></tr>
+<tr><td><a id="privacy.invalid_request_token"></a><code>privacy.invalid_request_token</code></td><td><a href="#status-400">400</a></td><td>This request link is not valid. Use the link you were sent as it is, or contact the sender to make your request.</td></tr>
 <tr><td><a id="privacy.invalid_withdrawal_token"></a><code>privacy.invalid_withdrawal_token</code></td><td><a href="#status-400">400</a></td><td>This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent.</td></tr>
-<tr><td><a id="privacy.not_a_child"></a><code>privacy.not_a_child</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is not a child by the birth date recorded: a parent or guardian cannot consent for them. Record the birth date first (<code>PUT /api/v1/privacy/subjects/{id}/birth-date</code>).</td></tr>
+<tr><td><a id="privacy.not_a_child"></a><code>privacy.not_a_child</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is not a child by the birth date recorded: a parent or guardian cannot act for them. Record the birth date first (<code>PUT /api/v1/privacy/subjects/{id}/birth-date</code>).</td></tr>
 <tr><td><a id="privacy.not_a_person"></a><code>privacy.not_a_person</code></td><td><a href="#status-403">403</a></td><td>A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person’s request or consent with the staff endpoints instead.</td></tr>
 <tr><td><a id="privacy.notice_of_other_controller"></a><code>privacy.notice_of_other_controller</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> was published by another tenant that was merged into this one. Publish your own notice version before asking for consent.</td></tr>
 <tr><td><a id="privacy.notice_outdated"></a><code>privacy.notice_outdated</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> is now version {version}. Show it to the person and send that version.</td></tr>
@@ -5655,9 +5686,11 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <tr><td><a id="privacy.request_not_restricting"></a><code>privacy.request_not_restricting</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is not a request to restrict or object to processing; only those can be lifted.</td></tr>
 <tr><td><a id="privacy.request_overdue"></a><code>privacy.request_overdue</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is past its deadline; its deadline can no longer be moved later.</td></tr>
 <tr><td><a id="privacy.request_subject_deleted"></a><code>privacy.request_subject_deleted</code></td><td><a href="#status-409">409</a></td><td>The account of the subject of request <code>{id}</code> was deleted; there is no processing to resume.</td></tr>
+<tr><td><a id="privacy.request_token_expired"></a><code>privacy.request_token_expired</code></td><td><a href="#status-400">400</a></td><td>This request link has expired. Ask the sender for a new link, or contact them to make your request.</td></tr>
 <tr><td><a id="privacy.subject_id_taken"></a><code>privacy.subject_id_taken</code></td><td><a href="#status-409">409</a></td><td>Id <code>{id}</code> already names another data subject of this tenant, or an erased one.</td></tr>
 <tr><td><a id="privacy.subject_is_user"></a><code>privacy.subject_is_user</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a user account: export or delete its data through the account (<code>GET /api/v1/auth/me/export</code>, account deletion).</td></tr>
 <tr><td><a id="privacy.subject_not_found"></a><code>privacy.subject_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no data subject <code>{id}</code>. Find or register it with <code>POST /api/v1/privacy/subjects/resolve</code>.</td></tr>
+<tr><td><a id="privacy.too_many_open_requests"></a><code>privacy.too_many_open_requests</code></td><td><a href="#status-429">429</a></td><td>You already have {max} open requests. Wait for an answer to them before making another.</td></tr>
 </tbody>
 </table>
 </div>
@@ -5686,7 +5719,7 @@ checksum: <code>Get-FileHash &lt;file&gt; -Algorithm SHA256</code>, compare with
 <p>One line per guide: read it when. New here: <a href="#getting-started">Getting started</a>.</p>
 <p><code>curl</code> examples run as tests against every build; <code>$API</code> is the server’s base address (for example
 <code>http://127.0.0.1:8080</code>). <code>--json</code> needs curl 7.82+ (older: <code>-H 'Content-Type: application/json' -H 'Accept: application/json' -d '…'</code>). Without <code>uuidgen</code>, use <code>$(cat /proc/sys/kernel/random/uuid)</code>;
-an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</code>. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <h2 id="calling-the-api"><a class="header" href="#calling-the-api">Calling the API</a></h2>
 <div class="table-wrapper">
 <table>
@@ -6009,7 +6042,7 @@ functions as the endpoints, and re-check the permission at the row’s unit.</li
 <h1 id="reading-errors"><a class="header" href="#reading-errors">Reading errors</a></h1>
 <p>Read when: handling any non-2xx answer. Every code, its status and message: <a href="#error-codes-1">error catalog</a>.</p>
 <p>Shape (<code>code</code>, <code>errors[]</code>, <code>Accept-Language</code>, <code>X-Request-Id</code>, <code>Retry-After</code>): the Conventions of
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json"><code>docs/openapi.json</code></a> (<code>info.description</code>). Beyond them:</p>
 <ul>
 <li>An unknown or misspelt body field is refused (<code>422 invalid_body</code>, its <code>errors[]</code> entry names the expected fields), never ignored.</li>
 <li>An unknown query parameter is refused (<code>400 unknown_query_parameter</code>, one <code>errors[]</code> entry per name), so a misspelt
@@ -6363,7 +6396,7 @@ example <code>address_list_provinces</code> (<code>GET /api/v1/address/provinces
 (<code>POST /api/v1/organizations/units</code>). Each field runs the REST handler with your credentials: same permissions,
 tenant, rate limits, idempotency and agent approval.</li>
 <li><strong>Find the field name:</strong> the REST path is in the field’s description (<code>REST: GET /api/v1/…</code>) in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json"><code>openapi.json</code></a>. A running server
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json"><code>openapi.json</code></a>. A running server
 answers introspection (<code>{ __schema { queryType { fields { name } } } }</code>).</li>
 <li><strong>Arguments:</strong> path and query parameters keep their REST names (<code>code</code>, <code>as_of</code>, <code>order</code>, <code>count</code>); the JSON body is
 <code>input</code>. A write takes <code>idempotency_key</code> (the REST <code>Idempotency-Key</code>) and, where REST needs it, <code>if_match</code>; the
@@ -6428,7 +6461,7 @@ bounces; repeats are safe.</li>
 <li><strong>Unsubscribe headers:</strong> non-essential mail should carry <code>List-Unsubscribe</code> and <code>List-Unsubscribe-Post: List-Unsubscribe=One-Click</code> (RFC 8058), set with <code>Mail::header</code>; only <code>List-Unsubscribe</code>, <code>List-Unsubscribe-Post</code>,
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail.</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example-4"><a class="header" href="#example-4">Example</a></h2>
 <!-- example: sign-in -->
@@ -6556,7 +6589,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <ul>
 <li>The person: <code>GET</code> / <code>DELETE /api/v1/auth/me/oauth-grants[/{id}]</code>. Administrators: <code>GET /api/v1/auth/oauth-grants</code> with <code>auth.oauth_grants.read</code> or <code>auth.oauth_grants.manage</code>, <code>DELETE /api/v1/auth/oauth-grants/{id}</code> with <code>auth.oauth_grants.manage</code> (MCP: <code>auth.list_oauth_grants</code>, <code>auth.revoke_oauth_grant</code>). Both need a signed-in session in the person’s own tenant. The client: <code>POST /api/v1/auth/oauth/revoke</code>.</li>
 <li>Automatic: locking, disabling or deleting the account, account recovery, a password change that ends other sessions, “sign out everywhere”. Automation rules created through a client pause.</li>
-<li>Audit events <code>auth.oauth_granted</code>, <code>auth.oauth_revoked</code>; every change through a client records which client acted for whom.</li>
+<li>Audit events <code>auth.oauth_granted</code>, <code>auth.oauth_revoked</code>; <code>auth.oauth_refresh_token_reused</code> when a used refresh token is sent again (the approval is revoked and the person who approved it gets a mail). Every change through a client records which client acted for whom.</li>
 </ul>
 <h3 id="oauth-problems"><a class="header" href="#oauth-problems">OAuth problems</a></h3>
 <div class="table-wrapper">
@@ -6575,7 +6608,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 </div>
 <h2 id="what-the-agent-can-do"><a class="header" href="#what-the-agent-can-do">What the agent can do</a></h2>
 <ul>
-<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: <code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>, <code>auth.activate_role</code>, <code>auth.end_my_role_activation</code>, <code>auth.mark_emergency_account</code>, <code>auth.unmark_emergency_account</code>, <code>auth.revoke_oauth_grant</code>, <code>auth.resend_email_verification</code>. Tools that send mail (<code>auth.create_invitation</code>, <code>auth.resend_invitation</code>, <code>auth.resend_user_email_verification</code>, <code>auth.resend_email_verification</code>) take <code>language</code> (<code>en</code>, <code>vi</code> or an <code>Accept-Language</code> value); without it the mail uses the caller’s account language, else English. REST reads <code>Accept-Language</code> instead and, without it, sends English.</li>
+<li>Tools: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/mcp-tools.json"><code>docs/mcp-tools.json</code></a> (input schemas, permission, kind) or <code>/llms-full.txt</code> on the server. <code>tools/list</code> shows only what the credential allows; a hidden tool answers <code>Unknown tool</code>, like one that does not exist. Tools that need a password session are hidden from API keys and OAuth tokens: <code>auth.create_api_key</code>, <code>auth.rotate_api_key</code>, <code>auth.activate_role</code>, <code>auth.end_my_role_activation</code>, <code>auth.mark_emergency_account</code>, <code>auth.unmark_emergency_account</code>, <code>auth.revoke_oauth_grant</code>, <code>auth.resend_email_verification</code>. Tools that send mail (<code>auth.create_invitation</code>, <code>auth.resend_invitation</code>, <code>auth.resend_user_email_verification</code>, <code>auth.resend_email_verification</code>) take <code>language</code> (<code>en</code>, <code>vi</code> or an <code>Accept-Language</code> value); without it the mail uses the caller’s account language, else English. REST reads <code>Accept-Language</code> instead and, without it, sends English.</li>
 <li>Results have the REST shape (<code>{"data": …}</code> or a page with <code>pagination</code>); errors carry the REST <code>code</code>. Deprecated tools say so in their description and in <code>_meta.autoxide/deprecation</code>.</li>
 <li>A record with <code>version</code>: send it as returned (quoted or not); a stale one answers <code>precondition_failed</code> with <code>current</code> (the record as it is now, as in the REST <code>412</code>) and its <code>version</code>: merge your change and retry with that <code>version</code>.</li>
 <li>An unknown filter value (e.g. <code>audit.list_entries</code> <code>module</code>) is an error listing accepted values, not an empty list.</li>
@@ -6594,7 +6627,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <li><code>/llms.txt</code> (<a href="https://llmstxt.org">llmstxt.org</a>): where OpenAPI and <code>/mcp</code> are, authentication, conventions, modules with their own OpenAPI and MCP endpoint. Generated at start; absolute links when <code>AUTOXIDE_HTTP_PUBLIC_URL</code> is set. <code>/llms-full.txt</code> adds every endpoint (permission, <code>[approval]</code>) and every tool.</li>
 <li><code>/api/v1/openapi/&lt;module&gt;.json</code>: one module’s endpoints and schemas.</li>
 <li><code>/.well-known/api-catalog</code> (RFC 9727): linkset of the OpenAPI document, overview, reference, health probe and MCP endpoint.</li>
-<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
+<li>Multi-step flows (agent key, approval, token exchange) in Arazzo: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/arazzo.json"><code>docs/arazzo.json</code></a>.</li>
 </ul>
 <!-- example: llms-txt -->
 <pre><code class="language-bash">curl -sS "$API/llms.txt"
@@ -6607,8 +6640,8 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 <p>Read when: you build a phone, desktop or point-of-sale app on the API. Shared client rules (tokens, refresh, errors, retries): <a href="#building-a-web-app">web app</a>; this page has only what differs.</p>
 <h2 id="client"><a class="header" href="#client">Client</a></h2>
 <ul>
-<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
-<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
+<li>TypeScript SDK (<a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.8/sdk/typescript"><code>sdk/typescript</code></a>) for React Native and Node. No official Swift, Kotlin or Dart SDK: generate one from <code>/api/v1/openapi.json</code> or call REST directly.</li>
+<li>Every write you may retry: <code>Idempotency-Key</code>, kept across retries (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">conventions</a>) — phone networks drop answers.</li>
 </ul>
 <h2 id="tokens"><a class="header" href="#tokens">Tokens</a></h2>
 <ul>
@@ -6667,7 +6700,7 @@ curl -sS -i "$API/mcp" -H "Authorization: Bearer $TOKEN" -H "Accept: application
 </code></pre>
 <p>Each kind has a list endpoint (<code>path</code>) and a change feed (<code>changes</code>):</p>
 <ol>
-<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
+<li><strong>First time:</strong> read the list (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">conventions</a>), then <code>GET &lt;changes&gt;</code> without cursor; keep the <code>cursor</code> of the last change applied.</li>
 <li><strong>Catch up:</strong> <code>GET &lt;changes&gt;?cursor=…</code> until <code>pagination.next_cursor</code> is <code>null</code>. Each item is the record <strong>as it is now</strong> (safe to reapply) or <code>deleted: true</code> (also when access was lost).</li>
 <li><strong><code>410 sync_cursor_expired</code>:</strong> the cursor is older than retention (<code>AUTOXIDE_SYNC_RETENTION_DAYS</code>) or than a split / merge of the tenant — drop the local copy, start at 1.</li>
 <li><strong>Offline writes:</strong> queue each with its own <code>idempotency_key</code> and the record’s <code>version</code> (<code>ETag</code>); send the queue with <code>POST /api/v1/kernel/sync/batch</code>:</li>
@@ -6695,9 +6728,9 @@ real code that CI builds and tests: copy the shape from there. The rules behind 
 <h2 id="add-a-table-or-a-field"><a class="header" href="#add-a-table-or-a-field">Add a table or a field</a></h2>
 <ol>
 <li>A <code>#[derive(Record)]</code> struct with <code>id</code> (UUIDv7) and <code>tenant_id</code>, listed in <code>Manifest::records</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/entity.rs"><code>modules/notes/src/entity.rs</code></a>.</li>
 <li>A migration with <code>up</code> and <code>down</code>, table <code>&lt;module&gt;_…</code>, listed in <code>Manifest::migrations</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/migration/m0001_create_note.rs"><code>modules/notes/src/migration/m0001_create_note.rs</code></a>.</li>
 <li>A field after a release is a NEW migration <code>m0002_…</code>, nullable or with a default:
 <code>plan.alter_table(Alter::table("&lt;table&gt;").add_column(schema::uuid_null("&lt;column&gt;")))</code>.
 One operation per <code>Alter</code>; <code>Alter::modify_column</code> (type or nullability) is Postgres only: on SQLite the migration
@@ -6707,14 +6740,14 @@ fails with <code>kernel.migration_alter_unsupported</code> before any step runs,
 <h2 id="add-a-list"><a class="header" href="#add-a-list">Add a list</a></h2>
 <ol>
 <li>Service: <code>tenant.db().read().find::&lt;T&gt;().filter(…).page(T::ID, &amp;page)</code> — <code>NoteService::list</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>. The sort column needs a matching index.</li>
 <li>Handler: take <code>Query&lt;PageQuery&gt;</code>, return <code>Page&lt;T&gt;</code> — <code>list_notes</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">OpenAPI conventions</a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/http.rs"><code>modules/notes/src/http.rs</code></a>. Callers: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">OpenAPI conventions</a>.</li>
 </ol>
 <h2 id="add-a-permission"><a class="header" href="#add-a-permission">Add a permission</a></h2>
 <ol>
 <li><code>Permission::new("&lt;module&gt;.&lt;action&gt;", "…")</code> in <code>Manifest::permissions</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/permissions.rs"><code>modules/notes/src/permissions.rs</code></a>.</li>
 <li>Handler: <code>permission = "&lt;module&gt;.&lt;action&gt;"</code> in <code>#[endpoint(…)]</code> instead of <code>public</code>, take <code>principal: Principal</code>,
 call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 </ol>
@@ -6722,13 +6755,13 @@ call <code>principal.require(&amp;PERMISSION)?</code>.</li>
 <ol>
 <li>A <code>JobHandler</code> (safe to run twice) registered with <code>context.job(JobRegistration::new(NAME, handler))</code>; a
 repeating one also in <code>Manifest::schedules</code> —
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/examples/external-module/bookmarks/src/retention.rs"><code>examples/external-module/bookmarks/src/retention.rs</code></a>.</li>
 <li>Queue it from the service when work can wait, so the request answers fast.</li>
 </ol>
 <h2 id="add-an-mcp-tool"><a class="header" href="#add-an-mcp-tool">Add an MCP tool</a></h2>
 <ol>
 <li><code>Tool::new(…)</code> with the REST endpoint’s permission, calling the same service method, registered with
-<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
+<code>context.tools(…)</code> — <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/tools.rs"><code>modules/notes/src/tools.rs</code></a>.</li>
 <li>A list tool takes <code>PageInput</code> and returns <code>Page&lt;T&gt;</code>.</li>
 </ol>
 <h2 id="add-a-trash-soft-delete"><a class="header" href="#add-a-trash-soft-delete">Add a trash (soft delete)</a></h2>
@@ -7405,7 +7438,7 @@ against quotas until purged, so restoring needs no new reservation and cannot ov
 <h2 id="personal-data-1"><a class="header" href="#personal-data-1">Personal data</a></h2>
 <p>Trashed rows are still personal data: include them in the export (with <code>deleted_at</code>); deleting an account deletes
 them (<code>delete</code> matches trashed rows). See <code>export_notes</code> and <code>forget_user</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/modules/notes/src/service.rs"><code>modules/notes/src/service.rs</code></a>.</p>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="untrusted-content-agents-that-data-cannot-steer"><a class="header" href="#untrusted-content-agents-that-data-cannot-steer">Untrusted content: agents that data cannot steer</a></h1>
 <p>Read when: building an AI agent that reads Autoxide records (prompt injection through data).</p>
@@ -7513,9 +7546,9 @@ grow. While <code>0.x</code>, a break may ship with a <code>changelog.d</code> e
 </ul>
 <h2 id="client-1"><a class="header" href="#client-1">Client</a></h2>
 <ul>
-<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
-<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">conventions</a>).</li>
-<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
+<li>Copy <code>sdk/typescript/src</code> or install the package of your server’s release (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/sdk/typescript/README.md">SDK README</a>); paths, bodies and answers are typed from the OpenAPI contract.</li>
+<li><code>language</code> (<code>en</code> default, <code>vi</code>) sets <code>Accept-Language</code>, the language of <code>detail</code>. A <code>{"data": …}</code> answer yields <code>data</code>; a list keeps <code>data</code> + <code>pagination</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">conventions</a>).</li>
+<li>Endpoints by task: <code>/api/docs</code> (one tag per module) or <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json"><code>docs/openapi.json</code></a>.</li>
 </ul>
 <h2 id="tokens-1"><a class="header" href="#tokens-1">Tokens</a></h2>
 <p>Sign-in flow, codes, refresh-once rule: <a href="#refresh-before-the-access-token-expires">authentication</a>. Web-specific rules:</p>
@@ -7541,7 +7574,7 @@ grow. While <code>0.x</code>, a break may ship with a <code>changelog.d</code> e
 <ul>
 <li>Change with the version read: <code>requestWithHeaders</code> gives the <code>ETag</code>, <code>ifMatch</code> sends it; <code>412</code> → read again, reapply (<a href="#changing-a-record-if-match-428-and-412">details</a>).</li>
 <li>Errors throw <code>AutoxideError</code> (<code>status</code>, <code>code</code>, <code>detail</code>, <code>errors</code>, <code>retryAfter</code>, <code>requestId</code>); what to do per code: <a href="#what-your-app-should-do">errors</a>.</li>
-<li>Writes: a signed-in <code>POST</code> <strong>must</strong> carry <code>Idempotency-Key</code> (<code>400 idempotency_key_required</code> without it); <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> may. Pass one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">conventions</a>). The SDK invents a new key for a <code>POST</code> that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.</li>
+<li>Writes: a signed-in <code>POST</code> <strong>must</strong> carry <code>Idempotency-Key</code> (<code>400 idempotency_key_required</code> without it); <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> may. Pass one <code>idempotencyKey</code> (<code>crypto.randomUUID()</code>) per user action, the same on every retry (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/openapi.json">conventions</a>). The SDK invents a new key for a <code>POST</code> that has none, so a retry with the same key needs your own. Never retry a sign-in automatically.</li>
 </ul>
 <h2 id="files-and-live-updates"><a class="header" href="#files-and-live-updates">Files and live updates</a></h2>
 <ul>
@@ -7831,7 +7864,7 @@ const event = wh.verify(rawBody, {
 </code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.0.7). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.0.8). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -8206,7 +8239,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>GET /api/v1/notifications/messages</code></strong>: List the send log.</li>
 <li><strong><code>POST /api/v1/notifications/messages</code></strong>: Send a notification.</li>
 <li><strong><code>POST /api/v1/notifications/messages/email</code></strong>: Send a notification by email with copies and attachments.</li>
-<li><strong><code>POST /api/v1/notifications/messages/group</code></strong>: Send a notification to everyone who holds a permission at a unit.</li>
+<li><strong><code>POST /api/v1/notifications/messages/group</code></strong>: Send a notification to everyone who holds a permission at a unit, or to every member of a unit.</li>
 <li><strong><code>GET /api/v1/notifications/messages/{id}</code></strong>: Get one message of the send log.</li>
 <li><strong><code>POST /api/v1/notifications/messages/{id}/retry</code></strong>: Send a failed message again.</li>
 <li><strong><code>POST /api/v1/notifications/platform-notices</code></strong>: Send a notice to the admins of every tenant.</li>
@@ -8286,6 +8319,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>POST /api/v1/privacy/requests/{id}/extend</code></strong>: Extend the deadline of a request, once.</li>
 <li><strong><code>POST /api/v1/privacy/requests/{id}/lift</code></strong>: Lift a completed restriction or objection.</li>
 <li><strong><code>GET /api/v1/privacy/rules</code></strong>: List the legal deadlines this server applies.</li>
+<li><strong><code>POST /api/v1/privacy/subject-requests</code></strong>: Make a request about your personal data through the link of a mail.</li>
 <li><strong><code>POST /api/v1/privacy/subjects/resolve</code></strong>: Find or register a data subject without an account.</li>
 <li><strong><code>DELETE /api/v1/privacy/subjects/{id}</code></strong>: Erase a data subject without an account.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}</code></strong>: Get a data subject.</li>
@@ -8294,6 +8328,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/consents/history</code></strong>: List the history of a data subject’s consents and withdrawals.</li>
 <li><strong><code>PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}</code></strong>: Record a consent or withdrawal of a data subject, or of a child’s parent or guardian.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/export</code></strong>: Export what the module keeps about a data subject without an account.</li>
+<li><strong><code>GET /api/v1/privacy/subjects/{id}/request-token</code></strong>: Get the token of a link that lets a data subject without an account make requests.</li>
 <li><strong><code>GET /api/v1/privacy/subjects/{id}/withdrawal-token</code></strong>: Get the token of a link that withdraws a data subject’s consent.</li>
 <li><strong><code>GET /api/v1/privacy/users/{user_id}/consents</code></strong>: List a person’s answers to each purpose.</li>
 <li><strong><code>GET /api/v1/privacy/users/{user_id}/consents/history</code></strong>: List the history of a person’s consents and withdrawals.</li>
@@ -8519,10 +8554,10 @@ const event = wh.verify(rawBody, {
 <li><strong><code>notifications.preview_template</code></strong> (read-only): Render a notification template (the draft by default, or the published or an older version) with the sample data of the kind or your <code>data</code>. Nothing is sent.</li>
 <li><strong><code>notifications.remove_my_device_token</code></strong> (changes data): Stop push to one of your mobile devices (<code>notifications.device_token_not_found</code> when it is not yours). Register it again any time.</li>
 <li><strong><code>notifications.remove_my_push_subscription</code></strong> (changes data): Stop web push to one of your browsers (<code>notifications.push_subscription_not_found</code> when it is not yours). Register it again any time.</li>
-<li><strong><code>notifications.retry_message</code></strong> (changes data): Send a <code>failed</code> message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (<code>notifications.message_not_retryable</code>). A message sent by hand of a kind only the server sends is refused (422, error <code>automatic</code> on <code>kind</code>). A manual message to a raw address or with <code>cc</code> / <code>bcc</code> also needs <code>notifications.send_external</code>.</li>
-<li><strong><code>notifications.send_group_notification</code></strong> (changes data): Send a notification of a declared kind to everyone who holds <code>permission</code> at the unit <code>unit_id</code> (<code>include_inherited</code>, default true: grants from the unit’s ancestors count; <code>include_below</code>: units below count too, needs <code>notifications.send_group</code> at the tenant’s root). Needs <code>notifications.send</code> and <code>notifications.send_group</code> at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a <code>dedupe_key</code>: retrying with it (same kind) sends nothing new.</li>
-<li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw <code>email</code> or <code>phone</code> also needs <code>notifications.send_external</code>. Always pass a <code>dedupe_key</code>: retrying with it (same kind) sends nothing new.</li>
-<li><strong><code>notifications.send_notification_email</code></strong> (changes data): Send a notification of a declared kind by email only, to one user or address, with <code>cc</code>, <code>bcc</code> and attached files (ids of the <code>files</code> module that you can view). Always pass a <code>dedupe_key</code> (unique within the kind). A raw <code>email</code>, <code>cc</code> or <code>bcc</code> also needs <code>notifications.send_external</code>. A kind that needs the recipient’s consent takes no <code>cc</code> or <code>bcc</code> (error <code>consent_required</code> on those fields). An AI agent is refused here: ask for a person’s approval with <code>POST /api/v1/notifications/messages/email</code>.</li>
+<li><strong><code>notifications.retry_message</code></strong> (changes data): Send a <code>failed</code> message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (<code>notifications.message_not_retryable</code>). A message sent by hand of a kind only the server sends is refused (422, error <code>automatic</code> on <code>kind</code>). Also needs <code>notifications.messages.read</code> (the answer is the send log row). A manual message to a raw address or with <code>cc</code> / <code>bcc</code> also needs <code>notifications.send_external</code>.</li>
+<li><strong><code>notifications.send_group_notification</code></strong> (changes data): Send a notification of a declared kind to everyone who holds <code>permission</code> at the unit <code>unit_id</code> (<code>include_inherited</code>, default true: grants from the unit’s ancestors count), or, with <code>members: true</code> and no <code>permission</code>, to every member of the unit (accounts given a role there). <code>include_below</code>: units below count too, needs <code>notifications.send_group</code> at the tenant’s root. Needs <code>notifications.send</code> and <code>notifications.send_group</code> at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a <code>dedupe_key</code>: retrying with it (same kind) sends nothing new.</li>
+<li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw <code>email</code> or <code>phone</code> also needs <code>notifications.send_external</code>. Always pass a <code>dedupe_key</code>: retrying with it (same kind and recipient) sends nothing new.</li>
+<li><strong><code>notifications.send_notification_email</code></strong> (changes data): Send a notification of a declared kind by email only, to one user or address, with <code>cc</code>, <code>bcc</code> and attached files (ids of the <code>files</code> module that you can view). Always pass a <code>dedupe_key</code> (unique within the kind and recipient). A raw <code>email</code>, <code>cc</code> or <code>bcc</code> also needs <code>notifications.send_external</code>. A kind that needs the recipient’s consent takes no <code>cc</code> or <code>bcc</code> (error <code>consent_required</code> on those fields). An AI agent is refused here: ask for a person’s approval with <code>POST /api/v1/notifications/messages/email</code>.</li>
 <li><strong><code>notifications.send_platform_notice</code></strong> (changes data): Platform staff only (an account of the platform tenant): queue a notice to the admins of every tenant, in-app and by email. <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code> (always delivered), <code>title</code>, <code>body</code>, optional <code>link</code> (a path starting with <code>/</code>, or an https URL on the site host or a host in <code>AUTOXIDE_NOTIFICATIONS_LINK_HOSTS</code>; other links are rejected). Goes in the background; running again never sends twice to the same person.</li>
 <li><strong><code>notifications.set_my_delivery_settings</code></strong> (changes data): Replace your quiet hours (<code>quiet_start</code> and <code>quiet_end</code> as <code>HH:MM</code>, or neither), their <code>time_zone</code> (IANA; omit for your account’s) and email <code>digest</code> (<code>off</code>, <code>hourly</code>, <code>daily</code>). Security notifications are never held.</li>
 <li><strong><code>notifications.set_my_notification_preferences</code></strong> (changes data): Turn notifications on or off for you: <code>items</code> (1 to 200), each <code>target</code> (<code>kind:&lt;key&gt;</code> or <code>category:&lt;security|transactional&gt;</code>; a kind setting beats its category), <code>channel</code> and <code>enabled</code>. Security notifications cannot be turned off (<code>notifications.preference_locked</code>). Returns how many were saved; read them back with <code>list_my_notification_preferences</code>.</li>
@@ -8570,6 +8605,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>privacy.get_privacy_request</code></strong> (read-only): Get a data subject request with its legal deadlines.</li>
 <li><strong><code>privacy.get_purpose</code></strong> (read-only): Get a purpose and the notice in use.</li>
 <li><strong><code>privacy.get_subject</code></strong> (read-only): Get a data subject: kind, birth date, and whose consent counts for them now (<code>requires</code>).</li>
+<li><strong><code>privacy.get_subject_request_token</code></strong> (changes data): Get the token of a link that lets a data subject without an account make requests (see, correct, delete their data) without signing in, valid for 30 days; send it only to the person’s own address.</li>
 <li><strong><code>privacy.get_subject_withdrawal_token</code></strong> (changes data): Get the token of a link that lets a data subject withdraw consent to a purpose without an account, to put in the mails sent to them.</li>
 <li><strong><code>privacy.lift_privacy_restriction</code></strong> (changes data): Lift a completed <code>restrict</code> or <code>object</code> request so processing may resume; the status becomes <code>lifted</code> with the reason. Calling it again returns the request unchanged.</li>
 <li><strong><code>privacy.list_breaches</code></strong> (read-only): List the personal data breaches with their notification deadlines, newest first.</li>
@@ -8589,7 +8625,7 @@ const event = wh.verify(rawBody, {
 <li><strong><code>privacy.record_breach</code></strong> (changes data): Record a personal data breach; the answer has the deadline to notify the authority (and the subjects when location or biometric data is concerned).</li>
 <li><strong><code>privacy.record_breach_notification</code></strong> (changes data): Record that the authority or the subjects were notified of a breach.</li>
 <li><strong><code>privacy.record_dossier_submission</code></strong> (changes data): Record that a completed dossier was filed with the personal data protection authority (the server never files it itself).</li>
-<li><strong><code>privacy.record_privacy_request</code></strong> (changes data): Record a request a data subject made on another channel (letter, paper form, phone); deadlines count from <code>received_at</code>.</li>
+<li><strong><code>privacy.record_privacy_request</code></strong> (changes data): Record a request a data subject with or without an account made on another channel (in person, letter, paper form, phone), or a parent or guardian for a child; deadlines count from <code>received_at</code>.</li>
 <li><strong><code>privacy.record_subject_consent</code></strong> (changes data): Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with <code>guardian</code>, a parent or guardian answers for a child. A withdrawal ends both answers.</li>
 <li><strong><code>privacy.record_user_consent</code></strong> (changes data): Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); <code>channel</code> is required, <code>evidence</code> recommended.</li>
 <li><strong><code>privacy.resolve_subject</code></strong> (changes data): Find a data subject without an account by email, phone number or contact id (or a user by id), registering it the first time; the email or phone number is never returned.</li>
@@ -8620,7 +8656,7 @@ const event = wh.verify(rawBody, {
 </ul>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="rust-api-reference"><a class="header" href="#rust-api-reference">Rust API reference</a></h1>
-<p>Generated by rustdoc for the crates a module in its own repository uses: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/api/autoxide_kernel/index.html"><code>autoxide_kernel</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/api/autoxide_testkit/index.html"><code>autoxide_testkit</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/api/autoxide/index.html"><code>autoxide</code></a>. What is stable: <a href="#rust-api-for-modules">Rust API for modules</a>.</p>
+<p>Generated by rustdoc for the crates a module in its own repository uses: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/api/autoxide_kernel/index.html"><code>autoxide_kernel</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/api/autoxide_testkit/index.html"><code>autoxide_testkit</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/api/autoxide/index.html"><code>autoxide</code></a>. What is stable: <a href="#rust-api-for-modules">Rust API for modules</a>.</p>
 
                     </main>
 

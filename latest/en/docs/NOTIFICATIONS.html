@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.0.7</title>
+        <title>Notifications - Autoxide documentation v0.0.8</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
+            window.path_to_searchindex_js = "../searchindex-0b78bfa0.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.8</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -219,8 +219,9 @@ unit</a>), text values, optional link and a <strong>required</strong>
 <li>Channels = the kind’s, minus those the person turned off (security ignores preferences), minus those without an
 address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
 at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transactional notifications per hour.</li>
-<li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind and <code>dedupe_key</code> returns
-the same messages and sends nothing new: retry safely.</li>
+<li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and <code>dedupe_key</code>
+returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
+notification (<code>tenant_admins</code> counts as its own recipient).</li>
 <li>The job re-reads the message, renders it (tenant template, else translation, else English) and hands it to the
 provider. Temporary errors retry with backoff, up to 10 runs; permanent errors (and a temporary one on the last run)
 mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
@@ -308,24 +309,27 @@ With <code>notifications.send</code> alone a manual notification reaches only us
 a raw recipient <code>email</code> or <code>phone</code>, and any <code>cc</code> / <code>bcc</code>, also needs <code>notifications.send_external</code> (403
 <code>permission_denied</code> otherwise, nothing recorded) — the same over REST and MCP. Send log <code>GET /messages[/{id}]</code> (<code>notifications.messages.read</code>;
 each filter <code>status</code>, <code>kind</code>, <code>channel</code>, <code>user_id</code> alone follows its own index, while combined filters have no index of
-their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code>, plus <code>notifications.send_external</code>
-for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
+their own and read more rows), <code>POST /messages/{id}/retry</code> (<code>notifications.send</code> and <code>notifications.messages.read</code>, plus
+<code>notifications.send_external</code> for a manual message to a raw address or with <code>cc</code> / <code>bcc</code>). <code>POST /platform-notices</code> (<code>notifications.platform_notices.send</code>,
 platform staff): to the inbox and email of every active admin of every tenant, in the background 50 tenants at a time,
 never twice; <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code>.</p>
 <h3 id="sending-to-a-group"><a class="header" href="#sending-to-a-group">Sending to a group</a></h3>
 <p><code>POST /messages/group</code> (MCP <code>send_group_notification</code>, <code>Recipient::Holders(HolderGroup)</code> for modules): everyone who
 holds <code>permission</code> at the unit <code>unit_id</code> — by default exactly those the permission check at that unit lets through
-(<code>include_inherited: false</code>: only grants held at the unit; <code>include_below: true</code>: grants anywhere below it too). Needs
+(<code>include_inherited: false</code>: only grants held at the unit; <code>include_below: true</code>: grants anywhere below it too). With
+<code>members: true</code> and no <code>permission</code> (<code>HolderGroup::members</code>), the group is every member of the unit instead: each account
+given a role at the unit, whatever the role grants (<code>include_below: true</code>: at any unit below it too). Needs
 <code>notifications.send</code> and the unit-scoped <code>notifications.send_group</code> at that unit (at the tenant’s root with
-<code>include_below</code>). Service accounts are never included. Needs a module that lists permission holders (<code>auth</code>), else 422
+<code>include_below</code>). Service accounts are never included. Needs a module that lists permission holders and members (<code>auth</code>), else 422
 <code>notifications.group_unavailable</code>. The answer is 202 with only <code>recipients</code> (the group’s size) and <code>queued</code> (<code>false</code>
-when this kind and <code>dedupe_key</code> were sent before); the people are never listed. More than
+when this kind and <code>dedupe_key</code> were sent to this same group before); the people are never listed. More than
 <code>AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS</code> (1000) people → 422 <code>notifications.group_too_large</code>; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A <code>dedupe_key</code> may not start with <code>~</code> (reserved for the keys of each person’s
-messages).</p>
+messages). Sending the same kind and <code>dedupe_key</code> to the same group again queues nothing new (<code>queued: false</code>); the same key
+with another group (another permission, unit, option or <code>members</code>) is a send of its own.</p>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.8/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -342,8 +346,8 @@ accepts <code>notifications.templates.manage</code>).</p>
 <tr><td><code>auth.emergency_sign_in</code></td><td><code>notifications.emergency_sign_in</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
 <tr><td><code>auth.password_changed</code></td><td><code>notifications.password_changed</code></td><td>the account owner (skipped when the account is deleted)</td><td>email</td></tr>
 <tr><td><code>auth.support_access_requested</code></td><td><code>notifications.support_access_requested</code></td><td>every admin of the tenant (once per request)</td><td>in-app, email</td></tr>
-<tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
-<tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.request_deadline</code></td><td><code>notifications.privacy_request_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.requests.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
+<tr><td><code>privacy.breach_deadline</code></td><td><code>notifications.privacy_breach_due_soon</code> / <code>_overdue</code></td><td>holders of <code>privacy.breaches.manage</code> through a root membership, else every admin</td><td>in-app, email</td></tr>
 <tr><td><code>webhooks.endpoint_paused</code></td><td><code>notifications.webhook_paused</code></td><td>every admin of the tenant (once per endpoint per UTC day)</td><td>in-app, email</td></tr>
 <tr><td><code>files.file_infected</code></td><td><code>notifications.file_infected</code></td><td>every admin of the tenant (once per UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>mail.address_suppressed</code></td><td><code>notifications.mail_suppressed</code></td><td>every admin of the tenant (once per UTC hour; not for a manual suppression)</td><td>in-app, email</td></tr>
@@ -355,8 +359,14 @@ accepts <code>notifications.templates.manage</code>).</p>
 held, so a legal deadline, access request or malware is not missed.</li>
 <li>Incident notices carry ids and reason codes only (the webhook’s <code>scheme://host</code>, the scanner’s threat name), never an
 email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.</li>
-<li>“Every admin” = active users holding the <code>admin</code> role; a person holding only the <code>privacy.*</code> or
-<code>auth.support_access.approve</code> permissions without being admin does not get them.</li>
+<li>“Every admin” = active users holding the <code>admin</code> role; a person holding only <code>auth.support_access.approve</code> without
+being admin does not get the support request.</li>
+<li>Privacy deadlines go to the holders found by <code>PermissionHolders</code> (provided by <code>auth</code>), each one directly (no
+background group send). Only grants from a membership at the tenant’s root count, as <code>privacy</code> checks them there; with
+<code>auth</code>, holders of the full-access role are always among them. Every admin gets them instead when no module lists
+holders, nobody holds the permission, every holder is skipped (deleted account), or the lookup is refused (suspended
+tenant), so a legal deadline is never dropped. At most 100 holders get one (fewer when
+<code>AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS</code> is lower).</li>
 <li>These kinds, <code>notifications.digest</code>, <code>notifications.platform_notice</code> and <code>notifications.platform_security_notice</code>
 are <a href="#server-only-kinds">server-only</a>: nobody can fake a “password changed” email or a platform notice with their
 own link.</li>
