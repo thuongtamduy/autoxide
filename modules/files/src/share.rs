@@ -351,14 +351,19 @@ impl FileService {
         transaction: &TenantTx,
         file_id: Uuid,
     ) -> Result<u64, Error> {
-        transaction
-            .update::<ShareLinkRow>()
-            .set(ShareLinkRow::REVOKED_AT, Some(now()))
-            .filter(ShareLinkRow::FILE_ID.eq(file_id))
-            .filter(ShareLinkRow::REVOKED_AT.is_null())
-            .exec()
-            .await
+        revoke_links(transaction, file_id).await
     }
+}
+
+/// Thu hồi (người làm là hệ thống) mọi link còn sống của file `file_id`, trong `transaction`.
+pub(crate) async fn revoke_links(transaction: &TenantTx, file_id: Uuid) -> Result<u64, Error> {
+    transaction
+        .update::<ShareLinkRow>()
+        .set(ShareLinkRow::REVOKED_AT, Some(now()))
+        .filter(ShareLinkRow::FILE_ID.eq(file_id))
+        .filter(ShareLinkRow::REVOKED_AT.is_null())
+        .exec()
+        .await
 }
 
 /// Link `link` còn dùng được lúc `at` không; không thì lỗi nói rõ vì sao.

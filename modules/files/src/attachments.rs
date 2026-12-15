@@ -15,9 +15,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
@@ -93,7 +93,7 @@ impl FileService {
     ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         let removed = self.unlink(&transaction, tenant, actor, record, Some(file_id)).await?;
-        self.trash_unowned(&transaction, tenant, &removed).await?;
+        trash_unowned(&transaction, tenant, Some(&self.outbox), &removed).await?;
         transaction.commit().await
     }
 
@@ -106,7 +106,7 @@ impl FileService {
     ) -> Result<u64, Error> {
         let transaction = tenant.db().begin_write().await?;
         let removed = self.unlink(&transaction, tenant, actor, record, None).await?;
-        self.trash_unowned(&transaction, tenant, &removed).await?;
+        trash_unowned(&transaction, tenant, Some(&self.outbox), &removed).await?;
         transaction.commit().await?;
         Ok(removed.len() as u64)
     }
@@ -146,14 +146,20 @@ impl FileService {
         transaction
             .find::<FileRow>()
             .with_deleted()
-            .filter(FileRow::ID.is_in(candidates))
+            .filter(FileRow::ID.is_in(candidates.clone()))
             .order_asc(FileRow::ID)
             .for_update()
             .all()
             .await?;
-        // Đọc có khoá rồi xoá: hai lệnh gỡ chạy song song không ghi hai event cho cùng một liên kết.
-        let rows = matching().for_update().all().await?;
-        delete.exec().await?;
+        // Đọc có khoá rồi xoá: hai lệnh gỡ chạy song song không ghi hai event cho cùng một liên kết. Chỉ liên kết của
+        // file đã khoá ở trên: liên kết của file vừa gắn sau lần đọc `candidates` để lệnh sau gỡ (không khoá file ngoài
+        // thứ tự ID).
+        let rows = matching()
+            .filter(AttachmentRow::FILE_ID.is_in(candidates.clone()))
+            .for_update()
+            .all()
+            .await?;
+        delete.filter(AttachmentRow::FILE_ID.is_in(candidates)).exec().await?;
         for row in &rows {
             let event = events::FileDetached(snapshot(&row.record, row.file_id));
             self.outbox
@@ -161,45 +167,6 @@ impl FileService {
                 .await?;
         }
         Ok(rows.into_iter().map(|row| row.file_id).collect())
-    }
-
-    /// File không còn chủ ([`NO_OWNER`]) trong `ids` mà không còn gắn bản ghi nào: đưa vào thùng rác (người làm là
-    /// hệ thống), thu hồi link chia sẻ của nó — trong cùng `transaction` gỡ liên kết, nên không bao giờ còn lại một file
-    /// không chủ, không bản ghi nào giữ (tiến trình chết giữa hai bước thì cả hai không xảy ra).
-    async fn trash_unowned(
-        &self,
-        transaction: &TenantTx,
-        tenant: &TenantContext,
-        ids: &[Uuid],
-    ) -> Result<(), Error> {
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let files = transaction
-            .find::<FileRow>()
-            .filter(FileRow::ID.is_in(ids.iter().copied()))
-            .filter(FileRow::OWNER_ID.eq(NO_OWNER))
-            .order_asc(FileRow::ID)
-            .for_update()
-            .all()
-            .await?;
-        for file in files {
-            let held = transaction
-                .find::<AttachmentRow>()
-                .filter(AttachmentRow::FILE_ID.eq(file.id))
-                .exists()
-                .await?;
-            if held {
-                continue;
-            }
-            transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
-            self.revoke_links_of(transaction, file.id).await?;
-            let event = events::FileDeleted(Change::deleted(details(&file)));
-            let subject = events::file_subject(file.id);
-            self.outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
-            tracing::info!(file_id = %file.id, "file of a deleted account no record holds moved to the trash");
-        }
-        Ok(())
     }
 
     /// Một trang file (còn sống) gắn vào `record`, theo ID file.
@@ -240,6 +207,54 @@ impl FileService {
         let content = download.content.ok_or_else(|| file_not_found(file_id))?;
         Ok(OpenedFile::new(info(&download.file), content))
     }
+}
+
+/// File không còn chủ ([`NO_OWNER`]) trong `ids` mà không còn gắn bản ghi nào: đưa vào thùng rác (người làm là hệ
+/// thống), thu hồi link chia sẻ của nó — trong cùng `transaction` gỡ liên kết, nên không bao giờ còn lại một file không
+/// chủ, không bản ghi nào giữ (tiến trình chết giữa hai bước thì cả hai không xảy ra). Khoá file theo ID tăng dần.
+/// `outbox`: ghi event `files.file_deleted`; `None` khi module tắt (chế độ nghỉ không ghi event).
+pub(crate) async fn trash_unowned(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: Option<&Outbox>,
+    ids: &[Uuid],
+) -> Result<(), Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let files = transaction
+        .find::<FileRow>()
+        .filter(FileRow::ID.is_in(ids.iter().copied()))
+        .filter(FileRow::OWNER_ID.eq(NO_OWNER))
+        .order_asc(FileRow::ID)
+        .for_update()
+        .all()
+        .await?;
+    for file in files {
+        let held = transaction
+            .find::<AttachmentRow>()
+            .filter(AttachmentRow::FILE_ID.eq(file.id))
+            .exists()
+            .await?;
+        if held {
+            continue;
+        }
+        transaction.trash::<FileRow>(None).filter(FileRow::ID.eq(file.id)).exec().await?;
+        crate::share::revoke_links(transaction, file.id).await?;
+        if let Some(outbox) = outbox {
+            let event = events::FileDeleted(Change::deleted(details(&file)));
+            let subject = events::file_subject(file.id);
+            outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+        }
+        tracing::info!(file_id = %file.id, "file of a deleted account no record holds moved to the trash");
+    }
+    Ok(())
+}
+
+/// Điều kiện "liên kết tới bản ghi mang chính ID người dùng `user_id`" (`auth.user:<id>`, `hr.employee:<id>`…).
+/// `RecordKey` lưu id dạng UUID ở một dạng chuẩn (chữ thường, có gạch nối), nên chỉ cần khớp một dạng.
+pub(crate) fn own_record(user_id: Uuid) -> Cond<AttachmentRow> {
+    AttachmentRow::RECORD.ends_with_verbatim(&format!(":{}", user_id.hyphenated()))
 }
 
 /// Xoá mọi liên kết của các file `ids` (đang bị xoá vĩnh viễn), trong `transaction` xoá dòng file.

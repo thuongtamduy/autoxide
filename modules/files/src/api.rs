@@ -101,7 +101,8 @@ const RECORD_ID_MAX: usize = 128;
 /// (`auth.user`, `organizations.unit`, `notes.note`).
 ///
 /// - `<module>` and `<kind>`: a lowercase letter, then lowercase letters, digits or `_`.
-/// - `<id>`: 1 to 128 characters among ASCII letters, digits, `-`, `_` and `.` (a UUID, a number, a slug).
+/// - `<id>`: 1 to 128 characters among ASCII letters, digits, `-`, `_` and `.` (a UUID, a number, a slug). A UUID is
+///   stored in one form, lowercase with hyphens, so every spelling of it names the same record.
 ///
 /// ```
 /// use autoxide_files::api::RecordKey;
@@ -110,6 +111,7 @@ const RECORD_ID_MAX: usize = 128;
 /// assert_eq!(key.as_str(), "orders.order:0190a5b2-0000-7000-8000-000000000001");
 /// assert_eq!(RecordKey::parse(key.as_str()).unwrap(), key);
 /// assert!(RecordKey::parse("orders:1").is_err());
+/// assert_eq!(RecordKey::parse("orders.order:0190A5B2000070008000000000000001").unwrap(), key);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RecordKey {
@@ -151,8 +153,16 @@ impl RecordKey {
         };
         let id_ok = (1..=RECORD_ID_MAX).contains(&id.len())
             && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        (name_ok(module) && name_ok(name) && id_ok)
-            .then(|| RecordKey { key: key.to_owned(), split: kind.len() })
+        if !(name_ok(module) && name_ok(name) && id_ok) {
+            return None;
+        }
+        // Một UUID chỉ có một cách viết trong khoá (chữ thường, có gạch nối): cùng bản ghi luôn cùng khoá, dù module
+        // gọi viết hoa hay viết liền.
+        let id = match Uuid::try_parse(id) {
+            Ok(uuid) => uuid.hyphenated().to_string(),
+            Err(_) => id.to_owned(),
+        };
+        Some(RecordKey { key: format!("{kind}:{id}"), split: kind.len() })
     }
 
     /// The whole key, `<module>.<kind>:<id>`.
