@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.0.6</title>
+        <title>MCP tools - Autoxide documentation v0.0.7</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-897c276f.js";
+            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -183,6 +183,7 @@
 <li><strong><code>address.get_unit</code></strong> (read-only): Get an administrative unit by code, with the province above it for a commune.</li>
 <li><strong><code>address.list_communes</code></strong> (read-only): List the communes, wards and special zones of a province, in code order. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>address.list_provinces</code></strong> (read-only): List the provinces of a country (Vietnam), in the order of the official list. Follow <code>pagination.next_cursor</code> for more.</li>
+<li><strong><code>address.list_unit_mappings</code></strong> (read-only): Convert old administrative units (province, district, commune from before 2025-07-01) to the units in force from that day. One item per (old, new) pair: an old commune split over several new ones, or several merged into one, gives several items; <code>portion</code> is <code>whole</code> or <code>partial</code>. Give at least one code filter. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>address.search_units</code></strong> (read-only): Search administrative units by name, with or without accents (<code>ha noi</code> also finds the accented name), in code order. Follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>address.validate_address</code></strong> (read-only): Check an address (the commune must belong to the province) and fill in the names of its units.</li>
 <li><strong><code>audit.get_entry</code></strong> (read-only): Get one audit log entry.</li>
@@ -263,13 +264,13 @@
 <li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
 <li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.complete_upload</code></strong> (changes data): Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with <code>status</code> <code>completed</code> and the <code>file</code>; a larger one with <code>completing</code> — call <code>files.get_upload</code> until it is <code>completed</code> or <code>failed</code>. Calling it again does not do it twice. Same access as <code>files.get_upload</code>.</li>
-<li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads. The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s).</li>
+<li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads; <code>permanent: true</code> (no <code>expires_at</code>) makes a link with no end date, which also needs <code>files.share_permanent</code>. The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s).</li>
 <li><strong><code>files.delete_file</code></strong> (changes data): Move a file to the trash; restore it with <code>restore_file</code> until the daily purge deletes it for good (30 days by default). Same access as <code>get_file</code>.</li>
 <li><strong><code>files.get_download_url</code></strong> (read-only): Get an address to download a file (or, with <code>variant</code>, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.get_upload</code></strong> (read-only): See an upload: <code>status</code> (<code>pending</code>, <code>completing</code>, <code>completed</code> with the <code>file</code>, or <code>failed</code> with <code>error</code>) and <code>expires_at</code>. Your own uploads need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.list_file_variants</code></strong> (read-only): List the thumbnails made for an image file (size, type, dimensions); get one with <code>files.get_download_url</code> and its <code>variant</code>. Same access as <code>get_file</code>.</li>
-<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first (with <code>q</code>, best name matches first); follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>). Narrow further by name (<code>q</code>), media type, creation time and scan state.</li>
+<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first (with <code>q</code>, best name matches first); follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>). Narrow further by name (<code>q</code>), media type, creation time, scan state and the record a file is attached to (<code>attached_to</code>).</li>
 <li><strong><code>files.list_quarantined_files</code></strong> (read-only): List the files of every user in which the virus scanner found a threat (nobody can download them); follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
@@ -376,9 +377,10 @@
 <li><strong><code>notifications.remove_my_device_token</code></strong> (changes data): Stop push to one of your mobile devices (<code>notifications.device_token_not_found</code> when it is not yours). Register it again any time.</li>
 <li><strong><code>notifications.remove_my_push_subscription</code></strong> (changes data): Stop web push to one of your browsers (<code>notifications.push_subscription_not_found</code> when it is not yours). Register it again any time.</li>
 <li><strong><code>notifications.retry_message</code></strong> (changes data): Send a <code>failed</code> message of the send log again (e.g. after the provider account was fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one cannot be sent again (<code>notifications.message_not_retryable</code>). A message sent by hand of a kind only the server sends is refused (422, error <code>automatic</code> on <code>kind</code>). A manual message to a raw address or with <code>cc</code> / <code>bcc</code> also needs <code>notifications.send_external</code>.</li>
+<li><strong><code>notifications.send_group_notification</code></strong> (changes data): Send a notification of a declared kind to everyone who holds <code>permission</code> at the unit <code>unit_id</code> (<code>include_inherited</code>, default true: grants from the unit’s ancestors count; <code>include_below</code>: units below count too, needs <code>notifications.send_group</code> at the tenant’s root). Needs <code>notifications.send</code> and <code>notifications.send_group</code> at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a <code>dedupe_key</code>: retrying with it (same kind) sends nothing new.</li>
 <li><strong><code>notifications.send_notification</code></strong> (changes data): Send a notification of a declared kind to one recipient (user, email, phone or every admin). A raw <code>email</code> or <code>phone</code> also needs <code>notifications.send_external</code>. Always pass a <code>dedupe_key</code>: retrying with it (same kind) sends nothing new.</li>
 <li><strong><code>notifications.send_notification_email</code></strong> (changes data): Send a notification of a declared kind by email only, to one user or address, with <code>cc</code>, <code>bcc</code> and attached files (ids of the <code>files</code> module that you can view). Always pass a <code>dedupe_key</code> (unique within the kind). A raw <code>email</code>, <code>cc</code> or <code>bcc</code> also needs <code>notifications.send_external</code>. A kind that needs the recipient’s consent takes no <code>cc</code> or <code>bcc</code> (error <code>consent_required</code> on those fields). An AI agent is refused here: ask for a person’s approval with <code>POST /api/v1/notifications/messages/email</code>.</li>
-<li><strong><code>notifications.send_platform_notice</code></strong> (changes data): Platform staff only (an account of the platform tenant): queue a notice to the admins of every tenant, in-app and by email. <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code> (always delivered), <code>title</code>, <code>body</code>, optional <code>link</code>. Goes in the background; running again never sends twice to the same person.</li>
+<li><strong><code>notifications.send_platform_notice</code></strong> (changes data): Platform staff only (an account of the platform tenant): queue a notice to the admins of every tenant, in-app and by email. <code>category</code> <code>transactional</code> (admins may turn it off) or <code>security</code> (always delivered), <code>title</code>, <code>body</code>, optional <code>link</code> (a path starting with <code>/</code>, or an https URL on the site host or a host in <code>AUTOXIDE_NOTIFICATIONS_LINK_HOSTS</code>; other links are rejected). Goes in the background; running again never sends twice to the same person.</li>
 <li><strong><code>notifications.set_my_delivery_settings</code></strong> (changes data): Replace your quiet hours (<code>quiet_start</code> and <code>quiet_end</code> as <code>HH:MM</code>, or neither), their <code>time_zone</code> (IANA; omit for your account’s) and email <code>digest</code> (<code>off</code>, <code>hourly</code>, <code>daily</code>). Security notifications are never held.</li>
 <li><strong><code>notifications.set_my_notification_preferences</code></strong> (changes data): Turn notifications on or off for you: <code>items</code> (1 to 200), each <code>target</code> (<code>kind:&lt;key&gt;</code> or <code>category:&lt;security|transactional&gt;</code>; a kind setting beats its category), <code>channel</code> and <code>enabled</code>. Security notifications cannot be turned off (<code>notifications.preference_locked</code>). Returns how many were saved; read them back with <code>list_my_notification_preferences</code>.</li>
 <li><strong><code>notifications.set_notification_branding</code></strong> (changes data): Replace the branding of the tenant’s HTML emails: <code>brand_name</code>, <code>logo_url</code> (https), <code>primary_color</code> and <code>background_color</code> (<code>#rrggbb</code>), <code>footer_text</code>. Omitted fields go back to the defaults; every problem is reported at once. Every email of <code>notifications</code> uses it.</li>
@@ -399,7 +401,7 @@
 <li><strong><code>organizations.list_available_settings</code></strong> (read-only): List the settings organization units can set (key, description, default, JSON Schema of the value), by key; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_group_members</code></strong> (read-only): List the units of a group that are within your scope (units outside it are never listed); follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_groups</code></strong> (read-only): List the unit groups of the tenant (free sets of units such as “stores in the north”, used to filter and group reports). <code>member_count</code> counts only units in your scope.</li>
-<li><strong><code>organizations.list_unit_ancestors</code></strong> (read-only): List the units above an organization unit in your scope, nearest first and ending with the root (<code>order</code> desc: from the root down); empty for the root. Follow <code>pagination.next_cursor</code>.</li>
+<li><strong><code>organizations.list_unit_ancestors</code></strong> (read-only): List the path above an organization unit in your scope as <code>id</code>, <code>name</code> and <code>unit_type</code> only (other fields need read access to that unit), nearest first and ending with the root (<code>order</code> desc: from the root down); empty for the root. Follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_unit_types</code></strong> (read-only): List the unit types of the tenant (store, warehouse, region…), by code; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.list_units</code></strong> (read-only): List the organization units in your scope (head office, regions, stores…), newest first; filter by parent, type, status or name; follow <code>pagination.next_cursor</code>.</li>
 <li><strong><code>organizations.move_unit</code></strong> (changes data): Move an organization unit, with everything below it, under another parent.</li>
@@ -412,8 +414,10 @@
 <li><strong><code>privacy.create_dossier</code></strong> (changes data): Start a processing register or impact assessment dossier as a draft; <code>prefill: true</code> drafts items from the declared purposes, the processors register and retention periods.</li>
 <li><strong><code>privacy.create_purpose</code></strong> (changes data): Declare a processing purpose with the first version of its notice.</li>
 <li><strong><code>privacy.delete_dossier</code></strong> (destructive): Discard a draft dossier (a completed version is never deleted).</li>
+<li><strong><code>privacy.erase_subject</code></strong> (changes data): Erase a data subject without an account: their identifier, birth date and current consents; the consent history stays under the bare id as proof.</li>
 <li><strong><code>privacy.export_dossier</code></strong> (read-only): Export one dossier version item by item, with the legal name and basis of each item and the required items still missing.</li>
 <li><strong><code>privacy.export_privacy_request_data</code></strong> (changes data): Export the data of the subject of an open <code>access</code> or <code>provide</code> request, one entry per module. Recorded in the audit log.</li>
+<li><strong><code>privacy.export_subject</code></strong> (read-only): Export what the module keeps about a data subject without an account: kind, birth date, consent history.</li>
 <li><strong><code>privacy.extend_privacy_request</code></strong> (changes data): Extend the deadline of a request, once; the reason is told to the subject.</li>
 <li><strong><code>privacy.finalize_dossier</code></strong> (changes data): Complete a draft dossier once every required item is filled in; it no longer changes afterwards.</li>
 <li><strong><code>privacy.get_breach</code></strong> (read-only): Get a personal data breach with its notification deadlines.</li>
@@ -422,6 +426,8 @@
 <li><strong><code>privacy.get_my_request</code></strong> (read-only): Get one of your requests about your personal data, with its legal deadlines.</li>
 <li><strong><code>privacy.get_privacy_request</code></strong> (read-only): Get a data subject request with its legal deadlines.</li>
 <li><strong><code>privacy.get_purpose</code></strong> (read-only): Get a purpose and the notice in use.</li>
+<li><strong><code>privacy.get_subject</code></strong> (read-only): Get a data subject: kind, birth date, and whose consent counts for them now (<code>requires</code>).</li>
+<li><strong><code>privacy.get_subject_withdrawal_token</code></strong> (changes data): Get the token of a link that lets a data subject withdraw consent to a purpose without an account, to put in the mails sent to them.</li>
 <li><strong><code>privacy.lift_privacy_restriction</code></strong> (changes data): Lift a completed <code>restrict</code> or <code>object</code> request so processing may resume; the status becomes <code>lifted</code> with the reason. Calling it again returns the request unchanged.</li>
 <li><strong><code>privacy.list_breaches</code></strong> (read-only): List the personal data breaches with their notification deadlines, newest first.</li>
 <li><strong><code>privacy.list_dossiers</code></strong> (read-only): List the processing register and impact assessment dossiers, every version, newest first.</li>
@@ -432,6 +438,8 @@
 <li><strong><code>privacy.list_purpose_notices</code></strong> (read-only): List every version of the notice of a purpose: what each said, as proof of what a person consented to.</li>
 <li><strong><code>privacy.list_purposes</code></strong> (read-only): List the purposes personal data is processed for, each with the notice to read before consenting.</li>
 <li><strong><code>privacy.list_requests</code></strong> (read-only): List the data subject requests of the tenant, newest first, with their deadlines; filter by <code>status</code> or <code>user_id</code>.</li>
+<li><strong><code>privacy.list_subject_consent_history</code></strong> (read-only): List the history of a data subject’s consents and withdrawals, including a guardian’s, newest first.</li>
+<li><strong><code>privacy.list_subject_consents</code></strong> (read-only): List a data subject’s latest answer to each purpose, whether it counts now and whose consent is required.</li>
 <li><strong><code>privacy.list_user_consent_history</code></strong> (read-only): List the history of a person’s consents and withdrawals, newest first.</li>
 <li><strong><code>privacy.list_user_consents</code></strong> (read-only): List a person’s latest answer to each purpose and whether it counts now.</li>
 <li><strong><code>privacy.publish_purpose_notice</code></strong> (changes data): Publish a new version of the notice of a purpose; unless <code>reconsent</code> is <code>false</code>, earlier consents stop counting until people consent again.</li>
@@ -439,10 +447,13 @@
 <li><strong><code>privacy.record_breach_notification</code></strong> (changes data): Record that the authority or the subjects were notified of a breach.</li>
 <li><strong><code>privacy.record_dossier_submission</code></strong> (changes data): Record that a completed dossier was filed with the personal data protection authority (the server never files it itself).</li>
 <li><strong><code>privacy.record_privacy_request</code></strong> (changes data): Record a request a data subject made on another channel (letter, paper form, phone); deadlines count from <code>received_at</code>.</li>
+<li><strong><code>privacy.record_subject_consent</code></strong> (changes data): Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with <code>guardian</code>, a parent or guardian answers for a child. A withdrawal ends both answers.</li>
 <li><strong><code>privacy.record_user_consent</code></strong> (changes data): Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); <code>channel</code> is required, <code>evidence</code> recommended.</li>
+<li><strong><code>privacy.resolve_subject</code></strong> (changes data): Find a data subject without an account by email, phone number or contact id (or a user by id), registering it the first time; the email or phone number is never returned.</li>
 <li><strong><code>privacy.revise_dossier</code></strong> (changes data): Draft the next version of a completed dossier, copying its content, to update it.</li>
 <li><strong><code>privacy.set_controller_profile</code></strong> (changes data): Set or replace the tenant’s legal-entity profile for personal data protection; an omitted text is cleared. Dossiers already started or completed keep the details they were made with.</li>
 <li><strong><code>privacy.set_my_consent</code></strong> (changes data): Give or withdraw your consent to a purpose. Consent must name the notice version in use.</li>
+<li><strong><code>privacy.set_subject_birth_date</code></strong> (changes data): Record or clear the birth date of a data subject: a child then needs a parent’s or guardian’s consent.</li>
 <li><strong><code>privacy.submit_my_request</code></strong> (changes data): Make a request about your personal data: access, provide, rectify, delete, restrict, object, withdraw_consent or protect. The answer has its legal deadlines.</li>
 <li><strong><code>privacy.update_breach</code></strong> (changes data): Update a breach record, or contain or close it; a closed record cannot change.</li>
 <li><strong><code>privacy.update_dossier</code></strong> (changes data): Edit the title or items of a draft dossier; <code>null</code> removes an item.</li>

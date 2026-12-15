@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.0.6</title>
+        <title>Writing a module - Autoxide documentation v0.0.7</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-897c276f.js";
+            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/modules/notes"><code>modules/notes</code></a></td><td>every part of the contract (tenants, units, sync, trash, plans, import)</td></tr>
 </tbody>
 </table>
 </div>
@@ -466,7 +466,7 @@ every problem into one <code>Error::validation(…)</code>.</li>
 <code>Error</code> (RFC 9457).</li>
 <li><strong>Lists</strong>: keyset pagination — <code>Find::page</code> + <code>PageQuery</code>, <code>Find::page_by</code> (other sort column, index on
 <code>(column, id)</code>), <code>SortChoicePageQuery</code> for <code>sort</code> (<code>modules/notes/src/listing.rs</code>: sort choice + title search, each
-sort with its index in <code>migration/m0002_…</code>). No <code>OFFSET</code>. Search box: <a href="#full-text-search">below</a>.</li>
+sort with its index in <code>migration/m0002_…</code>). No <code>OFFSET</code>. The <code>q</code> box filters titles with <code>LIKE</code>: <a href="#search">Search</a>.</li>
 <li><strong>Versions</strong>: a changeable record has <code>updated_at</code>; return <code>Tagged { version: row.updated_at, data }</code> (adds
 <code>ETag</code>); the update takes <code>if_match: IfMatch</code>, passes <code>if_match.expected()?</code> (or <code>.required()?</code>: 428 when missing)
 to the service, which answers <code>version::changed()</code> (412) when no row matched. <code>If-None-Match</code> → 304 needs no code.
@@ -494,7 +494,7 @@ the server at start.</li>
 <li>Breaking change: a new tool, the old one as <code>Deprecation::tool(…).successor(…)</code> in <code>Manifest::deprecations</code>.</li>
 </ul>
 <p>Everything a module declares is listed at <code>GET /api/v1/kernel/modules</code>; GraphQL fields come from the REST handlers
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json">graphql</a>). After changing the API or settings run <code>cargo xtask regen</code> (this repository) —
 <code>docs/openapi.json</code>, <code>docs/mcp-tools.json</code>, <code>docs/events.json</code>, <code>.env.example</code>.</p>
 <h2 id="input-size-and-cost"><a class="header" href="#input-size-and-cost">Input size and cost</a></h2>
 <p>A request must not cost far more than its size. The kernel caps what it can; per-item work is the module’s budget.</p>
@@ -650,8 +650,13 @@ are retried, so they must be safe to run twice.</li>
 inbox, keys <code>&lt;source&gt;:&lt;record id&gt;</code>); <code>FinderSource</code> (global search); <code>ConnectionProbe</code> + <code>ConnectionStatus::record</code>
 for partner connections (<code>&lt;module&gt;.connection.&lt;kind&gt;.&lt;field&gt;</code> settings); <code>description</code> in <code>Manifest::new</code> (one English
 sentence, shown in <code>/llms.txt</code> and the catalog).</p>
-<h3 id="full-text-search"><a class="header" href="#full-text-search">Full-text search</a></h3>
-<p>The standard <code>q</code> box of a module’s own list (<code>autoxide_kernel::unstable::search</code>), same rows on both databases:</p>
+<h3 id="search"><a class="header" href="#search">Search</a></h3>
+<p>The sample (<code>modules/notes</code>) filters its <code>q</code> box with <code>Note::TITLE.contains(q)</code>: a <code>LIKE '%…%'</code> where <code>%</code>, <code>_</code> and <code>\</code>
+in <code>q</code> match literally. Case is ignored for ASCII only, and the scan cannot use an index. That is fine for a small
+table, so keep it. For a table that can grow large, use full-text search instead (<code>autoxide_kernel::unstable::search</code>):
+word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
+<a href="BENCHMARKS.html#list-full-text-search-searchtextsearch">BENCHMARKS.md</a>.</p>
+<p>Full-text steps:</p>
 <ol>
 <li>A <code>search_text</code> column, written in every insert and update with <code>word_key(&amp;format!("{name} {code}"))</code>.</li>
 <li>Migration: <code>create_text_index(plan, "&lt;table&gt;", "search_text")</code> after the table; <code>drop_text_index</code> in <code>down</code>.</li>
@@ -701,10 +706,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit and the full <code>./gate.sh</code> (both databases) before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.6/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.0.7/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag).</p>
 <ul>

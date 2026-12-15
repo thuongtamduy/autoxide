@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["problem_type"],"struct":["Accepted","AcceptedAt","Created","Data","Problem","ProblemField","WithStatus"]};

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.0.6</title>
+        <title>Error codes - Autoxide documentation v0.0.7</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-897c276f.js";
+            window.path_to_searchindex_js = "../searchindex-3e092d20.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -464,6 +464,7 @@
 <tr><td><a id="address.country_unsupported"></a><code>address.country_unsupported</code></td><td><a href="#status-422">422</a></td><td>There is no list of administrative units for country <code>{country}</code> yet.</td></tr>
 <tr><td><a id="address.import_older"></a><code>address.import_older</code></td><td><a href="#status-409">409</a></td><td>This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order.</td></tr>
 <tr><td><a id="address.import_unreadable"></a><code>address.import_unreadable</code></td><td><a href="#status-400">400</a></td><td>Cannot read <code>{file}</code>: {reason}.</td></tr>
+<tr><td><a id="address.mapping_not_found"></a><code>address.mapping_not_found</code></td><td><a href="#status-404">404</a></td><td>No old administrative unit matches the given codes.</td></tr>
 <tr><td><a id="address.unit_not_found"></a><code>address.unit_not_found</code></td><td><a href="#status-404">404</a></td><td>No administrative unit has this code.<br>There is no administrative unit with code <code>{code}</code>.</td></tr>
 </tbody>
 </table>
@@ -637,6 +638,7 @@
 <tr><td><a id="files.download_link_expired"></a><code>files.download_link_expired</code></td><td><a href="#status-403">403</a></td><td>This download address has expired. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
 <tr><td><a id="files.download_link_invalid"></a><code>files.download_link_invalid</code></td><td><a href="#status-403">403</a></td><td>This download address is not valid. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
 <tr><td><a id="files.file_not_found"></a><code>files.file_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> does not exist.</td></tr>
+<tr><td><a id="files.file_unowned"></a><code>files.file_unowned</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be restored: its uploader’s account was deleted and no record holds it any more. It stays in the trash until it is deleted for good.</td></tr>
 <tr><td><a id="files.infected"></a><code>files.infected</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> contains a virus and is quarantined: it cannot be downloaded.</td></tr>
 <tr><td><a id="files.part_mismatch"></a><code>files.part_mismatch</code></td><td><a href="#status-422">422</a></td><td>Part {number} does not match: {detail}. Send it again to the same address.</td></tr>
 <tr><td><a id="files.part_too_large"></a><code>files.part_too_large</code></td><td><a href="#status-413">413</a></td><td>The part is larger than {max} bytes, the largest part this server accepts.</td></tr>
@@ -715,6 +717,8 @@
 <tbody>
 <tr><td><a id="notifications.attachments_unavailable"></a><code>notifications.attachments_unavailable</code></td><td><a href="#status-503">503</a></td><td>Attachments need the <code>files</code> module, which is not running on this server.</td></tr>
 <tr><td><a id="notifications.device_token_not_found"></a><code>notifications.device_token_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such device of yours.</td></tr>
+<tr><td><a id="notifications.group_too_large"></a><code>notifications.group_too_large</code></td><td><a href="#status-422">422</a></td><td>This group has {count} people; one notification may reach at most {max} (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Pick a smaller unit, leave out inherited or lower grants, or split the send.</td></tr>
+<tr><td><a id="notifications.group_unavailable"></a><code>notifications.group_unavailable</code></td><td><a href="#status-422">422</a></td><td>Sending to everyone who holds a permission needs a module that lists permission holders (<code>auth</code>); this server has none. Send to each user by <code>user_id</code> instead.</td></tr>
 <tr><td><a id="notifications.inbox_not_found"></a><code>notifications.inbox_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no such notification in your inbox.</td></tr>
 <tr><td><a id="notifications.kind_unknown"></a><code>notifications.kind_unknown</code></td><td><a href="#status-422">422</a></td><td>There is no notification kind <code>{kind}</code>; see <code>GET /api/v1/notifications/kinds</code>.</td></tr>
 <tr><td><a id="notifications.message_busy"></a><code>notifications.message_busy</code></td><td><a href="#status-409">409</a></td><td>The last delivery attempt of this message is still finishing; try again in a minute.</td></tr>
@@ -779,6 +783,8 @@
 <tr><td><a id="privacy.dossier_not_final"></a><code>privacy.dossier_not_final</code></td><td><a href="#status-409">409</a></td><td>Dossier <code>{id}</code> is a draft; complete it (<code>POST /privacy/dossiers/{id}/finalize</code>) before recording that it was filed.</td></tr>
 <tr><td><a id="privacy.dossier_not_found"></a><code>privacy.dossier_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no dossier <code>{id}</code>.</td></tr>
 <tr><td><a id="privacy.dossier_superseded"></a><code>privacy.dossier_superseded</code></td><td><a href="#status-409">409</a></td><td>Dossier version <code>{id}</code> was replaced by a newer version; work on the latest one.</td></tr>
+<tr><td><a id="privacy.invalid_withdrawal_token"></a><code>privacy.invalid_withdrawal_token</code></td><td><a href="#status-400">400</a></td><td>This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent.</td></tr>
+<tr><td><a id="privacy.not_a_child"></a><code>privacy.not_a_child</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is not a child by the birth date recorded: a parent or guardian cannot consent for them. Record the birth date first (<code>PUT /api/v1/privacy/subjects/{id}/birth-date</code>).</td></tr>
 <tr><td><a id="privacy.not_a_person"></a><code>privacy.not_a_person</code></td><td><a href="#status-403">403</a></td><td>A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person’s request or consent with the staff endpoints instead.</td></tr>
 <tr><td><a id="privacy.notice_of_other_controller"></a><code>privacy.notice_of_other_controller</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> was published by another tenant that was merged into this one. Publish your own notice version before asking for consent.</td></tr>
 <tr><td><a id="privacy.notice_outdated"></a><code>privacy.notice_outdated</code></td><td><a href="#status-409">409</a></td><td>The notice of <code>{key}</code> is now version {version}. Show it to the person and send that version.</td></tr>
@@ -795,6 +801,9 @@
 <tr><td><a id="privacy.request_not_restricting"></a><code>privacy.request_not_restricting</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is not a request to restrict or object to processing; only those can be lifted.</td></tr>
 <tr><td><a id="privacy.request_overdue"></a><code>privacy.request_overdue</code></td><td><a href="#status-409">409</a></td><td>Request <code>{id}</code> is past its deadline; its deadline can no longer be moved later.</td></tr>
 <tr><td><a id="privacy.request_subject_deleted"></a><code>privacy.request_subject_deleted</code></td><td><a href="#status-409">409</a></td><td>The account of the subject of request <code>{id}</code> was deleted; there is no processing to resume.</td></tr>
+<tr><td><a id="privacy.subject_id_taken"></a><code>privacy.subject_id_taken</code></td><td><a href="#status-409">409</a></td><td>Id <code>{id}</code> already names another data subject of this tenant, or an erased one.</td></tr>
+<tr><td><a id="privacy.subject_is_user"></a><code>privacy.subject_is_user</code></td><td><a href="#status-409">409</a></td><td>Data subject <code>{id}</code> is a user account: export or delete its data through the account (<code>GET /api/v1/auth/me/export</code>, account deletion).</td></tr>
+<tr><td><a id="privacy.subject_not_found"></a><code>privacy.subject_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no data subject <code>{id}</code>. Find or register it with <code>POST /api/v1/privacy/subjects/resolve</code>.</td></tr>
 </tbody>
 </table>
 </div>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["in_statement_scope","is_transient","sqlite_file_has_no_tables","statement","statement_scope"],"struct":["Database","DatabaseError"]};

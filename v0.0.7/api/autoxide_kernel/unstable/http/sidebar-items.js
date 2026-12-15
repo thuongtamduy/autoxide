@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["API_CSP","API_PREFIX","DOCS_CSP","LLMS_PATH","MCP_PATH"],"enum":["UploadFailure"],"fn":["build","content_disposition","lint"],"struct":["Api","AppRouter","BodyLimit","DetachedTasks","Extras","IsHead","JsonSchema","NoStore","PublicCache","RawBody","Replayed","Reply","StreamedDownload","Upload","Webhook"]};

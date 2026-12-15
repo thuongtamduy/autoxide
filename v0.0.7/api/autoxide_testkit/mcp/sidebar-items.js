@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["LEGACY_VERSION","MODERN_VERSION"],"enum":["ResourceContents"],"struct":["CallToolRequestParams","CallToolResult","GetPromptRequestParams","GetPromptResult","McpClient","McpClientError","Meta","Prompt","PromptArgument","PromptMessage","ReadResourceRequestParams","ReadResourceResult","Resource","Tool","ToolAnnotations"]};

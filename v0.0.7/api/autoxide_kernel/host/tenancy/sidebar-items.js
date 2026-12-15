@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SchemaState"],"fn":["close_placements","open_databases","placement_storage","placements","registry","watch"],"struct":["EarlierUpgrade","MigrationReport","NewPlacement","PlacementCheck","PlacementFailure","PlacementMigrationQueue","PlacementMigrations","Placements","RegistryWatch","UpgradeRun"]};

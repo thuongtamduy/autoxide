@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"attr":["async_trait"],"macro":[["routes",1]],"mod":["access","config","currency","database","db","error","event","graphql","host","http","i18n","job","mcp","migration","module","pagination","privacy","response","secret","telemetry","tenancy","time","tls","unstable","version"]};

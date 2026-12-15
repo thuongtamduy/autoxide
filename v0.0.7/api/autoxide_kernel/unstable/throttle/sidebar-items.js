@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Outcome"],"fn":["address_key","create_table","drop_table"],"struct":["Taken","Throttle"],"trait":["PurgeTarget"]};

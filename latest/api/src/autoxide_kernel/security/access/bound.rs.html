@@ -200,7 +200,7 @@
 <a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(known) = <span class="self">self</span>.memo.get(<span class="kw-2">&amp;</span>(unit, branch)) {
 <a href=#201 id=201 data-nosnippet>201</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="kw-2">*</span>known);
 <a href=#202 id=202 data-nosnippet>202</a>        }
-<a href=#203 id=203 data-nosnippet>203</a>        <span class="kw">let </span>within = OrgTree::is_within(
+<a href=#203 id=203 data-nosnippet>203</a>        <span class="kw">let </span>within = <span class="kw">super</span>::branch::within(
 <a href=#204 id=204 data-nosnippet>204</a>            <span class="kw-2">&amp;</span><span class="kw">crate</span>::db::Raw::of(<span class="self">self</span>.tenant.database().read()),
 <a href=#205 id=205 data-nosnippet>205</a>            <span class="self">self</span>.tenant.id(),
 <a href=#206 id=206 data-nosnippet>206</a>            unit,

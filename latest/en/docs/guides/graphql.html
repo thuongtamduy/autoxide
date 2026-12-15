@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>GraphQL: one query for several REST endpoints - Autoxide documentation v0.0.6</title>
+        <title>GraphQL: one query for several REST endpoints - Autoxide documentation v0.0.7</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-897c276f.js";
+            window.path_to_searchindex_js = "../../searchindex-3e092d20.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-f587e06e.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.0.6</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.0.7</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -190,7 +190,7 @@ example <code>address_list_provinces</code> (<code>GET /api/v1/address/provinces
 (<code>POST /api/v1/organizations/units</code>). Each field runs the REST handler with your credentials: same permissions,
 tenant, rate limits, idempotency and agent approval.</li>
 <li><strong>Find the field name:</strong> the REST path is in the field’s description (<code>REST: GET /api/v1/…</code>) in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.6/docs/openapi.json"><code>openapi.json</code></a>. A running server
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/schema.graphql"><code>schema.graphql</code></a>; <code>operationId</code> is also in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.0.7/docs/openapi.json"><code>openapi.json</code></a>. A running server
 answers introspection (<code>{ __schema { queryType { fields { name } } } }</code>).</li>
 <li><strong>Arguments:</strong> path and query parameters keep their REST names (<code>code</code>, <code>as_of</code>, <code>order</code>, <code>count</code>); the JSON body is
 <code>input</code>. A write takes <code>idempotency_key</code> (the REST <code>Idempotency-Key</code>) and, where REST needs it, <code>if_match</code>; the

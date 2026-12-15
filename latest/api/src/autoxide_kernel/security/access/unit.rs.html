@@ -85,7 +85,7 @@
 <a href=#85 id=85 data-nosnippet>85</a>            </span><span class="kw">let </span>inside = <span class="kw">if </span>above.contains(<span class="kw-2">&amp;</span>grant.org) {
 <a href=#86 id=86 data-nosnippet>86</a>                grant.org == fence
 <a href=#87 id=87 data-nosnippet>87</a>            } <span class="kw">else </span>{
-<a href=#88 id=88 data-nosnippet>88</a>                OrgTree::is_within(db, <span class="self">self</span>.tenant, grant.org, <span class="kw-2">&amp;</span>[fence]).<span class="kw">await</span><span class="question-mark">?
+<a href=#88 id=88 data-nosnippet>88</a>                <span class="kw">super</span>::branch::within(db, <span class="self">self</span>.tenant, grant.org, <span class="kw-2">&amp;</span>[fence]).<span class="kw">await</span><span class="question-mark">?
 <a href=#89 id=89 data-nosnippet>89</a>            </span>};
 <a href=#90 id=90 data-nosnippet>90</a>            <span class="kw">if </span>inside {
 <a href=#91 id=91 data-nosnippet>91</a>                units.push(grant.org);
