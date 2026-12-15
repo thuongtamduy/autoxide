@@ -380,7 +380,11 @@ async fn xoa_tai_khoan_xoa_link_va_anh_thu_nho() {
         let variants =
             tenant.db().read_latest().find::<crate::entity::VariantRow>().all().await.unwrap();
         assert_eq!(variants.len(), 1, "one size (256) below the 600 px side");
-        let link = |expires_at| crate::share::NewShareLink { expires_at, max_downloads: None };
+        let link = |expires_at| crate::share::NewShareLink {
+            expires_at: Some(expires_at),
+            permanent: false,
+            max_downloads: None,
+        };
         let later = Timestamp::now() + autoxide_kernel::time::Duration::from_hours(1);
         // `ada` chia sẻ file của `bob`; `bob` chia sẻ file của `ada`; `bob` chia sẻ file của mình.
         files.create_share_link(&tenant, &ada, theirs.id, link(later)).await.unwrap();

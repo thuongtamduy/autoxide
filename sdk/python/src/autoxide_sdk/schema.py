@@ -1406,12 +1406,16 @@ class CreateShareLinkRequest(TypedDict):
     """A public share link to create."""
 
     #: When the link stops working: in the future, and at most `AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS` days (30 by
-    #: default) from now.
-    expires_at: str
+    #: default) from now. Required unless `permanent` is true; absent when it is.
+    expires_at: NotRequired[str | None]
 
     #: How many downloads the link allows (1 to 1000000); absent: any number until it expires. With a limit, every
     #: request counts as one download of the whole file (`Range` is not honoured).
     max_downloads: NotRequired[int | None]
+
+    #: `true` for a link with no end date (profile pictures, product images), working until revoked. Needs
+    #: `files.share_permanent` as well as `files.share`.
+    permanent: NotRequired[bool]
 
 
 class CreateUnitRequest(TypedDict):
@@ -3206,8 +3210,9 @@ class FileResponse(TypedDict):
     #: File name given at upload.
     name: str
 
-    #: The user who uploaded the file.
-    owner_id: str
+    #: The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+    #: of another module holds it.
+    owner_id: NotRequired[str | None]
 
     #: Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
     #: (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
@@ -7406,7 +7411,8 @@ class ShareLinkResponse(TypedDict):
     #: Downloads served so far.
     downloads: int
 
-    expires_at: str
+    #: When the link stops working; `null` for a permanent link.
+    expires_at: NotRequired[str | None]
 
     #: The shared file.
     file_id: str
@@ -7417,6 +7423,9 @@ class ShareLinkResponse(TypedDict):
 
     #: Most downloads the link allows; absent: no limit.
     max_downloads: NotRequired[int | None]
+
+    #: Whether the link has no end date (works until revoked).
+    permanent: bool
 
     revoked_at: NotRequired[str | None]
 

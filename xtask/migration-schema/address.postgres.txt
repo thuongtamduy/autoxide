@@ -77,3 +77,40 @@
     index address_unit_page_idx (country, level, code, id)
     index address_unit_parent_idx (country, level, parent_code, valid_to)
     index address_unit_parent_page_idx (country, level, parent_code, code, id)
+
+## m0003_create_unit_mapping
++ table address_mapping_set
+    column id uuid NOT NULL
+    column country character varying(2) NOT NULL
+    column effective_from character varying(10) NOT NULL
+    column title character varying(300) NOT NULL
+    column source_url text NOT NULL
+    column source_sha256 character varying(64) NOT NULL
+    column retrieved_on character varying(10) NOT NULL
+    column sha256 character varying(64) NOT NULL
+    column row_count integer NOT NULL
+    column imported_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index (auto) (sha256)
++ table address_unit_mapping
+    column id uuid NOT NULL
+    column country character varying(2) NOT NULL
+    column seq integer NOT NULL
+    column old_province_code character varying(10) NOT NULL
+    column old_province_name character varying(200) NOT NULL
+    column old_district_code character varying(10) NOT NULL
+    column old_district_name character varying(200) NOT NULL
+    column old_commune_code character varying(10) NULL
+    column old_commune_name character varying(200) NULL
+    column new_province_code character varying(10) NOT NULL
+    column new_commune_code character varying(10) NOT NULL
+    column new_commune_name character varying(200) NOT NULL
+    column portion character varying(16) NOT NULL
+    column note character varying(300) NOT NULL
+    column set_id uuid NOT NULL
+    UNIQUE index (auto) (id)
+    index address_unit_mapping_new_commune_idx (country, new_commune_code, seq, id)
+    index address_unit_mapping_old_commune_idx (country, old_commune_code, seq, id)
+    index address_unit_mapping_old_district_idx (country, old_district_code, seq, id)
+    index address_unit_mapping_old_province_idx (country, old_province_code, seq, id)
+    index address_unit_mapping_page_idx (country, seq, id)

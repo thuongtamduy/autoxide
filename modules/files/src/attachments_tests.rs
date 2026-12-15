@@ -1,0 +1,474 @@
+//! Test của gắn file vào bản ghi (cả hai database): gắn / gỡ / liệt kê; người không xem được file không gắn được;
+//! route của `files` không mở thêm quyền theo khoá bản ghi; hai khách tách biệt; xoá tài khoản giữ file gắn bản ghi
+//! (bỏ dấu người tải) và xoá file cá nhân; bản ghi bị xoá thì gỡ liên kết.
+
+use super::*;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::pagination::Order;
+use autoxide_kernel::privacy::PersonalData as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_testkit::TestDatabase;
+use bytes::Bytes;
+use futures_util::TryStreamExt as _;
+use serde_json::json;
+
+use crate::filter::FileFilter;
+use crate::testing::{no_limits, service, upload};
+
+fn att(files: &FileService) -> &dyn crate::api::Attachments {
+    files
+}
+
+fn uploader(id: Uuid) -> Principal {
+    Principal::new(id, ["files.upload".to_owned()])
+}
+
+fn manager(id: Uuid) -> Principal {
+    Principal::new(id, ["files.manage".to_owned()])
+}
+
+fn first_page() -> PageRequest {
+    PageRequest::first(50, Order::Asc)
+}
+
+fn order(id: &str) -> RecordKey {
+    RecordKey::new("shop.order", id).unwrap()
+}
+
+fn other_tenant(database: &Database) -> TenantContext {
+    TenantContext::new(
+        autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+        "other",
+        "Other",
+        autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+        autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+        database.clone(),
+    )
+}
+
+async fn read(opened: OpenedFile) -> Vec<u8> {
+    let chunks: Vec<Bytes> = opened.content.try_collect().await.unwrap();
+    chunks.concat()
+}
+
+async fn ids(files: &FileService, tenant: &TenantContext, record: &RecordKey) -> Vec<Uuid> {
+    let page = att(files).list(tenant, record, &first_page()).await.unwrap();
+    page.data.into_iter().map(|file| file.id).collect()
+}
+
+async fn events(database: &Database) -> Vec<String> {
+    let sql = "SELECT name FROM files_events ORDER BY id";
+    let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(String,)>().await;
+    rows.unwrap().into_iter().map(|(name,)| name).collect()
+}
+
+fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
+    Delivered::new(
+        tenant.clone(),
+        "auth",
+        autoxide_kernel::privacy::USER_DELETED.to_owned(),
+        json!({"before": {"id": user}}),
+    )
+}
+
+#[test]
+fn khoa_ban_ghi_hop_le() {
+    let key = RecordKey::parse("shop.order:0190-ab_c.1").unwrap();
+    assert_eq!((key.kind(), key.id()), ("shop.order", "0190-ab_c.1"));
+    for bad in [
+        "shop:1",
+        "Shop.order:1",
+        "shop.order:",
+        "shop.order:a b",
+        "shop.order:a:b",
+        ".x:1",
+        "a.b.c:1",
+    ] {
+        let error = RecordKey::parse(bad).unwrap_err();
+        assert_eq!(error.fields()[0].field, "record", "{bad}");
+    }
+    assert!(RecordKey::new("shop.order", "x".repeat(129)).is_err());
+}
+
+#[tokio::test]
+async fn gan_go_va_liet_ke_theo_ban_ghi() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        let one = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"one").await;
+        let two = upload(&files, &tenant, &ada, "b.txt", "text/plain", b"two").await;
+        let (first, second) = (order("1"), order("2"));
+
+        att(&files).attach(&tenant, &ada, &first, one.id).await.unwrap();
+        // Gắn lại: không lỗi, không event thứ hai.
+        att(&files).attach(&tenant, &ada, &first, one.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &first, two.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &second, two.id).await.unwrap();
+        assert_eq!(ids(&files, &tenant, &first).await, [one.id, two.id]);
+        assert_eq!(ids(&files, &tenant, &second).await, [two.id]);
+        // Trang keyset: một file mỗi trang.
+        let page =
+            att(&files).list(&tenant, &first, &PageRequest::first(1, Order::Asc)).await.unwrap();
+        assert_eq!(page.data.len(), 1);
+        assert!(page.pagination.next_cursor.is_some());
+
+        assert_eq!(read(att(&files).open(&tenant, &first, one.id).await.unwrap()).await, b"one");
+        // Không gắn vào bản ghi này: không mở được qua nó.
+        let error = att(&files).open(&tenant, &second, one.id).await.err().unwrap();
+        assert_eq!(error.code(), "files.file_not_found");
+
+        att(&files).detach(&tenant, &ada, &first, one.id).await.unwrap();
+        att(&files).detach(&tenant, &ada, &first, one.id).await.unwrap();
+        assert_eq!(ids(&files, &tenant, &first).await, [two.id]);
+        // File vào thùng rác: biến khỏi bản ghi, khôi phục thì hiện lại.
+        files.delete(&tenant, &ada, two.id).await.unwrap();
+        assert!(ids(&files, &tenant, &first).await.is_empty());
+        files.restore(&tenant, &ada, two.id).await.unwrap();
+        assert_eq!(ids(&files, &tenant, &second).await, [two.id]);
+        // Xoá vĩnh viễn: liên kết mất theo.
+        files.delete(&tenant, &ada, two.id).await.unwrap();
+        files.purge(&tenant, &ada, two.id).await.unwrap();
+        let count = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql("SELECT COUNT(*) FROM files_attachments")
+            .all::<(i64,)>()
+            .await
+            .unwrap();
+        assert_eq!(count, [(0,)]);
+
+        let names = events(&database).await;
+        assert_eq!(names.iter().filter(|name| *name == "files.file_attached").count(), 3);
+        assert_eq!(names.iter().filter(|name| *name == "files.file_detached").count(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khong_gan_duoc_file_khong_xem_duoc_va_route_khong_mo_quyen() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let (ada, eve) = (uploader(Uuid::now_v7()), uploader(Uuid::now_v7()));
+        let secret = upload(&files, &tenant, &ada, "secret.txt", "text/plain", b"s").await;
+        let record = order("7");
+
+        // Eve không xem được file của Ada: không gắn được (không để lộ file có tồn tại).
+        let error = att(&files).attach(&tenant, &eve, &record, secret.id).await.unwrap_err();
+        assert_eq!(error.code(), "files.file_not_found");
+        assert!(ids(&files, &tenant, &record).await.is_empty());
+
+        // Ada gắn; Eve biết khoá bản ghi nhưng danh sách của `files` (REST / MCP) chỉ có file Eve vốn xem được.
+        att(&files).attach(&tenant, &ada, &record, secret.id).await.unwrap();
+        let filter = FileFilter { attached_to: Some(record.to_string()), ..FileFilter::default() };
+        let seen = FileService::list(&files, &tenant, &eve, &filter, &first_page()).await.unwrap();
+        assert!(seen.data.is_empty());
+        assert!(files.get(&tenant, &eve, secret.id).await.is_err());
+        let own = FileService::list(&files, &tenant, &ada, &filter, &first_page()).await.unwrap();
+        assert_eq!(own.data.iter().map(|file| file.id).collect::<Vec<_>>(), [secret.id]);
+        let boss = manager(Uuid::now_v7());
+        let all = FileService::list(&files, &tenant, &boss, &filter, &first_page()).await.unwrap();
+        assert_eq!(all.data.len(), 1);
+        // Khoá sai: 422 trên trường `attached_to`.
+        let bad = FileFilter { attached_to: Some("nope".to_owned()), ..FileFilter::default() };
+        let error =
+            FileService::list(&files, &tenant, &ada, &bad, &first_page()).await.unwrap_err();
+        assert_eq!(error.fields()[0].field, "attached_to");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn hai_khach_tach_biet() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let (a, b) = (TenantContext::default_on(database.clone()), other_tenant(&database));
+        let ada = uploader(Uuid::now_v7());
+        let boss = manager(Uuid::now_v7());
+        let file = upload(&files, &a, &ada, "a.txt", "text/plain", b"a").await;
+        let record = order("1");
+        att(&files).attach(&a, &ada, &record, file.id).await.unwrap();
+
+        // Cùng khoá bản ghi ở khách `b`: không thấy, không mở được, không gắn được file của `a`.
+        assert!(ids(&files, &b, &record).await.is_empty());
+        let error = att(&files).open(&b, &record, file.id).await.err().unwrap();
+        assert_eq!(error.code(), "files.file_not_found");
+        let error = att(&files).attach(&b, &boss, &record, file.id).await.unwrap_err();
+        assert_eq!(error.code(), "files.file_not_found");
+        // Gỡ ở khách `b` không chạm liên kết của `a`.
+        assert_eq!(att(&files).detach_record(&b, &boss, &record).await.unwrap(), 0);
+        assert_eq!(ids(&files, &a, &record).await, [file.id]);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn xoa_tai_khoan_giu_file_gan_ban_ghi_va_bo_dau_nguoi_tai() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::new(
+            Uuid::now_v7(),
+            ["files.upload".to_owned(), "files.share".to_owned()],
+        );
+        let boss = manager(Uuid::now_v7());
+        let personal = upload(&files, &tenant, &ada, "cv.txt", "text/plain", b"cv").await;
+        let invoice = upload(&files, &tenant, &ada, "invoice.txt", "text/plain", b"inv").await;
+        let trashed = upload(&files, &tenant, &ada, "contract.txt", "text/plain", b"c").await;
+        let record = order("9");
+        att(&files).attach(&tenant, &ada, &record, invoice.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &record, trashed.id).await.unwrap();
+        files.delete(&tenant, &ada, trashed.id).await.unwrap();
+        let link = crate::share::NewShareLink {
+            expires_at: Some(autoxide_kernel::time::Timestamp::now() + autoxide_kernel::time::Duration::from_hours(1)),
+            permanent: false,
+            max_downloads: None,
+        };
+        files.create_share_link(&tenant, &ada, invoice.id, link).await.unwrap();
+
+        let deleted = user_deleted(&tenant, ada.user_id());
+        files.handle(&deleted).await.unwrap();
+        // Nhận lại event: không sao.
+        files.handle(&deleted).await.unwrap();
+
+        // File cá nhân: mất cả dòng lẫn nội dung.
+        assert!(files.get(&tenant, &boss, personal.id).await.is_err());
+        assert!(files.storage().get(&personal.storage_key()).await.unwrap().is_none());
+        // File gắn bản ghi: còn, đọc được qua bản ghi, không còn trỏ tới người đã xoá.
+        let kept = files.get(&tenant, &boss, invoice.id).await.unwrap();
+        assert_eq!(kept.owner_id, NO_OWNER);
+        assert_eq!(crate::service::owner_of(&kept), None);
+        assert_eq!(read(att(&files).open(&tenant, &record, invoice.id).await.unwrap()).await, b"inv");
+        // File gắn bản ghi trong thùng rác: còn, khôi phục được, cũng không còn dấu người đó (cả `deleted_by`).
+        let in_trash = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql("SELECT owner_id, deleted_by FROM files_file WHERE id = :id")
+            .bind("id", trashed.id)
+            .all::<(Uuid, Option<Uuid>)>()
+            .await
+            .unwrap();
+        assert_eq!(in_trash, [(NO_OWNER, None)]);
+        // Không dòng nào của module còn ID người đã xoá (link người đó tạo đã xoá).
+        let left = autoxide_testkit::all_tenants(&database)
+            .read()
+            .sql(
+                "SELECT (SELECT COUNT(*) FROM files_file WHERE owner_id = :u OR deleted_by = :u) + \
+                 (SELECT COUNT(*) FROM files_share_links WHERE created_by = :u OR revoked_by = :u) + \
+                 (SELECT COUNT(*) FROM files_uploads WHERE owner_id = :u)",
+            )
+            .bind("u", ada.user_id())
+            .all::<(i64,)>()
+            .await
+            .unwrap();
+        assert_eq!(left, [(0,)]);
+        assert_eq!(
+            files.export(&tenant, ada.user_id()).await.unwrap(),
+            json!({"files": [], "uploads": [], "share_links": []})
+        );
+        // Ai đăng nhập với ID 0 (không có thật) cũng không "là chủ" của file đã bỏ dấu.
+        let nobody = uploader(NO_OWNER);
+        assert!(files.get(&tenant, &nobody, invoice.id).await.is_err());
+        let error =
+            FileService::list(&files, &tenant, &nobody, &FileFilter::default(), &first_page())
+                .await
+                .unwrap_err();
+        assert_eq!(error.code(), "permission_denied");
+
+        // Bản ghi bị xoá (event vòng đời `Removed`): gỡ liên kết; file không còn chủ, không còn bản ghi nào giữ thì
+        // vào thùng rác.
+        let removed = RecordRemoved {
+            service: files.clone(),
+            events: vec![ResourceEvent::new("shop.order_deleted", "shop.order", ResourceChange::Removed)],
+        };
+        let event = Delivered::new(tenant.clone(), "shop", "shop.order_deleted".to_owned(), json!({}))
+            .subject(Some(record.to_string()));
+        removed.handle(&event).await.unwrap();
+        removed.handle(&event).await.unwrap();
+        assert!(ids(&files, &tenant, &record).await.is_empty());
+        assert!(files.get(&tenant, &boss, invoice.id).await.is_err());
+        let trash = files.list_trash(&tenant, &boss, &first_page()).await.unwrap();
+        assert!(trash.data.iter().any(|file| file.id == invoice.id));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn go_ban_ghi_giu_file_cua_nguoi_tai_con_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        let file = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"a").await;
+        let record = order("3");
+        att(&files).attach(&tenant, &ada, &record, file.id).await.unwrap();
+        assert_eq!(att(&files).detach_record(&tenant, &ada, &record).await.unwrap(), 1);
+        assert!(ids(&files, &tenant, &record).await.is_empty());
+        // File vẫn của Ada, không vào thùng rác.
+        assert_eq!(files.get(&tenant, &ada, file.id).await.unwrap().owner_id, ada.user_id());
+    })
+    .await
+    .unwrap();
+}
+
+async fn count(database: &Database, sql: &str) -> i64 {
+    let all = autoxide_testkit::all_tenants(database);
+    all.read().sql(sql).all::<(i64,)>().await.unwrap()[0].0
+}
+
+/// File chỉ gắn vào bản ghi mang chính ID người dùng (`auth.user:<id>`): là dữ liệu cá nhân — xoá tài khoản thì xoá, và
+/// khoá bản ghi không còn giữ ID đó.
+#[tokio::test]
+async fn ban_ghi_cua_chinh_nguoi_dung_khong_giu_file() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        let boss = manager(Uuid::now_v7());
+        let avatar = upload(&files, &tenant, &ada, "me.txt", "text/plain", b"me").await;
+        let profile = RecordKey::new("auth.user", ada.user_id()).unwrap();
+        let shared = upload(&files, &tenant, &ada, "both.txt", "text/plain", b"b").await;
+        att(&files).attach(&tenant, &ada, &profile, avatar.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &profile, shared.id).await.unwrap();
+        att(&files).attach(&tenant, &ada, &order("5"), shared.id).await.unwrap();
+
+        files.handle(&user_deleted(&tenant, ada.user_id())).await.unwrap();
+        assert!(files.get(&tenant, &boss, avatar.id).await.is_err());
+        assert_eq!(files.get(&tenant, &boss, shared.id).await.unwrap().owner_id, NO_OWNER);
+        let simple = ada.user_id().simple().to_string();
+        let left = format!(
+            "SELECT COUNT(*) FROM files_attachments WHERE record LIKE '%{}' OR record LIKE '%{simple}'",
+            ada.user_id()
+        );
+        assert_eq!(count(&database, &left).await, 0);
+        assert_eq!(ids(&files, &tenant, &order("5")).await, [shared.id]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lọc theo bản ghi kết hợp tìm theo tên (đường chỉ mục chữ thay FROM): điều kiện bản ghi vẫn áp.
+#[tokio::test]
+async fn loc_theo_ban_ghi_cung_tim_ten() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader(Uuid::now_v7());
+        let inside = upload(&files, &tenant, &ada, "Hoá đơn 1.txt", "text/plain", b"1").await;
+        upload(&files, &tenant, &ada, "Hoá đơn 2.txt", "text/plain", b"2").await;
+        att(&files).attach(&tenant, &ada, &order("1"), inside.id).await.unwrap();
+        let filter = FileFilter {
+            attached_to: Some("shop.order:1".to_owned()),
+            q: Some("hoa don".to_owned()),
+            ..FileFilter::default()
+        };
+        let page = FileService::list(&files, &tenant, &ada, &filter, &first_page()).await.unwrap();
+        assert_eq!(page.data.iter().map(|file| file.id).collect::<Vec<_>>(), [inside.id]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi đồng thời: hai lệnh gỡ cùng một bản ghi chỉ ghi một event mỗi liên kết; gắn đua với xoá vĩnh viễn hay với xoá
+/// tài khoản không bao giờ để lại liên kết trỏ tới file đã mất.
+#[tokio::test]
+async fn ghi_dong_thoi_khong_de_lai_lien_ket_treo() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let boss = manager(Uuid::now_v7());
+        let dangling = "SELECT COUNT(*) FROM files_attachments a WHERE NOT EXISTS \
+                        (SELECT 1 FROM files_file f WHERE f.id = a.file_id)";
+        for round in 0..4 {
+            let ada = uploader(Uuid::now_v7());
+            let record = order(&format!("r{round}"));
+            let first = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"a").await;
+            let second = upload(&files, &tenant, &ada, "b.txt", "text/plain", b"b").await;
+            att(&files).attach(&tenant, &ada, &record, first.id).await.unwrap();
+            att(&files).attach(&tenant, &ada, &record, second.id).await.unwrap();
+            let before = count(
+                &database,
+                "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_detached'",
+            )
+            .await;
+            let (one, two) = tokio::join!(
+                att(&files).detach_record(&tenant, &boss, &record),
+                att(&files).detach_record(&tenant, &boss, &record),
+            );
+            assert_eq!(one.unwrap() + two.unwrap(), 2);
+            let after = count(
+                &database,
+                "SELECT COUNT(*) FROM files_events WHERE name = 'files.file_detached'",
+            )
+            .await;
+            assert_eq!(after - before, 2);
+
+            // Gắn đua với xoá vĩnh viễn.
+            files.delete(&tenant, &ada, first.id).await.unwrap();
+            files.restore(&tenant, &ada, first.id).await.unwrap();
+            files.delete(&tenant, &ada, first.id).await.unwrap();
+            let (_, purged) = tokio::join!(
+                att(&files).attach(&tenant, &boss, &record, first.id),
+                files.purge(&tenant, &boss, first.id),
+            );
+            purged.unwrap();
+            assert_eq!(count(&database, dangling).await, 0);
+
+            // Gắn đua với xoá tài khoản: file hoặc được giữ (gắn thắng), hoặc mất cùng mọi liên kết.
+            let deleted = user_deleted(&tenant, ada.user_id());
+            let (attached, erased) = tokio::join!(
+                att(&files).attach(&tenant, &boss, &record, second.id),
+                files.handle(&deleted),
+            );
+            erased.unwrap();
+            assert_eq!(count(&database, dangling).await, 0);
+            match files.get(&tenant, &boss, second.id).await {
+                Ok(kept) => {
+                    assert!(attached.is_ok());
+                    assert_eq!(kept.owner_id, NO_OWNER);
+                    let opened = att(&files).open(&tenant, &record, second.id).await.unwrap();
+                    assert_eq!(read(opened).await, b"b");
+                }
+                Err(_) => {
+                    // File đã mất thì lệnh gắn không được báo thành công.
+                    assert!(attached.is_err());
+                    assert!(ids(&files, &tenant, &record).await.is_empty());
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Gỡ một bản ghi đua với gắn lại đúng cặp (bản ghi, file) của file không còn chủ: hai bên khoá cùng thứ tự (file trước,
+/// liên kết sau), nên không bên nào hỏng vì khoá chéo (Postgres báo 40P01 nếu khoá ngược thứ tự).
+#[tokio::test]
+async fn go_va_gan_lai_cung_cap_khong_khoa_cheo() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let boss = manager(Uuid::now_v7());
+        for round in 0..4 {
+            let ada = uploader(Uuid::now_v7());
+            let record = order(&format!("x{round}"));
+            let file = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"a").await;
+            att(&files).attach(&tenant, &ada, &record, file.id).await.unwrap();
+            files.handle(&user_deleted(&tenant, ada.user_id())).await.unwrap();
+            let (detached, attached) = tokio::join!(
+                att(&files).detach_record(&tenant, &boss, &record),
+                att(&files).attach(&tenant, &boss, &record, file.id),
+            );
+            detached.unwrap();
+            // Gỡ trước thì file không chủ vào thùng rác và lệnh gắn báo không có; gắn trước thì cả hai thành công.
+            if let Err(error) = attached {
+                assert_eq!(error.code(), "files.file_not_found");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -146,8 +146,9 @@ pub(crate) struct FileResponse {
     size: u64,
     /// SHA-256 of the content, as 64 hex digits: check a download against it.
     sha256: String,
-    /// The user who uploaded the file.
-    owner_id: Uuid,
+    /// The user who uploaded the file; `null` when their account was deleted and the file was kept because a record
+    /// of another module holds it.
+    owner_id: Option<Uuid>,
     /// Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`
     /// (not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or
     /// `scan_failed` (not downloadable; `files.manage` can scan it again).
@@ -166,13 +167,14 @@ pub(crate) struct FileResponse {
 
 impl From<FileRecord> for FileResponse {
     fn from(file: FileRecord) -> Self {
+        let owner_id = crate::service::owner_of(&file);
         FileResponse {
             id: file.id,
             name: file.name,
             content_type: file.content_type,
             size: u64::try_from(file.size).unwrap_or_default(),
             sha256: file.sha256,
-            owner_id: file.owner_id,
+            owner_id,
             scan_status: file.scan_status,
             scan_threat: file.scan_threat,
             scanned_at: file.scanned_at,
@@ -204,6 +206,10 @@ pub(crate) struct FileListQuery {
     /// Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
     #[param(example = "clean")]
     scan_status: Option<String>,
+    /// Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may
+    /// see anyway: the record gives no access.
+    #[param(example = "orders.order:0190a5b2-0000-7000-8000-000000000001")]
+    attached_to: Option<String>,
 }
 
 impl From<FileListQuery> for FileFilter {
@@ -215,6 +221,7 @@ impl From<FileListQuery> for FileFilter {
             created_from: query.created_from,
             created_to: query.created_to,
             scan_status: query.scan_status,
+            attached_to: query.attached_to,
         }
     }
 }
@@ -222,7 +229,8 @@ impl From<FileListQuery> for FileFilter {
 /// List files.
 ///
 /// Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-/// `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time and scan state.
+/// `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
+/// the record a file is attached to (`attached_to`).
 /// Newest first unless `order=asc` (with `q`, best name matches first).
 #[endpoint(
     get,

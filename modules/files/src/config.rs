@@ -111,8 +111,8 @@ pub(crate) const DOWNLOAD_LINK_SECONDS: Setting = Setting::new(
 
 pub(crate) const SHARE_LINK_MAX_DAYS: Setting = Setting::new(
     "AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS",
-    "Longest a public share link of a file may last, in days (1 to 365). Every share link has an end; asking \
-     for a later one is refused.",
+    "Longest a public share link of a file may last, in days (1 to 365); asking for a later end is refused. \
+     Permanent links (no end, permission `files.share_permanent`) are not bound by it.",
 )
 .with_default("30");
 

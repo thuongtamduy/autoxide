@@ -200,3 +200,22 @@ impl VariantRow {
 pub(crate) fn variants_prefix(file: Uuid) -> String {
     format!("files-variants/{file}/")
 }
+
+/// Liên kết một file với một bản ghi của module khác (`attachments.rs`). Khoá chính (`tenant_id`, `record`,
+/// `file_id`): một file gắn vào một bản ghi một lần. Không giữ ai gắn (event `files.file_attached` ghi người làm):
+/// bảng không mang dữ liệu cá nhân.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_attachments", scope = tenant)]
+pub(crate) struct AttachmentRow {
+    pub tenant_id: TenantKey,
+    /// Khoá bản ghi `<module>.<loại>:<id>` (`api::RecordKey`). Chỉ giữ chuỗi, không foreign key xuyên module.
+    pub record: String,
+    pub file_id: Uuid,
+    pub created_at: Timestamp,
+}
+
+/// `owner_id` của file mà tài khoản người tải lên đã bị xoá nhưng file được giữ vì gắn vào bản ghi
+/// (`attachments.rs`). Không bao giờ là ID của người dùng thật (UUIDv7 không bao giờ bằng 0), và không ai "là chủ" của
+/// nó: luật xem file bỏ qua giá trị này (`service::visible`). Giữ cột NOT NULL (đổi sang NULL buộc dựng lại bảng trên
+/// SQLite) — API trả `owner_id: null`.
+pub(crate) const NO_OWNER: Uuid = Uuid::nil();

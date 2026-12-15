@@ -38,7 +38,8 @@ async fn find(
     id: Uuid,
 ) -> Result<Option<crate::entity::FileRow>, autoxide_kernel::error::Error> {
     use crate::entity::FileRow;
-    tenant.db().read().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await
+    // Kể cả dòng trong thùng rác: việc xoá tài khoản đưa file vào thùng rác trước khi xoá nội dung (`claim_erasable`).
+    tenant.db().read().find::<FileRow>().with_deleted().filter(FileRow::ID.eq(id)).one().await
 }
 
 fn user_deleted(tenant: &TenantContext, user: Uuid) -> Delivered {
