@@ -252,8 +252,8 @@ pub(crate) struct MfaDisabled {
 pub(crate) struct MfaTurnedOff {
     /// `true` when an administrator (or the server operator) did it, `false` otherwise.
     pub by_administrator: bool,
-    /// `true` when it was removed while every way into the account was cut (the address owner claimed the account,
-    /// SCIM took it over, an email change was reported); the owner gets the mail of that flow instead.
+    /// `true` when it was removed while every way into the account was cut (the mailbox owner claimed an unverified
+    /// account, or SCIM took over or re-addressed it); no "two-step sign-in turned off" security mail is sent for it.
     pub locked_out: bool,
 }
 

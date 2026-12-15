@@ -7,11 +7,11 @@
 //!
 //! Cách làm: `auth` nghe chính event của mình (`StartContext::subscribe`). Event ghi trong CÙNG transaction với thay
 //! đổi, nên thao tác rollback thì không có thư, và thư gửi SAU commit, ngoài transaction ghi. Gửi lỗi thì bộ phát event
-//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token: theo
-//! ID phiên, để kẻ phát lại token nhiều lần không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
+//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token: một
+//! thư mỗi người mỗi giờ, để kẻ phát lại token nhiều lần không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
 //!
 //! Thư không bao giờ mang secret: không token, không mã, không API key (cả phần đầu `prefix`); tên người dùng tự đặt
-//! (passkey, API key) viết trên một dòng, cắt ngắn.
+//! (passkey, API key) viết trên một dòng, cắt ngắn, không còn dạng link (xem `clip`).
 
 use std::sync::Arc;
 
@@ -200,8 +200,8 @@ impl SecurityMail {
                 (subject_user(event), MFA_ENABLED, default_dedupe)
             }
             name if name == <events::MfaDisabled as Event>::NAME => {
-                // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận lại tài khoản, SCIM, báo đổi email): luồng đó có
-                // thư riêng; thư "đã tắt MFA" ở đây chỉ làm chủ hoảng.
+                // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận tài khoản chưa xác minh, SCIM nhận / đổi địa chỉ):
+                // chủ không tự tắt và mật khẩu cũng đã bị gỡ; thư "đã tắt MFA" ở đây sai ngữ cảnh.
                 if payload["after"]["locked_out"].as_bool() == Some(true) {
                     return Ok(None);
                 }
@@ -348,15 +348,24 @@ fn one_line(value: &Value) -> String {
     clip(value.as_str().unwrap_or_default(), NAME_MAX)
 }
 
-/// Một dòng, tối đa `max` ký tự, và không còn dạng đường link (`://`, `www.`): tên do người đã chiếm phiên tự đặt
-/// không biến thành link lừa đảo bấm được trong thư bảo mật thật.
+/// Một dòng, tối đa `max` ký tự, và không còn gì trình đọc thư tự biến thành link: tên do người đã chiếm phiên tự đặt
+/// không thành link lừa đảo bấm được trong thư bảo mật thật. Trình đọc thư nhận cả tên miền trần (`acct-help.com`),
+/// mọi kiểu hoa thường (`WWW.`), địa chỉ email: nên `.` thành `[.]`, `@` thành `[at]`, `://` bỏ. Ký tự định dạng
+/// (đảo chiều chữ U+202E, khoảng trắng không rộng…) bị bỏ: chúng làm chữ hiện khác với chữ thật.
 fn clip(raw: &str, max: usize) -> String {
-    let words: Vec<&str> = raw
+    let visible: String = raw.chars().filter(|c| !is_format(*c)).collect();
+    let words: Vec<&str> = visible
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect();
     let line: String = words.join(" ").chars().take(max).collect();
-    line.replace("://", " ").replace("www.", "www ")
+    line.replace("://", " ").replace('.', "[.]").replace('@', "[at]")
+}
+
+/// Ký tự định dạng vô hình (Unicode loại Cf thường gặp): gạch nối mềm, khoảng trắng / nối không rộng, dấu hướng chữ,
+/// BOM.
+fn is_format(c: char) -> bool {
+    matches!(c, '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
 }
 
 /// Mốc RFC 3339 trong payload viết cho người đọc (`2026-12-10 08:00`); đọc không được thì để nguyên.
@@ -370,8 +379,8 @@ fn readable(value: &Value) -> String {
 mod tests {
     #[test]
     fn chu_tu_dat_tren_mot_dong_va_cat_ngan() {
-        let value = serde_json::json!("Laptop\n\nClick https://evil.example\tnow www.evil.example");
-        assert_eq!(super::one_line(&value), "Laptop Click https evil.example now www evil.example");
+        let value = serde_json::json!("Go\n\nhttps://e.co\tWWW.e.co x@e.com \u{202E}moc");
+        assert_eq!(super::one_line(&value), "Go https e[.]co WWW[.]e[.]co x[at]e[.]com moc");
         let long = serde_json::json!("x".repeat(500));
         assert_eq!(super::one_line(&long).chars().count(), super::NAME_MAX);
     }

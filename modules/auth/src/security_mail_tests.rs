@@ -475,6 +475,18 @@ async fn khoa_moi_cua_vao_khong_gui_thu_tat_mfa() {
         transaction.commit().await.unwrap();
         settle(&app).await;
         assert!(take(&services).is_empty());
+        // Audit vẫn thấy: event ghi, mang `locked_out`.
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let rows: Vec<(String,)> = tenant
+            .db()
+            .read_latest()
+            .sql("SELECT payload FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.mfa_disabled'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        let payload: Value = serde_json::from_str(&rows[0].0).unwrap();
+        assert_eq!(payload["after"]["locked_out"], true);
     })
     .await
     .unwrap();

@@ -23,7 +23,8 @@ pub(crate) async fn remove_in(
     let enabled = delete_all(transaction, user_id).await?;
     super::recovery::remove(transaction, user_id).await?;
     if enabled {
-        // Gỡ trong lúc khoá mọi cửa vào: luồng khoá có thư riêng, không gửi thư "đã tắt MFA" (`locked_out`).
+        // Gỡ trong lúc khoá mọi cửa vào (chủ hộp thư nhận tài khoản chưa xác minh, SCIM nhận / đổi địa chỉ): không gửi
+        // thư "đã tắt MFA" (`locked_out`) — chủ không tự làm, và mật khẩu cũng đã bị gỡ.
         let event = disabled(by_admin, true);
         outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
     }
@@ -38,16 +39,19 @@ pub(crate) async fn totp_enabled_in(transaction: &TenantTx, user_id: Uuid) -> Re
 }
 
 /// Xoá TOTP của `user_id`; trả `true` khi có TOTP ĐÃ xác nhận bị xoá. Bản đang bật dở chưa từng bảo vệ tài khoản: gỡ
-/// nó không phải "tắt MFA" (không event, không thư). Xoá bản đã xác nhận bằng một câu riêng và đếm số dòng của chính
-/// câu đó (không kiểm trước rồi xoá sau): `confirm_totp` chen giữa vẫn bị tính.
+/// nó không phải "tắt MFA" (không event, không thư). Thứ tự quan trọng (không kiểm trước rồi xoá sau): xoá bản CHƯA
+/// xác nhận trước — `confirm_totp` đang chen thì Postgres chờ khoá dòng rồi xét lại, thấy đã xác nhận nên bỏ qua; câu
+/// sau xoá phần còn lại (chỉ còn bản đã xác nhận) và số dòng của chính nó là câu trả lời. Đảo thứ tự thì câu đầu chụp
+/// lúc dòng chưa xác nhận, câu sau xoá mất bản vừa xác nhận mà không ai đếm.
 pub(super) async fn delete_all(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
-    let confirmed = transaction
+    transaction
         .delete::<TotpRow>()
         .filter(TotpRow::USER_ID.eq(user_id))
-        .filter(TotpRow::CONFIRMED_AT.is_not_null())
+        .filter(TotpRow::CONFIRMED_AT.is_null())
         .exec()
         .await?;
-    transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
+    let confirmed =
+        transaction.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).exec().await?;
     Ok(confirmed > 0)
 }
 
