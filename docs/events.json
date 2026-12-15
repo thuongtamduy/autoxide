@@ -2851,6 +2851,49 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A recovery code was used in place of a two-step sign-in code (signing in or confirming the user); `after.remaining` is how many unused codes are left. Never the code.",
+      "module": "auth",
+      "name": "auth.recovery_code_used",
+      "payload": {
+        "$defs": {
+          "RecoveryCodesLeft": {
+            "description": "Unused recovery codes after one was used.",
+            "properties": {
+              "remaining": {
+                "description": "How many unused recovery codes the user has left.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "remaining"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.recovery_code_used`; the subject names the user.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/RecoveryCodesLeft",
+            "description": "What is left after the use."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "RecoveryCodeUsed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A user made new recovery codes.",
       "module": "auth",
       "name": "auth.recovery_codes_replaced",
@@ -2900,6 +2943,48 @@
           "after"
         ],
         "title": "RefreshTokenReused",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A refresh token of a session that had already been ended (from the session list, by a password change, by an administrator…) and was not yet expired was sent again and refused: it may have been stolen. Not recorded when the session ended because its holder signed out with it. `after.session_id` names the session.",
+      "module": "auth",
+      "name": "auth.revoked_refresh_token_used",
+      "payload": {
+        "$defs": {
+          "EndedSession": {
+            "description": "A session ended from the session list, or one that reached its lifetime.",
+            "properties": {
+              "session_id": {
+                "description": "The session's id.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.revoked_refresh_token_used`; the subject names the user.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/EndedSession",
+            "description": "The ended session whose refresh token was sent again."
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "RevokedRefreshTokenUsed",
         "type": "object"
       },
       "recipient": false,
