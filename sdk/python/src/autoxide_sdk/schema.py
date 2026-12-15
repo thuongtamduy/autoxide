@@ -4913,8 +4913,8 @@ class NotificationEmailRequest(TypedDict):
 class NotificationGroupQueued(TypedDict):
     """A queued group notification."""
 
-    #: `false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier
-    #: send goes on with its own group).
+    #: `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
+    #: queued.
     queued: bool
 
     #: How many people were in the group when the send was queued (the people themselves are never listed).
@@ -4926,8 +4926,9 @@ class NotificationGroupRequest(TypedDict):
     `permission` and `members: true`.
     """
 
-    #: Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a
-    #: person never gets two messages of one send.
+    #: Required: sending the same kind with the same key to the same group (same `permission` / `members`,
+    #: `unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages
+    #: of one send. The same key with another group is another send.
     dedupe_key: str
 
     #: `true`: grants held at units below the unit count too (with `members`: members of units below the unit).
@@ -5110,7 +5111,7 @@ class NotificationMessage(TypedDict):
 class NotificationOutcome(TypedDict):
     """What `notify` did."""
 
-    #: Messages queued for delivery (or already queued with the same kind and `dedupe_key`).
+    #: Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).
     message_ids: list[str]
 
     #: Channels not used.

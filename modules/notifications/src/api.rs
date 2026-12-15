@@ -483,6 +483,7 @@ pub trait Notifier: Send + Sync {
 
     /// Records the messages (one row per channel) + the send job in `notifications`' own transaction. Do NOT
     /// call inside another module's write transaction. The same kind, recipient and `dedupe_key` → returns
-    /// the existing messages and creates no more (the key is unique within a kind and a recipient only). A kind not declared → `notifications.kind_unknown`.
+    /// the existing messages and creates no more (the key is unique within a kind and a recipient only). A
+    /// [`Recipient::Holders`] group is expanded in the background: the outcome is always empty. A kind not declared → `notifications.kind_unknown`.
     async fn notify(&self, tenant: TenantId, notification: Notification) -> Result<Outcome, Error>;
 }

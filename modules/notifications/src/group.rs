@@ -216,7 +216,7 @@ impl NotificationsService {
     }
 
     /// Xếp lần gửi tới nhóm `notification.recipient` (đã kiểm loại, giá trị, quyền người gọi nếu có): permission có
-    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại và khoá không xếp thêm. Trả số người và
+    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại, khoá và nhóm không xếp thêm. Trả số người và
     /// lần này có xếp job không.
     pub(crate) async fn queue_group(
         &self,

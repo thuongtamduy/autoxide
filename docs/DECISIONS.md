@@ -1730,13 +1730,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   như gửi cho một người (tuỳ chọn, giờ yên lặng, đồng ý, giới hạn mỗi giờ), rồi ghi cả trang cùng job trang kế trong
   một transaction. Chống trùng: mỗi lần gửi có mã = băm (SHA-256, 32 hex) của loại + khoá + bộ chọn nhóm (permission hay
   `members`, đơn vị, `inherited`, `below`) — không có bộ chọn thì gửi cùng khoá tới nhóm khác trả `queued: false`, lộ
-  rằng đã có ai dùng khoá đó cho một nhóm, và nhóm mới lỡ tin; tin của từng người
+  rằng đã có ai dùng khoá đó cho một nhóm, và nhóm mới lỡ tin (giới hạn: lặp lại đúng một yêu cầu đã gửi bằng 0.0.7 sau
+  khi nâng cấp ra mã mới, nên nhóm nhận lại một lần — 0.x chấp nhận, ghi ở changelog); tin của từng người
   mang khoá `~group:<mã>:<user id>` (khoá duy nhất của bảng tin), job đầu `unique_key` `group:<mã>`, job trang kế
   `group:<mã>:<số trang>` — độ dài cố định (job queue giới hạn 200 ký tự), và người gọi không đặt được khoá bắt đầu
   bằng `~` (nếu đặt được thì dò ra ai có trong nhóm hay chặn trước một người khỏi lần gửi). Gọi lại cùng loại + khoá
   + nhóm trả `queued: false`. Lỗi của riêng một người (tài khoản vừa xoá…) thì bỏ người đó, lỗi tạm thời (500 / 503) thì cả
   trang thử lại. Bên cung cấp không trả `total` → lỗi nội bộ (không kiểm được trần). Giới hạn: khoá job chỉ giữ 7 ngày sau khi
-  job xong, nên gửi lại cùng loại + khoá đúng lúc khoá trang đầu đã hết mà khoá trang sau còn thì chuỗi trang dừng
+  job xong, nên gửi lại cùng loại + khoá + nhóm đúng lúc khoá trang đầu đã hết mà khoá trang sau còn thì chuỗi trang dừng
   sớm (không ai nhận trùng; chỉ người mới vào nhóm có thể bị sót). **Trần** `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`
   (mặc định 1000): quá trần lúc xếp → 422 `notifications.group_too_large` (cách đơn giản, người gọi biết ngay); nhóm
   lớn lên sau đó thì job dừng ở trần (log cảnh báo, không có bảng trạng thái). Không có bên cung cấp → 422

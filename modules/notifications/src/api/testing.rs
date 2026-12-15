@@ -75,6 +75,18 @@ impl FakeNotifier {
     }
 }
 
+/// Cùng người nhận như module thật tính: nhóm thành viên không xét `permission` / `inherited` (không dùng tới).
+fn same_recipient(old: &super::Recipient, new: &super::Recipient) -> bool {
+    match (old, new) {
+        (super::Recipient::Holders(old), super::Recipient::Holders(new))
+            if old.members && new.members =>
+        {
+            old.unit == new.unit && old.below == new.below
+        }
+        _ => old == new,
+    }
+}
+
 #[autoxide_kernel::async_trait]
 impl Notifier for FakeNotifier {
     fn declare(&self, kind: NotificationKind) -> Result<(), Error> {
@@ -87,7 +99,7 @@ impl Notifier for FakeNotifier {
         state.calls.push(notification.clone());
         if !state.sent.iter().any(|old| {
             old.kind == notification.kind
-                && old.recipient == notification.recipient
+                && same_recipient(&old.recipient, &notification.recipient)
                 && old.dedupe_key == notification.dedupe_key
         }) {
             state.sent.push(notification);

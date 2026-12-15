@@ -822,6 +822,13 @@ async fn cung_khoa_nhom_khac_khong_do_duoc() {
         hold(&holders, DEFAULT_TENANT, fx.units.a, 10..12);
         hold(&holders, DEFAULT_TENANT, fx.units.b, 12..13);
         join(&holders, DEFAULT_TENANT, fx.units.a, 13..14);
+        holders.hold(
+            DEFAULT_TENANT,
+            &crate::permissions::SEND,
+            fx.units.a,
+            Uuid::from_u128(14),
+            HolderKind::Person,
+        );
         let holders_at = |unit: OrgId| {
             json!({"kind": WAITING.key(), "permission": HELD, "unit_id": unit.as_uuid(), "dedupe_key": "k"})
         };
@@ -833,6 +840,12 @@ async fn cung_khoa_nhom_khac_khong_do_duoc() {
         let mut not_inherited = holders_at(fx.units.a);
         not_inherited["include_inherited"] = json!(false);
         sends.push((not_inherited, 2));
+        let mut below = holders_at(fx.units.a);
+        below["include_below"] = json!(true);
+        sends.push((below, 2));
+        let mut other_permission = holders_at(fx.units.a);
+        other_permission["permission"] = json!("notifications.send");
+        sends.push((other_permission, 1));
         for (body, count) in &sends {
             let (status, answer) =
                 call(&fx.app, "POST", "/messages/group", "boss", Some(body.clone())).await;
@@ -846,8 +859,8 @@ async fn cung_khoa_nhom_khac_khong_do_duoc() {
         let inbox = rows(&fx.app.default_tenant(), WAITING.key(), Channel::InApp).await;
         let mut users: Vec<Uuid> = inbox.iter().filter_map(|row| row.user_id).collect();
         users.sort();
-        // 10, 11 nhận hai lần (hai cách chọn khác nhau ở A), 12 và 13 mỗi người một lần.
-        let expected: Vec<Uuid> = [10, 10, 11, 11, 12, 13].map(Uuid::from_u128).to_vec();
+        // 10, 11 nhận ba lần (ba cách chọn khác nhau ở A), 12, 13, 14 mỗi người một lần.
+        let expected: Vec<Uuid> = [10, 10, 10, 11, 11, 11, 12, 13, 14].map(Uuid::from_u128).to_vec();
         assert_eq!(users, expected);
     })
     .await

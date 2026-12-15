@@ -7460,7 +7460,7 @@
             "description": "A queued group notification.",
             "properties": {
               "queued": {
-                "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+                "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
                 "type": "boolean"
               },
               "recipients": {
@@ -7748,7 +7748,7 @@
             "description": "What `notify` did.",
             "properties": {
               "message_ids": {
-                "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
+                "description": "Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).",
                 "items": {
                   "format": "uuid",
                   "type": "string"
@@ -17015,7 +17015,7 @@
         "description": "A queued group notification.",
         "properties": {
           "queued": {
-            "description": "`false`: a send of this kind with this `dedupe_key` was queued before, so nothing new was queued (the earlier\nsend goes on with its own group).",
+            "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
             "type": "boolean"
           },
           "recipients": {
@@ -17036,7 +17036,7 @@
         "description": "A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of\n`permission` and `members: true`.",
         "properties": {
           "dedupe_key": {
-            "description": "Required, unique within the kind: sending the same kind again with the same key queues nothing new, and a\nperson never gets two messages of one send.",
+            "description": "Required: sending the same kind with the same key to the same group (same `permission` / `members`,\n`unit_id`, `include_inherited`, `include_below`) again queues nothing new, and a person never gets two messages\nof one send. The same key with another group is another send.",
             "example": "order-123-waiting",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -17436,7 +17436,7 @@
         "description": "What `notify` did.",
         "properties": {
           "message_ids": {
-            "description": "Messages queued for delivery (or already queued with the same kind and `dedupe_key`).",
+            "description": "Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).",
             "items": {
               "format": "uuid",
               "type": "string"
