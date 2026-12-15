@@ -2432,6 +2432,13 @@ class Data_SubjectDataResponse(TypedDict):
     data: SubjectDataResponse
 
 
+class Data_SubjectExport(TypedDict):
+    """Envelope of a single result."""
+
+    #: What the module keeps about a data subject without an account (never an email or phone number).
+    data: SubjectExport
+
+
 class Data_SubjectResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2592,12 +2599,6 @@ class Data_UserResponse(TypedDict):
 
     #: A user account. Never includes the password.
     data: UserResponse
-
-
-class Data_Value(TypedDict):
-    """Envelope of a single result."""
-
-    data: Any
 
 
 class Data_Vec_BatchResult(TypedDict):
@@ -7625,6 +7626,15 @@ class SubjectDataResponse(TypedDict):
 
     #: One entry per module that keeps personal data, named after the module.
     modules: dict[str, Any]
+
+
+class SubjectExport(TypedDict):
+    """What the module keeps about a data subject without an account (never an email or phone number)."""
+
+    #: Every consent and withdrawal, oldest first.
+    consents: list[ConsentRecordResponse]
+
+    subject: SubjectResponse
 
 
 class SubjectResponse(TypedDict):

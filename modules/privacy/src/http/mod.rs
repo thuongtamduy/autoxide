@@ -29,7 +29,7 @@ pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
 pub(crate) use requests::{SubjectDataResponse, SubmitRequest};
-pub(crate) use subjects::SubjectResponse;
+pub(crate) use subjects::{SubjectExport, SubjectResponse, WithdrawalTokenResponse};
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
     routes![

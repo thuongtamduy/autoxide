@@ -6842,15 +6842,16 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """`DELETE /api/v1/privacy/subjects/{id}`: Erase a data subject without an account.
 
         Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
         the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
-        user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant.
+        user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
+        for a person's approval (202).
         """
         return cast(
-            'None',
+            'dict[str, Any] | None',
             self._call('delete', '/api/v1/privacy/subjects/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -6889,14 +6890,14 @@ class Operations:
     def privacy_export_subject(
         self,
         id: str,
-    ) -> Any:
+    ) -> SubjectExport:
         """`GET /api/v1/privacy/subjects/{id}/export`: Export what the module keeps about a data subject without an account.
 
         Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
         For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
         """
         return cast(
-            'Any',
+            'SubjectExport',
             self._call('get', '/api/v1/privacy/subjects/{id}/export', path_params={'id': id}),
         )
 

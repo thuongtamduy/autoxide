@@ -13,7 +13,6 @@ use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use uuid::Uuid;
 
 use super::{ConsentRecordResponse, ConsentStateResponse};
@@ -124,6 +123,26 @@ impl SubjectConsentRequest {
             party: self
                 .guardian
                 .map_or(Party::Subject, |guardian| Party::Guardian(guardian.into())),
+        }
+    }
+}
+
+/// What the module keeps about a data subject without an account (never an email or phone number).
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct SubjectExport {
+    pub subject: SubjectResponse,
+    /// Every consent and withdrawal, oldest first.
+    pub consents: Vec<ConsentRecordResponse>,
+}
+
+impl SubjectExport {
+    pub(crate) fn of(
+        service: &PrivacyService,
+        (subject, consents): (Subject, Vec<crate::entity::Consent>),
+    ) -> Self {
+        SubjectExport {
+            subject: SubjectResponse::of(service, subject),
+            consents: consents.into_iter().map(ConsentRecordResponse::from).collect(),
         }
     }
 }
@@ -375,7 +394,7 @@ pub(super) async fn get_subject_withdrawal_token(
     permission = "privacy.requests.export",
     params(("id" = Uuid, Path, description = "Id of the subject.")),
     responses(
-        (status = 200, description = "The subject's data.", body = Data<Value>),
+        (status = 200, description = "The subject's data.", body = Data<SubjectExport>),
         (status = 403, description = "Missing permission `privacy.requests.export` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No subject with this id; code `privacy.subject_not_found`.", body = Problem),
         (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
@@ -386,20 +405,23 @@ pub(super) async fn export_subject(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Data<Value>, Error> {
+) -> Result<Data<SubjectExport>, Error> {
     principal.require(&REQUESTS_EXPORT)?;
-    Ok(Data { data: service.export_subject(&tenant, &principal, id).await? })
+    let exported = service.export_subject(&tenant, &principal, id).await?;
+    Ok(Data { data: SubjectExport::of(&service, exported) })
 }
 
 /// Erase a data subject without an account.
 ///
 /// Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
 /// the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
-/// user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant.
+/// user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI agent's call waits
+/// for a person's approval (202).
 #[endpoint(
     delete,
     path = "/subjects/{id}",
     permission = "privacy.requests.manage",
+    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the subject.")),
     responses(
         (status = 204, description = "Erased."),

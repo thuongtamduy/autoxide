@@ -11,11 +11,13 @@ use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::TenantContext;
 use serde::Deserialize;
-use serde_json::Value;
 use uuid::Uuid;
 
 use crate::consent::{ConsentInput, Party};
-use crate::http::{ConsentRecordResponse, ConsentStateResponse, SubjectResponse};
+use crate::http::{
+    ConsentRecordResponse, ConsentStateResponse, SubjectExport, SubjectResponse,
+    WithdrawalTokenResponse,
+};
 use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
 use crate::service::PrivacyService;
 
@@ -209,7 +211,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     let token = service
                         .withdrawal_token_for(&tenant, &principal, input.id, input.purpose_id)
                         .await?;
-                    Ok::<_, Error>(serde_json::json!({ "token": token }))
+                    Ok::<_, Error>(WithdrawalTokenResponse { token })
                 }
             },
         )
@@ -220,7 +222,10 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",
             move |tenant: TenantContext, principal: Principal, input: SubjectIdInput| {
                 let service = export.clone();
-                async move { service.export_subject(&tenant, &principal, input.id).await }
+                async move {
+                    let exported = service.export_subject(&tenant, &principal, input.id).await?;
+                    Ok::<_, Error>(SubjectExport::of(&service, exported))
+                }
             },
         )
         .requires(REQUESTS_EXPORT)
@@ -233,7 +238,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = erase.clone();
                 async move {
                     service.erase_subject(&tenant, &principal, input.id).await?;
-                    Ok::<Value, Error>(serde_json::json!({ "erased": input.id }))
+                    Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }
             },
         )

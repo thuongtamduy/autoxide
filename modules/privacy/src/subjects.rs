@@ -16,7 +16,6 @@ use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{ConsentState, Subject};
@@ -321,31 +320,29 @@ impl PrivacyService {
         Ok(after)
     }
 
-    /// Bản xuất dữ liệu module giữ về chủ thể không tài khoản `id`: loại, ngày sinh, sổ đồng ý. Không có email / số
-    /// điện thoại (module không giữ bản thô). Người dùng thì xuất theo đường của tài khoản. Cần `privacy.requests.export`
-    /// ở nút gốc.
+    /// Bản xuất dữ liệu module giữ về chủ thể không tài khoản `id`: chủ thể (loại, ngày sinh) và toàn bộ sổ đồng ý, cũ
+    /// trước. Không có email / số điện thoại (module không giữ bản thô). Người dùng thì xuất theo đường của tài khoản.
+    /// Cần `privacy.requests.export` ở nút gốc.
     pub(crate) async fn export_subject(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<Value, Error> {
+    ) -> Result<(Subject, Vec<crate::entity::Consent>), Error> {
         staff(principal, &REQUESTS_EXPORT)?;
         let subject = self.live_subject(tenant, id).await?;
         if subject.kind == USER {
             return Err(subject_is_user(id));
         }
-        let consents = crate::consent::export(tenant, id).await?;
-        Ok(json!({
-            "subject": {
-                "id": subject.subject_id,
-                "kind": subject.kind,
-                "contact_id": subject.contact_id,
-                "birth_date": subject.birth_date,
-                "created_at": subject.created_at,
-            },
-            "consents": consents,
-        }))
+        let consents = tenant
+            .db()
+            .read_latest()
+            .find::<crate::entity::Consent>()
+            .filter(crate::entity::Consent::USER_ID.eq(id))
+            .order_asc(crate::entity::Consent::ID)
+            .all()
+            .await?;
+        Ok((subject, consents))
     }
 
     /// Xoá chủ thể không tài khoản `id`: bỏ mã băm (giá trị không còn tra ra họ), ngày sinh và trạng thái đồng ý hiện

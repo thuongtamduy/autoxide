@@ -35232,7 +35232,20 @@
       "name": "privacy.erase_subject",
       "output_schema": {
         "properties": {
-          "data": {}
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -35509,8 +35522,157 @@
       },
       "name": "privacy.export_subject",
       "output_schema": {
+        "$defs": {
+          "ConsentRecordResponse": {
+            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "properties": {
+              "channel": {
+                "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Proof attached by staff (a document number, a call recording id).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted": {
+                "description": "`true`: consent given; `false`: refused or withdrawn.",
+                "type": "boolean"
+              },
+              "guardian_name": {
+                "description": "For `party: guardian`: who consented on behalf of the child.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "For `party: guardian`: `parent`, `guardian` or `court_appointed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "notice_version": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "party": {
+                "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink).",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "recorded_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "purpose_id",
+              "granted",
+              "notice_version",
+              "channel",
+              "party",
+              "recorded_at"
+            ],
+            "type": "object"
+          },
+          "SubjectResponse": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
-          "data": {}
+          "data": {
+            "description": "What the module keeps about a data subject without an account (never an email or phone number).",
+            "properties": {
+              "consents": {
+                "description": "Every consent and withdrawal, oldest first.",
+                "items": {
+                  "$ref": "#/$defs/ConsentRecordResponse"
+                },
+                "type": "array"
+              },
+              "subject": {
+                "$ref": "#/$defs/SubjectResponse"
+              }
+            },
+            "required": [
+              "subject",
+              "consents"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"
@@ -36970,7 +37132,19 @@
       "name": "privacy.get_subject_withdrawal_token",
       "output_schema": {
         "properties": {
-          "data": {}
+          "data": {
+            "description": "The token of a withdrawal link.",
+            "properties": {
+              "token": {
+                "description": "Put it in a link of the mails sent to the person; the page behind the link sends it to\n`POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can\nonly withdraw.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "type": "object"
+          }
         },
         "required": [
           "data"

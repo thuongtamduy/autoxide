@@ -3513,6 +3513,16 @@ export type Data_SubjectDataResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_SubjectExport = {
+  /** What the module keeps about a data subject without an account (never an email or phone number). */
+  data: {
+    /** Every consent and withdrawal, oldest first. */
+    consents: ConsentRecordResponse[];
+    subject: SubjectResponse;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_SubjectResponse = {
   /**
    * A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
@@ -4125,11 +4135,6 @@ export type Data_UserResponse = {
     roles?: UserRole[] | null;
     updated_at: string;
   };
-};
-
-/** Envelope of a single result. */
-export type Data_Value = {
-  data: unknown;
 };
 
 /** Envelope of a single result. */
@@ -10455,6 +10460,13 @@ export type SubjectConsentRequest = {
 export type SubjectDataResponse = {
   /** One entry per module that keeps personal data, named after the module. */
   modules: Record<string, unknown>;
+};
+
+/** What the module keeps about a data subject without an account (never an email or phone number). */
+export type SubjectExport = {
+  /** Every consent and withdrawal, oldest first. */
+  consents: ConsentRecordResponse[];
+  subject: SubjectResponse;
 };
 
 /**
@@ -17717,12 +17729,15 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
+        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -17793,7 +17808,7 @@ export interface paths {
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
-        200: Data_Value;
+        200: Data_SubjectExport;
         401: Problem;
         403: Problem;
         404: Problem;

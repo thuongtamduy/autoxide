@@ -228,7 +228,7 @@ async fn xuat_va_xoa_theo_chu_the() {
             rest(&app, "GET", &format!("/subjects/{id}/export"), "dpo", None).await;
         assert_eq!(status, StatusCode::OK, "{exported}");
         assert_eq!(exported["data"]["subject"]["kind"], "phone");
-        assert_eq!(exported["data"]["consents"][0]["purpose"], "newsletter");
+        assert_eq!(exported["data"]["consents"][0]["channel"], "web");
         assert!(!exported.to_string().contains("912345678"));
 
         let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
