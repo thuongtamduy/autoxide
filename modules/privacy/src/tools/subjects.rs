@@ -216,7 +216,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             },
         )
         .requires(CONSENTS_RECORD)
-        .read_only(),
+        .idempotent(),
         Tool::new(
             "export_subject",
             "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",

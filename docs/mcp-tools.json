@@ -37211,7 +37211,7 @@
         "destructive": false,
         "idempotent": true,
         "open_world": false,
-        "read_only": true,
+        "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },

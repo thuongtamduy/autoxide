@@ -33008,6 +33008,7 @@
           "token": {
             "description": "The token from the link.",
             "type": "string",
+            "writeOnly": true,
             "x-autoxide-untrusted": true
           }
         },

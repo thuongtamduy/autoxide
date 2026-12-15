@@ -169,6 +169,7 @@ pub(crate) struct WithdrawalTokenResponse {
 #[serde(deny_unknown_fields)]
 pub(crate) struct WithdrawalRequest {
     /// The token from the link.
+    #[schema(write_only)]
     pub token: String,
 }
 
