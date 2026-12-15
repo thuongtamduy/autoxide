@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -84,7 +85,7 @@ impl Module for Notes {
 
 /// Bộ xác thực đổi được giữa chừng: token → người gọi (gỡ token = thu hồi, thay người gọi = đổi quyền).
 #[derive(Default)]
-struct Tokens(Mutex<HashMap<String, Principal>>, Mutex<Option<u16>>);
+struct Tokens(Mutex<HashMap<String, Principal>>, Mutex<Option<u16>>, AtomicUsize);
 
 impl Tokens {
     fn set(&self, token: &str, permissions: &[&str]) {
@@ -109,7 +110,10 @@ impl Authenticator for Tokens {
             Some(429) => {
                 return Err(Error::too_many_requests("rate_limited", "Too many requests."));
             }
-            Some(_) => return Err(Error::internal("the database is down")),
+            Some(_) => {
+                self.2.fetch_add(1, Ordering::SeqCst);
+                return Err(Error::internal("the database is down"));
+            }
             None => {}
         }
         let token = authorization.and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
@@ -181,6 +185,15 @@ async fn read(body: &mut Body, wait: Duration) -> (Vec<String>, bool) {
     (names, closed)
 }
 
+/// Chờ `condition` đúng, tối đa 30 giây (trần chỉ để test không treo; không phải mốc cần đạt).
+async fn wait_until(condition: impl Fn() -> bool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while !condition() {
+        assert!(tokio::time::Instant::now() < deadline, "the condition was never met");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn sse_go_quyen_thi_thoi_gui_thu_hoi_token_thi_dong() {
     TestDatabase::run(async |test| {
@@ -244,10 +257,18 @@ async fn sse_xet_lai_loi_may_chu_giu_stream_co_tran() {
         let server = server(test).await;
         let mut stream = server.open("ada").await;
         *server.tokens.1.lock().unwrap() = Some(500);
-        tokio::time::sleep(Duration::from_millis(1200)).await;
+        // Chờ theo điều kiện (đã có một lần xét lại hỏng), không theo giờ cố định: máy chậm thì lần hỏng thứ ba
+        // (lúc stream đóng) cũng lùi theo, vì mọi mốc đều tính từ lúc xét lại trước. Chỉ còn trần rộng.
+        wait_until(|| server.tokens.2.load(Ordering::SeqCst) >= 1).await;
         server.record(&NoteCreated { title: "still".into() }).await;
-        let (names, closed) = read(&mut stream, Duration::from_millis(900)).await;
-        assert_eq!((names, closed), (vec!["notes.note_created".to_owned()], false));
+        // Event tới trong lúc stream đã gặp lỗi xét lại nhưng chưa tới trần (lần hỏng thứ ba ≥ 2 chu kỳ nữa).
+        let mut names = Vec::new();
+        while names.is_empty() {
+            let (more, closed) = read(&mut stream, Duration::from_millis(100)).await;
+            assert!(!closed, "the stream must stay open until the failure cap");
+            names = more;
+        }
+        assert_eq!(names, vec!["notes.note_created".to_owned()]);
         let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
         assert!(closed, "the stream closes after a few failed rechecks in a row");
     })
