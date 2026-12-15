@@ -75,7 +75,7 @@ impl FakeNotifier {
     }
 }
 
-/// Cùng người nhận như module thật tính: nhóm thành viên không xét `permission` / `inherited` (không dùng tới).
+// Cùng người nhận như module thật tính: nhóm thành viên không xét `permission` / `inherited` (không dùng tới).
 fn same_recipient(old: &super::Recipient, new: &super::Recipient) -> bool {
     match (old, new) {
         (super::Recipient::Holders(old), super::Recipient::Holders(new))
