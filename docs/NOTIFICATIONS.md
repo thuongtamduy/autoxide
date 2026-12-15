@@ -186,10 +186,10 @@ Sent on events of the official modules, in the event's tenant only; an event del
   email address, file name or content. Repeats in the same window are folded into the first notice, which says so. The password mail carries no token or password.
 - "Every admin" = active users holding the `admin` role; a person holding only `auth.support_access.approve` without
   being admin does not get the support request.
-- Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), sent as a
-  [group](#sending-to-a-group) in the background. Every admin gets them instead when no module lists holders, nobody
-  holds the permission, or the lookup is refused (group over `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS`), so a
-  legal deadline is never dropped.
+- Privacy deadlines go to the holders found by `PermissionHolders` (provided by `auth`), each one directly (no
+  background group send). Every admin gets them instead when no module lists holders, nobody holds the permission,
+  every holder is skipped (deleted account), or the lookup is refused (suspended tenant), so a legal deadline is never
+  dropped. At most `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` holders get one.
 - These kinds, `notifications.digest`, `notifications.platform_notice` and `notifications.platform_security_notice`
   are [server-only](#server-only-kinds): nobody can fake a "password changed" email or a platform notice with their
   own link.

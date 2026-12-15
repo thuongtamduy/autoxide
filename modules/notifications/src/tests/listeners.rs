@@ -26,25 +26,28 @@ struct Emitter {
 impl Module for Emitter {
     fn manifest(&self) -> Manifest {
         let name = self.name;
-        Manifest::new(name, "").events(self.events.clone()).permissions(self.permissions.clone()).migrations(move || {
-            vec![autoxide_testkit::migration(
-                "m0001_events",
-                move |plan| {
-                    autoxide_kernel::migration::helper_tables(
-                        plan,
-                        name,
-                        &[autoxide_kernel::migration::HelperTable::Events],
-                    );
-                },
-                move |plan| {
-                    autoxide_kernel::migration::drop_helper_tables(
-                        plan,
-                        name,
-                        &[autoxide_kernel::migration::HelperTable::Events],
-                    );
-                },
-            )]
-        })
+        Manifest::new(name, "")
+            .events(self.events.clone())
+            .permissions(self.permissions.clone())
+            .migrations(move || {
+                vec![autoxide_testkit::migration(
+                    "m0001_events",
+                    move |plan| {
+                        autoxide_kernel::migration::helper_tables(
+                            plan,
+                            name,
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                    move |plan| {
+                        autoxide_kernel::migration::drop_helper_tables(
+                            plan,
+                            name,
+                            &[autoxide_kernel::migration::HelperTable::Events],
+                        );
+                    },
+                )]
+            })
     }
 }
 
@@ -129,7 +132,7 @@ async fn setup(test: &TestDatabase) -> Setup {
 }
 
 /// Như [`setup`], với bên tra người giữ quyền `holders` (nếu có).
-async fn setup_with(test: &TestDatabase, holders: Option<Arc<FakeHolders>>) -> Setup {
+async fn setup_with(test: &TestDatabase, holders: Option<Arc<dyn PermissionHolders>>) -> Setup {
     let mails = Arc::new(FakeMailer::new());
     let mailer: Arc<dyn Mailer> = mails.clone();
     // Danh bạ tra theo ID khách, mà ID khách `other` chỉ có sau khi app dựng xong: điền sau, qua một ô dùng chung.
@@ -149,16 +152,10 @@ async fn setup_with(test: &TestDatabase, holders: Option<Arc<FakeHolders>>) -> S
         .provide::<dyn TenantAdmins>(admins)
         .provide::<dyn Mailer>(mailer);
     if let Some(holders) = holders {
-        let provided: Arc<dyn PermissionHolders> = holders;
-        builder = builder.provide::<dyn PermissionHolders>(provided);
+        builder = builder.provide::<dyn PermissionHolders>(holders);
     }
-    let app = builder
-        .module(auth())
-        .module(crate::module())
-        .module(privacy())
-        .build()
-        .await
-        .unwrap();
+    let app =
+        builder.module(auth()).module(crate::module()).module(privacy()).build().await.unwrap();
     let other = app.tenant("other").await.unwrap();
     let mut map = directory.write().unwrap();
     map.insert(
@@ -375,7 +372,8 @@ fn hold_at_root(holders: &FakeHolders, tenant: TenantId, permission: &Permission
 async fn han_privacy_chi_toi_nguoi_giu_permission() {
     TestDatabase::run(async |test| {
         let holders = Arc::new(FakeHolders::new());
-        let Setup { app, mails } = setup_with(test, Some(holders.clone())).await;
+        let Setup { app, mails } =
+            setup_with(test, Some(holders.clone() as Arc<dyn PermissionHolders>)).await;
         let tenant = app.default_tenant();
         let other = app.tenant("other").await.unwrap();
         hold_at_root(&holders, tenant.id(), &REQUESTS_MANAGE, 3);
@@ -435,6 +433,10 @@ async fn han_privacy_chi_toi_nguoi_giu_permission() {
         twice(&app, &event).await;
         assert_eq!(inbox(&app, "dpo").await.len(), 2, "delivered twice: one new item");
         assert_eq!(mails_to(&mails, "dpo@example.com").len(), 2);
+        // Giao lại lần nữa sau khi tin đã gửi xong: không thêm gì.
+        twice(&app, &event).await;
+        assert_eq!(inbox(&app, "dpo").await.len(), 2);
+        assert_eq!(mails_to(&mails, "dpo@example.com").len(), 2);
         assert!(inbox(&app, "admin").await.is_empty());
     })
     .await
@@ -445,12 +447,15 @@ async fn han_privacy_chi_toi_nguoi_giu_permission() {
 async fn han_privacy_khong_ai_giu_permission_thi_quan_tri_vien_nhan() {
     TestDatabase::run(async |test| {
         let holders = Arc::new(FakeHolders::new());
-        let Setup { app, mails } = setup_with(test, Some(holders.clone())).await;
+        let Setup { app, mails } =
+            setup_with(test, Some(holders.clone() as Arc<dyn PermissionHolders>)).await;
         let tenant = app.default_tenant();
         let other = app.tenant("other").await.unwrap();
         // Chỉ người xử lý yêu cầu; không ai giữ quyền xử lý vi phạm ở khách này (khách khác có, không tính).
         hold_at_root(&holders, tenant.id(), &REQUESTS_MANAGE, 3);
         hold_at_root(&holders, other.id(), &BREACHES_MANAGE, 12);
+        // Người giữ quyền mà tài khoản đã xoá (không còn trong danh bạ): bị bỏ, không tính là đã có người nhận.
+        hold_at_root(&holders, tenant.id(), &BREACHES_MANAGE, 99);
         let breach = Uuid::now_v7();
         record(
             &tenant,
@@ -479,6 +484,56 @@ async fn han_privacy_khong_ai_giu_permission_thi_quan_tri_vien_nhan() {
         twice(&app, &event).await;
         assert_eq!(inbox(&app, "admin").await.len(), 2, "delivered twice: one new item");
         assert_eq!(mails_to(&mails, "admin@example.com").len(), 2);
+        twice(&app, &event).await;
+        assert_eq!(
+            inbox(&app, "admin").await.len(),
+            2,
+            "delivered again after sending: nothing new"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Bên tra người giữ quyền từ chối như `auth` với khách tạm khoá (`tenant_suspended`, 403).
+struct Refusing;
+
+#[autoxide_kernel::async_trait]
+impl PermissionHolders for Refusing {
+    async fn holders(
+        &self,
+        _tenant: &TenantContext,
+        _query: &autoxide_kernel::unstable::access::HolderQuery,
+        _page: &autoxide_kernel::pagination::PageRequest,
+    ) -> Result<autoxide_kernel::pagination::Page<autoxide_kernel::unstable::access::Holder>, Error>
+    {
+        Err(Error::new(
+            autoxide_kernel::error::ErrorKind::Forbidden,
+            "tenant_suspended",
+            "The tenant is suspended.",
+        ))
+    }
+}
+
+#[tokio::test]
+async fn han_privacy_ben_tra_tu_choi_thi_quan_tri_vien_nhan() {
+    TestDatabase::run(async |test| {
+        let refusing: Arc<dyn PermissionHolders> = Arc::new(Refusing);
+        let Setup { app, mails } = setup_with(test, Some(refusing)).await;
+        let tenant = app.default_tenant();
+        record(
+            &tenant,
+            "privacy",
+            None,
+            &Raw::<2>(
+                json!({"id": Uuid::now_v7(), "due_at": "2026-12-12T08:30:00Z", "overdue": false}),
+            ),
+        )
+        .await;
+        deliver(&app).await;
+        assert_eq!(inbox(&app, "admin").await.len(), 1);
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+        assert!(inbox(&app, "admin-other").await.is_empty());
     })
     .await
     .unwrap();
