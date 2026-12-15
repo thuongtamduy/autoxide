@@ -876,6 +876,16 @@ type BatchResult {
 }
 
 """
+The birth date of a data subject.
+"""
+input BirthDateRequestInput {
+	"""
+	`YYYY-MM-DD`, not in the future nor before 1900; `null` clears it (the person then counts as an adult).
+	"""
+	birth_date: String
+}
+
+"""
 A mail address of this tenant that bounced, drew a spam complaint or was suppressed by hand: how
 often, why, and whether mail to it is suppressed.
 """
@@ -1346,6 +1356,24 @@ type ChildTenantResponseEdge {
 }
 
 """
+Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time).
+"""
+type ChildrenRule {
+	"""
+	The legal basis (Vietnamese citation).
+	"""
+	basis: String
+	"""
+	A person younger than this is a child: their consent counts only with the consent of a parent or guardian.
+	"""
+	child_under_age: Int64
+	"""
+	From this age a child must consent too, besides the parent or guardian.
+	"""
+	own_consent_from_age: Int64
+}
+
+"""
 How a request ends.
 """
 input CloseRequestInput {
@@ -1526,7 +1554,7 @@ One entry of the consent history. Entries are never changed or removed.
 """
 type ConsentRecordResponse {
 	"""
-	Same values as the current consent's `channel`.
+	Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
 	"""
 	channel: String
 	"""
@@ -1537,8 +1565,21 @@ type ConsentRecordResponse {
 	`true`: consent given; `false`: refused or withdrawn.
 	"""
 	granted: Boolean
+	"""
+	For `party: guardian`: who consented on behalf of the child.
+	"""
+	guardian_name: String
+	"""
+	For `party: guardian`: `parent`, `guardian` or `court_appointed`.
+	"""
+	guardian_relation: String
 	id: ID
 	notice_version: Int
+	"""
+	Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
+	link).
+	"""
+	party: String
 	purpose_id: ID
 	recorded_at: String
 	"""
@@ -1617,6 +1658,15 @@ type ConsentStateResponse {
 	"""
 	granted: Boolean
 	"""
+	A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`
+	to `false`.
+	"""
+	guardian_granted: Boolean
+	"""
+	The notice version the parent or guardian consented to.
+	"""
+	guardian_notice_version: Int
+	"""
 	The notice version of the latest answer.
 	"""
 	notice_version: Int
@@ -1627,7 +1677,16 @@ type ConsentStateResponse {
 	version first).
 	"""
 	reconsent_required: Boolean
+	"""
+	Whose consent counts for this person now, by the birth date recorded and the age thresholds in force
+	(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the
+	age of their own consent), `guardian_and_subject` (an older child: both).
+	"""
+	requires: String
 	updated_at: String
+	"""
+	The data subject: a user id, or the id of a subject without an account.
+	"""
 	user_id: ID
 }
 
@@ -3024,6 +3083,20 @@ type GroupResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+A parent or guardian answering on behalf of a child.
+"""
+input GuardianInputInput {
+	"""
+	Name of the person answering, 1 to 200 characters.
+	"""
+	name: String!
+	"""
+	`parent`, `guardian` or `court_appointed` (a representative appointed by a court).
+	"""
+	relation: String!
 }
 
 """
@@ -8447,6 +8520,25 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Erase a data subject without an account.
+	
+	Their identifier (the email or phone number no longer finds them), birth date and current consents are removed;
+	the consent history stays under the bare id as proof. Event `privacy.subject_erased` tells other modules. For a
+	user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant.
+	
+	REST: `DELETE /api/v1/privacy/subjects/{id}`. Permission: `privacy.requests.manage`.
+	"""
+	privacy_erase_subject(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Export the data of the subject of an `access` or `provide` request.
 	
 	The same export the person gets from `GET /api/v1/auth/me/export`, one entry per module, to send to them.
@@ -8622,6 +8714,29 @@ type Mutation {
 		idempotency_key: String!,		input: RecordRequestBodyInput!
 	): RequestResponse
 	"""
+	Record a consent or withdrawal of a data subject, or of a child's parent or guardian.
+	
+	For answers given on paper, by phone, text message or email. With `guardian`, a parent or guardian answers for a
+	child. A withdrawal by anyone ends both the person's and the guardian's consent. Requires `privacy.consents.record`
+	for the whole tenant.
+	
+	REST: `PUT /api/v1/privacy/subjects/{id}/consents/{purpose_id}`. Permission: `privacy.consents.record`.
+	"""
+	privacy_record_subject_consent(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		Id of the purpose.
+		"""
+		purpose_id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: SubjectConsentRequestInput!
+	): ConsentStateResponse
+	"""
 	Record a consent or withdrawal a person gave on another channel.
 	
 	For answers given on paper, by phone, text message or email: `channel` is required, `evidence` recommended.
@@ -8643,6 +8758,21 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
+	"""
+	Find or register a data subject without an account.
+	
+	Returns the subject with this email address, phone number, contact id or user id, registering it the first time
+	(the same id every time after). The email or phone number is kept only as a keyed hash and never returned. Requires
+	`privacy.consents.record` for the whole tenant.
+	
+	REST: `POST /api/v1/privacy/subjects/resolve`. Permission: `privacy.consents.record`.
+	"""
+	privacy_resolve_subject(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ResolveSubjectRequestInput!
+	): SubjectResponse
 	"""
 	Draft the next version of a completed dossier.
 	
@@ -8699,6 +8829,25 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
+	"""
+	Record or clear the birth date of a data subject.
+	
+	From then on a child (by age, with the thresholds in force) needs the consent of a parent or guardian, and from the
+	age set by law their own too; consents already given count again only once every consent required is given.
+	Requires `privacy.consents.record` for the whole tenant.
+	
+	REST: `PUT /api/v1/privacy/subjects/{id}/birth-date`. Permission: `privacy.consents.record`.
+	"""
+	privacy_set_subject_birth_date(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: BirthDateRequestInput!
+	): SubjectResponse
 	"""
 	Make a request about your personal data.
 	
@@ -8784,6 +8933,21 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: UpdatePurposeRequestInput!
 	): PurposeResponse
+	"""
+	Withdraw a consent through the link of a mail.
+	
+	Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the
+	person's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the
+	subject was erased) nothing is recorded: calling it again is harmless.
+	
+	REST: `POST /api/v1/privacy/withdrawals`.
+	"""
+	privacy_withdraw_consent_by_link(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: WithdrawalRequestInput!
+	): WithdrawalResponse
 	"""
 	Create a webhook endpoint.
 	
@@ -14755,6 +14919,20 @@ type Query {
 		id: ID!
 	): DossierExport
 	"""
+	Export what the module keeps about a data subject without an account.
+	
+	Their kind, birth date and consent history (never an email or phone number: the module keeps only a keyed hash).
+	For a user, export through the account instead. Requires `privacy.requests.export` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/subjects/{id}/export`. Permission: `privacy.requests.export`.
+	"""
+	privacy_export_subject(
+		"""
+		Id of the subject.
+		"""
+		id: ID!
+	): JSON
+	"""
 	Get a personal data breach.
 	
 	Requires `privacy.breaches.read` for the whole tenant.
@@ -14828,6 +15006,37 @@ type Query {
 		"""
 		id: ID!
 	): PurposeResponse
+	"""
+	Get a data subject.
+	
+	Requires `privacy.consents.read` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/subjects/{id}`. Permission: `privacy.consents.read`.
+	"""
+	privacy_get_subject(
+		"""
+		Id of the subject.
+		"""
+		id: ID!
+	): SubjectResponse
+	"""
+	Get the token of a link that withdraws a data subject's consent.
+	
+	Put it in the mails sent to the person, so they can withdraw without an account
+	(`POST /api/v1/privacy/withdrawals`). Requires `privacy.consents.record` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/subjects/{id}/withdrawal-token`. Permission: `privacy.consents.record`.
+	"""
+	privacy_get_subject_withdrawal_token(
+		"""
+		Id of the subject or user.
+		"""
+		id: ID!,
+		"""
+		Id of the purpose.
+		"""
+		purpose_id: ID!
+	): WithdrawalTokenResponse
 	"""
 	List the personal data breaches.
 	
@@ -15090,6 +15299,66 @@ type Query {
 		"""
 		count: Boolean
 	): PurposeResponseConnection
+	"""
+	List the history of a data subject's consents and withdrawals.
+	
+	Including those given by a parent or guardian. Requires `privacy.consents.read` for the whole tenant. Newest first
+	unless `order=asc`.
+	
+	REST: `GET /api/v1/privacy/subjects/{id}/consents/history`. Permission: `privacy.consents.read`.
+	"""
+	privacy_list_subject_consent_history(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ConsentRecordResponseConnection
+	"""
+	List a data subject's answers to each purpose.
+	
+	Whether each counts now (`effective`) and whose consent is required (`requires`). Requires
+	`privacy.consents.read` for the whole tenant.
+	
+	REST: `GET /api/v1/privacy/subjects/{id}/consents`. Permission: `privacy.consents.read`.
+	"""
+	privacy_list_subject_consents(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ConsentStateResponseConnection
 	"""
 	List the history of a person's consents and withdrawals.
 	
@@ -15960,6 +16229,21 @@ input ResetRequestInput {
 }
 
 """
+A data subject to find, or register the first time.
+"""
+input ResolveSubjectRequestInput {
+	"""
+	`email`, `phone` (international format, `+84…`), `contact` (id of a person record of another module) or
+	`user` (a user id: to record the birth date of a user who may be a child).
+	"""
+	kind: String!
+	"""
+	The email address (compared trimmed and lowercased), phone number or id. Kept only as a keyed hash.
+	"""
+	value: String!
+}
+
+"""
 How many people hold one role.
 """
 type RoleCountResponse {
@@ -16182,6 +16466,10 @@ One version of the rules, in force from `effective_from`.
 """
 type RuleVersion {
 	breach: BreachRule
+	"""
+	Who must consent for a child.
+	"""
+	children: ChildrenRule
 	"""
 	What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
 	"""
@@ -16967,6 +17255,30 @@ input StartUploadRequestInput {
 }
 
 """
+A consent or withdrawal of a data subject, recorded by staff.
+"""
+input SubjectConsentRequestInput {
+	"""
+	`paper`, `call`, `sms`, `email` or `other`.
+	"""
+	channel: String!
+	"""
+	Proof of the answer (a document number, a call recording id), up to 500 characters. Required when a parent or
+	guardian consents.
+	"""
+	evidence: String
+	"""
+	`true`: consent; `false`: refuse or withdraw (by anyone: ends the person's and the guardian's consent).
+	"""
+	granted: Boolean!
+	guardian: GuardianInputInput
+	"""
+	The notice version the person read; a consent must name the version in use (`privacy.notice_outdated`).
+	"""
+	notice_version: Int!
+}
+
+"""
 The data a module keeps about the subject, by module name (`auth`: profile, roles, sessions…).
 """
 type SubjectDataResponse {
@@ -16974,6 +17286,36 @@ type SubjectDataResponse {
 	One entry per module that keeps personal data, named after the module.
 	"""
 	modules: JSON
+}
+
+"""
+A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed
+hash of them.
+"""
+type SubjectResponse {
+	"""
+	`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.
+	"""
+	birth_date: String
+	"""
+	The person record of another module, for kind `contact`.
+	"""
+	contact_id: ID
+	created_at: String
+	"""
+	Id of the subject: the user id for kind `user`.
+	"""
+	id: ID
+	"""
+	`user`, `email`, `phone` or `contact`.
+	"""
+	kind: String
+	"""
+	Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
+	`GET /api/v1/privacy/rules`, `children`).
+	"""
+	requires: String
+	updated_at: String
 }
 
 """
@@ -18942,6 +19284,45 @@ type ViewAsTarget {
 	`staff` or `end_user`.
 	"""
 	realm: String
+}
+
+"""
+A withdrawal through a link.
+"""
+input WithdrawalRequestInput {
+	"""
+	The token from the link.
+	"""
+	token: String!
+}
+
+"""
+What was withdrawn.
+"""
+type WithdrawalResponse {
+	"""
+	Always `false`: the consent is withdrawn.
+	"""
+	granted: Boolean
+	purpose_id: ID
+	purpose_key: String
+	"""
+	Name of the purpose, to show the person what they withdrew from.
+	"""
+	purpose_name: String
+	withdrawn_at: String
+}
+
+"""
+The token of a withdrawal link.
+"""
+type WithdrawalTokenResponse {
+	"""
+	Put it in a link of the mails sent to the person; the page behind the link sends it to
+	`POST /api/v1/privacy/withdrawals`. Always the same for the same subject and purpose; it never expires and can
+	only withdraw.
+	"""
+	token: String
 }
 
 """

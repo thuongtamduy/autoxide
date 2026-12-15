@@ -35204,6 +35204,50 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Erase a data subject without an account: their identifier, birth date and current consents; the consent history stays under the bare id as proof.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One data subject.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.erase_subject",
+      "output_schema": {
+        "properties": {
+          "data": {}
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Erase subject"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": true,
@@ -35434,6 +35478,50 @@
       ],
       "stability": "official",
       "title": "Export privacy request data"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Export what the module keeps about a data subject without an account: kind, birth date, consent history.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One data subject.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.export_subject",
+      "output_schema": {
+        "properties": {
+          "data": {}
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.export"
+      ],
+      "stability": "official",
+      "title": "Export subject"
     },
     {
       "annotations": {
@@ -36756,6 +36844,150 @@
         "destructive": false,
         "idempotent": true,
         "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a data subject: kind, birth date, and whose consent counts for them now (`requires`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One data subject.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_subject",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.read"
+      ],
+      "stability": "official",
+      "title": "Get subject"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get the token of a link that lets a data subject withdraw consent to a purpose without an account, to put in the mails sent to them.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A data subject and a purpose.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the subject or user.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "purpose_id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "purpose_id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_subject_withdrawal_token",
+      "output_schema": {
+        "properties": {
+          "data": {}
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.record"
+      ],
+      "stability": "official",
+      "title": "Get subject withdrawal token"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
@@ -37508,7 +37740,7 @@
             "description": "One entry of the consent history. Entries are never changed or removed.",
             "properties": {
               "channel": {
-                "description": "Same values as the current consent's `channel`.",
+                "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
               },
               "evidence": {
@@ -37522,6 +37754,20 @@
                 "description": "`true`: consent given; `false`: refused or withdrawn.",
                 "type": "boolean"
               },
+              "guardian_name": {
+                "description": "For `party: guardian`: who consented on behalf of the child.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "For `party: guardian`: `parent`, `guardian` or `court_appointed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -37529,6 +37775,10 @@
               "notice_version": {
                 "format": "int32",
                 "type": "integer"
+              },
+              "party": {
+                "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink).",
+                "type": "string"
               },
               "purpose_id": {
                 "format": "uuid",
@@ -37558,6 +37808,7 @@
               "granted",
               "notice_version",
               "channel",
+              "party",
               "recorded_at"
             ],
             "type": "object"
@@ -37688,6 +37939,18 @@
                 "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "notice_version": {
                 "description": "The notice version of the latest answer.",
                 "format": "int32",
@@ -37701,11 +37964,17 @@
                 "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string"
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
               },
               "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
                 "format": "uuid",
                 "type": "string"
               }
@@ -37717,6 +37986,8 @@
               "effective",
               "reconsent_required",
               "notice_version",
+              "guardian_granted",
+              "requires",
               "channel",
               "updated_at"
             ],
@@ -38131,6 +38402,34 @@
             ],
             "type": "object"
           },
+          "ChildrenRule": {
+            "additionalProperties": false,
+            "description": "Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time).",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "child_under_age": {
+                "description": "A person younger than this is a child: their consent counts only with the consent of a parent or guardian.",
+                "example": 16,
+                "format": "int64",
+                "type": "integer"
+              },
+              "own_consent_from_age": {
+                "description": "From this age a child must consent too, besides the parent or guardian.",
+                "example": 7,
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "child_under_age",
+              "own_consent_from_age",
+              "basis"
+            ],
+            "type": "object"
+          },
           "DossierField": {
             "additionalProperties": false,
             "description": "One item a dossier must (or may) contain.",
@@ -38315,6 +38614,10 @@
               "breach": {
                 "$ref": "#/$defs/BreachRule"
               },
+              "children": {
+                "$ref": "#/$defs/ChildrenRule",
+                "description": "Who must consent for a child."
+              },
               "dossiers": {
                 "additionalProperties": {
                   "$ref": "#/$defs/DossierRule"
@@ -38357,6 +38660,7 @@
               "requests",
               "breach",
               "reminders",
+              "children",
               "dossiers"
             ],
             "type": "object"
@@ -39070,6 +39374,392 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the history of a data subject's consents and withdrawals, including a guardian's, newest first.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A data subject whose consents to list, paged.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.list_subject_consent_history",
+      "output_schema": {
+        "$defs": {
+          "ConsentRecordResponse": {
+            "description": "One entry of the consent history. Entries are never changed or removed.",
+            "properties": {
+              "channel": {
+                "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Proof attached by staff (a document number, a call recording id).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted": {
+                "description": "`true`: consent given; `false`: refused or withdrawn.",
+                "type": "boolean"
+              },
+              "guardian_name": {
+                "description": "For `party: guardian`: who consented on behalf of the child.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "For `party: guardian`: `parent`, `guardian` or `court_appointed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "notice_version": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "party": {
+                "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink).",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "recorded_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "recorded_by": {
+                "description": "Who recorded it: the person, or a staff member on their behalf.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "purpose_id",
+              "granted",
+              "notice_version",
+              "channel",
+              "party",
+              "recorded_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ConsentRecordResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.read"
+      ],
+      "stability": "official",
+      "title": "List subject consent history"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List a data subject's latest answer to each purpose, whether it counts now and whose consent is required.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A data subject whose consents to list, paged.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.list_subject_consents",
+      "output_schema": {
+        "$defs": {
+          "ConsentStateResponse": {
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
+            "properties": {
+              "channel": {
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "type": "string"
+              },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+                "type": "boolean"
+              },
+              "granted": {
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
+                "type": "boolean"
+              },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "notice_version": {
+                "description": "The notice version of the latest answer.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+                "type": "boolean"
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "purpose_id",
+              "granted",
+              "effective",
+              "reconsent_required",
+              "notice_version",
+              "guardian_granted",
+              "requires",
+              "channel",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ConsentStateResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.read"
+      ],
+      "stability": "official",
+      "title": "List subject consents"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the history of a person's consents and withdrawals, newest first.",
       "input_schema": {
         "additionalProperties": false,
@@ -39124,7 +39814,7 @@
             "description": "One entry of the consent history. Entries are never changed or removed.",
             "properties": {
               "channel": {
-                "description": "Same values as the current consent's `channel`.",
+                "description": "Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).",
                 "type": "string"
               },
               "evidence": {
@@ -39138,6 +39828,20 @@
                 "description": "`true`: consent given; `false`: refused or withdrawn.",
                 "type": "boolean"
               },
+              "guardian_name": {
+                "description": "For `party: guardian`: who consented on behalf of the child.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "For `party: guardian`: `parent`, `guardian` or `court_appointed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -39145,6 +39849,10 @@
               "notice_version": {
                 "format": "int32",
                 "type": "integer"
+              },
+              "party": {
+                "description": "Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal\nlink).",
+                "type": "string"
               },
               "purpose_id": {
                 "format": "uuid",
@@ -39174,6 +39882,7 @@
               "granted",
               "notice_version",
               "channel",
+              "party",
               "recorded_at"
             ],
             "type": "object"
@@ -39313,6 +40022,18 @@
                 "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "notice_version": {
                 "description": "The notice version of the latest answer.",
                 "format": "int32",
@@ -39326,11 +40047,17 @@
                 "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string"
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
               },
               "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
                 "format": "uuid",
                 "type": "string"
               }
@@ -39342,6 +40069,8 @@
               "effective",
               "reconsent_required",
               "notice_version",
+              "guardian_granted",
+              "requires",
               "channel",
               "updated_at"
             ],
@@ -40460,6 +41189,161 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Record a consent or withdrawal of a data subject given on paper, by phone, sms or email; with `guardian`, a parent or guardian answers for a child. A withdrawal ends both answers.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A consent or withdrawal of a data subject, or of a child's parent or guardian.",
+        "maxProperties": 1000,
+        "properties": {
+          "channel": {
+            "description": "`paper`, `call`, `sms`, `email` or `other`.",
+            "type": "string"
+          },
+          "evidence": {
+            "description": "Proof of the answer, up to 500 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "granted": {
+            "description": "`true`: consent; `false`: refuse or withdraw.",
+            "type": "boolean"
+          },
+          "guardian_name": {
+            "description": "Name of the parent or guardian answering, 1 to 200 characters (with `guardian_relation`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guardian_relation": {
+            "description": "A parent or guardian answers on behalf of a child: `parent`, `guardian` or `court_appointed`; omitted: the person themselves.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "notice_version": {
+            "description": "The notice version the person read; must be the one in use.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "purpose_id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "purpose_id",
+          "granted",
+          "notice_version",
+          "channel"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.record_subject_consent",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A person's latest answer to a purpose, and whether it counts now.",
+            "properties": {
+              "channel": {
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "type": "string"
+              },
+              "effective": {
+                "description": "The consent counts now, the same answer other modules get before processing data: the latest answer is a\nconsent, given to version `consent_from_version` of the purpose or later, the purpose is on, and its notice in\nuse was published by this tenant (not `inherited`).",
+                "type": "boolean"
+              },
+              "granted": {
+                "description": "The latest answer: `true` consented, `false` refused or withdrew.",
+                "type": "boolean"
+              },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "notice_version": {
+                "description": "The notice version of the latest answer.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent_required": {
+                "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
+                "type": "boolean"
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "user_id",
+              "purpose_id",
+              "granted",
+              "effective",
+              "reconsent_required",
+              "notice_version",
+              "guardian_granted",
+              "requires",
+              "channel",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.record"
+      ],
+      "stability": "official",
+      "title": "Record subject consent"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Record a consent or withdrawal a person gave on another channel (paper, call, sms, email); `channel` is required, `evidence` recommended.",
       "input_schema": {
         "additionalProperties": false,
@@ -40524,6 +41408,18 @@
                 "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "notice_version": {
                 "description": "The notice version of the latest answer.",
                 "format": "int32",
@@ -40537,11 +41433,17 @@
                 "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string"
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
               },
               "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
                 "format": "uuid",
                 "type": "string"
               }
@@ -40553,6 +41455,8 @@
               "effective",
               "reconsent_required",
               "notice_version",
+              "guardian_granted",
+              "requires",
               "channel",
               "updated_at"
             ],
@@ -40569,6 +41473,104 @@
       ],
       "stability": "official",
       "title": "Record user consent"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Find a data subject without an account by email, phone number or contact id (or a user by id), registering it the first time; the email or phone number is never returned.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A data subject to find, or register the first time.",
+        "maxProperties": 1000,
+        "properties": {
+          "kind": {
+            "description": "`email`, `phone` (international format, `+84…`), `contact` (id of a person record of another module) or\n`user` (a user id).",
+            "type": "string"
+          },
+          "value": {
+            "description": "The email address, phone number or id. Kept only as a keyed hash.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.resolve_subject",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.record"
+      ],
+      "stability": "official",
+      "title": "Resolve subject"
     },
     {
       "annotations": {
@@ -40892,6 +41894,18 @@
                 "description": "The latest answer: `true` consented, `false` refused or withdrew.",
                 "type": "boolean"
               },
+              "guardian_granted": {
+                "description": "A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`\nto `false`.",
+                "type": "boolean"
+              },
+              "guardian_notice_version": {
+                "description": "The notice version the parent or guardian consented to.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "notice_version": {
                 "description": "The notice version of the latest answer.",
                 "format": "int32",
@@ -40905,11 +41919,17 @@
                 "description": "The latest answer is a consent that no longer counts while the purpose is on: ask again with the notice in\nuse (if the purpose is `inherited` or `consent_from_version` is above its notice version, publish a new notice\nversion first).",
                 "type": "boolean"
               },
+              "requires": {
+                "description": "Whose consent counts for this person now, by the birth date recorded and the age thresholds in force\n(`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the\nage of their own consent), `guardian_and_subject` (an older child: both).",
+                "example": "subject",
+                "type": "string"
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
               },
               "user_id": {
+                "description": "The data subject: a user id, or the id of a subject without an account.",
                 "format": "uuid",
                 "type": "string"
               }
@@ -40921,6 +41941,8 @@
               "effective",
               "reconsent_required",
               "notice_version",
+              "guardian_granted",
+              "requires",
               "channel",
               "updated_at"
             ],
@@ -40935,6 +41957,107 @@
       "permissions": [],
       "stability": "official",
       "title": "Set my consent"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record or clear the birth date of a data subject: a child then needs a parent's or guardian's consent.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The birth date of a data subject.",
+        "maxProperties": 1000,
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`; `null` clears it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.set_subject_birth_date",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.record"
+      ],
+      "stability": "official",
+      "title": "Set subject birth date"
     },
     {
       "annotations": {
