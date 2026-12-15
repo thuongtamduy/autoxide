@@ -1,0 +1,443 @@
+//! Chủ thể dữ liệu không có tài khoản (khách vãng lai, người nhận tin, khách do nhân viên nhập) — Luật 91/2025/QH15 áp
+//! cho mọi người có dữ liệu bị xử lý, không chỉ người dùng.
+//!
+//! - Chủ thể là một cặp loại + giá trị: `email`, `phone`, `contact` (ID bản ghi người của module khác), `user` (ID
+//!   người dùng — để ghi ngày sinh của người dùng là trẻ em).
+//! - Email / số điện thoại được chuẩn hoá rồi CHỈ lưu mã băm có khoá (HMAC-SHA256, khoá dẫn xuất riêng cho từng khách
+//!   từ khoá gốc của server): đủ để tra, không đọc ngược được; lộ bảng cũng không lộ địa chỉ, và một địa chỉ ở hai khách
+//!   có hai mã khác nhau. Tra theo mọi khoá còn giữ (`verification_keys_for`), nên đổi khoá gốc không làm mất chủ thể.
+//! - ID chủ thể nằm ở cột `user_id` của sổ đồng ý như ID người dùng (UUIDv7 sinh riêng, không trùng) — mọi quy tắc
+//!   đồng ý, hạn chế, lịch sử dùng chung một đường. Chủ thể `user` lấy đúng ID người dùng.
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Actor, Change};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Date, Duration};
+use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::entity::{ConsentState, Subject};
+use crate::events::{self, SubjectSnapshot};
+use crate::permissions::{CONSENTS_READ, CONSENTS_RECORD, REQUESTS_EXPORT, REQUESTS_MANAGE};
+use crate::service::{PrivacyService, invalid, now, staff};
+
+pub(crate) const USER: &str = "user";
+pub(crate) const EMAIL: &str = "email";
+pub(crate) const PHONE: &str = "phone";
+pub(crate) const CONTACT: &str = "contact";
+pub(crate) const KINDS: [&str; 4] = [USER, EMAIL, PHONE, CONTACT];
+
+/// Mục đích của khoá băm (dẫn xuất riêng cho từng khách từ khoá gốc).
+const LOOKUP_KEY: &str = "autoxide/privacy/subject/v1";
+
+/// Một chủ thể đã chuẩn hoá, chưa tra.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Identifier {
+    kind: &'static str,
+    /// Giá trị đã chuẩn hoá (đầu vào của mã băm; không lưu).
+    normalized: String,
+    /// `user`, `contact`: ID.
+    id: Option<Uuid>,
+}
+
+impl Identifier {
+    /// Kiểm và chuẩn hoá loại + giá trị do người gọi gửi; lỗi gom ở trường `kind` / `value`.
+    pub(crate) fn parse(kind: &str, value: &str) -> Result<Self, Error> {
+        let identifier = match kind {
+            EMAIL => normalize_email(value).map(|email| Identifier::text(EMAIL, email)),
+            PHONE => normalize_phone(value).map(|phone| Identifier::text(PHONE, phone)),
+            USER | CONTACT => value.trim().parse::<Uuid>().ok().map(|id| Identifier {
+                kind: if kind == USER { USER } else { CONTACT },
+                normalized: id.to_string(),
+                id: Some(id),
+            }),
+            _ => {
+                return Err(Error::validation(vec![
+                    FieldError::new("kind", "one_of", "must be one of: {allowed}")
+                        .with_param("allowed", KINDS.join(", ")),
+                ]));
+            }
+        };
+        identifier.ok_or_else(|| {
+            let expected = match kind {
+                EMAIL => "must be an email address",
+                PHONE => {
+                    "must be a phone number in international format: `+`, then the country code and number (8 to 15 digits)"
+                }
+                _ => "must be an id (UUID)",
+            };
+            Error::validation(vec![FieldError::new("value", "format", expected)])
+        })
+    }
+
+    /// Chủ thể theo hợp đồng `api::Subject` của module khác.
+    pub(crate) fn of(subject: &crate::api::Subject) -> Result<Self, Error> {
+        match subject {
+            crate::api::Subject::User(id) => Self::parse(USER, &id.to_string()),
+            crate::api::Subject::Email(email) => Self::parse(EMAIL, email),
+            crate::api::Subject::Phone(phone) => Self::parse(PHONE, phone),
+            crate::api::Subject::Contact(id) => Self::parse(CONTACT, &id.to_string()),
+        }
+    }
+
+    fn text(kind: &'static str, normalized: String) -> Self {
+        Identifier { kind, normalized, id: None }
+    }
+
+    /// ID người dùng, với loại `user`.
+    pub(crate) fn user_id(&self) -> Option<Uuid> {
+        (self.kind == USER).then_some(self.id).flatten()
+    }
+}
+
+/// Email đã chuẩn hoá: bỏ khoảng trắng hai đầu, chữ thường; một `@`, phần trước và tên miền có dấu chấm không rỗng,
+/// không khoảng trắng, tối đa 254 ký tự. `None`: không phải email.
+pub(crate) fn normalize_email(value: &str) -> Option<String> {
+    let email = value.trim().to_lowercase();
+    let (local, domain) = email.split_once('@')?;
+    let labels_ok =
+        domain.split('.').count() >= 2 && domain.split('.').all(|label| !label.is_empty());
+    let valid = !local.is_empty()
+        && labels_ok
+        && !domain.contains('@')
+        && email.chars().count() <= 254
+        && !email.chars().any(char::is_whitespace);
+    valid.then_some(email)
+}
+
+/// Số điện thoại đã chuẩn hoá theo E.164: bỏ khoảng trắng, `.`, `-`, `(`, `)`; `00` đầu thành `+`; phải là `+` rồi 8
+/// tới 15 chữ số, chữ số đầu khác 0. Số nội địa (không mã nước) bị từ chối: một số có thể thuộc nhiều nước. `None`:
+/// không hợp lệ.
+pub(crate) fn normalize_phone(value: &str) -> Option<String> {
+    let compact: String =
+        value.chars().filter(|c| !matches!(c, ' ' | '.' | '-' | '(' | ')' | '\t')).collect();
+    let digits = compact.strip_prefix('+').or_else(|| compact.strip_prefix("00"))?;
+    let valid = (8..=15).contains(&digits.len())
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && !digits.starts_with('0');
+    valid.then(|| format!("+{digits}"))
+}
+
+/// Mã băm của chủ thể với một khoá.
+fn hash_with(key: &[u8; 32], identifier: &Identifier) -> String {
+    let input = format!("{}\n{}", identifier.kind, identifier.normalized);
+    hex(&hmac_sha256(key, input.as_bytes()))
+}
+
+/// Dòng chủ thể `id` trong transaction ghi, khoá chia sẻ (lệnh xoá chủ thể chờ). `None`: người dùng chưa ghi ngày sinh.
+pub(crate) async fn subject_for_share(
+    transaction: &TenantTx,
+    id: Uuid,
+) -> Result<Option<Subject>, Error> {
+    transaction.find::<Subject>().filter(Subject::ID.eq(id)).for_share().one().await
+}
+
+pub(crate) fn subject_not_found(id: Uuid) -> Error {
+    Error::not_found(
+        "privacy.subject_not_found",
+        "There is no data subject `{id}`. Find or register it with `POST /api/v1/privacy/subjects/resolve`.",
+    )
+    .with_param("id", id)
+}
+
+impl PrivacyService {
+    /// Mã băm của `identifier` theo mọi khoá còn giữ của khách: khoá hiện tại trước (để ghi), rồi các khoá cũ (để tra).
+    async fn hashes(
+        &self,
+        tenant: &TenantContext,
+        identifier: &Identifier,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), LOOKUP_KEY).await?;
+        Ok(keys.iter().map(|key| hash_with(key, identifier)).collect())
+    }
+
+    /// Chủ thể đã đăng ký với giá trị này, nếu có (đọc bản vừa commit: dẫn tới quyết định xử lý).
+    pub(crate) async fn find_subject(
+        &self,
+        tenant: &TenantContext,
+        identifier: &Identifier,
+    ) -> Result<Option<Subject>, Error> {
+        let hashes = self.hashes(tenant, identifier).await?;
+        let found = tenant
+            .db()
+            .read_latest()
+            .find::<Subject>()
+            .filter(Subject::LOOKUP_HASH.is_in(hashes))
+            .all()
+            .await?;
+        Ok(found.into_iter().next())
+    }
+
+    /// Chủ thể của `identifier`, đăng ký lần đầu (cùng một ID mọi lần sau). Hai lệnh cùng lúc cho cùng một giá trị:
+    /// index duy nhất `(tenant_id, lookup_hash)` cho một bên thắng, bên kia đọc lại dòng của bên thắng.
+    pub(crate) async fn resolve(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        identifier: &Identifier,
+    ) -> Result<Subject, Error> {
+        if let Some(found) = self.find_subject(tenant, identifier).await? {
+            return Ok(found);
+        }
+        let hashes = self.hashes(tenant, identifier).await?;
+        let hash =
+            hashes.first().cloned().ok_or_else(|| Error::internal("privacy: no lookup key"))?;
+        let at = now();
+        let subject = Subject {
+            id: identifier.user_id().unwrap_or_else(Uuid::now_v7),
+            tenant_id: TenantKey::new(tenant.id()),
+            kind: identifier.kind.to_owned(),
+            lookup_hash: hash,
+            contact_id: if identifier.kind == CONTACT { identifier.id } else { None },
+            birth_date: None,
+            created_at: at,
+            updated_at: at,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        match transaction.insert(subject.clone()).exec().await {
+            Ok(_) => {
+                let event =
+                    events::SubjectRegistered(Change::created(SubjectSnapshot::from(&subject)));
+                let name = events::subject_subject(subject.id);
+                self.outbox.record(&transaction, tenant, actor, name, &event).await?;
+                transaction.commit().await?;
+                Ok(subject)
+            }
+            Err(error) if is_unique_violation(&error) => {
+                // Bên kia vừa đăng ký: bỏ transaction này (Postgres đã huỷ nó), đọc dòng của bên thắng.
+                drop(transaction);
+                self.find_subject(tenant, identifier)
+                    .await?
+                    .ok_or_else(|| Error::internal("privacy: subject vanished after a conflict"))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Nhân sự tra (hay đăng ký) chủ thể theo loại + giá trị. Cần `privacy.consents.record` ở nút gốc: tra được cũng là
+    /// biết một email có trong sổ — chỉ người ghi đồng ý cần.
+    pub(crate) async fn resolve_subject(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        kind: &str,
+        value: &str,
+    ) -> Result<Subject, Error> {
+        staff(principal, &CONSENTS_RECORD)?;
+        let identifier = Identifier::parse(kind, value)?;
+        self.resolve(tenant, Actor::from(principal), &identifier).await
+    }
+
+    /// Chủ thể `id`. Cần `privacy.consents.read` ở nút gốc.
+    pub(crate) async fn get_subject(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Subject, Error> {
+        staff(principal, &CONSENTS_READ)?;
+        tenant
+            .db()
+            .read()
+            .find::<Subject>()
+            .filter(Subject::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| subject_not_found(id))
+    }
+
+    /// Ghi (hay xoá, `None`) ngày sinh của chủ thể `id` (`YYYY-MM-DD`): từ đó đồng ý cho trẻ em cần cha mẹ / người giám
+    /// hộ. Không ở tương lai, không trước 1900. Cần `privacy.consents.record` ở nút gốc.
+    pub(crate) async fn set_birth_date(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        birth_date: Option<String>,
+    ) -> Result<Subject, Error> {
+        staff(principal, &CONSENTS_RECORD)?;
+        let birth_date = birth_date.map(|text| parse_birth_date(&text)).transpose()?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = transaction
+            .find::<Subject>()
+            .filter(Subject::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| subject_not_found(id))?;
+        let mut after = before.clone();
+        after.birth_date = birth_date;
+        after.updated_at = now();
+        transaction
+            .update::<Subject>()
+            .set(Subject::BIRTH_DATE, after.birth_date)
+            .set(Subject::UPDATED_AT, after.updated_at)
+            .filter(Subject::ID.eq(id))
+            .exec()
+            .await?;
+        let change = Change::updated(SubjectSnapshot::from(&before), SubjectSnapshot::from(&after));
+        let event = events::SubjectUpdated(change);
+        let name = events::subject_subject(id);
+        self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
+        transaction.commit().await?;
+        Ok(after)
+    }
+
+    /// Bản xuất dữ liệu module giữ về chủ thể không tài khoản `id`: loại, ngày sinh, sổ đồng ý. Không có email / số
+    /// điện thoại (module không giữ bản thô). Người dùng thì xuất theo đường của tài khoản. Cần `privacy.requests.export`
+    /// ở nút gốc.
+    pub(crate) async fn export_subject(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Value, Error> {
+        staff(principal, &REQUESTS_EXPORT)?;
+        let subject = self.not_a_user(tenant, id).await?;
+        let consents = crate::consent::export(tenant, id).await?;
+        Ok(json!({
+            "subject": {
+                "id": subject.id,
+                "kind": subject.kind,
+                "contact_id": subject.contact_id,
+                "birth_date": subject.birth_date,
+                "created_at": subject.created_at,
+            },
+            "consents": consents,
+        }))
+    }
+
+    /// Xoá chủ thể không tài khoản `id`: bỏ mã băm (giá trị không còn tra ra họ), ngày sinh và trạng thái đồng ý hiện tại
+    /// (không còn đồng ý nào tính); sổ đồng ý giữ dưới ID trần làm bằng chứng (Nghị định 356/2025 Điều 6). Event
+    /// `privacy.subject_erased` báo module giữ dữ liệu của `contact_id`. Người dùng thì xoá tài khoản. Cần
+    /// `privacy.requests.manage` ở nút gốc.
+    pub(crate) async fn erase_subject(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        staff(principal, &REQUESTS_MANAGE)?;
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá ghi: lần ghi đồng ý đang chạy (khoá chia sẻ) xong trước, lần sau không thấy chủ thể nữa.
+        let subject = transaction
+            .find::<Subject>()
+            .filter(Subject::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| subject_not_found(id))?;
+        if subject.kind == USER {
+            return Err(subject_is_user(id));
+        }
+        transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(id)).exec().await?;
+        transaction.delete::<Subject>().filter(Subject::ID.eq(id)).exec().await?;
+        let event = events::SubjectErased(SubjectSnapshot::from(&subject));
+        let name = events::subject_subject(id);
+        self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    /// Chủ thể `id`, phải không là người dùng.
+    async fn not_a_user(&self, tenant: &TenantContext, id: Uuid) -> Result<Subject, Error> {
+        let subject = tenant
+            .db()
+            .read_latest()
+            .find::<Subject>()
+            .filter(Subject::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| subject_not_found(id))?;
+        if subject.kind == USER { Err(subject_is_user(id)) } else { Ok(subject) }
+    }
+}
+
+/// Tài khoản bị xoá: bỏ dòng chủ thể `user` của họ (ngày sinh). Không event: việc xoá tài khoản đã có event.
+pub(crate) async fn forget_user(tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .delete::<Subject>()
+        .filter(Subject::ID.eq(user_id))
+        .filter(Subject::KIND.eq(USER.to_owned()))
+        .exec()
+        .await?;
+    transaction.commit().await
+}
+
+fn subject_is_user(id: Uuid) -> Error {
+    Error::conflict(
+        "privacy.subject_is_user",
+        "Data subject `{id}` is a user account: export or delete its data through the account \
+         (`GET /api/v1/auth/me/export`, account deletion).",
+    )
+    .with_param("id", id)
+}
+
+/// Ngày sinh `YYYY-MM-DD`: không ở tương lai (giờ Việt Nam, lệch một ngày cho múi giờ), không trước 1900.
+fn parse_birth_date(text: &str) -> Result<Date, Error> {
+    let latest = crate::rules::vietnam_date(now() + Duration::from_days(1));
+    let parsed = Date::parse_from_str(text.trim(), "%Y-%m-%d")
+        .ok()
+        .filter(|date| date.year() >= 1900 && *date <= latest);
+    let mut problems = Vec::new();
+    if parsed.is_none() {
+        problems.push(FieldError::new(
+            "birth_date",
+            "format",
+            "must be a date `YYYY-MM-DD`, not in the future nor before 1900",
+        ));
+    }
+    invalid(problems)?;
+    parsed.ok_or_else(|| Error::internal("privacy: birth date checked above"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn email_chuan_hoa_hoa_thuong_khoang_trang() {
+        assert_eq!(
+            normalize_email("  Ada.Lovelace@Example.COM \n").unwrap(),
+            "ada.lovelace@example.com"
+        );
+        assert_eq!(normalize_email("a@b.co").unwrap(), "a@b.co");
+        for bad in [
+            "",
+            "ada",
+            "ada@",
+            "@example.com",
+            "ada@example",
+            "a da@example.com",
+            "a@b@c.com",
+            "a@.com",
+        ] {
+            assert!(normalize_email(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn so_dien_thoai_theo_e164() {
+        assert_eq!(normalize_phone("+84 912.345-678").unwrap(), "+84912345678");
+        assert_eq!(normalize_phone("0084 (912) 345 678").unwrap(), "+84912345678");
+        for bad in ["0912345678", "+0912345678", "+84 abc", "+1234567", "+1234567890123456"] {
+            assert!(normalize_phone(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ma_bam_khac_theo_loai_va_khoa() {
+        let email = Identifier::parse(EMAIL, "a@b.co").unwrap();
+        let same = Identifier::parse(EMAIL, " A@B.CO ").unwrap();
+        assert_eq!(hash_with(&[1; 32], &email), hash_with(&[1; 32], &same));
+        assert_ne!(hash_with(&[1; 32], &email), hash_with(&[2; 32], &email));
+        let contact = Identifier::parse(CONTACT, &Uuid::from_u128(1).to_string()).unwrap();
+        let user = Identifier::parse(USER, &Uuid::from_u128(1).to_string()).unwrap();
+        assert_ne!(hash_with(&[1; 32], &contact), hash_with(&[1; 32], &user));
+        assert!(Identifier::parse("fax", "1").is_err());
+    }
+}

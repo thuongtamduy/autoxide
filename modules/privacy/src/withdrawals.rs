@@ -1,0 +1,212 @@
+//! Rút đồng ý không cần đăng nhập, cho người không có tài khoản: link trong thư mang một token; bấm là rút (Luật
+//! 91/2025/QH15 Điều 10 — rút đồng ý phải dễ như đồng ý; Nghị định 356/2025/NĐ-CP Điều 5 khoản 2).
+//!
+//! Token = `v1.<ID chủ thể>.<ID mục đích>.<HMAC>`, HMAC-SHA256 bằng khoá dẫn xuất riêng cho khách: không lưu gì, không
+//! hết hạn (một link rút trong thư cũ vẫn phải dùng được), sang khách khác thì không mở được. Token chỉ RÚT được, không
+//! bao giờ đồng ý: ai cầm được nó (thư bị chuyển tiếp) chỉ làm được điều chủ thể luôn có quyền làm. Gọi lại an toàn:
+//! thêm một dòng rút, trạng thái không đổi. Đổi khoá gốc: token cũ còn dùng được khi khoá cũ còn giữ
+//! (`AUTOXIDE_SECRET_KEY_PREVIOUS`).
+//!
+//! Cùng file: hợp đồng `api::SubjectConsents` cho module khác.
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
+use uuid::Uuid;
+
+use crate::api::{Subject as ApiSubject, SubjectConsent};
+use crate::consent::{ConsentInput, CurrentConsent, LINK_CHANNEL, Party, Recorder};
+use crate::entity::Purpose;
+use crate::permissions::CONSENTS_RECORD;
+use crate::purposes::{purpose_key_not_found, purpose_not_found};
+use crate::service::{PrivacyService, staff};
+use crate::subjects::Identifier;
+
+/// Mục đích của khoá ký token (dẫn xuất riêng cho từng khách).
+const WITHDRAWAL_KEY: &str = "autoxide/privacy/withdrawal/v1";
+const VERSION: &str = "v1";
+
+fn message(subject_id: Uuid, purpose_id: Uuid) -> Vec<u8> {
+    let mut message = b"privacy-withdrawal\n".to_vec();
+    message.extend_from_slice(subject_id.as_bytes());
+    message.extend_from_slice(purpose_id.as_bytes());
+    message
+}
+
+fn invalid_token() -> Error {
+    Error::bad_request(
+        "privacy.invalid_withdrawal_token",
+        "This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your \
+         consent.",
+    )
+}
+
+impl PrivacyService {
+    /// Token rút đồng ý của chủ thể `subject_id` với mục đích `purpose_id` (luôn cùng một chuỗi cho cùng cặp).
+    pub(crate) async fn withdrawal_token(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+        purpose_id: Uuid,
+    ) -> Result<String, Error> {
+        let key = self.secrets.derive_for(tenant.id(), WITHDRAWAL_KEY).await?;
+        let tag = hex(&hmac_sha256(&key, &message(subject_id, purpose_id)));
+        Ok(format!("{VERSION}.{}.{}.{tag}", subject_id.simple(), purpose_id.simple()))
+    }
+
+    /// Nhân sự lấy token rút đồng ý để gửi cho chủ thể `subject_id`. Cần `privacy.consents.record` ở nút gốc.
+    pub(crate) async fn withdrawal_token_for(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        subject_id: Uuid,
+        purpose_id: Uuid,
+    ) -> Result<String, Error> {
+        staff(principal, &CONSENTS_RECORD)?;
+        let read = tenant.db().read();
+        if read.find::<Purpose>().filter(Purpose::ID.eq(purpose_id)).one().await?.is_none() {
+            return Err(purpose_not_found(purpose_id));
+        }
+        self.withdrawal_token(tenant, subject_id, purpose_id).await
+    }
+
+    /// Rút đồng ý theo token của link (không đăng nhập). Rút cả đồng ý của người đó lẫn của cha mẹ / người giám hộ:
+    /// không biết ai bấm. Trả mục đích và trạng thái mới.
+    pub(crate) async fn withdraw_by_token(
+        &self,
+        tenant: &TenantContext,
+        token: &str,
+    ) -> Result<(Purpose, CurrentConsent), Error> {
+        let (subject_id, purpose_id) = self.verify(tenant, token).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let input = ConsentInput {
+            purpose_id,
+            granted: false,
+            notice_version: 0,
+            channel: LINK_CHANNEL.to_owned(),
+            evidence: None,
+            party: Party::Link,
+        };
+        let state = self.append(&transaction, tenant, Recorder::Public, subject_id, input).await?;
+        let purpose = transaction
+            .find::<Purpose>()
+            .filter(Purpose::ID.eq(purpose_id))
+            .one()
+            .await?
+            .ok_or_else(|| purpose_not_found(purpose_id))?;
+        transaction.commit().await?;
+        Ok((purpose, state))
+    }
+
+    /// `(chủ thể, mục đích)` của một token đúng chữ ký của khách này (khoá hiện tại hay khoá cũ còn giữ).
+    async fn verify(&self, tenant: &TenantContext, token: &str) -> Result<(Uuid, Uuid), Error> {
+        let mut parts = token.trim().split('.');
+        let (Some(VERSION), Some(subject), Some(purpose), Some(tag), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(invalid_token());
+        };
+        let (Ok(subject_id), Ok(purpose_id)) = (subject.parse::<Uuid>(), purpose.parse::<Uuid>())
+        else {
+            return Err(invalid_token());
+        };
+        let keys = self.secrets.verification_keys_for(tenant.id(), WITHDRAWAL_KEY).await?;
+        let message = message(subject_id, purpose_id);
+        let known = keys.iter().any(|key| {
+            constant_time_eq(hex(&hmac_sha256(key, &message)).as_bytes(), tag.as_bytes())
+        });
+        if known { Ok((subject_id, purpose_id)) } else { Err(invalid_token()) }
+    }
+
+    /// ID chủ thể của `subject` theo hợp đồng cho module khác, chỉ tra (không đăng ký). `None`: chưa từng đăng ký.
+    async fn known_subject(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+    ) -> Result<Option<Uuid>, Error> {
+        if let ApiSubject::User(id) = subject {
+            return Ok(Some(*id));
+        }
+        let identifier = Identifier::of(subject)?;
+        Ok(self.find_subject(tenant, &identifier).await?.map(|found| found.id))
+    }
+
+    async fn purpose_by_key(&self, tenant: &TenantContext, key: &str) -> Result<Purpose, Error> {
+        tenant
+            .db()
+            .read_latest()
+            .find::<Purpose>()
+            .filter(Purpose::KEY.eq(key.to_owned()))
+            .one()
+            .await?
+            .ok_or_else(|| purpose_key_not_found(key))
+    }
+}
+
+/// Hợp đồng `api::SubjectConsents`: cùng quy tắc với REST (`consent::counts_for`, hạn chế / phản đối).
+#[autoxide_kernel::async_trait]
+impl crate::api::SubjectConsents for PrivacyService {
+    async fn subject_id(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+    ) -> Result<Uuid, Error> {
+        if let ApiSubject::User(id) = subject {
+            return Ok(*id);
+        }
+        let identifier = Identifier::of(subject)?;
+        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.id)
+    }
+
+    async fn has_subject_consent(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+        purpose: &str,
+    ) -> Result<bool, Error> {
+        let Some(subject_id) = self.known_subject(tenant, subject).await? else {
+            // Mục đích sai khoá vẫn báo lỗi, như `has_consent`.
+            self.purpose_by_key(tenant, purpose).await?;
+            return Ok(false);
+        };
+        self.consent_counts(tenant, subject_id, purpose).await
+    }
+
+    async fn record_subject_consent(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+        consent: SubjectConsent,
+    ) -> Result<bool, Error> {
+        let purpose = self.purpose_by_key(tenant, &consent.purpose).await?;
+        let subject_id = self.subject_id(tenant, subject).await?;
+        let input = ConsentInput {
+            purpose_id: purpose.id,
+            granted: consent.granted,
+            notice_version: consent.notice_version,
+            channel: consent.channel,
+            evidence: consent.evidence,
+            party: consent.guardian.map_or(Party::Subject, Party::Guardian),
+        };
+        let state = self.record_consent_by_module(tenant, subject_id, input).await?;
+        // Hạn chế / phản đối của chủ thể (nếu có) vẫn chặn: trả đúng điều `has_subject_consent` sẽ trả.
+        if !state.effective {
+            return Ok(false);
+        }
+        self.consent_counts(tenant, subject_id, &purpose.key).await
+    }
+
+    async fn withdrawal_token(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+        purpose: &str,
+    ) -> Result<String, Error> {
+        let purpose = self.purpose_by_key(tenant, purpose).await?;
+        let subject_id = crate::api::SubjectConsents::subject_id(self, tenant, subject).await?;
+        PrivacyService::withdrawal_token(self, tenant, subject_id, purpose.id).await
+    }
+}

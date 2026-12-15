@@ -2,7 +2,7 @@
 //! `tenant.db()` tự lọc theo `tenant_id`, `INSERT` dòng của khách khác bị từ chối.
 
 use autoxide_kernel::db::{Record, TenantKey};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Date, Timestamp};
 use uuid::Uuid;
 
 /// Một mục đích xử lý dữ liệu cá nhân do khách khai (vd "gửi tin khuyến mãi qua email"). Nội dung thông báo cho chủ
@@ -60,13 +60,21 @@ pub(crate) struct Consent {
     #[record(primary_key)]
     pub id: Uuid,
     pub tenant_id: TenantKey,
-    /// Chủ thể dữ liệu (người dùng). Chỉ giữ ID, không foreign key sang `auth`.
+    /// Chủ thể dữ liệu: ID người dùng, hay ID của [`Subject`] với người không có tài khoản (hai loại ID là UUIDv7 sinh
+    /// riêng, không trùng nhau). Chỉ giữ ID, không foreign key sang `auth`.
     pub user_id: Uuid,
     pub purpose_id: Uuid,
     /// Phiên bản thông báo chủ thể đã đọc.
     pub notice_version: i32,
     /// `true`: đồng ý; `false`: rút đồng ý.
     pub granted: bool,
+    /// Ai trả lời: `subject` (chính chủ thể), `guardian` (cha, mẹ, người giám hộ thay trẻ em), `link` (rút qua link
+    /// trong thư — không biết ai bấm, nên rút cả hai).
+    pub party: String,
+    /// Với `party = guardian`: `parent` hay `guardian`.
+    pub guardian_relation: Option<String>,
+    /// Với `party = guardian`: tên người đồng ý thay (bằng chứng ai đã đồng ý).
+    pub guardian_name: Option<String>,
     /// Kênh: `web`, `app`, `email`, `sms`, `call`, `paper`, `api`, `request`; `voided`: hệ thống vô hiệu đồng ý không do
     /// chủ thể đưa ra (tài khoản bị người khác giữ, `takeover.rs`).
     pub channel: String,
@@ -87,10 +95,15 @@ pub(crate) struct ConsentState {
     pub tenant_id: TenantKey,
     pub user_id: Uuid,
     pub purpose_id: Uuid,
+    /// Câu trả lời gần nhất của CHÍNH chủ thể (rút đồng ý của bất kỳ ai cũng đặt `false`).
     pub granted: bool,
     pub notice_version: i32,
     pub channel: String,
     pub updated_at: Timestamp,
+    /// Cha, mẹ hay người giám hộ đang đồng ý thay (trẻ em). Rút đồng ý của bất kỳ ai cũng đặt `false`.
+    pub guardian_granted: bool,
+    pub guardian_notice_version: Option<i32>,
+    pub guardian_updated_at: Option<Timestamp>,
 }
 
 /// Một yêu cầu của chủ thể dữ liệu (Luật 91/2025 Điều 4 khoản 1, Nghị định 356/2025 Điều 5).
@@ -243,5 +256,27 @@ pub(crate) struct Controller {
     pub updated_by: Option<Uuid>,
     pub created_at: Timestamp,
     /// Cũng là phiên bản của dòng (`ETag`).
+    pub updated_at: Timestamp,
+}
+
+/// Một chủ thể dữ liệu module biết tới ngoài người dùng: người không có tài khoản (email, số điện thoại, bản ghi người
+/// của module khác), hay người dùng đã được ghi ngày sinh (`kind = user`, `id` = ID người dùng). Email / số điện thoại
+/// KHÔNG lưu thô: chỉ mã băm có khoá của khách (`lookup_hash`) để tra.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "privacy_subject", scope = tenant)]
+pub(crate) struct Subject {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// `user`, `email`, `phone`, `contact`.
+    pub kind: String,
+    /// HMAC-SHA256 (hex) của `kind` + giá trị đã chuẩn hoá, khoá dẫn xuất riêng cho khách.
+    pub lookup_hash: String,
+    /// `kind = contact`: ID bản ghi người của module khác (không phải dữ liệu cá nhân tự thân).
+    pub contact_id: Option<Uuid>,
+    /// Ngày sinh, khi khách cần biết người đó có là trẻ em không (Luật 91/2025 Điều 24). `None`: chưa ghi — tính như
+    /// người thành niên.
+    pub birth_date: Option<Date>,
+    pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -7,6 +7,7 @@ mod consent;
 mod controller;
 mod dossiers;
 mod requests;
+mod subjects;
 
 use std::sync::Arc;
 
@@ -16,8 +17,9 @@ use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::consent::{CurrentConsent, notice_kinds};
+use crate::consent::CurrentConsent;
 use crate::entity::{Breach, Consent, Notice, Purpose, Request};
+use crate::purposes::notice_kinds;
 use crate::service::{PrivacyService, split_kinds};
 
 pub(crate) use breaches::BreachRequest;
@@ -27,6 +29,7 @@ pub(crate) use dossiers::{
     DossierExport, DossierRequest, DossierResponse, responses as dossier_responses,
 };
 pub(crate) use requests::{SubjectDataResponse, SubmitRequest};
+pub(crate) use subjects::SubjectResponse;
 
 pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
     routes![
@@ -69,7 +72,17 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         dossiers::export_dossier,
         dossiers::delete_dossier,
         controller::get_controller,
-        controller::set_controller
+        controller::set_controller,
+        subjects::resolve_subject,
+        subjects::get_subject,
+        subjects::set_subject_birth_date,
+        subjects::list_subject_consents,
+        subjects::list_subject_consent_history,
+        subjects::record_subject_consent,
+        subjects::get_subject_withdrawal_token,
+        subjects::export_subject,
+        subjects::erase_subject,
+        subjects::withdraw_consent_by_link
     ]
     .with_state(service)
 }
@@ -152,6 +165,7 @@ impl From<(Purpose, Notice)> for PurposeResponse {
 /// A person's latest answer to a purpose, and whether it counts now.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct ConsentStateResponse {
+    /// The data subject: a user id, or the id of a subject without an account.
     pub user_id: Uuid,
     pub purpose_id: Uuid,
     /// The latest answer: `true` consented, `false` refused or withdrew.
@@ -166,6 +180,16 @@ pub(crate) struct ConsentStateResponse {
     pub reconsent_required: bool,
     /// The notice version of the latest answer.
     pub notice_version: i32,
+    /// A parent or guardian consents on behalf of the person (a child). A withdrawal by anyone sets it and `granted`
+    /// to `false`.
+    pub guardian_granted: bool,
+    /// The notice version the parent or guardian consented to.
+    pub guardian_notice_version: Option<i32>,
+    /// Whose consent counts for this person now, by the birth date recorded and the age thresholds in force
+    /// (`GET /api/v1/privacy/rules`): `subject` (an adult, or no birth date recorded), `guardian` (a child under the
+    /// age of their own consent), `guardian_and_subject` (an older child: both).
+    #[schema(example = "subject")]
+    pub requires: String,
     /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
     /// `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
     /// given it.
@@ -183,6 +207,9 @@ impl From<CurrentConsent> for ConsentStateResponse {
             effective: current.effective,
             reconsent_required: current.reconsent_required,
             notice_version: state.notice_version,
+            guardian_granted: state.guardian_granted,
+            guardian_notice_version: state.guardian_notice_version,
+            requires: current.requires.as_str().to_owned(),
             channel: state.channel,
             updated_at: state.updated_at,
         }
@@ -198,8 +225,15 @@ pub(crate) struct ConsentRecordResponse {
     /// `true`: consent given; `false`: refused or withdrawn.
     pub granted: bool,
     pub notice_version: i32,
-    /// Same values as the current consent's `channel`.
+    /// Same values as the current consent's `channel`, and `link` (a withdrawal link from a mail).
     pub channel: String,
+    /// Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
+    /// link).
+    pub party: String,
+    /// For `party: guardian`: `parent` or `guardian`.
+    pub guardian_relation: Option<String>,
+    /// For `party: guardian`: who consented on behalf of the child.
+    pub guardian_name: Option<String>,
     /// Who recorded it: the person, or a staff member on their behalf.
     pub recorded_by: Option<Uuid>,
     /// Proof attached by staff (a document number, a call recording id).
@@ -216,6 +250,9 @@ impl From<Consent> for ConsentRecordResponse {
             granted: record.granted,
             notice_version: record.notice_version,
             channel: record.channel,
+            party: record.party,
+            guardian_relation: record.guardian_relation,
+            guardian_name: record.guardian_name,
             recorded_by: record.recorded_by,
             evidence: record.evidence,
             recorded_at: record.recorded_at,

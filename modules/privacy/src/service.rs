@@ -8,6 +8,7 @@
 //! Mỗi lệnh ghi đi cùng một event trong CÙNG transaction (luật kiến trúc 3).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::db::Queries as _;
@@ -16,6 +17,7 @@ use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::privacy::{
     DataProcessorRegistry, PersonalData, PersonalDataExport, RetentionCatalog, deleted_user,
 };
+use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::Value;
@@ -33,6 +35,8 @@ pub(crate) struct PrivacyService {
     pub(crate) processors: DataProcessorRegistry,
     /// Hạn lưu của mọi module (điền sẵn thời hạn lưu trong hồ sơ).
     pub(crate) retention: RetentionCatalog,
+    /// Khoá gốc của server: khoá băm email / số điện thoại của chủ thể, khoá ký link rút đồng ý (dẫn xuất theo khách).
+    pub(crate) secrets: Arc<SecretKey>,
 }
 
 /// Công cụ kernel service cần (sổ bên xử lý, hạn lưu, bản xuất dữ liệu cá nhân).
@@ -40,12 +44,13 @@ pub(crate) struct KernelParts {
     pub export: PersonalDataExport,
     pub processors: DataProcessorRegistry,
     pub retention: RetentionCatalog,
+    pub secrets: Arc<SecretKey>,
 }
 
 impl PrivacyService {
     pub(crate) fn new(outbox: Outbox, rules: Rules, parts: KernelParts) -> Self {
-        let KernelParts { export, processors, retention } = parts;
-        PrivacyService { outbox, rules, export, processors, retention }
+        let KernelParts { export, processors, retention, secrets } = parts;
+        PrivacyService { outbox, rules, export, processors, retention, secrets }
     }
 }
 
@@ -204,7 +209,8 @@ impl EventHandler for DormantPrivacy {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        crate::requests::forget_user(None, &event.tenant, user_id, event.id).await
+        crate::requests::forget_user(None, &event.tenant, user_id, event.id).await?;
+        crate::subjects::forget_user(&event.tenant, user_id).await
     }
 }
 
@@ -228,7 +234,8 @@ impl EventHandler for PrivacyService {
         let Some(user_id) = deleted_user(event) else {
             return Ok(());
         };
-        self.forget_user(&event.tenant, user_id, event.id).await
+        self.forget_user(&event.tenant, user_id, event.id).await?;
+        crate::subjects::forget_user(&event.tenant, user_id).await
     }
 }
 
@@ -242,33 +249,7 @@ impl crate::api::Consents for PrivacyService {
         user_id: Uuid,
         purpose: &str,
     ) -> Result<bool, Error> {
-        // `read_latest()`: quyết định xử lý dữ liệu dựa vào đây; bản sao trễ có thể chưa thấy lần rút đồng ý vừa ghi.
-        let read = tenant.db().read_latest();
-        let found = read
-            .find::<crate::entity::Purpose>()
-            .filter(crate::entity::Purpose::KEY.eq(purpose.to_owned()))
-            .one()
-            .await?
-            .ok_or_else(|| crate::consent::purpose_key_not_found(purpose))?;
-        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — đúng tại
-        // một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi sau
-        // đó đã qua `append_consent`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
-        // `consent_from_version` chỉ tăng — nên đúng lúc ghi, miễn khoá chưa đổi giữa chừng: đổi khoá buộc đăng bản
-        // mới trước khi nhận đồng ý, nên `counts` từ chối đồng ý theo bản mới hơn bản đã đọc. Đọc mục đích sau trạng
-        // thái thì sai: mục đích bật lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
-        let state = read
-            .find::<crate::entity::ConsentState>()
-            .filter(crate::entity::ConsentState::USER_ID.eq(user_id))
-            .filter(crate::entity::ConsentState::PURPOSE_ID.eq(found.id))
-            .one()
-            .await?;
-        let Some(state) = state.filter(|state| crate::consent::counts(&found, state)) else {
-            return Ok(false);
-        };
-        // Hạn chế / phản đối đọc SAU trạng thái (chỉ khi đồng ý còn tính — đường thường không thêm câu nào): yêu cầu
-        // ghi giữa hai câu đọc vẫn được thấy.
-        let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
-        Ok(!crate::restrictions::restricts(&restrictions, found.id, Some(state.updated_at)))
+        self.consent_counts(tenant, user_id, purpose).await
     }
 
     async fn is_restricted(
@@ -283,7 +264,7 @@ impl crate::api::Consents for PrivacyService {
             .filter(crate::entity::Purpose::KEY.eq(purpose.to_owned()))
             .one()
             .await?
-            .ok_or_else(|| crate::consent::purpose_key_not_found(purpose))?;
+            .ok_or_else(|| crate::purposes::purpose_key_not_found(purpose))?;
         let state = read
             .find::<crate::entity::ConsentState>()
             .filter(crate::entity::ConsentState::USER_ID.eq(user_id))
@@ -291,8 +272,55 @@ impl crate::api::Consents for PrivacyService {
             .one()
             .await?;
         // Chỉ một lần ĐỒNG Ý sau yêu cầu mới gỡ nó; rút đồng ý không phải ý muốn được xử lý.
-        let consented_at = state.filter(|state| state.granted).map(|state| state.updated_at);
+        let consented_at = state.as_ref().and_then(crate::consent::consented_at);
         let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
         Ok(crate::restrictions::restricts(&restrictions, found.id, consented_at))
+    }
+}
+
+impl PrivacyService {
+    /// `has_consent` cho chủ thể `subject_id` (ID người dùng hay ID chủ thể không tài khoản), mục đích khoá `purpose`.
+    pub(crate) async fn consent_counts(
+        &self,
+        tenant: &TenantContext,
+        subject_id: Uuid,
+        purpose: &str,
+    ) -> Result<bool, Error> {
+        // `read_latest()`: quyết định xử lý dữ liệu dựa vào đây; bản sao trễ có thể chưa thấy lần rút đồng ý vừa ghi.
+        let read = tenant.db().read_latest();
+        let found = read
+            .find::<crate::entity::Purpose>()
+            .filter(crate::entity::Purpose::KEY.eq(purpose.to_owned()))
+            .one()
+            .await?
+            .ok_or_else(|| crate::purposes::purpose_key_not_found(purpose))?;
+        // Mục đích đọc TRƯỚC trạng thái (hai câu, không cùng một thời điểm), và câu trả lời ghép hai bản đó — đúng tại
+        // một thời điểm có thật: trạng thái có từ trước câu đọc mục đích thì đúng lúc đọc mục đích; trạng thái ghi sau
+        // đó đã qua `consent::append`, hàm kiểm mục đích bật, bên kiểm soát và phiên bản lúc ghi (dưới khoá), và
+        // `consent_from_version` chỉ tăng — nên đúng lúc ghi, miễn khoá chưa đổi giữa chừng: đổi khoá buộc đăng bản
+        // mới trước khi nhận đồng ý, nên `counts_for` từ chối đồng ý theo bản mới hơn bản đã đọc. Đọc mục đích sau
+        // trạng thái thì sai: mục đích bật lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
+        let state = read
+            .find::<crate::entity::ConsentState>()
+            .filter(crate::entity::ConsentState::USER_ID.eq(subject_id))
+            .filter(crate::entity::ConsentState::PURPOSE_ID.eq(found.id))
+            .one()
+            .await?;
+        // Không bên nào đang đồng ý: `false` ngay, không thêm câu nào (đường thường của người chưa đồng ý).
+        let Some(state) = state.filter(|state| state.granted || state.guardian_granted) else {
+            return Ok(false);
+        };
+        // Trẻ em (theo ngày sinh đã ghi): một câu theo khoá chính, chỉ khi có đồng ý để xét.
+        let requires = self.requires_of(&read, subject_id).await?;
+        if !crate::consent::counts_for(&found, &state, requires) {
+            return Ok(false);
+        }
+        // Hạn chế / phản đối đọc SAU trạng thái: yêu cầu ghi giữa hai câu đọc vẫn được thấy.
+        let restrictions = crate::restrictions::restrictions(&read, subject_id).await?;
+        Ok(!crate::restrictions::restricts(
+            &restrictions,
+            found.id,
+            crate::consent::consented_at(&state),
+        ))
     }
 }

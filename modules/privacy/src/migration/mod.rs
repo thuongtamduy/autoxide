@@ -2,7 +2,8 @@
 //! version require consent again; `m0003_dossiers` adds the records the controller keeps and files (processing register,
 //! impact assessments); `m0004_controller` adds the tenant's legal-entity profile that fills the controller line of those
 //! dossiers; `m0005_request_evidence` keeps the proof that a request to delete was carried out;
-//! `m0006_request_lift` records who lifted a completed restriction or objection, when and why.
+//! `m0006_request_lift` records who lifted a completed restriction or objection, when and why; `m0007_subjects` adds
+//! data subjects without an account (looked up by a keyed hash) and consent given by a parent or guardian.
 
 mod m0001_create_privacy;
 mod m0002_notice_reconsent;
@@ -10,6 +11,7 @@ mod m0003_dossiers;
 mod m0004_controller;
 mod m0005_request_evidence;
 mod m0006_request_lift;
+mod m0007_subjects;
 
 use autoxide_kernel::migration::Migration;
 
@@ -21,5 +23,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0004_controller::Migration),
         Box::new(m0005_request_evidence::Migration),
         Box::new(m0006_request_lift::Migration),
+        Box::new(m0007_subjects::Migration),
     ]
 }

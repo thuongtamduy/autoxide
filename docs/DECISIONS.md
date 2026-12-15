@@ -1731,7 +1731,31 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Chủ thể không có tài khoản** (khách vãng lai, người nhận tin, khách do nhân viên nhập) phải ghi nhận được đồng ý
-  (chủ dự án, 14/12/2026): làm sau, thiết kế trước vì chạm kernel; hiện sổ đồng ý chỉ gắn `user_id` của `auth`.
+  (chủ dự án, 14/12/2026). Chủ thể = loại + giá trị (`email`, `phone` E.164, `contact` = ID bản ghi người của module
+  khác, `user`), bảng `privacy_subject`; ID chủ thể nằm ở cột `user_id` của sổ đồng ý như ID người dùng (UUIDv7 sinh
+  riêng), nên quy tắc đồng ý / hạn chế / lịch sử dùng chung một đường. Email / số điện thoại chuẩn hoá rồi chỉ lưu
+  HMAC-SHA256 với khoá dẫn xuất theo khách (`SecretKey::derive_for`, tra bằng `verification_keys_for` để đổi khoá gốc
+  không mất chủ thể); không lưu, không trả bản thô. Module khác dùng trait mới `api::SubjectConsents` (trait riêng: thêm
+  hàm bắt buộc vào `Consents` làm hỏng bản giả của module khác; chữ ký cũ giữ nguyên). Rút không cần tài khoản: token
+  ký HMAC theo khách trong link thư, `POST /privacy/withdrawals` công khai, không hết hạn, chỉ rút được. Xuất / xoá theo
+  chủ thể trong module (xoá bỏ mã băm, ngày sinh, trạng thái; sổ đồng ý giữ dưới ID trần; event `privacy.subject_erased`).
+  Không chạm kernel.
+  Giới hạn: yêu cầu của chủ thể (`/requests`) vẫn chỉ cho người dùng; bản xuất / xoá xuyên module (`PersonalData`) chỉ
+  theo người dùng — module khác tự nghe `privacy.subject_erased`.
+- **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
+  thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
+  cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan
+  hệ (`parent` / `guardian`), tên, bằng chứng. Rút của bất kỳ ai (trẻ, người đại diện, link) đặt cả hai về `false`.
+  Vì: Luật chỉ đòi đồng ý kép khi công bố đời tư, NĐ 330 phạt mọi xử lý thiếu đồng ý kép từ đủ 7 tuổi — theo văn bản
+  chặt hơn, áp cho cả bản quy định 01/01/2026 (Luật Trẻ em Điều 6 khoản 11 đã cấm công bố khi thiếu đồng ý kép).
+  Căn cứ (do AI rà 15/12/2026; đọc bản gốc): Luật 91/2025/QH15 Điều 24 khoản 2, 3 (Công báo số 971+972; Luật không
+  định nghĩa trẻ em, không giao Chính phủ hướng dẫn — NĐ 356 Điều 1 không có Điều 24); NĐ 330/2026/NĐ-CP Điều 60 khoản 1
+  điểm a–c, khoản 2 điểm b, khoản 3 (Công báo số 498 ngày 04/9/2026, hiệu lực 19/8/2026); Luật Trẻ em 102/2016/QH13
+  Điều 1, Điều 6 khoản 11 (văn bản hợp nhất 108/VBHN-VPQH ngày 27/8/2025); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2.
+  Giới hạn: xác minh tuổi (NĐ 330 Điều 60 khoản 1 điểm a) là việc của khách — module chỉ áp tuổi được ghi; người mất /
+  hạn chế năng lực hành vi dân sự (cũng cần người đại diện, Điều 24) chưa có — tình trạng do Toà án tuyên, không suy từ
+  tuổi; xoá dữ liệu trẻ khi người đại diện rút (NĐ 330 Điều 60 khoản 3) là việc của module giữ dữ liệu, nghe
+  `privacy.consent_recorded`. NĐ 56/2017/NĐ-CP chưa xác minh bản gốc.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
   congbao.chinhphu.vn/van-ban/luat-so-91-2025-qh15-45578.htm; NĐ 356/2025/NĐ-CP bản ký số gốc —

@@ -39,6 +39,7 @@ fn service(app: &TestApp) -> crate::service::PrivacyService {
             export: app.modules().personal_data(),
             processors: Default::default(),
             retention: Default::default(),
+            secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
         },
     )
 }

@@ -3,7 +3,9 @@
 //!
 //! - **Đồng ý:** khách khai mục đích xử lý (`privacy_purpose`) với nội dung thông báo theo phiên bản
 //!   (`privacy_notice`, không sửa); sổ đồng ý / rút đồng ý chỉ thêm dòng (`privacy_consent`); chính chủ tự xem / rút;
-//!   module khác hỏi qua `dyn api::Consents`.
+//!   module khác hỏi qua `dyn api::Consents`. Người không có tài khoản (`privacy_subject`: email / số điện thoại chỉ
+//!   lưu mã băm có khoá) qua `dyn api::SubjectConsents`, rút bằng link có token; trẻ em cần đồng ý của cha mẹ / người
+//!   giám hộ theo ngưỡng tuổi có ngày hiệu lực.
 //! - **Yêu cầu của chủ thể dữ liệu:** xem, cung cấp, sửa, xoá, hạn chế, phản đối, rút đồng ý, biện pháp bảo vệ — hạn
 //!   theo luật (dữ liệu có ngày hiệu lực, `rules/vn.json`), một lần gia hạn, người xử lý, nhắc khi sắp quá hạn.
 //! - **Sổ sự cố lộ lọt:** mức độ, hạn báo cơ quan chuyên trách / chủ thể, đã báo lúc nào.
@@ -18,6 +20,7 @@ pub mod api;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
 mod breaches;
+mod children;
 mod consent;
 mod controller;
 mod dossier_prefill;
@@ -27,13 +30,16 @@ mod events;
 mod http;
 mod migration;
 mod permissions;
+mod purposes;
 mod reminders;
 mod requests;
 mod restrictions;
 mod rules;
 mod service;
+mod subjects;
 mod takeover;
 mod tools;
+mod withdrawals;
 
 #[cfg(test)]
 mod tests;
@@ -80,6 +86,7 @@ impl Module for PrivacyModule {
             autoxide_kernel::db::RecordInfo::of::<entity::Breach>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Dossier>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Controller>(),
+            autoxide_kernel::db::RecordInfo::of::<entity::Subject>(),
         ])
         .permissions(permissions::all())
         .events(events::all())
@@ -104,6 +111,8 @@ impl Module for PrivacyModule {
         //   của chính mình (chuyển sang sẽ đụng chỉ mục duy nhất); tách thì khách mới tự khai pháp nhân của nó.
         // - `privacy_consent_state` (trạng thái đồng ý hiện tại): không đi đâu. Đồng ý cho khách đã gộp không thành đồng
         //   ý cho khách nhận: mặc định "chưa đồng ý" là chặt (im lặng không là đồng ý); lịch sử vẫn đi theo sổ đồng ý.
+        // - `privacy_subject` (chủ thể không tài khoản): không đi đâu. Mã băm tính bằng khoá của khách nguồn, khách nhận
+        //   không tra ra được; sổ đồng ý theo sang dưới ID trần.
         .relocation(
             autoxide_kernel::unstable::tenancy::Relocation::new()
                 .stay(&[
@@ -114,7 +123,7 @@ impl Module for PrivacyModule {
                     "privacy_breach",
                     "privacy_dossier",
                 ])
-                .ephemeral(&["privacy_consent_state", "privacy_controller"]),
+                .ephemeral(&["privacy_consent_state", "privacy_controller", "privacy_subject"]),
         )
         .retention([
             RetentionPolicy::new(
@@ -141,6 +150,7 @@ impl Module for PrivacyModule {
             export: context.kernel()?,
             processors: context.kernel()?,
             retention: context.kernel()?,
+            secrets: context.require::<autoxide_kernel::secret::SecretKey>()?,
         };
         let service = Arc::new(PrivacyService::new(context.kernel()?, rules, parts));
         context.job(autoxide_kernel::job::JobRegistration::new(
@@ -165,6 +175,7 @@ impl Module for PrivacyModule {
             context.kernel::<autoxide_kernel::unstable::tenancy::TenantDirectory>()?,
         ))?;
         context.tools(tools::all(&service))?;
+        context.provide::<dyn api::SubjectConsents>(service.clone())?;
         context.provide::<dyn api::Consents>(service)
     }
 

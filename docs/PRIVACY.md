@@ -46,6 +46,65 @@ texts. A request or breach keeps the version in force on the day it was received
    and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay,
    even when the event arrives late. Runs while the module is on (a turned-off module only handles account deletion).
 
+## People without an account
+
+The law protects everyone whose data is processed, not only users: a guest buyer, a newsletter reader, a customer
+entered by staff.
+
+- A **subject** is a kind and a value: `email`, `phone` (international format, `+84…`), `contact` (id of a person
+  record kept by another module) or `user` (a user id). `POST /subjects/resolve` returns its id, registering it the
+  first time. Emails are trimmed and lowercased; phone numbers lose spaces, dots, dashes and parentheses, and `00`
+  becomes `+`.
+- **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
+  (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
+  subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, so rotating the key loses no subject.
+- Staff record answers with `PUT /subjects/{id}/consents/{purpose_id}` (`privacy.consents.record`) and read them with
+  `GET /subjects/{id}/consents` and `…/consents/history` (`privacy.consents.read`). The rules of [Consent](#consent)
+  apply unchanged.
+- Other modules use `dyn autoxide_privacy::api::SubjectConsents` (provided by the same module):
+
+  ```rust
+  let subjects = context.require::<dyn autoxide_privacy::api::SubjectConsents>()?;
+  let guest = Subject::Email(address.to_owned());
+  subjects.record_subject_consent(&tenant, &guest, SubjectConsent::new("newsletter", true, 1, "web")).await?;
+  if subjects.has_subject_consent(&tenant, &guest, "newsletter").await? { /* send */ }
+  ```
+
+  `privacy.consent_recorded` carries `subject_id` and `subject_kind`; `api::subject_withdrawal(&event)` reads a
+  withdrawal of any subject (`api::withdrawal` keeps returning users only).
+- **Withdrawing without an account**: put a withdrawal link in every mail. Its token comes from
+  `SubjectConsents::withdrawal_token` or `GET /subjects/{id}/withdrawal-token?purpose_id=…`; the page behind the link
+  sends it to the public `POST /withdrawals`. The token is signed per tenant, never expires and can only withdraw, so a
+  forwarded mail gives a stranger no more power than the person has.
+- **Export and erase**: `GET /subjects/{id}/export` (`privacy.requests.export`) returns the kind, birth date and consent
+  history. `DELETE /subjects/{id}` (`privacy.requests.manage`) removes the hash, the birth date and the current consents;
+  the history stays under the bare id as proof (Decree 356/2025, Article 6). `privacy.subject_erased` tells modules to
+  delete what they keep about the `contact_id`. Users are exported and erased through their account instead
+  (`409 privacy.subject_is_user`).
+- Data subject requests (`/requests`) are still for users only.
+
+## Children
+
+A child's data needs the consent of a parent or guardian (the legal representative). From a set age the child must
+consent as well. Both thresholds are rules with an effective date: see `children` in `GET /rules`. Since 1 January
+2026 a child is under 16, and from 7 both consents are needed. Sources: Law on Children 102/2016/QH13, Article 1; Law
+91/2025, Article 24; Decree 330/2026/ND-CP, Article 60, clause 1.
+
+- Record the birth date when a person may be a child: `PUT /subjects/{id}/birth-date` (`privacy.consents.record`).
+  For a user, resolve `{"kind": "user", "value": "<user id>"}` first. Without a birth date a person counts as an
+  adult. Checking the age is the tenant's duty (Decree 330/2026, Article 60, clause 1, point a): the module only applies
+  the age it is given.
+- A parent or guardian answers with `guardian: {"relation": "parent" | "guardian", "name": "…"}` on
+  `PUT /subjects/{id}/consents/{purpose_id}`, or with `SubjectConsent::by_guardian`. The history records the `party`,
+  relation and name.
+- Every consent response shows `requires`: `subject` (an adult), `guardian` (a child under the age of own consent) or
+  `guardian_and_subject`. A consent counts (`has_consent`, `has_subject_consent`, `effective`) only when every consent
+  required is given to a notice version still in force.
+- A withdrawal by anyone (the child, the guardian, a withdrawal link) ends both consents (Law 91/2025, Article 24,
+  clause 3). Ask again for every consent required.
+- Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
+  Their status is decided by a court, so no age rule can capture it.
+
 ## Data subject requests
 
 A person sends `POST /me/requests` (`access`, `provide`, `rectify`, `delete`, `restrict`, `object`,
@@ -189,16 +248,17 @@ other listeners, and `notifications` sends them to tenant admins ([built-in noti
 ## Permissions
 
 Staff permissions apply to the whole tenant and must be granted at the root unit (a branch grant → `org_out_of_scope`).
-Reading purposes, answering for yourself and sending your own requests need only sign-in.
+Reading purposes, answering for yourself and sending your own requests need only sign-in; withdrawing through a mail
+link (`POST /withdrawals`) needs nothing but the link.
 
 | Permission | Allows |
 | --- | --- |
 | `privacy.purposes.manage` | Declare purposes, publish notices |
-| `privacy.consents.read` | Read anyone's consents and history |
-| `privacy.consents.record` | Record a consent given on another channel |
+| `privacy.consents.read` | Read anyone's consents and history; read subjects without an account |
+| `privacy.consents.record` | Record a consent given on another channel (also a parent's or guardian's); find or register subjects, record birth dates, get withdrawal-link tokens |
 | `privacy.requests.read` | Read every request |
-| `privacy.requests.manage` | Record, handle, extend, close requests; lift a completed restriction or objection |
-| `privacy.requests.export` | Export all the data of an `access` / `provide` request's subject (sensitive: step-up when the tenant asks for it) |
+| `privacy.requests.manage` | Record, handle, extend, close requests; lift a completed restriction or objection; erase a subject without an account |
+| `privacy.requests.export` | Export all the data of an `access` / `provide` request's subject (sensitive: step-up when the tenant asks for it); export a subject without an account |
 | `privacy.breaches.read` | Read the breach register |
 | `privacy.breaches.manage` | Record and update breaches and notifications |
 | `privacy.dossiers.read` | Read and export the register and impact assessment dossiers |
