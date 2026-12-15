@@ -890,3 +890,117 @@ async fn dua_nhieu_duong_khoa() {
     .await
     .unwrap();
 }
+
+async fn orphans(database: &Database) -> i64 {
+    count(
+        database,
+        &format!(
+            "SELECT COUNT(*) FROM files_file f WHERE f.deleted_at IS NULL AND f.owner_id = '{}' \
+             AND NOT EXISTS (SELECT 1 FROM files_attachments a WHERE a.file_id = f.id)",
+            Uuid::nil()
+        ),
+    )
+    .await
+}
+
+/// Khôi phục file (trong thùng rác, gắn bản ghi) đua với xoá tài khoản người tải và gỡ bản ghi: không file sống không
+/// chủ không bản ghi, không khoá chéo.
+#[tokio::test]
+async fn khoi_phuc_dua_go_ban_ghi() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let boss = manager(Uuid::now_v7());
+        for round in 0..30 {
+            let vy = uploader(Uuid::now_v7());
+            let (r1, r2) = (order(&format!("k1-{round}")), order(&format!("k2-{round}")));
+            let a = upload(&files, &tenant, &vy, "a", "text/plain", b"a").await;
+            let b = upload(&files, &tenant, &vy, "b", "text/plain", b"b").await;
+            att(&files).attach(&tenant, &vy, &r1, a.id).await.unwrap();
+            att(&files).attach(&tenant, &vy, &r1, b.id).await.unwrap();
+            att(&files).attach(&tenant, &vy, &r2, b.id).await.unwrap();
+            files.delete(&tenant, &vy, a.id).await.unwrap();
+            files.delete(&tenant, &vy, b.id).await.unwrap();
+            let gone = user_deleted(&tenant, vy.user_id());
+            let (erased, ra, d1, rb, d2) = tokio::join!(
+                files.handle(&gone),
+                files.restore(&tenant, &boss, a.id),
+                att(&files).detach_record(&tenant, &boss, &r1),
+                files.restore(&tenant, &boss, b.id),
+                att(&files).detach_record(&tenant, &boss, &r2),
+            );
+            erased.unwrap();
+            d1.unwrap();
+            d2.unwrap();
+            for restored in [ra, rb] {
+                if let Err(error) = restored {
+                    assert!(
+                        ["files.file_unowned", "files.file_not_found"].contains(&error.code()),
+                        "round {round}: {error}"
+                    );
+                }
+            }
+            assert_eq!(orphans(&database).await, 0, "round {round}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Link do U tạo, V thu hồi, trên nhiều file: xoá U, xoá V và đưa một file vào thùng rác cùng lúc — không khoá chéo,
+/// không còn dấu U / V ở link.
+#[tokio::test]
+async fn link_chia_se_hai_nguoi_bi_xoa_cung_luc() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let owner = uploader(Uuid::now_v7());
+        let later = autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(48);
+        for round in 0..20 {
+            let perms =
+                ["files.manage".to_owned(), "files.share".to_owned(), "files.upload".to_owned()];
+            let u = Principal::new(Uuid::now_v7(), perms.clone());
+            let v = Principal::new(Uuid::now_v7(), perms);
+            let mut targets = Vec::new();
+            for index in 0..4 {
+                let name = format!("{round}-{index}");
+                let file = upload(&files, &tenant, &owner, &name, "text/plain", b"x").await;
+                targets.push(file.id);
+            }
+            // Tạo link theo thứ tự ngược ID file, để thứ tự vật lý khác thứ tự ID.
+            for id in targets.iter().rev() {
+                for _ in 0..2 {
+                    let input = crate::share::NewShareLink {
+                        expires_at: Some(later),
+                        permanent: false,
+                        max_downloads: None,
+                    };
+                    let created = files.create_share_link(&tenant, &u, *id, input).await.unwrap();
+                    files.revoke_share_link(&tenant, &v, *id, created.link.id).await.unwrap();
+                }
+            }
+            let (gu, gv) = (user_deleted(&tenant, u.user_id()), user_deleted(&tenant, v.user_id()));
+            let (eu, ev, trashed) = tokio::join!(
+                files.handle(&gu),
+                files.handle(&gv),
+                files.delete(&tenant, &owner, targets[1]),
+            );
+            eu.unwrap();
+            ev.unwrap();
+            trashed.unwrap();
+            let all = autoxide_testkit::all_tenants(&database);
+            let read = all.read();
+            let left = read
+                .sql(
+                    "SELECT COUNT(*) FROM files_share_links \
+                     WHERE created_by IN (:u, :v) OR revoked_by IN (:u, :v)",
+                )
+                .bind("u", u.user_id())
+                .bind("v", v.user_id());
+            assert_eq!(left.all::<(i64,)>().await.unwrap(), [(0,)], "round {round}");
+        }
+    })
+    .await
+    .unwrap();
+}

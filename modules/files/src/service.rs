@@ -777,7 +777,19 @@ async fn forget_user_marks(
         .into_iter()
         .map(|file| file.id)
         .collect();
-    let touched: Vec<Uuid> = linked.iter().chain(marked.iter()).copied().collect();
+    // File của các link người đó đã thu hồi: khoá cùng lượt (theo ID) trước khi đổi `revoked_by` của link.
+    let revoked: Vec<Uuid> = transaction
+        .find::<crate::entity::ShareLinkRow>()
+        .filter(crate::entity::ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
+        .all()
+        .await?
+        .into_iter()
+        .map(|link| link.file_id)
+        .collect();
+    let mut touched: Vec<Uuid> =
+        linked.iter().chain(marked.iter()).chain(revoked.iter()).copied().collect();
+    touched.sort_unstable();
+    touched.dedup();
     if !touched.is_empty() {
         transaction
             .find::<FileRow>()
@@ -806,12 +818,15 @@ async fn forget_user_marks(
             .exec()
             .await?;
     }
-    transaction
-        .update::<crate::entity::ShareLinkRow>()
-        .set(crate::entity::ShareLinkRow::REVOKED_BY, None)
-        .filter(crate::entity::ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
-        .exec()
-        .await?;
+    if !revoked.is_empty() {
+        transaction
+            .update::<crate::entity::ShareLinkRow>()
+            .set(crate::entity::ShareLinkRow::REVOKED_BY, None)
+            .filter(crate::entity::ShareLinkRow::REVOKED_BY.eq(Some(user_id)))
+            .filter(crate::entity::ShareLinkRow::FILE_ID.is_in(revoked))
+            .exec()
+            .await?;
+    }
     // File (của người khác, đã bỏ dấu chủ) chỉ còn gắn vào bản ghi của người này: không ai giữ nữa — vào thùng rác.
     crate::attachments::trash_unowned(&transaction, tenant, outbox, &linked).await?;
     transaction.commit().await
