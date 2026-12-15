@@ -239,7 +239,7 @@ impl EventHandler for PrivacyService {
     }
 }
 
-/// Hợp đồng `api::Consents` cho module khác: đồng ý còn tính (`consent::counts`) và hạn chế / phản đối đang có hiệu lực
+/// Hợp đồng `api::Consents` cho module khác: đồng ý còn tính (`consent::counts_for`) và hạn chế / phản đối đang có hiệu lực
 /// (`restrictions::restricts`).
 #[autoxide_kernel::async_trait]
 impl crate::api::Consents for PrivacyService {
