@@ -156,6 +156,17 @@ async fn fixture_full(
     consents: Option<Arc<dyn autoxide_privacy::api::Consents>>,
     other_tenant: bool,
 ) -> Fixture {
+    fixture_site(test, per_hour, consents, other_tenant, Some("http://app.example.test")).await
+}
+
+/// Như [`fixture_full`], `site` là `AUTOXIDE_HTTP_PUBLIC_URL` của máy chủ (`None`: không đặt).
+async fn fixture_site(
+    test: &TestDatabase,
+    per_hour: &str,
+    consents: Option<Arc<dyn autoxide_privacy::api::Consents>>,
+    other_tenant: bool,
+    site: Option<&str>,
+) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
@@ -178,9 +189,11 @@ async fn fixture_full(
     if other_tenant {
         builder = builder.tenant("other");
     }
+    if let Some(site) = site {
+        builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);
+    }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
-        .setting("AUTOXIDE_HTTP_PUBLIC_URL", "http://app.example.test")
         .setting("AUTOXIDE_NOTIFICATIONS_LINK_HOSTS", "shop.example")
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])

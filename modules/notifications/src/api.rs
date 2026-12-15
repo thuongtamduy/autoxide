@@ -286,7 +286,9 @@ pub struct Notification {
     /// Values to fill into the template (`{"code": "DH001"}`) — display text only, no sensitive data.
     pub params: Value,
     /// Link opened on click (a page of the UI): a clean path starting with `/` (joined with the site address in email,
-    /// digest, SMS and push), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`; anything else is rejected.
+    /// digest, SMS and push), or an https URL on the site host or a host in `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS`; anything else is rejected. Only the
+    /// path is checked (ASCII, no `.`/`..` segments, no `%25`, `%2f`, `%5c`, `%80`+); the query is passed through, so
+    /// the UI must not redirect on a query parameter without its own check.
     pub link: Option<String>,
     /// Language (`vi`, `en`); `None`: the user's preferred language, English if none.
     pub locale: Option<String>,

@@ -20,8 +20,8 @@ async fn link_nguy_hiem_bi_tu_choi() {
             "/%09/evil.com",
             "/a%2f..%2f%2fevil.com",
             "/x/.%09.//evil.com",
-            "https://app.example.test/..//evil.com",
-            "https://app.example.test//evil.com",
+            "http://app.example.test/..//evil.com",
+            "http://app.example.test//evil.com",
             "/%252f%252fevil.com",
             "/%e2%80%8b",
             "/.//evil.com",
@@ -205,4 +205,53 @@ async fn moi_cua_vao_tu_choi_link_xau() {
     })
     .await
     .unwrap();
+}
+
+/// Địa chỉ giao diện là `kernel.public_url` của khách; máy chủ không đặt `AUTOXIDE_HTTP_PUBLIC_URL` thì chỉ khách có địa
+/// chỉ mới ghép được link tương đối, cả hai có thì dùng của khách, cả hai không có thì bỏ link.
+#[tokio::test]
+async fn dia_chi_giao_dien_theo_khach_roi_toi_may_chu() {
+    TestDatabase::run(async |test| {
+        // Cả hai không có: email đi, nhưng không có link cụt.
+        let fx = fixture_site(test, "20", None, false, None).await;
+        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/1", "none-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(!mail.text.contains("/orders/1"), "{}", mail.text);
+        // Khách đặt địa chỉ (máy chủ vẫn không có): ghép với địa chỉ của khách.
+        let value = json!({"value": "http://localhost:3400"});
+        let (status, body) = put_site(&fx.app, value).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/2", "tenant-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(mail.text.contains("http://localhost:3400/orders/2"), "{}", mail.text);
+    })
+    .await
+    .unwrap();
+    TestDatabase::run(async |test| {
+        // Cả hai có: dùng địa chỉ của khách.
+        let fx = fixture(test).await;
+        let (status, body) = put_site(&fx.app, json!({"value": "http://localhost:3400"})).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        fx.notifier.notify(DEFAULT_TENANT, with_link("/orders/3", "both-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        let mail = fx.mails.sent().pop().unwrap();
+        assert!(mail.text.contains("http://localhost:3400/orders/3"), "{}", mail.text);
+        assert!(!mail.text.contains("app.example.test"), "{}", mail.text);
+    })
+    .await
+    .unwrap();
+}
+
+async fn put_site(app: &TestApp, body: Value) -> (StatusCode, Value) {
+    let answer = app
+        .request(Method::PUT, "/api/v1/kernel/settings/kernel.public_url")
+        .token("settings")
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
+    (answer.status_code(), body)
 }

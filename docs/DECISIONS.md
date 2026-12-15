@@ -1541,7 +1541,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dự phòng và là giới hạn đã biết); chưa biết địa chỉ site
   thì bỏ link (cảnh báo log) thay vì gửi link cụt. Hộp thư trong ứng dụng giữ link tương đối. Link đã lưu từ bản
   cũ (luật lỏng hơn) được kiểm lại lúc gửi ra và lúc đọc hộp thư: không còn hợp lệ thì bỏ link. Link tuyệt đối chỉ nhận dạng
-  chuẩn ASCII `<scheme>://<host[:port]>`. Giới hạn: đường dẫn không chứa chữ ngoài ASCII kể cả dạng `%XX` (từ `%80`), vì chữ vô hình / đảo chiều dạng UTF-8 không phân biệt được với chữ thường; query thì giữ nguyên.
+  chuẩn ASCII `<scheme>://<host[:port]>`. Giới hạn: đường dẫn không chứa chữ ngoài ASCII kể cả dạng `%XX` (từ `%80`), vì chữ vô hình / đảo chiều dạng UTF-8 không phân biệt được với chữ thường; query thì giữ nguyên và không được kiểm (giao diện tự chịu việc chuyển hướng theo tham số query).
 - **Loại máy chủ tự gửi không gửi tay được**, vì câu chữ nói như hệ thống: gửi tay được thì người giữ
   `notifications.send` giả được tin bảo mật kèm link lừa đảo.
 - **Loại tin cần đồng ý** (`NotificationKind::requires_consent(<mục đích privacy>)`, chỉ cho loại `transactional`): gửi
