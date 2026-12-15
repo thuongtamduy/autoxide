@@ -376,8 +376,8 @@ fn ascii_lookalike(c: char) -> char {
 }
 
 /// Ký tự vô hình (Unicode loại Cf, và ký tự trông như khoảng trống): gạch nối mềm, khoảng trắng / nối không rộng, dấu
-/// hướng chữ, BOM, tag characters. Bỏ cả ZWJ / ZWNJ: emoji ghép hay chữ Ấn / Ba Tư trong tên hiện kém đi, đổi lại chữ
-/// trong thư hiện đúng như chữ thật.
+/// hướng chữ, BOM, tag characters. Dải U+200B–U+200F gồm cả ZWJ / ZWNJ: emoji ghép hay chữ Ấn / Ba Tư trong tên hiện
+/// kém đi, đổi lại chữ trong thư hiện đúng như chữ thật.
 fn is_format(c: char) -> bool {
     matches!(
         c,

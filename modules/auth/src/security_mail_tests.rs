@@ -519,8 +519,8 @@ async fn quan_tri_tat_mfa_dong_thoi_voi_xac_nhan_khong_mat_khong_gia_event() {
         for round in 0..5_u64 {
             let before = mfa_disabled_events(&services).await;
             let setup = services.mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            // Mỗi lượt một bước thời gian khác: mã đã dùng không dùng lại được.
-            let code = code_at(&setup.secret, unix_now() + round * STEP);
+            // Mỗi lượt `start_totp` sinh secret mới: mã của bước hiện tại dùng được mỗi lượt.
+            let code = code_at(&setup.secret, unix_now());
             let (mfa_a, mfa_b) = (services.mfa.clone(), services.mfa.clone());
             let (tenant_a, tenant_b) = (tenant.clone(), tenant.clone());
             let confirm = tokio::spawn(async move {
@@ -536,10 +536,33 @@ async fn quan_tri_tat_mfa_dong_thoi_voi_xac_nhan_khong_mat_khong_gia_event() {
             // không có gì bị tắt, không event.
             let expected = usize::from(confirmed && !enabled);
             assert_eq!(recorded, expected, "lượt {round}: confirmed={confirmed} enabled={enabled}");
-            if enabled {
-                services.mfa.reset(&tenant, Actor::system(), user).await.unwrap();
-            }
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Quản trị viên tắt MFA trong lúc người dùng đang cài lại TOTP (chưa xác nhận lần nào): MFA chưa từng bật, nên không
+/// bao giờ có event (thư) "đã tắt" — kể cả khi lần cài chen giữa hai câu xoá.
+#[tokio::test]
+async fn quan_tri_tat_mfa_dong_thoi_voi_cai_dat_khong_sinh_event_gia() {
+    TestDatabase::run(async |test| {
+        let (_app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let user = ada(&services).await;
+        for _ in 0..10 {
+            services.mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
+            let (mfa_a, mfa_b) = (services.mfa.clone(), services.mfa.clone());
+            let (tenant_a, tenant_b) = (tenant.clone(), tenant.clone());
+            let start = tokio::spawn(async move {
+                mfa_a.start_totp(&tenant_a, user, "ada@example.com").await.map(|_| ())
+            });
+            let reset =
+                tokio::spawn(async move { mfa_b.reset(&tenant_b, Actor::system(), user).await });
+            start.await.unwrap().unwrap();
+            reset.await.unwrap().unwrap();
+        }
+        assert_eq!(mfa_disabled_events(&services).await, 0);
     })
     .await
     .unwrap();
