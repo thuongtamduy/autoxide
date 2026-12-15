@@ -233,8 +233,8 @@ pub(crate) fn user_key(user: Uuid) -> String {
     format!("user:{user}")
 }
 
-/// Khoá người nhận của địa chỉ thô đã chuẩn hoá: chỉ giữ bản băm (SHA-256), không giữ địa chỉ — cột `recipient_key`
-/// không bị dọn theo hạn lưu như `address`, nên không được chứa dữ liệu cá nhân đọc thẳng được.
+/// Khoá người nhận của địa chỉ thô đã chuẩn hoá: chỉ giữ bản băm (SHA-256), không giữ địa chỉ đọc thẳng được; quá hạn
+/// lưu job dọn (`crate::purge`) thay bản băm bằng `purged:<id>` (băm số điện thoại dò ngược được).
 fn address_key(scheme: &str, normalized: &str) -> String {
     format!("{scheme}:{}", autoxide_kernel::secret::sha256(normalized))
 }

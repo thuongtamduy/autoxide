@@ -1,5 +1,5 @@
 //! Chống trùng theo người nhận: cột `notifications_messages.recipient_key` (người nhận đã chuẩn hoá: `user:<id>`,
-//! `email:<SHA-256 của địa chỉ>`, `phone:<SHA-256 của số E.164>`; không giữ địa chỉ vì cột không bị dọn theo hạn lưu) và khoá unique `(tenant_id, kind, dedupe_key, recipient_key, channel)` thay
+//! `email:<SHA-256 của địa chỉ>`, `phone:<SHA-256 của số E.164>`; không giữ địa chỉ; quá hạn lưu job dọn thay bằng `purged:<id>`) và khoá unique `(tenant_id, kind, dedupe_key, recipient_key, channel)` thay
 //! `(tenant_id, kind, dedupe_key, channel)`.
 //!
 //! Vì sao: khoá do người gọi đặt; chung một không gian cho mọi người nhận thì kết quả của một yêu cầu phụ thuộc vào

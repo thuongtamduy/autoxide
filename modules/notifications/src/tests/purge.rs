@@ -83,6 +83,12 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
             let mut user = message(tenant, &format!("old-user-{tenant}"), old);
             user.recipient_key = "user:00000000-0000-0000-0000-000000000002".to_owned();
             transaction.insert(user).exec().await.unwrap();
+            // Thêm vài tin email quá hạn: lô của test là 2 dòng, nên job đi qua nhiều lô.
+            for extra in 0..3 {
+                let mut more = message(tenant, &format!("old-more-{extra}-{tenant}"), old);
+                more.recipient_key = format!("email:hash-{extra}");
+                transaction.insert(more).exec().await.unwrap();
+            }
             transaction.insert(inbox(tenant, old)).exec().await.unwrap();
             transaction.insert(inbox(tenant, recent)).exec().await.unwrap();
         }
@@ -95,7 +101,7 @@ async fn job_don_quet_moi_khach_chi_bo_dong_qua_han() {
             let key = autoxide_kernel::db::TenantKey::new(TenantId::from_uuid(tenant));
             let rows =
                 read.find::<Message>().filter(Message::TENANT_ID.eq(key)).all().await.unwrap();
-            assert_eq!(rows.len(), 4, "the log rows stay");
+            assert_eq!(rows.len(), 7, "the log rows stay");
             for row in rows {
                 if row.dedupe_key.starts_with("old-user-") {
                     assert!(row.recipient_key.starts_with("user:"), "{row:?}");
