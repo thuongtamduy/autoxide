@@ -59,7 +59,7 @@ pub(crate) struct SubjectResponse {
 impl SubjectResponse {
     pub(crate) fn of(service: &PrivacyService, subject: Subject) -> Self {
         SubjectResponse {
-            id: subject.id,
+            id: subject.subject_id,
             kind: subject.kind,
             contact_id: subject.contact_id,
             birth_date: subject.birth_date.map(|date| date.to_string()),
@@ -83,7 +83,7 @@ pub(crate) struct BirthDateRequest {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuardianInput {
-    /// `parent` or `guardian`.
+    /// `parent`, `guardian` or `court_appointed` (a representative appointed by a court).
     #[schema(example = "parent")]
     pub relation: String,
     /// Name of the person answering, 1 to 200 characters.
@@ -106,7 +106,8 @@ pub(crate) struct SubjectConsentRequest {
     pub notice_version: i32,
     /// `paper`, `call`, `sms`, `email` or `other`.
     pub channel: String,
-    /// Proof of the answer (a document number, a call recording id), up to 500 characters.
+    /// Proof of the answer (a document number, a call recording id), up to 500 characters. Required when a parent or
+    /// guardian consents.
     pub evidence: Option<String>,
     /// A parent or guardian answering on behalf of a child; omitted: the person themselves.
     pub guardian: Option<GuardianInput>,
@@ -177,6 +178,7 @@ pub(crate) struct WithdrawalResponse {
     responses(
         (status = 200, description = "The subject.", body = Data<SubjectResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 409, description = "A user id equal to the id of another subject of the tenant; code `privacy.subject_id_taken`.", body = Problem),
         (status = 422, description = "`kind` is unknown or `value` is not a valid email, phone number in international format or id; see `errors`.", body = Problem),
     )
 )]
@@ -316,8 +318,8 @@ pub(super) async fn list_subject_consent_history(
     responses(
         (status = 200, description = "The subject's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`).", body = Problem),
+        (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no subject with this id — never registered or erased (`privacy.subject_not_found`).", body = Problem),
+        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is not a child by the birth date recorded (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -329,8 +331,9 @@ pub(super) async fn record_subject_consent(
     ValidJson(input): ValidJson<SubjectConsentRequest>,
 ) -> Result<Data<ConsentStateResponse>, Error> {
     principal.require(&CONSENTS_RECORD)?;
-    let state =
-        service.record_consent_for(&tenant, &principal, id, input.input(purpose_id)).await?;
+    let state = service
+        .record_subject_consent_for(&tenant, &principal, id, input.input(purpose_id))
+        .await?;
     Ok(Data { data: state.into() })
 }
 
@@ -419,7 +422,8 @@ pub(super) async fn erase_subject(
 /// Withdraw a consent through the link of a mail.
 ///
 /// Needs no sign-in: the token of the link names the person and the purpose, and can only withdraw. Ends the
-/// person's and their guardian's consent to that purpose. Calling it again is harmless.
+/// person's and their guardian's consent to that purpose. When nothing is left to withdraw (already withdrawn, or the
+/// subject was erased) nothing is recorded: calling it again is harmless.
 #[endpoint(
     post,
     path = "/withdrawals",
@@ -437,14 +441,14 @@ pub(super) async fn withdraw_consent_by_link(
     tenant: TenantContext,
     ValidJson(input): ValidJson<WithdrawalRequest>,
 ) -> Result<Data<WithdrawalResponse>, Error> {
-    let (purpose, state) = service.withdraw_by_token(&tenant, &input.token).await?;
+    let (purpose, withdrawn_at) = service.withdraw_by_token(&tenant, &input.token).await?;
     Ok(Data {
         data: WithdrawalResponse {
             purpose_id: purpose.id,
             purpose_key: purpose.key,
             purpose_name: purpose.name,
             granted: false,
-            withdrawn_at: state.state.updated_at,
+            withdrawn_at,
         },
     })
 }

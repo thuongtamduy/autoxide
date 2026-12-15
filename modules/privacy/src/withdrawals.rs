@@ -14,12 +14,13 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use uuid::Uuid;
 
 use crate::api::{Subject as ApiSubject, SubjectConsent};
-use crate::consent::{ConsentInput, CurrentConsent, LINK_CHANNEL, Party, Recorder};
-use crate::entity::Purpose;
+use crate::consent::{ConsentInput, LINK_CHANNEL, Party, Recorder};
+use crate::entity::{ConsentState, Purpose};
 use crate::permissions::CONSENTS_RECORD;
 use crate::purposes::{purpose_key_not_found, purpose_not_found};
 use crate::service::{PrivacyService, staff};
@@ -74,14 +75,36 @@ impl PrivacyService {
     }
 
     /// Rút đồng ý theo token của link (không đăng nhập). Rút cả đồng ý của người đó lẫn của cha mẹ / người giám hộ:
-    /// không biết ai bấm. Trả mục đích và trạng thái mới.
+    /// không biết ai bấm. Trả mục đích và lúc rút. Không còn gì để rút (đã rút, chưa từng đồng ý, chủ thể đã xoá) thì
+    /// không ghi gì: bấm lại link không làm phình sổ hay bắn thêm event.
     pub(crate) async fn withdraw_by_token(
         &self,
         tenant: &TenantContext,
         token: &str,
-    ) -> Result<(Purpose, CurrentConsent), Error> {
+    ) -> Result<(Purpose, Timestamp), Error> {
         let (subject_id, purpose_id) = self.verify(tenant, token).await?;
         let transaction = tenant.db().begin_write().await?;
+        let purpose = transaction
+            .find::<Purpose>()
+            .filter(Purpose::ID.eq(purpose_id))
+            .one()
+            .await?
+            .ok_or_else(|| purpose_not_found(purpose_id))?;
+        let erased = crate::subjects::subject_for_share(&transaction, subject_id)
+            .await?
+            .is_some_and(|subject| subject.erased_at.is_some());
+        let state = transaction
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(subject_id))
+            .filter(ConsentState::PURPOSE_ID.eq(purpose_id))
+            .for_update()
+            .one()
+            .await?;
+        let active = state.as_ref().is_some_and(|state| state.granted || state.guardian_granted);
+        if erased || !active {
+            let at = state.map_or_else(crate::service::now, |state| state.updated_at);
+            return Ok((purpose, at));
+        }
         let input = ConsentInput {
             purpose_id,
             granted: false,
@@ -91,14 +114,8 @@ impl PrivacyService {
             party: Party::Link,
         };
         let state = self.append(&transaction, tenant, Recorder::Public, subject_id, input).await?;
-        let purpose = transaction
-            .find::<Purpose>()
-            .filter(Purpose::ID.eq(purpose_id))
-            .one()
-            .await?
-            .ok_or_else(|| purpose_not_found(purpose_id))?;
         transaction.commit().await?;
-        Ok((purpose, state))
+        Ok((purpose, state.state.updated_at))
     }
 
     /// `(chủ thể, mục đích)` của một token đúng chữ ký của khách này (khoá hiện tại hay khoá cũ còn giữ).
@@ -131,7 +148,7 @@ impl PrivacyService {
             return Ok(Some(*id));
         }
         let identifier = Identifier::of(subject)?;
-        Ok(self.find_subject(tenant, &identifier).await?.map(|found| found.id))
+        Ok(self.find_subject(tenant, &identifier).await?.map(|found| found.subject_id))
     }
 
     async fn purpose_by_key(&self, tenant: &TenantContext, key: &str) -> Result<Purpose, Error> {
@@ -158,7 +175,7 @@ impl crate::api::SubjectConsents for PrivacyService {
             return Ok(*id);
         }
         let identifier = Identifier::of(subject)?;
-        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.id)
+        Ok(self.resolve(tenant, Actor::system(), &identifier).await?.subject_id)
     }
 
     async fn has_subject_consent(

@@ -17,10 +17,12 @@ impl autoxide_kernel::migration::Migration for Migration {
             Table::new("privacy_subject")
                 .column(schema::uuid("tenant_id"))
                 .column(schema::pk_uuid("id"))
+                .column(schema::uuid("subject_id"))
                 .column(schema::string_len("kind", 10))
                 .column(schema::string_len("lookup_hash", 64))
                 .column(schema::uuid_null("contact_id"))
                 .column(schema::date_null("birth_date"))
+                .column(schema::timestamp_with_time_zone_null("erased_at"))
                 .column(schema::timestamp_with_time_zone("created_at"))
                 .column(schema::timestamp_with_time_zone("updated_at")),
         );
@@ -29,6 +31,12 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.create_index(
             Index::unique("privacy_subject_lookup_unique")
                 .on("privacy_subject", ["tenant_id", "lookup_hash"]),
+        );
+        // ID dùng trong sổ đồng ý (ID người dùng với loại `user`): duy nhất TRONG khách — khách khác nêu cùng một ID
+        // người dùng không chiếm được dòng của khách này.
+        plan.create_index(
+            Index::unique("privacy_subject_id_unique")
+                .on("privacy_subject", ["tenant_id", "subject_id"]),
         );
         plan.alter_table(
             Alter::table("privacy_consent")

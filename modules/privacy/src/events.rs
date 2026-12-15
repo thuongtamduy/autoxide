@@ -91,7 +91,7 @@ pub(crate) struct SubjectSnapshot {
 impl From<&Subject> for SubjectSnapshot {
     fn from(subject: &Subject) -> Self {
         SubjectSnapshot {
-            subject_id: subject.id,
+            subject_id: subject.subject_id,
             kind: subject.kind.clone(),
             contact_id: subject.contact_id,
             birth_date_recorded: subject.birth_date.is_some(),

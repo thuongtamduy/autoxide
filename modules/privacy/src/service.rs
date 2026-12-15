@@ -272,7 +272,9 @@ impl crate::api::Consents for PrivacyService {
             .one()
             .await?;
         // Chỉ một lần ĐỒNG Ý sau yêu cầu mới gỡ nó; rút đồng ý không phải ý muốn được xử lý.
-        let consented_at = state.as_ref().and_then(crate::consent::consented_at);
+        let requires = self.requires_of(&read, user_id).await?;
+        let consented_at =
+            state.as_ref().and_then(|state| crate::consent::consented_at(state, requires));
         let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
         Ok(crate::restrictions::restricts(&restrictions, found.id, consented_at))
     }
@@ -320,7 +322,7 @@ impl PrivacyService {
         Ok(!crate::restrictions::restricts(
             &restrictions,
             found.id,
-            crate::consent::consented_at(&state),
+            crate::consent::consented_at(&state, requires),
         ))
     }
 }

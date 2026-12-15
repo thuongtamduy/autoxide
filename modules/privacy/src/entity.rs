@@ -260,14 +260,18 @@ pub(crate) struct Controller {
 }
 
 /// Một chủ thể dữ liệu module biết tới ngoài người dùng: người không có tài khoản (email, số điện thoại, bản ghi người
-/// của module khác), hay người dùng đã được ghi ngày sinh (`kind = user`, `id` = ID người dùng). Email / số điện thoại
-/// KHÔNG lưu thô: chỉ mã băm có khoá của khách (`lookup_hash`) để tra.
+/// của module khác), hay người dùng đã được ghi ngày sinh (`kind = user`). Email / số điện thoại KHÔNG lưu thô: chỉ mã
+/// băm có khoá của khách (`lookup_hash`) để tra.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "privacy_subject", scope = tenant)]
 pub(crate) struct Subject {
+    /// ID của dòng (không đi ra ngoài).
     #[record(primary_key)]
     pub id: Uuid,
     pub tenant_id: TenantKey,
+    /// ID chủ thể dùng trong sổ đồng ý (`Consent::user_id`) và API: ID người dùng với `kind = user`, UUIDv7 mới với loại
+    /// khác. Duy nhất trong khách.
+    pub subject_id: Uuid,
     /// `user`, `email`, `phone`, `contact`.
     pub kind: String,
     /// HMAC-SHA256 (hex) của `kind` + giá trị đã chuẩn hoá, khoá dẫn xuất riêng cho khách.
@@ -277,6 +281,9 @@ pub(crate) struct Subject {
     /// Ngày sinh, khi khách cần biết người đó có là trẻ em không (Luật 91/2025 Điều 24). `None`: chưa ghi — tính như
     /// người thành niên.
     pub birth_date: Option<Date>,
+    /// Đã xoá (`DELETE /privacy/subjects/{id}`): mã băm và ngày sinh đã bỏ, dòng giữ lại để không ai ghi đồng ý cho ID
+    /// này nữa và để biết loại của nó.
+    pub erased_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

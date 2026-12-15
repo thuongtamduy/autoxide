@@ -104,7 +104,12 @@ async fn tre_duoi_bay_tuoi_chi_can_cha_me() {
         assert!(!consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
         // Người giám hộ đồng ý: true.
         let guardian = SubjectConsent::new("photos", true, 1, "paper")
-            .by_guardian(Guardian::new("guardian", "Court-appointed guardian"));
+            .by_guardian(Guardian::new("court_appointed", "Court-appointed guardian"));
+        // Thiếu bằng chứng: 422.
+        let missing =
+            consents.record_subject_consent(&tenant, &child, guardian.clone()).await.unwrap_err();
+        assert_eq!(missing.code(), "validation_failed");
+        let guardian = guardian.evidence("court decision 12/2026");
         assert!(consents.record_subject_consent(&tenant, &child, guardian).await.unwrap());
         assert!(consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
         // Người giám hộ rút: false.
@@ -112,6 +117,54 @@ async fn tre_duoi_bay_tuoi_chi_can_cha_me() {
             .by_guardian(Guardian::new("guardian", "Court-appointed guardian"));
         assert!(!consents.record_subject_consent(&tenant, &child, withdraw).await.unwrap());
         assert!(!consents.has_subject_consent(&tenant, &child, "photos").await.unwrap());
+    })
+    .await
+    .unwrap();
+}
+
+/// Người lớn đã phản đối: "người giám hộ đồng ý" bị từ chối và không gỡ được phản đối. Trẻ 10 tuổi phản đối: cha mẹ
+/// đồng ý lại một mình không gỡ được — cần cả trẻ đồng ý lại.
+#[tokio::test]
+async fn dong_y_thay_khong_go_phan_doi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let created = purpose(&app, "newsletter").await;
+        let purpose_id = created["id"].as_str().unwrap().to_owned();
+        let ada = Uuid::from_u128(ADA);
+        let consents = app.api::<dyn Consents>().unwrap();
+        let tenant = app.default_tenant();
+        let grant = json!({"granted": true, "notice_version": 1, "channel": "web"});
+        rest(&app, "PUT", &format!("/me/consents/{purpose_id}"), "ada", Some(grant.clone())).await;
+        let (status, _) =
+            rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "object"}))).await;
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+
+        // Người lớn (chưa ghi ngày sinh): đồng ý thay bị từ chối.
+        let body = json!({"kind": "user", "value": ada.to_string()});
+        rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
+        let by_parent = json!({
+            "granted": true, "notice_version": 1, "channel": "paper", "evidence": "form",
+            "guardian": {"relation": "parent", "name": "Someone"},
+        });
+        let uri = format!("/subjects/{ada}/consents/{purpose_id}");
+        let (status, problem) = rest(&app, "PUT", &uri, "dpo", Some(by_parent.clone())).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.not_a_child"))
+        );
+        assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        assert!(consents.is_restricted(&tenant, ada, "newsletter").await.unwrap());
+
+        // Ada là trẻ 10 tuổi: cha mẹ đồng ý lại sau phản đối — vẫn chặn tới khi chính trẻ đồng ý lại.
+        let body = json!({"birth_date": born_years_ago(10)});
+        rest(&app, "PUT", &format!("/subjects/{ada}/birth-date"), "dpo", Some(body)).await;
+        assert_eq!(rest(&app, "PUT", &uri, "dpo", Some(by_parent)).await.0, StatusCode::OK);
+        assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        assert!(consents.is_restricted(&tenant, ada, "newsletter").await.unwrap());
+        rest(&app, "PUT", &format!("/me/consents/{purpose_id}"), "ada", Some(grant)).await;
+        assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        assert!(!consents.is_restricted(&tenant, ada, "newsletter").await.unwrap());
     })
     .await
     .unwrap();

@@ -80,7 +80,7 @@ pub(crate) struct RecordSubjectConsentInput {
     channel: String,
     /// Proof of the answer, up to 500 characters.
     evidence: Option<String>,
-    /// A parent or guardian answers on behalf of a child: `parent` or `guardian`; omitted: the person themselves.
+    /// A parent or guardian answers on behalf of a child: `parent`, `guardian` or `court_appointed`; omitted: the person themselves.
     guardian_relation: Option<String>,
     /// Name of the parent or guardian answering, 1 to 200 characters (with `guardian_relation`).
     guardian_name: Option<String>,
@@ -193,7 +193,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         },
                     };
                     let state =
-                        service.record_consent_for(&tenant, &principal, input.id, consent).await?;
+                        service.record_subject_consent_for(&tenant, &principal, input.id, consent).await?;
                     Ok::<_, Error>(ConsentStateResponse::from(state))
                 }
             },

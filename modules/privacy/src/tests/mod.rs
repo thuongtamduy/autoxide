@@ -12,7 +12,6 @@ mod reconsent;
 mod requests;
 mod restrictions;
 mod subjects;
-mod zz_review;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::database::Database;

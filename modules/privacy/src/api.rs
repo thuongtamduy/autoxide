@@ -25,7 +25,9 @@
 //!
 //! A child's consent counts only with the consent of a parent or guardian, and also their own from the age the law
 //! sets (both thresholds are data with effective dates, `GET /api/v1/privacy/rules`): record the person's birth date
-//! (`PATCH /api/v1/privacy/subjects/{id}`) when they may be a child; with no birth date the person counts as an adult.
+//! (`PUT /api/v1/privacy/subjects/{id}/birth-date`) when they may be a child. With no birth date the person counts as
+//! an adult: checking a person's age before processing their data is the tenant's duty (Decree 330/2026/ND-CP Article
+//! 60), the module only applies the birth date it is given.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
@@ -154,7 +156,7 @@ pub enum Subject {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Guardian {
-    /// `parent` or `guardian`.
+    /// `parent`, `guardian` or `court_appointed` (a representative appointed by a court).
     pub relation: String,
     /// Name of the person answering, 1 to 200 characters: who gave the consent.
     pub name: String,
@@ -178,7 +180,8 @@ pub struct SubjectConsent {
     pub notice_version: i32,
     /// Where it was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email` or `other`.
     pub channel: String,
-    /// Proof of the answer (a form submission id, a confirmation mail id), up to 500 characters.
+    /// Proof of the answer (a form submission id, a confirmation mail id), up to 500 characters. Required when a guardian
+    /// consents.
     pub evidence: Option<String>,
     /// A parent or guardian answering for a child; `None`: the person themselves.
     pub guardian: Option<Guardian>,

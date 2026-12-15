@@ -75,10 +75,12 @@ entered by staff.
 - **Withdrawing without an account**: put a withdrawal link in every mail. Its token comes from
   `SubjectConsents::withdrawal_token` or `GET /subjects/{id}/withdrawal-token?purpose_id=…`; the page behind the link
   sends it to the public `POST /withdrawals`. The token is signed per tenant, never expires and can only withdraw, so a
-  forwarded mail gives a stranger no more power than the person has.
+  forwarded mail gives a stranger no more power than the person has. When nothing is left to withdraw, nothing is
+  recorded, so repeated clicks add no history entry and no event.
 - **Export and erase**: `GET /subjects/{id}/export` (`privacy.requests.export`) returns the kind, birth date and consent
   history. `DELETE /subjects/{id}` (`privacy.requests.manage`) removes the hash, the birth date and the current consents;
-  the history stays under the bare id as proof (Decree 356/2025, Article 6). `privacy.subject_erased` tells modules to
+  the history stays under the bare id as proof (Decree 356/2025, Article 6). An erased id takes no answer any more
+  (`404 privacy.subject_not_found`); the same email registers a new subject. `privacy.subject_erased` tells modules to
   delete what they keep about the `contact_id`. Users are exported and erased through their account instead
   (`409 privacy.subject_is_user`).
 - Data subject requests (`/requests`) are still for users only.
@@ -91,17 +93,19 @@ consent as well. Both thresholds are rules with an effective date: see `children
 91/2025, Article 24; Decree 330/2026/ND-CP, Article 60, clause 1.
 
 - Record the birth date when a person may be a child: `PUT /subjects/{id}/birth-date` (`privacy.consents.record`).
-  For a user, resolve `{"kind": "user", "value": "<user id>"}` first. Without a birth date a person counts as an
-  adult. Checking the age is the tenant's duty (Decree 330/2026, Article 60, clause 1, point a): the module only applies
-  the age it is given.
-- A parent or guardian answers with `guardian: {"relation": "parent" | "guardian", "name": "…"}` on
-  `PUT /subjects/{id}/consents/{purpose_id}`, or with `SubjectConsent::by_guardian`. The history records the `party`,
-  relation and name.
+  For a user, resolve `{"kind": "user", "value": "<user id>"}` first. **Without a birth date a person counts as an
+  adult**: checking a person's age before processing their data is the tenant's duty (Decree 330/2026, Article 60,
+  clause 1, point a, fines skipping it); the module only applies the birth date it is given.
+- A parent or guardian answers with `guardian: {"relation": "parent" | "guardian" | "court_appointed", "name": "…"}`
+  and a required `evidence` (how they were identified) on `PUT /subjects/{id}/consents/{purpose_id}`, or with
+  `SubjectConsent::by_guardian(…).evidence(…)`. Only for a child by the birth date recorded
+  (`409 privacy.not_a_child` otherwise). The history records the `party`, relation and name.
 - Every consent response shows `requires`: `subject` (an adult), `guardian` (a child under the age of own consent) or
   `guardian_and_subject`. A consent counts (`has_consent`, `has_subject_consent`, `effective`) only when every consent
   required is given to a notice version still in force.
 - A withdrawal by anyone (the child, the guardian, a withdrawal link) ends both consents (Law 91/2025, Article 24,
-  clause 3). Ask again for every consent required.
+  clause 3). Ask again for every consent required. A `restrict` / `object` request is lifted for a purpose only once
+  every consent required was given again after it.
 - Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
   Their status is decided by a court, so no age rule can capture it.
 
@@ -238,6 +242,8 @@ version of a dossier copies the previous version, not the profile.
   purpose shows `inherited: true` and takes no new consent until the receiver publishes its own notice version. A
   `key` declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
   being merged (`PATCH /purposes/{id}`). The legal-entity profile does not move: the receiving tenant keeps its own.
+  Subjects move too, so a user's birth date follows them; an email or phone subject is hashed with the merged tenant's
+  key and is not found again by its value (a new lookup registers a new subject, with no consent).
 
 ## Reminders
 

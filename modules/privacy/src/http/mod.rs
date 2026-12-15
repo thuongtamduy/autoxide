@@ -230,7 +230,7 @@ pub(crate) struct ConsentRecordResponse {
     /// Who answered: `subject` (the person), `guardian` (a parent or guardian for a child), `link` (a withdrawal
     /// link).
     pub party: String,
-    /// For `party: guardian`: `parent` or `guardian`.
+    /// For `party: guardian`: `parent`, `guardian` or `court_appointed`.
     pub guardian_relation: Option<String>,
     /// For `party: guardian`: who consented on behalf of the child.
     pub guardian_name: Option<String>,

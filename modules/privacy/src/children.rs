@@ -71,7 +71,8 @@ impl PrivacyService {
         read: &TenantLatest<'_>,
         subject_id: Uuid,
     ) -> Result<Requires, Error> {
-        let subject = read.find::<Subject>().filter(Subject::ID.eq(subject_id)).one().await?;
+        let subject =
+            read.find::<Subject>().filter(Subject::SUBJECT_ID.eq(subject_id)).one().await?;
         Ok(self.requires(subject.and_then(|subject| subject.birth_date)))
     }
 }

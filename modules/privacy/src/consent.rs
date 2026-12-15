@@ -38,8 +38,9 @@ pub(crate) const MODULE_CHANNELS: [&str; 8] =
 pub(crate) const REQUEST_CHANNEL: &str = "request";
 /// Kênh của việc rút đồng ý qua link trong thư (`POST /privacy/withdrawals`).
 pub(crate) const LINK_CHANNEL: &str = "link";
-/// Quan hệ của người đồng ý thay trẻ em.
-pub(crate) const GUARDIAN_RELATIONS: [&str; 2] = ["parent", "guardian"];
+/// Quan hệ của người đồng ý thay trẻ em: cha / mẹ, người giám hộ, người do Toà án chỉ định (Bộ luật Dân sự 2015 Điều
+/// 136 khoản 1–3).
+pub(crate) const GUARDIAN_RELATIONS: [&str; 3] = ["parent", "guardian", "court_appointed"];
 
 /// Ai trả lời.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,12 +164,19 @@ pub(crate) fn counts_for(purpose: &Purpose, state: &ConsentState, requires: Requ
         && answers
 }
 
-/// Lúc gần nhất một bên đồng ý (còn đang đồng ý): một yêu cầu hạn chế / phản đối ghi TRƯỚC lúc này đã bị lần đồng ý đó
-/// gỡ cho mục đích ấy (`restrictions.rs`). `None`: không bên nào đang đồng ý.
-pub(crate) fn consented_at(state: &ConsentState) -> Option<Timestamp> {
+/// Mốc gỡ hạn chế: lần đồng ý SỚM nhất trong các bên `requires` đòi (trẻ em: cả cha mẹ / người giám hộ lẫn trẻ khi
+/// cần). Một yêu cầu hạn chế / phản đối ghi TRƯỚC mốc này đã bị gỡ cho mục đích ấy (`restrictions.rs`) — tức mọi bên
+/// bắt buộc đều đã đồng ý lại sau nó; một bên không bắt buộc (người giám hộ của người
+/// thành niên) không gỡ được gì. `None`: thiếu một bên bắt buộc.
+pub(crate) fn consented_at(state: &ConsentState, requires: Requires) -> Option<Timestamp> {
     let own = state.granted.then_some(state.updated_at);
     let guardian = state.guardian_updated_at.filter(|_| state.guardian_granted);
-    own.max(guardian)
+    match requires {
+        Requires::Subject => own,
+        Requires::Guardian => guardian,
+        // Lần SỚM hơn: phải mọi bên bắt buộc cùng đồng ý sau yêu cầu thì mới gỡ nó.
+        Requires::GuardianAndSubject => own.zip(guardian).map(|(own, guardian)| own.min(guardian)),
+    }
 }
 
 impl PrivacyService {
@@ -272,8 +280,23 @@ impl PrivacyService {
         // Chủ thể không tài khoản (hay người dùng đã ghi ngày sinh): khoá chia sẻ, để lệnh xoá chủ thể chờ lần ghi này
         // xong. Không có dòng: người dùng — loại `user`, tính như người thành niên.
         let subject = crate::subjects::subject_for_share(transaction, subject_id).await?;
+        // Chủ thể đã xoá: ID trần không nhận câu trả lời nào nữa (sổ đồng ý của nó chỉ còn là bằng chứng).
+        if subject.as_ref().is_some_and(|subject| subject.erased_at.is_some()) {
+            return Err(crate::subjects::subject_not_found(subject_id));
+        }
+        let requires = self.requires(subject.as_ref().and_then(|subject| subject.birth_date));
         if input.granted {
             check_grantable(&purpose, &input, tenant)?;
+            // Đồng ý thay chỉ có nghĩa với trẻ em (theo ngày sinh đã ghi): với người thành niên nó không phải ý chí của
+            // chủ thể, và không được gỡ một lần phản đối của họ.
+            if matches!(input.party, Party::Guardian(_)) && requires == Requires::Subject {
+                return Err(Error::conflict(
+                    "privacy.not_a_child",
+                    "Data subject `{id}` is not a child by the birth date recorded: a parent or guardian cannot consent \
+                     for them. Record the birth date first (`PUT /api/v1/privacy/subjects/{id}/birth-date`).",
+                )
+                .with_param("id", subject_id));
+            }
         }
         let at = now();
         let tenant_key = TenantKey::new(tenant.id());
@@ -370,7 +393,6 @@ impl PrivacyService {
             .one()
             .await?
             .ok_or_else(|| Error::internal("privacy: consent state missing after upsert"))?;
-        let requires = self.requires(subject.as_ref().and_then(|subject| subject.birth_date));
         // `purpose` khoá chia sẻ tới cuối transaction: không lệnh nào đổi nó giữa chừng, nên câu trả lời đúng lúc commit.
         Ok(CurrentConsent::of(state, &purpose, requires))
     }
@@ -429,7 +451,7 @@ impl PrivacyService {
             let restricted = crate::restrictions::restricts(
                 &restrictions,
                 state.purpose_id,
-                consented_at(&state),
+                consented_at(&state, requires),
             );
             // Mục đích đã chuyển sang khách khác (gộp khách) mà trạng thái còn ở lại: không tính, không hỏi lại được.
             data.push(match purposes.get(&state.purpose_id) {
@@ -472,6 +494,15 @@ fn check_recorded(problems: &mut Vec<FieldError>, input: &ConsentInput) {
     if let Party::Guardian(guardian) = &input.party {
         one_of(problems, "guardian.relation", &guardian.relation, &GUARDIAN_RELATIONS);
         text(problems, "guardian.name", &guardian.name, 1, 200);
+        // Bằng chứng tối thiểu ai đã đồng ý thay (Nghị định 356/2025 Điều 6 khoản 1–2: kiểm chứng được người đồng ý).
+        if input.granted && input.evidence.is_none() {
+            problems.push(FieldError::new(
+                "evidence",
+                "required",
+                "is required when a parent or guardian consents: how they were identified (a signed form, a call \
+                 recording id)",
+            ));
+        }
     }
 }
 

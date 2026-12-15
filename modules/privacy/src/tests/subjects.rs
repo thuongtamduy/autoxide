@@ -93,7 +93,7 @@ async fn dong_y_rut_va_hoi_cho_nguoi_khong_tai_khoan() {
             rest(&app, "GET", &format!("/subjects/{id}/consents/history?order=asc"), "dpo", None).await;
         let channels: Vec<&str> =
             history["data"].as_array().unwrap().iter().map(|row| row["channel"].as_str().unwrap()).collect();
-        assert_eq!(channels, ["paper", "link", "link"]);
+        assert_eq!(channels, ["paper", "link"]);
         assert!(events(app.database()).await.iter().any(|name| name == "privacy.subject_registered"));
     })
     .await
@@ -343,6 +343,102 @@ async fn tool_mcp_chu_the() {
         call("erase_subject", json!({"id": id})).await;
         let (status, _) = rest(&app, "GET", &format!("/subjects/{id}"), "dpo", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chủ thể đã xoá: link rút cũ trả OK mà không ghi gì; nhân sự không ghi được đồng ý cho ID trần; ID chưa đăng ký cũng
+/// không. Bấm lại link không thêm dòng sổ hay event.
+#[tokio::test]
+async fn chu_the_da_xoa_khong_song_lai_va_link_bam_lai_khong_ghi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let created = purpose(&app, "newsletter").await;
+        let purpose_id = created["id"].as_str().unwrap().to_owned();
+        let id = resolve(&app, "dpo", EMAIL).await;
+        let grant = json!({"granted": true, "notice_version": 1, "channel": "email"});
+        let uri = format!("/subjects/{id}/consents/{purpose_id}");
+        assert_eq!(rest(&app, "PUT", &uri, "dpo", Some(grant.clone())).await.0, StatusCode::OK);
+        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let tenant = app.default_tenant();
+        let guest = Subject::Email(EMAIL.to_owned());
+        let token = consents.withdrawal_token(&tenant, &guest, "newsletter").await.unwrap();
+
+        // Bấm link ba lần: một dòng rút, một event.
+        let before = events(app.database()).await.len();
+        for _ in 0..3 {
+            assert_eq!(withdraw(&app, None, &token).await.0, StatusCode::OK);
+        }
+        let added: Vec<String> = events(app.database()).await.split_off(before);
+        assert_eq!(added, ["privacy.consent_recorded"]);
+
+        assert_eq!(rest(&app, "PUT", &uri, "dpo", Some(grant.clone())).await.0, StatusCode::OK);
+        assert_eq!(
+            rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await.0,
+            StatusCode::NO_CONTENT
+        );
+        // Link cũ: OK, không ghi gì, không tạo lại trạng thái.
+        let before = events(app.database()).await.len();
+        assert_eq!(withdraw(&app, None, &token).await.0, StatusCode::OK);
+        assert_eq!(events(app.database()).await.len(), before);
+        let (_, listed) = rest(&app, "GET", &format!("/subjects/{id}/consents"), "dpo", None).await;
+        assert_eq!(listed["data"].as_array().unwrap().len(), 0, "{listed}");
+        // Nhân sự ghi cho ID đã xoá, hay cho ID chưa đăng ký: 404.
+        let (status, problem) = rest(&app, "PUT", &uri, "dpo", Some(grant.clone())).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("privacy.subject_not_found"))
+        );
+        let unknown = format!("/subjects/{}/consents/{purpose_id}", Uuid::now_v7());
+        assert_eq!(rest(&app, "PUT", &unknown, "dpo", Some(grant)).await.0, StatusCode::NOT_FOUND);
+        // Module ghi qua trait sau khi xoá: chủ thể MỚI (email tra ra dòng mới), không phải ID đã xoá.
+        let consent = SubjectConsent::new("newsletter", true, 1, "web");
+        assert!(consents.record_subject_consent(&tenant, &guest, consent).await.unwrap());
+        assert_ne!(consents.subject_id(&tenant, &guest).await.unwrap().to_string(), id);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách khác nêu ID người dùng của khách này: không chiếm được, không 500, không lộ ID có tồn tại hay không.
+#[tokio::test]
+async fn khach_khac_khong_chiem_id_nguoi_dung() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant("one")
+            .tenant("two")
+            .user_in("one", "dpo-one", 0xd1, &ALL)
+            .user_in("two", "dpo-two", 0xd2, &ALL)
+            .user_in("two", "kid-two", 0x4b1d, &[])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let kid = Uuid::from_u128(0x4b1d).to_string();
+        let body = json!({"kind": "user", "value": kid});
+        let (status, first) =
+            rest(&app, "POST", "/subjects/resolve", "dpo-one", Some(body.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, own) = rest(&app, "POST", "/subjects/resolve", "dpo-two", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{own}");
+        assert_eq!(own["data"]["id"], kid);
+        let date = json!({"birth_date": "2022-01-01"});
+        let (status, set) =
+            rest(&app, "PUT", &format!("/subjects/{kid}/birth-date"), "dpo-two", Some(date)).await;
+        assert_eq!((status, set["data"]["requires"].as_str()), (StatusCode::OK, Some("guardian")));
+        // Khách "one" không thấy ngày sinh khách "two" ghi.
+        let (_, other) = rest(&app, "GET", &format!("/subjects/{kid}"), "dpo-one", None).await;
+        assert_eq!(other["data"]["birth_date"], serde_json::Value::Null, "{other}");
+        // Trong cùng khách: ID người dùng trùng ID một chủ thể email → 409, không 500.
+        let email = resolve(&app, "dpo-two", EMAIL).await;
+        let body = json!({"kind": "user", "value": email});
+        let (status, problem) =
+            rest(&app, "POST", "/subjects/resolve", "dpo-two", Some(body)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.subject_id_taken"))
+        );
     })
     .await
     .unwrap();

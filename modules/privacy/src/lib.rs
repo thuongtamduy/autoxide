@@ -111,8 +111,9 @@ impl Module for PrivacyModule {
         //   của chính mình (chuyển sang sẽ đụng chỉ mục duy nhất); tách thì khách mới tự khai pháp nhân của nó.
         // - `privacy_consent_state` (trạng thái đồng ý hiện tại): không đi đâu. Đồng ý cho khách đã gộp không thành đồng
         //   ý cho khách nhận: mặc định "chưa đồng ý" là chặt (im lặng không là đồng ý); lịch sử vẫn đi theo sổ đồng ý.
-        // - `privacy_subject` (chủ thể không tài khoản): không đi đâu. Mã băm tính bằng khoá của khách nguồn, khách nhận
-        //   không tra ra được; sổ đồng ý theo sang dưới ID trần.
+        // - `privacy_subject` (chủ thể, ngày sinh): như sổ đồng ý — tách thì ở lại, gộp thì chuyển. Người dùng là trẻ em
+        //   giữ ngày sinh khi sang khách nhận (tra theo ID người dùng). Email / số điện thoại băm bằng khoá của khách
+        //   nguồn nên khách nhận không tra ra: lần tra sau đăng ký chủ thể mới, chưa có đồng ý (đồng ý không theo khi gộp).
         .relocation(
             autoxide_kernel::unstable::tenancy::Relocation::new()
                 .stay(&[
@@ -122,8 +123,9 @@ impl Module for PrivacyModule {
                     "privacy_request",
                     "privacy_breach",
                     "privacy_dossier",
+                    "privacy_subject",
                 ])
-                .ephemeral(&["privacy_consent_state", "privacy_controller", "privacy_subject"]),
+                .ephemeral(&["privacy_consent_state", "privacy_controller"]),
         )
         .retention([
             RetentionPolicy::new(

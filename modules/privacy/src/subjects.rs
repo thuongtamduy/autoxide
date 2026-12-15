@@ -14,7 +14,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::{Date, Duration};
+use autoxide_kernel::time::Date;
 use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -129,12 +129,13 @@ fn hash_with(key: &[u8; 32], identifier: &Identifier) -> String {
     hex(&hmac_sha256(key, input.as_bytes()))
 }
 
-/// Dòng chủ thể `id` trong transaction ghi, khoá chia sẻ (lệnh xoá chủ thể chờ). `None`: người dùng chưa ghi ngày sinh.
+/// Dòng chủ thể `subject_id` trong transaction ghi, khoá chia sẻ (lệnh xoá chủ thể chờ). `None`: người dùng chưa ghi
+/// ngày sinh.
 pub(crate) async fn subject_for_share(
     transaction: &TenantTx,
-    id: Uuid,
+    subject_id: Uuid,
 ) -> Result<Option<Subject>, Error> {
-    transaction.find::<Subject>().filter(Subject::ID.eq(id)).for_share().one().await
+    transaction.find::<Subject>().filter(Subject::SUBJECT_ID.eq(subject_id)).for_share().one().await
 }
 
 pub(crate) fn subject_not_found(id: Uuid) -> Error {
@@ -156,21 +157,28 @@ impl PrivacyService {
         Ok(keys.iter().map(|key| hash_with(key, identifier)).collect())
     }
 
-    /// Chủ thể đã đăng ký với giá trị này, nếu có (đọc bản vừa commit: dẫn tới quyết định xử lý).
+    /// Chủ thể đã đăng ký với giá trị này, chưa xoá, nếu có (đọc bản vừa commit: dẫn tới quyết định xử lý). Người dùng
+    /// tra theo ID (mã băm theo khoá của khách nguồn không còn đúng sau khi gộp khách).
     pub(crate) async fn find_subject(
         &self,
         tenant: &TenantContext,
         identifier: &Identifier,
     ) -> Result<Option<Subject>, Error> {
-        let hashes = self.hashes(tenant, identifier).await?;
-        let found = tenant
-            .db()
-            .read_latest()
-            .find::<Subject>()
-            .filter(Subject::LOOKUP_HASH.is_in(hashes))
-            .all()
-            .await?;
-        Ok(found.into_iter().next())
+        let read = tenant.db().read_latest();
+        let found = match identifier.user_id() {
+            Some(user_id) => {
+                read.find::<Subject>()
+                    .filter(Subject::SUBJECT_ID.eq(user_id))
+                    .filter(Subject::KIND.eq(USER.to_owned()))
+                    .all()
+                    .await?
+            }
+            None => {
+                let hashes = self.hashes(tenant, identifier).await?;
+                read.find::<Subject>().filter(Subject::LOOKUP_HASH.is_in(hashes)).all().await?
+            }
+        };
+        Ok(found.into_iter().find(|subject| subject.erased_at.is_none()))
     }
 
     /// Chủ thể của `identifier`, đăng ký lần đầu (cùng một ID mọi lần sau). Hai lệnh cùng lúc cho cùng một giá trị:
@@ -189,12 +197,14 @@ impl PrivacyService {
             hashes.first().cloned().ok_or_else(|| Error::internal("privacy: no lookup key"))?;
         let at = now();
         let subject = Subject {
-            id: identifier.user_id().unwrap_or_else(Uuid::now_v7),
+            id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
+            subject_id: identifier.user_id().unwrap_or_else(Uuid::now_v7),
             kind: identifier.kind.to_owned(),
             lookup_hash: hash,
             contact_id: if identifier.kind == CONTACT { identifier.id } else { None },
             birth_date: None,
+            erased_at: None,
             created_at: at,
             updated_at: at,
         };
@@ -203,17 +213,22 @@ impl PrivacyService {
             Ok(_) => {
                 let event =
                     events::SubjectRegistered(Change::created(SubjectSnapshot::from(&subject)));
-                let name = events::subject_subject(subject.id);
+                let name = events::subject_subject(subject.subject_id);
                 self.outbox.record(&transaction, tenant, actor, name, &event).await?;
                 transaction.commit().await?;
                 Ok(subject)
             }
             Err(error) if is_unique_violation(&error) => {
-                // Bên kia vừa đăng ký: bỏ transaction này (Postgres đã huỷ nó), đọc dòng của bên thắng.
+                // Bên kia vừa đăng ký: bỏ transaction này (Postgres đã huỷ nó), đọc dòng của bên thắng. Không thấy: ID
+                // người dùng nêu trùng ID một chủ thể khác (hay chủ thể đã xoá) của khách này.
                 drop(transaction);
-                self.find_subject(tenant, identifier)
-                    .await?
-                    .ok_or_else(|| Error::internal("privacy: subject vanished after a conflict"))
+                self.find_subject(tenant, identifier).await?.ok_or_else(|| {
+                    Error::conflict(
+                        "privacy.subject_id_taken",
+                        "Id `{id}` already names another data subject of this tenant, or an erased one.",
+                    )
+                    .with_param("id", subject.subject_id)
+                })
             }
             Err(error) => Err(error),
         }
@@ -233,6 +248,37 @@ impl PrivacyService {
         self.resolve(tenant, Actor::from(principal), &identifier).await
     }
 
+    /// Chủ thể `id` (chưa xoá), đọc bản vừa commit.
+    pub(crate) async fn live_subject(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<Subject, Error> {
+        tenant
+            .db()
+            .read_latest()
+            .find::<Subject>()
+            .filter(Subject::SUBJECT_ID.eq(id))
+            .one()
+            .await?
+            .filter(|subject| subject.erased_at.is_none())
+            .ok_or_else(|| subject_not_found(id))
+    }
+
+    /// Nhân sự ghi đồng ý / rút đồng ý của chủ thể đã đăng ký `id` (đường `/subjects/{id}`): ID chưa đăng ký hay đã xoá
+    /// là 404 — không ghi nhầm cho một ID không ai biết là gì. Cần `privacy.consents.record` ở nút gốc.
+    pub(crate) async fn record_subject_consent_for(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        input: crate::consent::ConsentInput,
+    ) -> Result<crate::consent::CurrentConsent, Error> {
+        staff(principal, &CONSENTS_RECORD)?;
+        self.live_subject(tenant, id).await?;
+        self.record_consent_for(tenant, principal, id, input).await
+    }
+
     /// Chủ thể `id`. Cần `privacy.consents.read` ở nút gốc.
     pub(crate) async fn get_subject(
         &self,
@@ -241,14 +287,7 @@ impl PrivacyService {
         id: Uuid,
     ) -> Result<Subject, Error> {
         staff(principal, &CONSENTS_READ)?;
-        tenant
-            .db()
-            .read()
-            .find::<Subject>()
-            .filter(Subject::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| subject_not_found(id))
+        self.live_subject(tenant, id).await
     }
 
     /// Ghi (hay xoá, `None`) ngày sinh của chủ thể `id` (`YYYY-MM-DD`): từ đó đồng ý cho trẻ em cần cha mẹ / người giám
@@ -263,13 +302,7 @@ impl PrivacyService {
         staff(principal, &CONSENTS_RECORD)?;
         let birth_date = birth_date.map(|text| parse_birth_date(&text)).transpose()?;
         let transaction = tenant.db().begin_write().await?;
-        let before = transaction
-            .find::<Subject>()
-            .filter(Subject::ID.eq(id))
-            .for_update()
-            .one()
-            .await?
-            .ok_or_else(|| subject_not_found(id))?;
+        let before = live_for_update(&transaction, id).await?;
         let mut after = before.clone();
         after.birth_date = birth_date;
         after.updated_at = now();
@@ -277,7 +310,7 @@ impl PrivacyService {
             .update::<Subject>()
             .set(Subject::BIRTH_DATE, after.birth_date)
             .set(Subject::UPDATED_AT, after.updated_at)
-            .filter(Subject::ID.eq(id))
+            .filter(Subject::ID.eq(before.id))
             .exec()
             .await?;
         let change = Change::updated(SubjectSnapshot::from(&before), SubjectSnapshot::from(&after));
@@ -298,11 +331,14 @@ impl PrivacyService {
         id: Uuid,
     ) -> Result<Value, Error> {
         staff(principal, &REQUESTS_EXPORT)?;
-        let subject = self.not_a_user(tenant, id).await?;
+        let subject = self.live_subject(tenant, id).await?;
+        if subject.kind == USER {
+            return Err(subject_is_user(id));
+        }
         let consents = crate::consent::export(tenant, id).await?;
         Ok(json!({
             "subject": {
-                "id": subject.id,
+                "id": subject.subject_id,
                 "kind": subject.kind,
                 "contact_id": subject.contact_id,
                 "birth_date": subject.birth_date,
@@ -312,10 +348,10 @@ impl PrivacyService {
         }))
     }
 
-    /// Xoá chủ thể không tài khoản `id`: bỏ mã băm (giá trị không còn tra ra họ), ngày sinh và trạng thái đồng ý hiện tại
-    /// (không còn đồng ý nào tính); sổ đồng ý giữ dưới ID trần làm bằng chứng (Nghị định 356/2025 Điều 6). Event
-    /// `privacy.subject_erased` báo module giữ dữ liệu của `contact_id`. Người dùng thì xoá tài khoản. Cần
-    /// `privacy.requests.manage` ở nút gốc.
+    /// Xoá chủ thể không tài khoản `id`: bỏ mã băm (giá trị không còn tra ra họ), ngày sinh và trạng thái đồng ý hiện
+    /// tại (không còn đồng ý nào tính); dòng giữ làm dấu "đã xoá" (không ai ghi được đồng ý cho ID này nữa); sổ đồng ý
+    /// giữ dưới ID trần làm bằng chứng (Nghị định 356/2025 Điều 6). Event `privacy.subject_erased` báo module giữ dữ liệu
+    /// của `contact_id`. Người dùng thì xoá tài khoản. Cần `privacy.requests.manage` ở nút gốc.
     pub(crate) async fn erase_subject(
         &self,
         tenant: &TenantContext,
@@ -324,38 +360,41 @@ impl PrivacyService {
     ) -> Result<(), Error> {
         staff(principal, &REQUESTS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
-        // Khoá ghi: lần ghi đồng ý đang chạy (khoá chia sẻ) xong trước, lần sau không thấy chủ thể nữa.
-        let subject = transaction
-            .find::<Subject>()
-            .filter(Subject::ID.eq(id))
-            .for_update()
-            .one()
-            .await?
-            .ok_or_else(|| subject_not_found(id))?;
+        // Khoá ghi: lần ghi đồng ý đang chạy (khoá chia sẻ) xong trước; lần sau thấy dấu đã xoá và bị từ chối.
+        let subject = live_for_update(&transaction, id).await?;
         if subject.kind == USER {
             return Err(subject_is_user(id));
         }
+        let at = now();
         transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(id)).exec().await?;
-        transaction.delete::<Subject>().filter(Subject::ID.eq(id)).exec().await?;
+        transaction
+            .update::<Subject>()
+            // Không còn là mã băm nào (giữ chỉ mục duy nhất): giá trị cũ không tra ra dòng này nữa.
+            .set(Subject::LOOKUP_HASH, format!("erased:{}", subject.id.simple()))
+            .set(Subject::BIRTH_DATE, None::<Date>)
+            .set(Subject::ERASED_AT, Some(at))
+            .set(Subject::UPDATED_AT, at)
+            .filter(Subject::ID.eq(subject.id))
+            .exec()
+            .await?;
         let event = events::SubjectErased(SubjectSnapshot::from(&subject));
         let name = events::subject_subject(id);
         self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
         transaction.commit().await?;
         Ok(())
     }
+}
 
-    /// Chủ thể `id`, phải không là người dùng.
-    async fn not_a_user(&self, tenant: &TenantContext, id: Uuid) -> Result<Subject, Error> {
-        let subject = tenant
-            .db()
-            .read_latest()
-            .find::<Subject>()
-            .filter(Subject::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| subject_not_found(id))?;
-        if subject.kind == USER { Err(subject_is_user(id)) } else { Ok(subject) }
-    }
+/// Dòng chủ thể `id` chưa xoá, khoá ghi.
+async fn live_for_update(transaction: &TenantTx, id: Uuid) -> Result<Subject, Error> {
+    transaction
+        .find::<Subject>()
+        .filter(Subject::SUBJECT_ID.eq(id))
+        .for_update()
+        .one()
+        .await?
+        .filter(|subject| subject.erased_at.is_none())
+        .ok_or_else(|| subject_not_found(id))
 }
 
 /// Tài khoản bị xoá: bỏ dòng chủ thể `user` của họ (ngày sinh). Không event: việc xoá tài khoản đã có event.
@@ -363,7 +402,7 @@ pub(crate) async fn forget_user(tenant: &TenantContext, user_id: Uuid) -> Result
     let transaction = tenant.db().begin_write().await?;
     transaction
         .delete::<Subject>()
-        .filter(Subject::ID.eq(user_id))
+        .filter(Subject::SUBJECT_ID.eq(user_id))
         .filter(Subject::KIND.eq(USER.to_owned()))
         .exec()
         .await?;
@@ -379,9 +418,9 @@ fn subject_is_user(id: Uuid) -> Error {
     .with_param("id", id)
 }
 
-/// Ngày sinh `YYYY-MM-DD`: không ở tương lai (giờ Việt Nam, lệch một ngày cho múi giờ), không trước 1900.
+/// Ngày sinh `YYYY-MM-DD`: không ở tương lai (giờ Việt Nam), không trước 1900.
 fn parse_birth_date(text: &str) -> Result<Date, Error> {
-    let latest = crate::rules::vietnam_date(now() + Duration::from_days(1));
+    let latest = crate::rules::vietnam_date(now());
     let parsed = Date::parse_from_str(text.trim(), "%Y-%m-%d")
         .ok()
         .filter(|date| date.year() >= 1900 && *date <= latest);
