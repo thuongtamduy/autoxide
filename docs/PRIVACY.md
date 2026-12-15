@@ -268,7 +268,8 @@ version of a dossier copies the previous version, not the profile.
 
 Hourly job `privacy.remind` records `privacy.request_deadline` / `privacy.breach_deadline` events before a deadline
 (48 hours for requests, 24 for breaches) and when it passes (`overdue: true`); they reach the audit log, webhooks and
-other listeners, and `notifications` sends them to tenant admins ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)).
+other listeners, and `notifications` sends them to the holders of `privacy.requests.manage` / `privacy.breaches.manage`, or to
+tenant admins when nobody holds them ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)).
 
 ## Permissions
 

@@ -1179,6 +1179,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không vào khách khác.
 - **Client:** CIMD là đường chính; DCR deprecated, tắt được. Chỉ public client, `authorization_code` + PKCE `S256`.
   Code / refresh token dùng lại → thu hồi grant, không ân hạn.
+- **Refresh token OAuth đã xoay vòng bị gửi lại → cảnh báo người duyệt** (`auth.oauth_refresh_token_reused` + thư
+  `security_mail.rs`): event ghi cùng transaction với lần thu hồi grant (`auth.oauth_revoked`, `refresh_reused`), chỉ
+  khi chính lượt đó thu hồi (`revoke_in` trả `true`) — nhiều lượt dùng lại đồng thời ra một event. Event mang
+  `grant_id`, `client_id`, `client_host`, `client_name`, không token; thư nêu tên client (chữ tự khai, qua `clip`) và
+  host của `client_id` (`-` với client đăng ký động); tối đa một thư mỗi người mỗi giờ (khoá riêng). Client nhận
+  `invalid_grant` y như token lạ.
+  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây);
+  token của grant ĐÃ bị thu hồi trước đó (thu hồi xoá token, nên gửi lại trông như token lạ — muốn báo thì phải giữ
+  dòng token, cần migration).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng
@@ -1610,13 +1619,26 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ hiện tại của tài khoản.
 - **Event hộp thư realtime chỉ mang ID và trạng thái**, vì bảng event giữ 7 ngày còn nội dung tin để REST trả (xoá tài
   khoản xoá được).
-- **Nhắc hạn `privacy.*`** tới quản trị, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
+- **Nhắc hạn `privacy.*`** tới người giữ permission xử lý việc đó, nhóm `security`: không tắt được, không bị giới hạn mỗi giờ hay giờ yên lặng.
   Căn cứ hạn (do AI rà 10/12/2026; như mục `privacy` bên dưới — Luật 91/2025/QH15 Điều 23 khoản 1: báo cơ quan chậm nhất
   72 giờ từ khi phát hiện; NĐ 356/2025/NĐ-CP Điều 5 khoản 2–5: hạn phản hồi / thực hiện yêu cầu, Điều 29: báo chủ thể 72
   giờ; đối chiếu thêm bản NĐ 356 trên vbpl.moj.gov.vn và bản tóm tắt của PwC / EY 01–03/2026, không thấy văn bản sửa các
   thời hạn này).
-  Giới hạn: người nhận là `TenantAdmins` vì `auth::api` chưa có trait tra người giữ một permission; có trait đó thì đổi
-  sang người giữ `privacy.*` / `auth.support_access.approve`.
+  Người nhận theo permission (luật kiến trúc 7), tra bằng `PermissionHolders` của kernel: hạn yêu cầu của chủ thể dữ
+  liệu → người giữ `privacy.requests.manage`, hạn báo vi phạm → `privacy.breaches.manage`, qua membership ở chính nút
+  gốc của khách (`not_inherited`, kèm role toàn quyền), vì `privacy` đòi các permission này ở gốc (`require_at_root`):
+  permission không theo nút mà truy vấn tính thừa hưởng thì gồm cả grant ở chi nhánh, người đó nhận nhắc mà bị 403. Với
+  `auth`, người giữ role toàn quyền luôn có trong danh sách, nên quản trị viên vẫn nhận cùng người giữ quyền. Gửi từng
+  người ngay trong lượt nhận event, không qua job gửi theo nhóm, để biết chắc có người nhận trước khi bỏ đường dự phòng.
+  Hạn luật định không được mất: không có bên tra, permission không khai, không ai giữ, mọi người giữ đều bị bỏ (tài
+  khoản vừa xoá), hay bên tra từ chối (khách tạm khoá, khách đã xoá) thì rơi về `TenantAdmins`; lỗi tạm để event giao
+  lại. Giao lại không gửi trùng (khoá tin mỗi người theo ID event, cùng dạng với nhánh quản trị viên); riêng khi nhóm
+  vừa đổi từ có người sang rỗng giữa hai lần giao, quản trị viên nhận thêm một tin — thừa còn hơn mất hạn. Tên
+  permission viết thẳng trong `notifications` (không phụ thuộc phần riêng của `privacy`): đổi tên mà quên sửa thì rơi về
+  quản trị viên kèm cảnh báo trong log. Yêu cầu hỗ trợ của nền tảng vẫn gửi `TenantAdmins` (người duyệt là người giữ
+  role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
+  event dùng chung quỹ thời gian của bộ phát.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
   không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp

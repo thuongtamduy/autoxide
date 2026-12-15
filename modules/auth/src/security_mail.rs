@@ -1,6 +1,6 @@
 //! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
 //! phòng, dùng một mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại hay
-//! token của phiên đã kết thúc bị gửi lại.
+//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại.
 //!
 //! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
 //! cho chủ biết để kịp đổi mật khẩu. Đổi mật khẩu đã có thư của `notifications`, đổi email có thư tới địa chỉ cũ
@@ -9,8 +9,8 @@
 //! Cách làm: `auth` nghe chính event của mình (`StartContext::subscribe`). Event ghi trong CÙNG transaction với thay
 //! đổi, nên thao tác rollback thì không có thư, và thư gửi SAU commit, ngoài transaction ghi. Gửi lỗi thì bộ phát event
 //! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token dùng
-//! lại, token của phiên đã kết thúc: mỗi loại tối đa một thư mỗi người mỗi giờ, để kẻ phát lại token nhiều lần không làm
-//! ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
+//! lại, token của phiên đã kết thúc, refresh token OAuth dùng lại: mỗi loại tối đa một thư mỗi người mỗi giờ, để kẻ
+//! phát lại token nhiều lần không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
 //!
 //! Thư không bao giờ mang secret: không token, không mã, không API key (cả phần đầu `prefix`); tên người dùng tự đặt
 //! (passkey, API key) viết trên một dòng, cắt ngắn, không còn dạng link (xem `clip`).
@@ -158,6 +158,20 @@ const REVOKED_TOKEN_USED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const OAUTH_REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_oauth_refresh_token_reused",
+    "An app's access to your account was revoked for safety",
+    concat!(
+        "At {at} UTC the app \"{client}\", which you allowed to act for your account {email}, sent a sign-in \
+         token that had already been used. This can mean that the token was stolen, or that the app \
+         refreshed its access twice at once. Its access was revoked for safety: the app must ask for your approval \
+         again before it can act for you. Approve it again only if you started the connection yourself. To see the \
+         apps you allowed, open the list of your app approvals (`GET /api/v1/auth/me/oauth-grants`).\n\nWeb \
+         address the app identifies itself with: {host}.",
+        not_you!()
+    ),
+);
+
 const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
     "auth.mail.security_recovery_code_used",
     "A recovery code was used",
@@ -171,7 +185,7 @@ const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
 );
 
 /// Event mà thư này nghe.
-const LISTENED: [&str; 9] = [
+const LISTENED: [&str; 10] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -181,6 +195,7 @@ const LISTENED: [&str; 9] = [
     <events::RefreshTokenReused as Event>::NAME,
     <events::RevokedRefreshTokenUsed as Event>::NAME,
     <events::RecoveryCodeUsed as Event>::NAME,
+    <events::OauthRefreshTokenReused as Event>::NAME,
 ];
 
 /// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
@@ -292,6 +307,22 @@ impl SecurityMail {
                     format!("auth.security:{kind}:{user}:{hour}")
                 });
                 (user, template, dedupe)
+            }
+            name if name == <events::OauthRefreshTokenReused as Event>::NAME => {
+                // Tên client do chính client tự khai (đăng ký động, chưa kiểm): một dòng, cắt ngắn, không thành link —
+                // kẻ đăng ký client không chèn được câu lừa đảo vào thư bảo mật thật. Host cũng qua `one_line`.
+                params.push(("client", one_line(&payload["after"]["client_name"])));
+                // Client đăng ký động không có địa chỉ web (`client_host` rỗng): ghi `-`.
+                let host = one_line(&payload["after"]["client_host"]);
+                params.push(("host", if host.is_empty() { "-".to_owned() } else { host }));
+                // Tối đa một thư mỗi người mỗi giờ (như refresh token của phiên): kẻ cầm token của nhiều grant phát lại
+                // từng cái không làm ngập hộp thư.
+                let user = subject_user(event);
+                let dedupe = user.map_or(default_dedupe, |user: Uuid| {
+                    let hour = event.occurred_at.format("%Y%m%d%H");
+                    format!("auth.security:oauth_refresh_token_reused:{user}:{hour}")
+                });
+                (user, OAUTH_REFRESH_TOKEN_REUSED, dedupe)
             }
             _ => return Ok(None),
         };

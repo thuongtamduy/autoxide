@@ -37,40 +37,6 @@ fn pkce_challenge() -> &'static str {
     &PKCE.1
 }
 
-async fn oauth_app(test: &TestDatabase) -> (TestApp, String) {
-    let (app, session, _) = oauth_setup(test).await;
-    (app, session)
-}
-
-/// Như [`oauth_app`], kèm khách của app để test đọc thẳng bảng của module.
-async fn oauth_setup(test: &TestDatabase) -> (TestApp, String, TenantContext) {
-    oauth_setup_with(test, |builder| builder).await
-}
-
-/// Như [`oauth_setup`], `extra` thêm vào bộ dựng (vd khách thứ hai).
-async fn oauth_setup_with(
-    test: &TestDatabase,
-    extra: impl FnOnce(autoxide_testkit::TestAppBuilder<'_>) -> autoxide_testkit::TestAppBuilder<'_>,
-) -> (TestApp, String, TenantContext) {
-    let (app, services) = app_built(test, false, |builder| {
-        extra(builder)
-            .setting("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC)
-            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
-            .setting("AUTOXIDE_AUTH_OAUTH_CONSENT_URL", CONSENT)
-            // Máy chủ tài liệu metadata của client trong test chạy ở 127.0.0.1.
-            .setting("AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS", "true")
-    })
-    .await;
-    let boss = NewUser {
-        email: "boss@example.com".to_owned(),
-        name: "Boss".to_owned(),
-        password: Some(PASSWORD.to_owned()),
-    };
-    services.users.create_with_roles(&services.tenant, Actor::system(), boss, true).await.unwrap();
-    let session = bearer_home(&app, "boss@example.com", PASSWORD).await;
-    (app, session, services.tenant)
-}
-
 /// Số access / refresh token còn lưu của khách và số grant đã thu hồi.
 async fn stored(tenant: &TenantContext) -> (usize, usize) {
     let read = tenant.db().read();
@@ -1045,3 +1011,7 @@ mod grant_lifetime;
 mod grant_revoke;
 mod grant_tools;
 mod password_change;
+mod refresh_reuse_alert;
+mod setup;
+
+use self::setup::{oauth_app, oauth_services, oauth_setup, oauth_setup_with};
