@@ -328,9 +328,10 @@ impl JobHandler for Sender {
 }
 
 /// Lý do ghi vào lịch sử gửi khi địa chỉ là `http://` mà máy chủ không còn cho phép (endpoint tạm dừng, `insecure_url`).
-pub(crate) const INSECURE_URL: &str = "not sent: the URL starts with `http://` and the server no longer allows it \
-     (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off), so the server turns the endpoint off (`insecure_url`). Change the URL to \
-     `https://`, turn the endpoint on, then send what was missed with `POST /api/v1/webhooks/{id}/recover`";
+pub(crate) const INSECURE_URL: &str = "insecure_url: not sent: the URL starts with `http://` and the server no \
+     longer allows it (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off), so the server turns the endpoint off. Set an \
+     `https://` URL while turning it on (custom headers must be set again for the new address), then send what was \
+     missed with `POST /api/v1/webhooks/{id}/recover` and `POST /api/v1/webhooks/{id}/replay-skipped`";
 
 /// Lý do ghi vào lịch sử gửi khi job bỏ cuộc vì lỗi nội bộ (chi tiết ở log của máy chủ).
 const GAVE_UP: &str = "the delivery stopped after an internal error; redeliver it";

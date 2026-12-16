@@ -62,7 +62,7 @@ async fn tat_allow_http_thi_endpoint_http_cu_khong_duoc_gui() {
         // Hỏng ngay ở lần thử đầu: không thử lại vô ích.
         assert!(rows[0].attempts <= 1, "{rows:?}");
         let error = rows[0].last_error.clone().unwrap();
-        assert!(error.contains("AUTOXIDE_WEBHOOKS_ALLOW_HTTP"), "{error}");
+        assert!(error.starts_with("insecure_url: "), "{error}");
 
         // Người quản trị thấy lý do trên endpoint.
         let answer =

@@ -313,3 +313,52 @@ async fn goi_that_tao_dong_thoi_khong_vuot_tran() {
     .await
     .unwrap();
 }
+
+/// Từ đầu tới cuối với gói thật: bản sao đọc dừng sau endpoint đầu, tạo thêm tới trần, rồi đối soát chạy (gán lại gói
+/// đối soát khách ngay). Đối soát đếm trên bản sao trễ thì hạ số đã dùng xuống 1 và lần tạo kế được — vượt trần.
+#[tokio::test]
+async fn doi_soat_tren_ban_sao_tre_khong_mo_them_cho() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("platform", 9, &["kernel.plans.manage", "kernel.plans.read"])
+            .principal_in(
+                TENANT,
+                "admin",
+                Principal::new(Uuid::from_u128(1), ["webhooks.manage".to_owned()]),
+            )
+            .tenant(TENANT)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let platform = |method: &str, path: &str, body: Value| {
+            app.request(Method::from_name(method).unwrap(), path)
+                .token("platform")
+                .json(body)
+                .send()
+        };
+        let plan = json!({"code": "small", "name": "Small", "limits": {"webhooks.endpoints": 3}});
+        let answer = platform("POST", "/api/v1/kernel/plans", plan).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+        let path = format!("/api/v1/kernel/tenants/{TENANT}/plan");
+        let answer = platform("PUT", &path, json!({"plan": "small"})).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+
+        let (status, created) = call(&app, "POST", "", endpoint(1)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        test.freeze_reads(app.database()).await.unwrap();
+        for n in 2..=3 {
+            let (status, created) = call(&app, "POST", "", endpoint(n)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+        }
+        // Gán lại gói: kernel đối soát khách này ngay bằng bộ đếm của module.
+        let answer = platform("PUT", &path, json!({"plan": "small"})).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+
+        let (status, refused) = call(&app, "POST", "", endpoint(4)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "webhooks.endpoint_limit_exceeded");
+    })
+    .await
+    .unwrap();
+}

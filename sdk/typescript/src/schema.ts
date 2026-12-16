@@ -2001,7 +2001,10 @@ export type Data_DeliveryResponse = {
     /** Also the `webhook-id` header: the same on every retry, to drop duplicates. */
     id: string;
     last_attempt_at?: string | null;
-    /** Why the last attempt failed. */
+    /**
+     * Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
+     * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+     */
     last_error?: string | null;
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
@@ -2147,7 +2150,7 @@ export type Data_EndpointResponse = {
      * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-     * is off: change `url` to `https://`, then turn it on and `recover`) or `credential_revoked`
+     * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
      * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
      * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -4542,7 +4545,10 @@ export type DeliveryResponse = {
   /** Also the `webhook-id` header: the same on every retry, to drop duplicates. */
   id: string;
   last_attempt_at?: string | null;
-  /** Why the last attempt failed. */
+  /**
+   * Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
+   * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+   */
   last_error?: string | null;
   /** HTTP status of the last answer; `null` when there was none. */
   response_status?: number | null;
@@ -4748,7 +4754,7 @@ export type EndpointResponse = {
    * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
    * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
    * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-   * is off: change `url` to `https://`, then turn it on and `recover`) or `credential_revoked`
+   * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
    * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
    * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
    * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -7270,7 +7276,10 @@ export type Page_DeliveryResponse = {
     /** Also the `webhook-id` header: the same on every retry, to drop duplicates. */
     id: string;
     last_attempt_at?: string | null;
-    /** Why the last attempt failed. */
+    /**
+     * Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
+     * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+     */
     last_error?: string | null;
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
@@ -7374,7 +7383,7 @@ export type Page_EndpointResponse = {
      * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-     * is off: change `url` to `https://`, then turn it on and `recover`) or `credential_revoked`
+     * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
      * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
      * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or

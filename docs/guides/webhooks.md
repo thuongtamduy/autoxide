@@ -14,8 +14,9 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` (accepts loopback / private addresses such as
   `http://127.0.0.1:9000/hook`); keep both off in production. Turning `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` off later also
   stops sending to `http://` endpoints saved before: the next delivery to one fails at once (no retries) and the
-  server turns the endpoint off (`paused_reason: insecure_url`, event `webhooks.endpoint_paused`); it can be turned on
-  again only with an `https://` `url`. Optional `headers` (≤ 10, stored encrypted, only
+  server turns the endpoint off (`paused_reason: insecure_url`, event `webhooks.endpoint_paused`; the delivery's
+  `last_error` starts with `insecure_url:`). Turn it on with an `https://` `url` (custom `headers` are dropped when the
+  address moves: send them again), then resend with `recover` (failed) and `replay-skipped` (events while it was off). Optional `headers` (≤ 10, stored encrypted, only
   `header_names` shown; `PATCH` replaces them all, `{}` removes); server headers (`webhook-*`, `content-type`,
   `user-agent`, `traceparent`, `autoxide-*`…) cannot be overridden.
 - **Endpoint cap:** a plan can set the limit `webhooks.endpoints` (see [plans.md](plans.md); 50 is a sensible level) for
