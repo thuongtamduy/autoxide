@@ -7,16 +7,24 @@
 
 // Luật của `cargo xtask check` (chuyển từ `xtask` sang đây để binary `cargo-autoxide` dùng chung mà không cần mã
 // nguồn core). Chú thích bên trong viết tiếng Việt như phần còn lại của xtask.
+pub mod address_keys;
 pub mod boundaries;
 pub mod check;
+pub mod file_length;
 pub mod hints;
 pub mod host_tier;
 pub mod i18n;
 pub mod library_layer;
 pub mod mcp_principal;
+pub mod metric_labels;
+pub mod migration_legacy;
+pub mod permission_first;
+pub mod permission_prefix;
 pub mod scaffold;
+pub mod scoped_check;
 pub mod source;
 pub mod template;
 pub mod tenancy;
 pub mod tenant_scope;
+pub mod unstable_feature;
 pub mod workspace;

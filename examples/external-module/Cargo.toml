@@ -69,3 +69,13 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# The release build, as the core builds its own binary. `overflow-checks`: Rust checks integer overflow only in debug
+# builds by default, so a release build would silently wrap an `i64` (a large positive balance becomes negative);
+# with it, overflow is a logged panic instead of wrong data. The other three trade a longer build for a smaller,
+# faster binary (the core measured 377 MB -> 198 MB, and 1-21% faster hot paths). The Dockerfile builds with it.
+[profile.release]
+overflow-checks = true
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
