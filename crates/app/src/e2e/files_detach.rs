@@ -265,12 +265,8 @@ async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu
         }
 
         // Chủ xoá tài khoản: file còn bản ghi giữ nên vẫn sống, chưa vào thùng rác.
-        let answer = app
-            .delete(&format!("/api/v1/auth/users/{owner}"))
-            .token("staff")
-            .send()
-            .await
-            .unwrap();
+        let answer =
+            app.delete(&format!("/api/v1/auth/users/{owner}")).token("staff").send().await.unwrap();
         assert!(answer.status_code().is_success(), "{}", answer.text());
         let in_trash = async |file: Uuid| {
             let page = app.get("/api/v1/files/trash").token("staff").send().await.unwrap();
@@ -280,7 +276,8 @@ async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu
             })
         };
         until(&app, "tài khoản xoá xong, file vẫn gắn bản ghi", async || {
-            let answer = app.get(&format!("/api/v1/auth/users/{owner}")).token("staff").send().await;
+            let answer =
+                app.get(&format!("/api/v1/auth/users/{owner}")).token("staff").send().await;
             answer.unwrap().status_code() == StatusCode::NOT_FOUND
         })
         .await;
@@ -288,8 +285,10 @@ async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu
 
         // Bản ghi `first` bị xoá: `only` hết bản ghi giữ → thùng rác; `both` còn `second` giữ → vẫn sống.
         records.delete(&tenant, first).await.unwrap();
-        until(&app, "file không còn bản ghi giữ vào thùng rác", async || in_trash(only).await)
-            .await;
+        until(&app, "file không còn bản ghi giữ vào thùng rác", async || {
+            in_trash(only).await
+        })
+        .await;
         assert!(!in_trash(both).await);
 
         // Bản ghi cuối `second` bị xoá: `both` cũng vào thùng rác.

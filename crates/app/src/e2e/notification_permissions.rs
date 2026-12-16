@@ -22,7 +22,9 @@ fn privacy_permission_literals(source: &str) -> BTreeSet<String> {
         let valid = parts.len() == 3
             && parts.iter().all(|part| {
                 !part.is_empty()
-                    && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                    && part
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
             });
         if valid {
             found.insert(literal.to_owned());
@@ -46,7 +48,8 @@ fn permission_listener_notifications_dung_la_permission_privacy_khai() {
     let manifest = autoxide_privacy::module().manifest();
     let declared: BTreeSet<&str> =
         manifest.declared_permissions().iter().map(|permission| permission.name()).collect();
-    let missing: Vec<&String> = used.iter().filter(|name| !declared.contains(name.as_str())).collect();
+    let missing: Vec<&String> =
+        used.iter().filter(|name| !declared.contains(name.as_str())).collect();
     assert!(
         missing.is_empty(),
         "listeners.rs của notifications dùng permission mà privacy không khai: {missing:?} (privacy khai: {declared:?})"
