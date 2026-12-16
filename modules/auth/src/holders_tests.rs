@@ -91,6 +91,7 @@ async fn make_user(tenant: &TenantContext, realm: &str, kind: &str, disabled: bo
             updated_at: Timestamp::now(),
             last_sign_in_at: None,
             search_text: String::new(),
+            name_folded: "u".to_owned(),
             locale: None,
             time_zone: None,
             realm: realm.to_owned(),

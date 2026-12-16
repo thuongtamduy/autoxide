@@ -419,8 +419,6 @@ async fn tim_chuoi_nguyen_van_phan_biet_hoa_thuong_hai_database() {
         // Chuỗi rỗng khớp mọi dòng của khách (không dòng nào của khách khác).
         assert_eq!(found(Word::TEXT.contains_verbatim("")).await.len(), words.len());
         assert_eq!(found(Word::TEXT.starts_with_verbatim("")).await.len(), words.len());
-        // Bản cũ vẫn bỏ qua hoa thường ASCII.
-        assert_eq!(found(Word::TEXT.contains("THUN")).await, vec!["Áo Thun", "áo thun"]);
     })
     .await
     .unwrap();

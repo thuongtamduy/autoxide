@@ -62,6 +62,9 @@ pub(crate) struct UserRow {
     pub updated_at: Timestamp,
     pub last_sign_in_at: Option<Timestamp>,
     pub search_text: String,
+    /// `name` qua `search::fold` (viết thường, bỏ dấu), ghi cùng lúc với `name`: tìm theo tên khi không được tìm theo
+    /// email (`find`), cùng kết quả trên SQLite và Postgres (`LOWER` của SQLite chỉ hạ ASCII).
+    pub name_folded: String,
     pub locale: Option<String>,
     pub time_zone: Option<String>,
     pub realm: String,

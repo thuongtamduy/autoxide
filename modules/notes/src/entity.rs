@@ -18,6 +18,9 @@ pub(crate) struct Note {
     pub org_id: Uuid,
     pub owner_id: Uuid,
     pub title: String,
+    /// `title` qua `search::fold` (viết thường, bỏ dấu), tính trong Rust mỗi lần ghi `title`: ô tìm `q` so trên cột
+    /// này để SQLite và Postgres cho cùng kết quả (`LOWER` của SQLite chỉ hạ ASCII).
+    pub title_folded: String,
     pub body: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

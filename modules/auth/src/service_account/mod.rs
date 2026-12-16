@@ -111,6 +111,7 @@ impl ServiceAccounts<'_> {
             // Không email (không ai đăng nhập hay nhận thư bằng nó), không mật khẩu: không đường đăng nhập nào mở được.
             email: String::new(),
             search_text: crate::user::search_text("", &name),
+            name_folded: crate::user::name_folded(&name),
             name,
             password_hash: None,
             disabled_at: None,

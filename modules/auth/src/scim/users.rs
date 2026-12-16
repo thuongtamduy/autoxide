@@ -433,6 +433,7 @@ impl ScimService {
                         tenant_id: TenantKey::new(tenant.id()),
                         email: input.email.clone(),
                         search_text: crate::user::search_text(&input.email, &input.name),
+                        name_folded: crate::user::name_folded(&input.name),
                         name: input.name.clone(),
                         password_hash: None,
                         disabled_at: None,
@@ -482,7 +483,8 @@ impl ScimService {
             .set(UserRow::UPDATED_AT, now)
             .set(UserRow::NAME, input.name.clone())
             .set(UserRow::EMAIL, input.email.clone())
-            .set(UserRow::SEARCH_TEXT, crate::user::search_text(&input.email, &input.name));
+            .set(UserRow::SEARCH_TEXT, crate::user::search_text(&input.email, &input.name))
+            .set(UserRow::NAME_FOLDED, crate::user::name_folded(&input.name));
         if email_changed {
             // Tài khoản do SCIM tạo (liên kết và tài khoản sinh cùng lúc): hệ thống danh tính là
             // nguồn của email. Tài khoản có sẵn được nhận về: email mới chưa ai

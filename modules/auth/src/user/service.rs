@@ -262,6 +262,7 @@ impl UserService {
         let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
         if let Some(name) = name {
             update = update.set(UserRow::SEARCH_TEXT, search_text(&before.email, &name));
+            update = update.set(UserRow::NAME_FOLDED, name_folded(&name));
             update = update.set(UserRow::NAME, name);
         }
         if let Some(locale) = locale {
@@ -675,6 +676,12 @@ fn check_locale(raw: &str) -> Result<String, FieldError> {
 /// `auth_user.search_text`, có chỉ mục "chứa" của kernel: "dat" tìm ra "Đạt".
 pub(crate) fn search_text(email: &str, name: &str) -> String {
     autoxide_kernel::unstable::search::word_key(&format!("{email} {name}"))
+}
+
+/// Tên ở dạng so khi tìm theo tên (`search::fold`: viết thường, bỏ dấu), lưu ở `auth_user.name_folded`: "ưu" và "uu"
+/// cùng tìm ra "Ưu", trên cả hai database.
+pub(crate) fn name_folded(name: &str) -> String {
+    autoxide_kernel::unstable::search::fold(name)
 }
 
 /// Tìm toàn văn trong danh sách người dùng: theo từ / đầu từ, xếp theo mức khớp, trang keyset.

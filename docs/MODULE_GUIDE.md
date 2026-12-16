@@ -457,9 +457,12 @@ sentence, shown in `/llms.txt` and the catalog).
 
 ### Search
 
-The sample (`modules/notes`) filters its `q` box with `Note::TITLE.contains(q)`: a `LIKE '%…%'` where `%`, `_` and `\`
-in `q` match literally. Case is ignored for ASCII only, and the scan cannot use an index. That is fine for a small
-table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+The sample (`modules/notes`) stores `title_folded = fold(&title)` (`autoxide_kernel::unstable::search::fold`:
+lowercase, no diacritics) with every title and filters its `q` box with
+`Note::TITLE_FOLDED.contains_verbatim(&fold(q))`: a `LIKE '%…%'` where `%`, `_` and `\` in `q` match literally, case and
+diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
+ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
+it. The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 [BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
 
