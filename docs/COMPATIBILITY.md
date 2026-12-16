@@ -342,7 +342,8 @@ the `tenant-scope` rule instead). Every reason, the kernel's included, is listed
 and `cargo xtask check` (rule `cross-tenant`) refuses an undeclared one and the removed free-text form.
 
 **Known limits** (all in the unstable tier): `unstable::tenancy::DatabaseRegistry` and
-`DormantContext::tenancy()` hand out the whole tenant registry; `JobContext::database` reaches a raw database;
+`DormantContext::tenancy()` hand out the whole tenant registry (`files` still opens a tenant by id through
+`DatabaseRegistry::tenant` in its upload sweep, not through `TenantDirectory::open_other_tenant`); `JobContext::database` reaches a raw database;
 `unstable::tenancy::resolve_link_token` takes the whole registry (`TenantDirectory::resolve_link_token` takes a
 declared reason). New code uses `TenantDirectory`.
 

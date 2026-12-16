@@ -212,6 +212,9 @@ impl FileService {
         stuck: bool,
         now: Timestamp,
     ) -> Result<bool, Error> {
+        // Mở khách theo ID qua sổ trần (không qua `TenantDirectory::open_other_tenant`, không đếm số đo xuyên khách):
+        // giới hạn còn ghi ở `docs/COMPATIBILITY.md`; chuyển cần đổi cách dựng `Sweep` trong `lib.rs` (ngoài vùng việc
+        // này). Phần quét đã đi qua `files.sweep_uploads`.
         let tenant = databases.tenant(tenant_id).await?;
         if stuck {
             return self.fail_upload(&tenant, id, FAILED_CODE).await;

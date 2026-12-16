@@ -1294,13 +1294,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không chặn module viết ra để phá (cùng tiến trình); chưa cách ly mã không tin cậy (`docs/COMPATIBILITY.md`).
 - **Cửa xuyên khách: `TenantDirectory` và `sweep_all_tenants`**, nhận `&CrossTenant` đã khai, chưa khai →
   `internal_error`, đếm `kernel_cross_tenant_access_total`. Hàm chỉ trả ID khách không cần lý do.
-  **Quét mọi khách chỉ một đường** (16/12/2026): `sweep_all_tenants(&CrossTenant)` trên `ControlPlane`, `JobContext`,
-  `UpgradeContext` (hay `TenantDirectory`); đường lý do chuỗi tự do (`all_tenants("lý do")`, `all_tenants_in`) đã gỡ,
-  `Throttle::purge` không còn nhận `Database` thô. Mọi handle `AllTenants` của kernel cũng mang hằng `kernel.<lý do>`
+  **Quét mọi khách chỉ một đường**: `sweep_all_tenants(&CrossTenant)` trên `ControlPlane`, `JobContext`,
+  `UpgradeContext` (hay `TenantDirectory`); không có dạng lý do chuỗi tự do, `Throttle::purge` chỉ nhận handle của `db`
+  (transaction của một lần quét). Mọi handle `AllTenants` của kernel cũng mang hằng `kernel.<lý do>`
   (handle kernel nhận mọi lý do, nên tên là chỗ giữ trật tự); chỗ kernel dọn bằng kết nối thô nằm dưới gate
   `tenant-scope`. Mọi khoá — module và kernel — nằm trong `xtask/cross-tenant-baseline.txt`; gate `cross-tenant` chặn
-  khoá lạ, khoá kernel không mang `kernel.`, và cách gọi cũ. `DatabaseRegistry::all_tenants()` (danh sách `TenantContext`
-  mở được `db()` mọi khách, không lý do) thành `pub(crate)`; binary dùng `host::tenancy::all_tenants`, module dùng
+  khoá lạ, khoá kernel không mang `kernel.`, và dạng gọi `.all_tenants("…")` / `all_tenants_in`.
+  `DatabaseRegistry::all_tenants()` (danh sách `TenantContext` mở được `db()` mọi khách, không lý do) là `pub(crate)`,
+  chỉ việc của kernel dùng (vd dọn cài đặt cũ); binary dùng `host::tenancy::all_tenants`, module dùng
   `TenantDirectory::every_tenant(&REASON)`. Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`),
   `autoxide_testkit::all_tenants(&db)` (chỉ test).
   Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: `files` còn mở khách theo ID bằng `DatabaseRegistry::tenant`

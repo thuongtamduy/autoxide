@@ -49,8 +49,8 @@ pub(crate) const CLEAN_EXPORTS: &str = "kernel.clean_exports";
 /// download link know only the export's id, and a request commits the tenant's row with its control-database job.
 const EXPORT_ROWS: super::CrossTenant = super::CrossTenant::new(
     "kernel.export_rows",
-    "Find a tenant export by its id whatever its tenant (the export job, the download link) and commit a new \
-     export row with its control-database job.",
+    "Find and update a tenant export by its id whatever its tenant (the export job, the download link) and \
+     commit a new export row with its control-database job.",
 );
 /// Why the daily cleanup of exports reads and updates the exports of every tenant.
 const CLEAN_EXPORT_ROWS: super::CrossTenant = super::CrossTenant::new(
@@ -130,7 +130,7 @@ pub const DATA_EXPORT: Permission = Permission::new(
 .with_risk(Risk::SensitiveData);
 
 /// A row of `kernel_tenant_exports` (control plane). The table carries `tenant_id`, so it is read and written
-/// through the handle of the row's tenant (`ControlPlane::tenant`), or of every tenant (`all_tenants`) where the
+/// through the handle of the row's tenant (`ControlPlane::tenant`), or of every tenant (`sweep_all_tenants`) where the
 /// tenant is not known yet (the job, the link token, the cleanup).
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "kernel_tenant_exports", scope = tenant)]

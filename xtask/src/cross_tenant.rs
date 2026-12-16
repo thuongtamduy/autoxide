@@ -48,20 +48,26 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
         }
     }
     let mut violations = compare(&listed(&listed_text), &declared);
-    // Lý do khai trong kernel mang tên `kernel.`: handle của kernel nhận mọi lý do, nên tên là chỗ duy nhất giữ trật tự.
-    for (key, location) in &declared {
-        if location.starts_with("crates/kernel/") && !key.starts_with("kernel.") {
-            violations.push(Violation {
-                rule: RULE,
-                location: location.clone(),
-                message: format!(
-                    "the kernel's cross-tenant reason `{key}` must be named `kernel.<reason>`"
-                ),
-            });
-        }
-    }
+    violations.extend(kernel_names(&declared));
     violations.extend(old_paths);
     Ok(violations)
+}
+
+/// Lý do khai trong kernel mang tên `kernel.`: handle của kernel nhận mọi lý do, nên tên là chỗ duy nhất giữ trật tự.
+fn kernel_names(declared: &[(String, String)]) -> Vec<Violation> {
+    declared
+        .iter()
+        .filter(|(key, location)| {
+            location.starts_with("crates/kernel/") && !key.starts_with("kernel.")
+        })
+        .map(|(key, location)| Violation {
+            rule: RULE,
+            location: location.clone(),
+            message: format!(
+                "the kernel's cross-tenant reason `{key}` must be named `kernel.<reason>`"
+            ),
+        })
+        .collect()
 }
 
 /// Lời gọi đường quét mọi khách cũ (lý do là chuỗi tự do) trong mã không phải `#[cfg(test)]` của `text`: phương thức
@@ -213,6 +219,17 @@ mod tests {
             locations,
             ["modules/x/src/a.rs:2", "modules/x/src/a.rs:6", "modules/x/src/a.rs:10"]
         );
+    }
+
+    #[test]
+    fn ly_do_cua_kernel_phai_mang_ten_kernel() {
+        let text = "const A: CrossTenant = CrossTenant::new(\"kernel.sweep\", \"A.\");\n\
+                    const B: CrossTenant = CrossTenant::new(\"notes.sweep\", \"B.\");\n";
+        let found = keys("crates/kernel/src/a.rs", text);
+        let locations: Vec<String> = kernel_names(&found).into_iter().map(|v| v.location).collect();
+        assert_eq!(locations, ["crates/kernel/src/a.rs:2"]);
+        // Module tự đặt tên theo module của nó (kernel kiểm lúc khởi động), luật này không xét.
+        assert!(kernel_names(&keys("modules/notes/src/a.rs", text)).is_empty());
     }
 
     #[test]

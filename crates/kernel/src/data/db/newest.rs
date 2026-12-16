@@ -25,7 +25,7 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
     /// (`tenant_id`, `key`, `newest`). The record needs a primary key. The filters of this query (the handle's tenant
     /// included) apply to every branch.
     ///
-    /// On a handle of every tenant (`all_tenants`) there is no tenant filter: the row is the newest *across all
+    /// On a handle of every tenant (`sweep_all_tenants`) there is no tenant filter: the row is the newest *across all
     /// tenants* for that key.
     ///
     /// Rows come back in no particular order. At most 1 000 keys; no `order_*` / `limit` on this query. The keys
