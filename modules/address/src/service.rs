@@ -51,6 +51,12 @@ impl AddressService {
         country: &str,
         as_of: &str,
     ) -> Result<Option<String>, Error> {
+        let Some(latest) = self.latest(country).await? else { return Ok(None) };
+        let short = |row: &Dataset| row.sha256[..16.min(row.sha256.len())].to_owned();
+        // Trường hợp thường (bộ mới nhất đã có hiệu lực ngày `as_of`): nó cũng là bộ đang hiệu lực, một query.
+        if latest.effective_from.as_str() <= as_of {
+            return Ok(Some(format!("\"{}\"", short(&latest))));
+        }
         let in_force = self
             .control
             .read()
@@ -61,15 +67,7 @@ impl AddressService {
             .order_desc(Dataset::IMPORTED_AT)
             .one()
             .await?;
-        let Some(in_force) = in_force else { return Ok(None) };
-        let short = |row: &Dataset| row.sha256[..16.min(row.sha256.len())].to_owned();
-        let latest = self.latest(country).await?;
-        Ok(Some(match latest {
-            Some(latest) if latest.id != in_force.id => {
-                format!("\"{}.{}\"", short(&in_force), short(&latest))
-            }
-            _ => format!("\"{}\"", short(&in_force)),
-        }))
+        Ok(in_force.map(|in_force| format!("\"{}.{}\"", short(&in_force), short(&latest))))
     }
 
     /// Mã quốc gia đã chuẩn hoá, có danh mục; không thì `address.country_unsupported`.

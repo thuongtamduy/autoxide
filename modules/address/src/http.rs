@@ -1,5 +1,5 @@
 //! REST công khai của `/api/v1/address` (không cần đăng nhập): `ETag` = phiên bản bộ dữ liệu,
-//! `Cache-Control: public, max-age=86400` (lớp chung của kernel trả 304 khi `If-None-Match` khớp).
+//! `Cache-Control: public, max-age=86400` (cắt ở nửa đêm giờ Việt Nam khi `as_of` mặc định) (lớp chung của kernel trả 304 khi `If-None-Match` khớp).
 
 use std::sync::Arc;
 
@@ -81,7 +81,9 @@ pub(crate) struct ListQuery {
 /// List the provinces.
 ///
 /// No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged
-/// with `limit` / `cursor`. Cached for a day; the `ETag` is the version of the list in force on `as_of`, so it changes when a new list is imported and again when a list takes effect.
+/// with `limit` / `cursor`. Cached for a day (until midnight in Vietnam when `as_of` is omitted); the `ETag` is the
+/// version of the list in force on `as_of` combined with the latest imported list, so it changes when a new list is
+/// imported and again when a list takes effect.
 #[endpoint(
     get,
     path = "/provinces",

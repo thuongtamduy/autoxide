@@ -33916,7 +33916,7 @@
     },
     "/api/v1/address/provinces": {
       "get": {
-        "description": "No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged\nwith `limit` / `cursor`. Cached for a day; the `ETag` is the version of the list in force on `as_of`, so it changes when a new list is imported and again when a list takes effect.",
+        "description": "No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged\nwith `limit` / `cursor`. Cached for a day (until midnight in Vietnam when `as_of` is omitted); the `ETag` is the\nversion of the list in force on `as_of` combined with the latest imported list, so it changes when a new list is\nimported and again when a list takes effect.",
         "operationId": "address_list_provinces",
         "parameters": [
           {
