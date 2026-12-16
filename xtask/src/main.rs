@@ -50,10 +50,11 @@
 // Luật dùng chung với binary `cargo-autoxide` nằm ở crate `autoxide-cli`; nhập lại ở gốc để các file của xtask vẫn
 // gọi `crate::boundaries::…` như trước.
 use autoxide_cli::{
-    boundaries, i18n, library_layer, mcp_principal, source, tenancy, tenant_scope, workspace,
+    address_keys, boundaries, i18n, library_layer, mcp_principal, metric_labels, migration_legacy,
+    permission_first, permission_prefix, scoped_check, source, tenancy, tenant_scope,
+    unstable_feature, workspace,
 };
 
-mod address_keys;
 mod affected;
 mod api_approval;
 mod api_diff;
@@ -76,20 +77,16 @@ mod exhaustive;
 mod lengths;
 mod mcp_contract;
 mod mcp_parity;
-mod metric_labels;
-mod migration_legacy;
 mod migration_releases;
 mod migration_safety;
 mod migration_schema;
 mod osv_ignores;
-mod permission_first;
 mod publish;
 mod regen;
 mod release_clippy;
 mod rust_free;
 mod rust_tokens;
 mod scaffold;
-mod scoped_check;
 mod sdk;
 mod sdk_python;
 mod semver;
@@ -99,7 +96,6 @@ mod stable_signatures;
 mod stable_surface;
 mod test_shards;
 mod toolchain;
-mod unstable_feature;
 mod upgrade;
 
 use std::process::ExitCode;
@@ -412,6 +408,8 @@ fn check() -> ExitCode {
         violations.extend(doc_language::check(&workspace.root)?);
         violations.extend(publish::check(&workspace)?);
         violations.extend(tenancy::check_entities(&workspace)?);
+        // Tên permission của module bắt đầu bằng `<module>.`.
+        violations.extend(permission_prefix::check(&workspace)?);
         // Hai luật bảo mật có danh sách chỗ cũ chờ sửa.
         let mut security = tenant_scope::check(&workspace)?;
         security.extend(mcp_principal::check(&workspace)?);

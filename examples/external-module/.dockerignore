@@ -1,0 +1,9 @@
+# Send only the source to `docker build`: no old build, no data, no secrets.
+target/
+data/
+.git/
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
