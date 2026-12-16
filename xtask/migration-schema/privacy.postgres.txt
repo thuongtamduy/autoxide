@@ -408,3 +408,22 @@
     index privacy_request_remind_sweep_idx (remind_at, id)
     index privacy_request_status_idx (tenant_id, status, id)
     index privacy_request_user_idx (tenant_id, user_id, id)
+
+## m0009_request_links
++ table privacy_request_link
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column subject_id uuid NULL
+    column email character varying(254) NOT NULL
+    column locale character varying(10) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    index privacy_request_link_created_sweep_idx (created_at)
++ table privacy_throttle
+    column tenant_id uuid NOT NULL
+    column key character varying(64) NOT NULL
+    column count integer NOT NULL
+    column window_started_at timestamp with time zone NOT NULL
+    column locked_until timestamp with time zone NULL
+    UNIQUE index (auto) (tenant_id, key)
+    index privacy_throttle_window_sweep_idx (window_started_at)
