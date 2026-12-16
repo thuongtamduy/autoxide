@@ -1,12 +1,14 @@
 //! Migrations of module `mail`: `m0001_create_mail` creates every table; `m0002_message_copies` logs each recipient of a
 //! mail (to, cc, bcc) and why a mail failed on our side; `m0003_bounce_suppressed_index` indexes the bounce list filtered
 //! by `suppressed`; `m0004_recipient_user` links mail and bounces to the
-//! recipient's account, so deleting the account deletes them.
+//! recipient's account, so deleting the account deletes them; `m0005_message_id` keeps the mail's `Message-ID` on each
+//! row, so provider feedback naming it reaches the right tenant and mail.
 
 mod m0001_create_mail;
 mod m0002_message_copies;
 mod m0003_bounce_suppressed_index;
 mod m0004_recipient_user;
+mod m0005_message_id;
 
 use autoxide_kernel::migration::Migration;
 
@@ -16,5 +18,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0002_message_copies::Migration),
         Box::new(m0003_bounce_suppressed_index::Migration),
         Box::new(m0004_recipient_user::Migration),
+        Box::new(m0005_message_id::Migration),
     ]
 }

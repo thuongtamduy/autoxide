@@ -4891,6 +4891,14 @@ export type FeedbackRequest = {
   /** The recipient address. */
   email: string;
   kind: FeedbackKindInput;
+  /**
+   * The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
+   * the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
+   * tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
+   * this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
+   * delivered to `email`.
+   */
+  message_id?: string | null;
 };
 
 /** What recording a report did. */
@@ -16491,6 +16499,7 @@ export interface paths {
         200: Data_FeedbackResponse;
         401: Problem;
         403: Problem;
+        404: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

@@ -289,6 +289,8 @@ fn service() -> std::sync::Arc<crate::bounces::Bounces> {
             [crate::bounces::ADDRESS_SUPPRESSED, crate::bounces::SUPPRESSION_RELEASED],
         ),
         messages: None,
+        directory: None,
+        entitlements: None,
     })
 }
 

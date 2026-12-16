@@ -2869,6 +2869,14 @@ input FeedbackRequestInput {
 	"""
 	email: String!
 	kind: String!
+	"""
+	The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
+	the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
+	tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
+	this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
+	delivered to `email`.
+	"""
+	message_id: String
 }
 
 """
@@ -7633,7 +7641,9 @@ type Mutation {
 	neutral shape. A connector inside the server calls the `MailFeedback` trait instead. A
 	`hard_bounce` counts like a hard bounce seen while sending (suppressed after
 	`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the
-	address at once. Sending the same report again is safe.
+	address at once. Sending the same report again is safe. With `message_id`, the report reaches exactly that
+	mail of this tenant; a mail of another tenant is never touched (a connector of the server's own SMTP server, shared
+	by every tenant, uses the `MailFeedback::record_for_message` trait method inside the server instead).
 	
 	REST: `POST /api/v1/mail/feedback`. Permission: `mail.feedback.write`.
 	"""
