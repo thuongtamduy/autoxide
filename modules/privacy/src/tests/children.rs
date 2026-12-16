@@ -235,6 +235,22 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
             Some("privacy.guardian_required"),
             "{status} {problem}"
         );
+
+        // Đúng biên: nhận năm ngày trước, đúng ngày sinh nhật 16 → đã 16; sinh sau một ngày → còn 15.
+        let birthday = today.checked_sub_days(5).unwrap().checked_add_months(-16 * 12).unwrap();
+        for (contact, born, guardian_sent, expected) in [
+            (0x16c, birthday, true, "privacy.not_a_child"),
+            (0x16d, birthday.checked_add_days(1).unwrap(), false, "privacy.guardian_required"),
+        ] {
+            let id = consents
+                .subject_id(&tenant, &Subject::Contact(Uuid::from_u128(contact)))
+                .await
+                .unwrap();
+            let body = json!({"birth_date": born.to_string()});
+            rest(&app, "PUT", &format!("/subjects/{id}/birth-date"), "dpo", Some(body)).await;
+            let (_, problem) = record(&id, 5, guardian_sent.then_some(&guardian)).await;
+            assert_eq!(problem["code"].as_str(), Some(expected), "{born} {problem}");
+        }
     })
     .await
     .unwrap();

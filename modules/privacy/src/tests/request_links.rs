@@ -209,31 +209,40 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let id = resolve(&app, "dpo", EMAIL).await;
-        // Người dùng có email: không phải chủ thể loại email, không nhận link (đăng nhập để gửi yêu cầu).
-        let known = public(
-            &app,
-            None,
-            "/subject-requests/links",
-            json!({"email": " walk.in@example.COM "}),
-        )
-        .await;
-        let unknown =
-            public(&app, None, "/subject-requests/links", json!({"email": "ghost@example.com"}))
-                .await;
+        // Chủ thể đã xoá: email của họ không còn khớp.
+        let gone = resolve(&app, "dpo", "gone@example.com").await;
+        let (status, _) = rest(&app, "DELETE", &format!("/subjects/{gone}"), "dpo", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let links = "/subject-requests/links";
+        let known = public(&app, None, links, json!({"email": " walk.in@example.COM "})).await;
+        let unknown = public(&app, None, links, json!({"email": "ghost@example.com"})).await;
+        let erased = public(&app, None, links, json!({"email": "gone@example.com"})).await;
         assert_eq!(known, (StatusCode::ACCEPTED, Value::Null));
         assert_eq!(unknown, known, "cùng một câu trả lời");
-        let invalid =
-            public(&app, None, "/subject-requests/links", json!({"email": "not-an-email"})).await;
+        assert_eq!(erased, known, "cùng một câu trả lời");
+        let invalid = public(&app, None, links, json!({"email": "not-an-email"})).await;
         assert_eq!(invalid.0, StatusCode::UNPROCESSABLE_ENTITY, "{invalid:?}");
-        // Trong request chưa tra gì: chưa có lần xin, chưa có event.
-        assert!(asks(&app).await.is_empty());
+        // Trong request chưa tra gì: ba lần xin như nhau, chưa gắn chủ thể, chưa có event; job chỉ mang ID.
+        let pending = asks(&app).await;
+        assert_eq!(pending.len(), 3);
+        assert!(pending.iter().all(|ask| ask.subject_id.is_none()));
+        let jobs = texts(
+            &app,
+            "SELECT payload FROM privacy_jobs WHERE kind = 'privacy.send_request_link'",
+        )
+        .await;
+        assert_eq!(jobs.len(), 3);
+        assert!(
+            jobs.iter().all(|payload| payload.contains("link_id") && !payload.contains('@')),
+            "{jobs:?}"
+        );
 
         run_jobs(&app).await;
-        assert_eq!(link_jobs(&app).await, 2);
+        // Không khớp (lạ, đã xoá): dòng xoá ngay; khớp: gắn chủ thể.
         let found = asks(&app).await;
         assert_eq!(found.len(), 1, "chỉ email khớp: {found:?}");
         assert_eq!(found[0].email, "walk.in@example.com");
-        assert_eq!(found[0].subject_id.to_string(), id);
+        assert_eq!(found[0].subject_id.map(|id| id.to_string()), Some(id.clone()));
         let payloads = texts(&app, "SELECT payload FROM privacy_events").await;
         let asked: Vec<&String> =
             payloads.iter().filter(|payload| payload.contains("link_id")).collect();
@@ -278,11 +287,19 @@ async fn email_tho_bi_xoa_sau_mot_ngay() {
         let service = service(&app);
         let tenant = app.default_tenant();
         service.ask_request_link(&tenant, EMAIL, None, Language::Vi).await.unwrap();
-        run_jobs(&app).await;
         let found = asks(&app).await;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].locale, "vi");
         let link_id = found[0].id;
+        // Chạy job gửi thẳng (job nhắc hạn chưa chạy lượt nào), hai lần như khi giao lại: một event.
+        let job = crate::request_links::RequestLinkJob { link_id };
+        service.send_request_link(&tenant, &job).await.unwrap();
+        service.send_request_link(&tenant, &job).await.unwrap();
+        let asked = texts(&app, "SELECT name FROM privacy_events").await;
+        assert_eq!(
+            asked.iter().filter(|name| *name == "privacy.request_link_requested").count(),
+            1
+        );
         assert!(service.request_link_mail(&tenant, link_id).await.unwrap().is_some());
 
         // Lùi lúc xin về 25 giờ trước.
@@ -298,10 +315,8 @@ async fn email_tho_bi_xoa_sau_mot_ngay() {
             .unwrap();
         transaction.commit().await.unwrap();
         assert!(service.request_link_mail(&tenant, link_id).await.unwrap().is_none());
-        let deleted = crate::request_links::purge(&autoxide_testkit::all_tenants(app.database()))
-            .await
-            .unwrap();
-        assert_eq!(deleted, 1);
+        // Lượt đầu của worker xếp và chạy job nhắc hạn theo lịch: nó dọn dòng quá hạn.
+        run_jobs(&app).await;
         assert!(asks(&app).await.is_empty());
     })
     .await

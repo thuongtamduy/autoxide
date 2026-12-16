@@ -229,7 +229,7 @@ pub(crate) struct RequestLinkBody {
 /// sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
 /// When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
 /// a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
-/// they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 mails per address per day; users sign in
+/// they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
 /// instead.
 #[endpoint(
     post,

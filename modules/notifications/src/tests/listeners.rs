@@ -837,6 +837,7 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         let tenant = app.default_tenant();
         let expires = Timestamp::now();
         let (with_page, with_token, gone) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let refused = Uuid::now_v7();
         let fake = Arc::new(FakeRequestLinks {
             mails: HashMap::from([
                 (
@@ -855,6 +856,17 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
                         "khach@example.com",
                         "vi",
                         "r1.secret-b",
+                        expires,
+                        None,
+                    ),
+                ),
+                // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: bỏ, không lỗi (event không thử lại mãi).
+                (
+                    refused,
+                    autoxide_privacy::api::RequestLinkMail::new(
+                        "a..b@example.com",
+                        "en",
+                        "r1.secret-c",
                         expires,
                         None,
                     ),
@@ -882,6 +894,7 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         listener.handle(&first).await.unwrap();
         listener.handle(&event(with_token)).await.unwrap();
         listener.handle(&event(gone)).await.unwrap();
+        listener.handle(&event(refused)).await.unwrap();
         // Event khác tên hay sai dạng: bỏ qua, không hỏi `privacy`.
         let other =
             Delivered::new(tenant.clone(), "privacy", "privacy.request_deadline", json!({}));
@@ -910,7 +923,7 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         assert_eq!(mails.sent().len(), 2, "nothing for `gone`: {:?}", mails.sent());
         // Mỗi lần hỏi đúng khách của event.
         let asked = fake.asked.lock().unwrap().clone();
-        assert_eq!(asked.len(), 4, "{asked:?}");
+        assert_eq!(asked.len(), 5, "{asked:?}");
         assert!(asked.iter().all(|id| *id == tenant.id()));
     })
     .await

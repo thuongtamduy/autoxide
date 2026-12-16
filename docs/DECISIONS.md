@@ -1880,15 +1880,16 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
   khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
   /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
-  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi xếp job
-  `privacy.send_request_link` — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; khớp chủ thể loại
-  `email` còn sống thì ghi `privacy_request_link` (email thô, ngôn ngữ) và event `privacy.request_link_requested` (chỉ
-  `link_id`, `subject_id`) cùng transaction. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
+  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
+  `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
+  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
+  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai) và ghi event
+  `privacy.request_link_requested` (chỉ `link_id`, `subject_id`) cùng transaction. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
   sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
   `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
-  Vì: email thô không được vào event (audit log, webhook nhận mọi event) hay log; bảng riêng giữ nó tối đa 1 ngày (job
-  `privacy.remind` xoá; hạn lưu `privacy.request_links`), payload job bị job queue xoá khi xong.
+  Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
+  ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
   Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện
@@ -1901,7 +1902,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   "Căn cứ và phạm vi") không sửa Điều 5; tìm văn bản mới hơn không thấy.
   Giới hạn: thư mang token nằm trong cột `params` của tin `notifications` (không trả qua API, xoá theo hạn lưu của
   `notifications`); chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
-  của chủ thể, kể cả yêu cầu nhân sự ghi thay.
+  của chủ thể, kể cả yêu cầu nhân sự ghi thay; quá 3 lần xin / ngày cho một email thì khoá email đó 24 giờ — người lạ
+  xin 4 lần mỗi ngày là chặn được việc tự xin của chủ thể (người đó vẫn liên hệ nhân sự), và lần xin bị khoá trả nhanh
+  hơn (chỉ lộ "email này vừa bị xin nhiều", không lộ có trong sổ); khách đặt / bỏ trang
+  `privacy.link.subject_request` đúng lúc event được giao lại thì có thể gửi hai thư (chống trùng theo loại tin).
 - **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
   thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
   cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan

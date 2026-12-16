@@ -292,17 +292,17 @@ pub(crate) struct Subject {
     pub updated_at: Timestamp,
 }
 
-/// Một lần chủ thể không tài khoản xin lại link yêu cầu bằng email, đã khớp một chủ thể (`POST
-/// /privacy/subject-requests/links`). Giữ email thô — thứ duy nhất module này giữ thô — chỉ để module gửi thư đọc qua
-/// `api::RequestLinks` khi nhận event; job nhắc hạn xoá dòng sau [`crate::request_links::KEEP_HOURS`] giờ.
+/// Một lần xin lại link yêu cầu bằng email (`POST /privacy/subject-requests/links`). Giữ email thô — thứ duy nhất module
+/// này giữ thô — để job tra và module gửi thư đọc qua `api::RequestLinks`; không khớp chủ thể thì job xoá ngay, còn lại
+/// job nhắc hạn xoá sau [`crate::request_links::KEEP_HOURS`] giờ.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "privacy_request_link", scope = tenant)]
 pub(crate) struct RequestLink {
     #[record(primary_key)]
     pub id: Uuid,
     pub tenant_id: TenantKey,
-    /// Chủ thể (`Subject::subject_id`) có email này.
-    pub subject_id: Uuid,
+    /// Chủ thể (`Subject::subject_id`) có email này; `None`: job chưa tra.
+    pub subject_id: Option<Uuid>,
     /// Địa chỉ đã chuẩn hoá, người xin gõ.
     pub email: String,
     /// Ngôn ngữ của thư (`vi`, `en`), theo `Accept-Language` lúc xin.

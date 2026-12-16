@@ -120,8 +120,16 @@ impl EventHandler for PrivacyRequestLinkListener {
         )
         .locale(mail.locale)
         .reason(Reason::Security);
-        self.service.notify(&event.tenant, notification).await?;
-        Ok(())
+        match self.service.notify(&event.tenant, notification).await {
+            Ok(_) => Ok(()),
+            // Địa chỉ `privacy` nhận mà bên gửi thư không nhận (luật kiểm email chặt hơn): giao lại cũng vậy — bỏ, không
+            // để event thử lại mãi. Không ghi địa chỉ vào log.
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                tracing::warn!(%link_id, code = error.code(), "privacy request link not mailed: address refused");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 

@@ -284,8 +284,9 @@ pub fn request_link_id(event: &Delivered) -> Option<Uuid> {
     event.payload["link_id"].as_str()?.parse().ok()
 }
 
-/// The mail to send for one [`REQUEST_LINK_REQUESTED`] event.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The mail to send for one [`REQUEST_LINK_REQUESTED`] event. Its `Debug` output hides the address, the token and the
+/// link, so logging it leaks nothing.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestLinkMail {
     /// The address the person typed, normalized. Send only there.
@@ -300,6 +301,16 @@ pub struct RequestLinkMail {
     /// The page of the tenant's app that takes the token (the tenant setting `privacy.link.subject_request`, `{token}`
     /// already filled); `None` when the tenant set none: put the token itself in the mail.
     pub link: Option<String>,
+}
+
+impl std::fmt::Debug for RequestLinkMail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RequestLinkMail")
+            .field("locale", &self.locale)
+            .field("expires_at", &self.expires_at)
+            .field("link", &self.link.as_ref().map(|_| "…"))
+            .finish_non_exhaustive()
+    }
 }
 
 impl RequestLinkMail {

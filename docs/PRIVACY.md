@@ -132,13 +132,14 @@ deadlines and reminders:
     lists every request about that person with only `kind`, `status`, `received_at`, `respond_by`, `due_at` and
     `closed_at` — never the details or who made it. Same errors as above.
   - **New link by email:** the public `POST /subject-requests/links` `{"email"}` always answers `202` with no body.
-    The address is looked up later by the job `privacy.send_request_link`, so neither the answer nor its timing tells
-    whether it is known. When it matches a subject of kind `email` (users sign in instead), the event
+    The address is looked up later by the job `privacy.send_request_link` (its payload holds only the id of the ask),
+    so neither the answer nor its timing tells whether it is known; an address that matches no subject is deleted
+    then. When it matches a subject of kind `email` (users sign in instead), the event
     `privacy.request_link_requested` (ids only) is recorded; the mailing module (`notifications`) then calls
     `api::RequestLinks::request_link_mail` for the address and a fresh token, and mails the page the tenant set in
     `privacy.link.subject_request` (`{token}` filled), or the token itself. Limits: 10 asks per hour per network
-    (`429 privacy.request_link_rate_limited` with `Retry-After`) and 3 mails per day per address (beyond that, still
-    `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
+    (`429 privacy.request_link_rate_limited` with `Retry-After`) and 3 asks per day per address (the 4th locks the
+    address for 24 hours: still `202`, nothing sent). The typed address is kept one day at most (`privacy_request_link`, retention
     `privacy.request_links`).
 - Staff record a request received in person, on paper, by phone or mail with `POST /requests` (`received_at` may be
   past), for a user id or the id of a subject without an account (`POST /subjects/resolve`).

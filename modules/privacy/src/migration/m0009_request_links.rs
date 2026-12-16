@@ -1,5 +1,5 @@
 //! Chủ thể không có tài khoản tự xin lại link yêu cầu bằng email: `privacy_request_link` giữ địa chỉ email thô của
-//! người vừa xin (chỉ khi khớp một chủ thể) đủ lâu để gửi thư, rồi job dọn xoá; `privacy_throttle` đếm số lần xin theo
+//! người vừa xin đủ lâu để tra và gửi thư (không khớp chủ thể thì xoá ngay), tối đa một ngày; `privacy_throttle` đếm số lần xin theo
 //! địa chỉ mạng và theo email (khoá đếm lưu dạng HMAC, kernel tự dọn).
 
 use autoxide_kernel::migration::prelude::*;
@@ -18,7 +18,7 @@ impl autoxide_kernel::migration::Migration for Migration {
             Table::new("privacy_request_link")
                 .column(schema::uuid("tenant_id"))
                 .column(schema::pk_uuid("id"))
-                .column(schema::uuid("subject_id"))
+                .column(schema::uuid_null("subject_id"))
                 .column(schema::string_len("email", 254))
                 .column(schema::string_len("locale", 10))
                 .column(schema::timestamp_with_time_zone("created_at")),

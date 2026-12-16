@@ -142,8 +142,8 @@ impl Module for PrivacyModule {
         .retention([
             RetentionPolicy::new(
                 "privacy.request_links",
-                "The email address a person without an account typed to get a new request link, kept only when it \
-                 matched a data subject and only until the mail is sent: deleted after one day.",
+                "The email address a person without an account typed to get a new request link: deleted as soon as \
+                 it is found to match no data subject, otherwise after one day (the mail is sent by then).",
                 DataCategory::Basic,
                 Keep::Days(1),
             ),
