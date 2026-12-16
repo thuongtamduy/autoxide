@@ -673,7 +673,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
 - **Gate `mcp-parity`** (`xtask/src/mcp_parity.rs`, đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
-  (`x-permissions` và `Tool::requires` + `or_requires` — gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
+  (`x-permissions` và `Tool::requires` + `or_requires` — `or_requires` gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"; `also_requires` không thuộc tập này). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
 - **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
@@ -1717,7 +1717,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `notifications.send` đếm được khách có bao nhiêu quản trị viên; người có `notifications.messages.read` tìm tin qua
   nhật ký gửi (lọc `kind`, khoá `~admins:<khoá>`). `Notifier::notify` của module khác vẫn trả đủ (bên gọi là code tin
   cậy, cần biết đã gửi được chưa). Gửi theo nhóm (`/messages/group`) vẫn trả số người: lộ số là chủ đích, có permission
-  riêng `notifications.send_group` (mục gửi theo nhóm).
+  riêng `notifications.send_group` (mục gửi theo nhóm). Giới hạn: phản hồi `POST /messages` có `Idempotency-Key` lưu
+  trước bản này vẫn được phát lại nguyên (có `message_ids`) tới khi khoá hết hạn giữ.
   Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
   kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
   `mail.address_suppressed` giao lại sau nâng cấp); gửi lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
