@@ -10,7 +10,7 @@ use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use uuid::Uuid;
 
 use crate::invitation::InvitationRow;
-use crate::oauth::entity::{ClientRow, GrantRow, TokenRow};
+use crate::oauth::entity::{ClientRow, GrantRow, RevokedTokenRow, TokenRow};
 use crate::passkey::entity::CeremonyRow;
 use crate::session::challenge::ChallengeRow;
 use crate::session::entity::RefreshTokenRow;
@@ -183,6 +183,9 @@ impl JobHandler for Cleanup {
         // Token OAuth (mã, access, refresh) hết hạn; client đăng ký động chưa từng dùng sau 30 ngày hay bỏ rơi 90 ngày
         // (client dùng lại thì tự đăng ký lại; grant đã cấp không phụ thuộc dòng client).
         removed += delete(&sweep, TokenRow::ID, TokenRow::EXPIRES_AT.lt(now)).await?;
+        // Dấu vết refresh token của grant đã thu hồi: giữ tới hạn của chính token.
+        let traces = RevokedTokenRow::EXPIRES_AT.lt(now);
+        removed += delete(&sweep, RevokedTokenRow::ID, traces).await?;
         let unused = Cond::all()
             .with(ClientRow::LAST_USED_AT.is_null())
             .with(ClientRow::CREATED_AT.lt(now - Duration::from_days(30)));

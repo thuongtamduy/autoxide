@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{
     Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
@@ -45,14 +45,18 @@ impl PermissionHolders for Holders {
     }
 }
 
+/// Nút không phải gốc có từ chừng này membership khớp trở lên: câu trang dùng `EXISTS` tương quan thay vì `IN` (số đo ở
+/// `docs/DECISIONS.md`).
+const MANY: u64 = 1000;
+
 /// Một trang thành viên của `query.unit` (hợp đồng ở `MemberQuery` của kernel): tài khoản có ít nhất một membership
 /// (dòng `auth_user_role`, role nào cũng được, kể cả role chờ MFA / đủ điều kiện chưa kích hoạt) ở chính nút — hay ở
 /// một nút trong nhánh khi `below`. Thành viên là "được xếp vào nút", không phải "có quyền gì ở nút": quyền kế thừa từ
 /// nút cha không làm ai thành thành viên.
 ///
-/// Hai câu: kiểm nút thuộc khách (bảng closure), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con
-/// `user_id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = … AND org_id …)` đọc theo index
-/// `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (m0009); thêm câu đếm khi bên gọi xin `total`.
+/// Hai hay ba câu: kiểm nút thuộc khách (bảng closure), dò cỡ tập membership của nút không phải gốc (tối đa [`MANY`]
+/// dòng), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con membership — `IN` khi tập nhỏ, `EXISTS` tương
+/// quan ở gốc và khi tập lớn; thêm câu đếm khi bên gọi xin `total`. Số đo (nút nhỏ, 30k / 100k tài khoản ở gốc, hai database): `docs/DECISIONS.md`.
 pub(crate) async fn members(
     tenant: &TenantContext,
     query: &MemberQuery,
@@ -85,13 +89,47 @@ pub(crate) async fn members(
         }
         at
     };
+    // Câu con chặn thêm theo cursor (dư về nghĩa: câu ngoài đã lọc `id` theo cursor): Postgres ghép hai bảng theo
+    // thứ tự `user_id` và nhờ đó bắt đầu quét membership từ cursor thay vì từ đầu. Trang có cursor không bao giờ đếm
+    // `total` (`PageRequest::wants_total`), nên câu đếm không bị chặn theo. `at` ở gốc là nhóm OR: bọc trong nhóm AND
+    // trước khi thêm điều kiện.
+    let mut at = Cond::all().with(at);
+    if let Some(cursor) = page.cursor() {
+        at = at.with(match page.order() {
+            Order::Asc => UserRoleRow::USER_ID.gt(cursor),
+            Order::Desc => UserRoleRow::USER_ID.lt(cursor),
+        });
+    }
+    // `IN` hay `EXISTS` tương quan:
+    // - `IN` đọc tập membership khớp rồi tra từng tài khoản: rẻ khi tập nhỏ, nhưng SQLite dựng lại cả tập cho MỖI trang
+    //   (quét hết một tập lớn theo trang thành bậc hai).
+    // - `EXISTS` đi qua tài khoản của khách theo id từ cursor, tra membership của từng người qua index
+    //   `(tenant_id, user_id, …)`: cả lượt quét hết mọi trang chỉ đi qua mỗi tài khoản một lần, nhưng một nút ít người
+    //   thì một trang đã phải đi qua gần cả khách.
+    // Gốc (gần như mọi tài khoản là thành viên) luôn `EXISTS`; nút khác dò cỡ tập còn lại (tối đa `MANY` dòng, chỉ đọc
+    // index) — chỉ nút đông mới `EXISTS`.
+    let many = unit == root
+        || read
+            .find::<UserRoleRow>()
+            .filter(at.clone())
+            .limit(MANY)
+            .select((UserRoleRow::USER_ID,))
+            .all()
+            .await?
+            .len() as u64
+            >= MANY;
     let memberships = read.sub(UserRoleRow::USER_ID).filter(at);
+    let member = if many {
+        UserRow::ID.exists_in(memberships, UserRoleRow::USER_ID)
+    } else {
+        UserRow::ID.in_sub(memberships)
+    };
     let mut find = read
         .find::<UserRow>()
         .filter(UserRow::DISABLED_AT.is_null())
         // Như `realm_of`: giá trị khác `end_user` là nhân sự.
         .filter(UserRow::REALM.ne("end_user".to_owned()))
-        .filter(UserRow::ID.in_sub(memberships));
+        .filter(member);
     if !query.service_accounts {
         find = find.filter(UserRow::KIND.ne(SERVICE.to_owned()));
     }

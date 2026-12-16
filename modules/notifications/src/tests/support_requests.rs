@@ -1,0 +1,148 @@
+//! Nhân sự nền tảng xin vào dữ liệu của khách (`auth.support_access_requested`, `auth` giả): mỗi quản trị viên của khách
+//! nhận một tin mỗi yêu cầu (event ghi hai lần cho cùng yêu cầu vẫn một tin), yêu cầu đã hết hạn thì không báo; loại tự
+//! động không gửi tay được. Chạy trên SQLite và Postgres.
+
+use super::*;
+
+use autoxide_kernel::event::Delivered;
+
+use super::listeners::{Raw, Setup, deliver, inbox, mails_to, record, setup, twice};
+
+#[tokio::test]
+async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let request = Uuid::now_v7();
+        let payload = json!({"after": {
+            "request_id": request,
+            "staff_user_id": Uuid::now_v7(),
+            "staff_name": "Sam Support",
+            "role_id": Uuid::now_v7(),
+            "scope": "read",
+            "hours": 4,
+            "reason": "Customer reported\n\na broken invoice",
+            "ticket_reference": "T-42",
+            "expires_at": "2999-12-11T09:00:00Z",
+        }});
+        // `auth` có thể ghi event hai lần cho cùng một yêu cầu (hai ID event khác nhau).
+        record(&tenant, "auth", None, &Raw::<1>(payload.clone())).await;
+        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
+        deliver(&app).await;
+
+        let rows = inbox(&app, "admin").await;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0]["title"], "Platform support asks to enter your workspace");
+        assert_eq!(rows[0]["reason"], "role");
+        let body = rows[0]["body"].as_str().unwrap();
+        for part in [
+            "Sam Support",
+            "`read`",
+            "4 hours",
+            "reported a broken invoice",
+            "T-42",
+            "2999-12-11 09:00",
+        ] {
+            assert!(body.contains(part), "{part}: {body}");
+        }
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+        assert!(inbox(&app, "alice").await.is_empty());
+        assert!(inbox(&app, "admin-other").await.is_empty());
+
+        // Giao lại cùng event: vẫn một tin.
+        let event = Delivered::new(
+            tenant.clone(),
+            "auth",
+            "auth.support_access_requested",
+            json!({"after": {"request_id": request, "staff_name": "Sam Support"}}),
+        );
+        twice(&app, &event).await;
+        assert_eq!(inbox(&app, "admin").await.len(), 1);
+        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn yeu_cau_ho_tro_da_het_han_khong_bao() {
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let payload = json!({"after": {
+            "request_id": Uuid::now_v7(),
+            "staff_name": "Sam Support",
+            "scope": "read",
+            "hours": 4,
+            "reason": "Late event",
+            "expires_at": "2020-01-01T00:00:00Z",
+        }});
+        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
+        deliver(&app).await;
+        assert!(inbox(&app, "admin").await.is_empty());
+        assert!(mails.sent().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+// Loại chỉ máy chủ gửi (mọi loại `notifications` tự khai, mọi loại bảo mật kể cả do module khác khai, loại khai
+// `server_only()`): gửi tay (REST hay MCP, cùng service; cả `POST /messages` và `POST /messages/email`) bị từ chối, để
+// người giữ `notifications.send` không gửi được thư mang lời của hệ thống kèm link của mình. Loại giao dịch do module
+// khai vẫn gửi tay được; `GET /kinds` báo trước loại nào chỉ máy chủ gửi.
+#[tokio::test]
+async fn loai_tu_dong_khong_gui_tay_duoc() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        const SERVER_ONLY: NotificationKind = NotificationKind::new(
+            Category::Transactional,
+            &[Channel::Email, Channel::InApp],
+            template("shop.account_closed", "Account closed", "Your account was closed.", "Closed"),
+        )
+        .server_only();
+        fx.notifier.declare(SERVER_ONLY).unwrap();
+        assert!(crate::registry::BUILT_IN.iter().all(NotificationKind::is_server_only));
+        let mut refused: Vec<&str> = crate::registry::BUILT_IN.iter().map(|kind| kind.key()).collect();
+        // Viết thẳng khoá (không chỉ qua danh sách nội bộ), loại bảo mật của module khác, loại khai `server_only()`.
+        refused.extend(["notifications.platform_notice", SIGN_IN.key(), SERVER_ONLY.key()]);
+        for key in refused {
+            for path in ["/messages", "/messages/email"] {
+                let body = json!({
+                    "kind": key,
+                    "recipient": {"email": "x@example.com"},
+                    "params": {"title": "t", "body": "b"},
+                    "link": "https://example.com",
+                    "dedupe_key": format!("auto-{path}"),
+                });
+                let (status, problem) = call(&fx.app, "POST", path, "admin", Some(body)).await;
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {key}: {problem}");
+                assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
+            }
+        }
+        for path in ["/messages", "/messages/email"] {
+            let body = json!({
+                "kind": SHIPPED.key(),
+                "recipient": {"email": "x@example.com"},
+                "params": {"code": "DH001"},
+                "dedupe_key": format!("ok-{path}"),
+            });
+            let (status, answer) = call(&fx.app, "POST", path, "admin", Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+        }
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), 2);
+
+        let (status, kinds) = call(&fx.app, "GET", "/kinds?limit=100", "alice", None).await;
+        assert_eq!(status, StatusCode::OK, "{kinds}");
+        let server_only = |key: &str| {
+            kinds["data"].as_array().unwrap().iter().find(|kind| kind["key"] == key).unwrap()["server_only"]
+                .clone()
+        };
+        assert_eq!(server_only("notifications.platform_notice"), true);
+        assert_eq!(server_only(SIGN_IN.key()), true);
+        assert_eq!(server_only(SERVER_ONLY.key()), true);
+        assert_eq!(server_only(SHIPPED.key()), false);
+    })
+    .await
+    .unwrap();
+}

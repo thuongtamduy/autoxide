@@ -205,18 +205,21 @@ fn principal_param(body: &str) -> Option<(usize, bool)> {
     None
 }
 
-/// Hằng trong `.requires(…)` của chuỗi gọi sau `Tool::new(…)`.
+/// Hằng trong `.requires(…)`, `.or_requires(…)` và `.also_requires(…)` của chuỗi gọi sau `Tool::new(…)`: permission theo
+/// phạm vi ở bất kỳ chỗ nào trong ba chỗ khai đều mở tool cho người chỉ có quyền ở một nhánh.
 fn requires(tail: &str) -> Vec<String> {
     let mut found = Vec::new();
-    let mut search = 0;
-    while let Some(offset) = tail[search..].find(".requires(") {
-        let open = search + offset + ".requires(".len();
-        search = open;
-        let close = call_end(tail, open);
-        for word in tail[open..close].split(|c: char| !(is_ident_byte(c as u8) || c == ':')) {
-            let name = word.rsplit("::").next().unwrap_or("");
-            if constant(&format!("&{name}")).is_some() {
-                found.push(name.to_owned());
+    for call in [".requires(", ".or_requires(", ".also_requires("] {
+        let mut search = 0;
+        while let Some(offset) = tail[search..].find(call) {
+            let open = search + offset + call.len();
+            search = open;
+            let close = call_end(tail, open);
+            for word in tail[open..close].split(|c: char| !(is_ident_byte(c as u8) || c == ':')) {
+                let name = word.rsplit("::").next().unwrap_or("");
+                if constant(&format!("&{name}")).is_some() {
+                    found.push(name.to_owned());
+                }
             }
         }
     }
@@ -345,6 +348,19 @@ mod tests {
                 async move { service.list_all(&tenant).await }
             }";
         assert_eq!(check(&tool(unused, "crate::NOTES_WRITE")).len(), 1);
+    }
+
+    /// Permission theo phạm vi khai ở `or_requires` hay `also_requires` (không ở `requires`) cũng bị bắt.
+    #[test]
+    fn permission_thay_the_va_can_them_cung_duoc_xet() {
+        let ignored = "move |tenant: TenantContext, _principal: Principal, _input: EmptyInput| {
+                async move { service.list_all(&tenant).await }
+            }";
+        for extra in ["or_requires", "also_requires"] {
+            let text = tool(ignored, "SETTINGS_READ")
+                .replace(".read_only()", &format!(".{extra}(NOTES_READ)\n        .read_only()"));
+            assert_eq!(check(&text).len(), 1, "{extra}");
+        }
     }
 
     #[test]

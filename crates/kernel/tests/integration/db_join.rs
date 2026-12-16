@@ -1,6 +1,6 @@
 //! Lớp `db`, phần nối bảng: `Find::left_join` giữ dòng không có dòng nối, bộ lọc khách
 //! của bảng nối nằm trong `ON` (dòng của khách khác không bao giờ khớp), chọn cột của bảng nối (`joined()` /
-//! `left_joined()`), đọc cả dòng kèm cột thêm (`with`), và `ends_with_verbatim` — giống nhau trên SQLite và Postgres.
+//! `left_joined()`), đọc cả dòng kèm cột thêm (`with`), và `ends_with_verbatim`, câu con tương quan `exists_in` — giống nhau trên SQLite và Postgres.
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
@@ -358,6 +358,97 @@ async fn ket_thuc_bang_nguyen_van_hai_database() {
             .await
             .unwrap();
         assert_eq!((starts, contains), (1, 1));
+    })
+    .await
+    .unwrap();
+}
+
+// `exists_in`: câu con tương quan ra đúng các dòng như `in_sub`, câu con mang lọc khách của handle (dòng thành viên của
+// khách B trỏ đúng ID người của khách A không làm ai khớp), câu con của handle khác và câu con cùng bảng bị từ chối;
+// dùng được trong trang keyset.
+#[tokio::test]
+async fn exists_in_nhu_in_sub_va_giu_loc_khach() {
+    TestDatabase::run(async |test| {
+        let database = open(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
+        seed(&a, &b).await;
+        let read = a.db().read();
+        let ids = |rows: Vec<Person>| rows.into_iter().map(|row| row.id).collect::<Vec<_>>();
+        let members = read
+            .find::<Person>()
+            .filter(Person::ID.exists_in(read.sub(Membership::ID), Membership::PERSON_ID))
+            .order_asc(Person::ID)
+            .all()
+            .await
+            .unwrap();
+        let via_in = read
+            .find::<Person>()
+            .filter(Person::ID.in_sub(read.sub(Membership::PERSON_ID)))
+            .order_asc(Person::ID)
+            .all()
+            .await
+            .unwrap();
+        // Bob chỉ có dòng thành viên ở khách B: không khớp.
+        assert_eq!(ids(members), vec![id(1)]);
+        assert_eq!(ids(via_in), vec![id(1)]);
+        // Điều kiện của câu con giữ nguyên; nhóm của khách B không thấy từ khách A.
+        for (club, expected) in [(10, vec![id(1)]), (11, vec![])] {
+            let sub = read.sub(Membership::ID).filter(Membership::CLUB_ID.eq(id(club)));
+            let found = read
+                .find::<Person>()
+                .filter(Person::ID.exists_in(sub, Membership::PERSON_ID))
+                .all()
+                .await
+                .unwrap();
+            assert_eq!(ids(found), expected, "club {club}");
+        }
+        // Phủ định: người không ở nhóm nào của khách A.
+        let outside = read
+            .find::<Person>()
+            .filter(!Person::ID.exists_in(read.sub(Membership::ID), Membership::PERSON_ID))
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(ids(outside), vec![id(2)]);
+        // Trang keyset.
+        let page = read
+            .find::<Person>()
+            .filter(Person::ID.exists_in(read.sub(Membership::ID), Membership::PERSON_ID))
+            .page(
+                Person::ID,
+                &autoxide_kernel::pagination::PageRequest::first(
+                    10,
+                    autoxide_kernel::pagination::Order::Asc,
+                )
+                .counted(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.data.iter().map(|row| row.id).collect::<Vec<_>>(), vec![id(1)]);
+        assert_eq!(page.pagination.total, Some(1));
+        // Khách B đọc bằng handle của mình: không có người nào (người là của khách A).
+        let read_b = b.db().read();
+        let in_b = read_b
+            .find::<Person>()
+            .filter(Person::ID.exists_in(read_b.sub(Membership::ID), Membership::PERSON_ID))
+            .all()
+            .await
+            .unwrap();
+        assert!(in_b.is_empty());
+        // Câu con dựng từ handle của khách B, dùng trong câu của khách A: từ chối.
+        let foreign = read
+            .find::<Person>()
+            .filter(Person::ID.exists_in(read_b.sub(Membership::ID), Membership::PERSON_ID))
+            .all()
+            .await;
+        assert_refused(foreign, "a subquery built from another handle");
+        // Câu con trên chính bảng của câu ngoài: không tương quan được, từ chối.
+        let same = read
+            .find::<Person>()
+            .filter(Person::ID.exists_in(read.sub(Person::NAME), Person::ID))
+            .all()
+            .await;
+        assert_refused(same, "with a subquery on the same table");
     })
     .await
     .unwrap();

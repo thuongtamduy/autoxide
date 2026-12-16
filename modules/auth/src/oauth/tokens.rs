@@ -3,7 +3,9 @@
 //! - Đổi mã: mã dùng một lần, sống 60 giây; kiểm PKCE (`S256`), `client_id`, `redirect_uri`, `resource`. Mã dùng lại
 //!   (bị đánh cắp và dùng trước) → thu hồi cả grant và mọi token đã sinh từ nó (OAuth 2.1 §4.1.3).
 //! - Refresh token xoay vòng mỗi lần dùng. Dùng lại refresh token cũ → thu hồi cả grant, không ân hạn (RFC 9700
-//!   §4.14.2): kẻ trộm dùng trước thì người thật gửi lại cũng bị coi là dùng lại; client phải làm mới tuần tự.
+//!   §4.14.2): kẻ trộm dùng trước thì người thật gửi lại cũng bị coi là dùng lại; client phải làm mới tuần tự. Gửi
+//!   lại token đã xoay vòng SAU khi grant đã bị thu hồi (người dùng, quản trị…) cũng cảnh báo, nhờ dấu vết băm giữ lúc
+//!   thu hồi.
 //! - Mọi câu "đánh dấu đã dùng" là MỘT câu `UPDATE … WHERE used_at IS NULL`: hai request đồng thời, đúng một thắng
 //!   trên cả hai database.
 
@@ -22,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::consent::CODE_PREFIX;
-use super::entity::{GrantRow, TokenRow};
+use super::entity::{GrantRow, RevokedTokenRow, TokenRow};
 use super::{OAuthError, OAuthService, token_digest};
 
 /// Tiền tố của access token và refresh token.
@@ -31,7 +33,7 @@ pub(crate) const REFRESH_PREFIX: &str = "axr1_";
 /// Giá trị cột `kind`.
 pub(crate) const CODE: &str = "code";
 const ACCESS: &str = "access";
-const REFRESH: &str = "refresh";
+pub(super) const REFRESH: &str = "refresh";
 /// Ghi `last_used_at` của grant thưa nhất mỗi chừng này.
 const TOUCH_EVERY: Duration = Duration::from_secs(60);
 
@@ -206,7 +208,7 @@ impl OAuthService {
             ));
         }
         narrower_scope(form.scope.as_deref(), &grant)?;
-        self.issue(&tenant, &grant, now).await
+        self.issue(&tenant, &grant, now, None).await
     }
 
     async fn refresh(&self, form: TokenForm) -> Result<TokenResponse, OAuthError> {
@@ -224,13 +226,20 @@ impl OAuthService {
         let tenant = self.tenant(tenant_of(presented, REFRESH_PREFIX).ok_or_else(invalid)?).await?;
         // Đường xoay vòng đọc trên kết nối ghi (transaction ngắn): không đọc bản trễ của read replica.
         let transaction = tenant.db().begin_write().await?;
+        let hash = token_digest(presented);
         let row = transaction
             .find::<TokenRow>()
-            .filter(TokenRow::TOKEN_HASH.eq(token_digest(presented)))
+            .filter(TokenRow::TOKEN_HASH.eq(hash.clone()))
             .filter(TokenRow::KIND.eq(REFRESH.to_owned()))
             .one()
-            .await?
-            .ok_or_else(invalid)?;
+            .await?;
+        let Some(row) = row else {
+            // Không còn dòng token: token lạ, hay token của một grant đã thu hồi. Token đã xoay vòng của grant đã thu
+            // hồi bị gửi lại thì vẫn là dùng lại (cảnh báo); câu trả lời cho client y như token lạ.
+            revoked_reuse(&transaction, &tenant, &self.outbox, hash).await?;
+            transaction.commit().await?;
+            return Err(invalid());
+        };
         if row.used_at.is_some() {
             // Refresh token đã dùng bị gửi lại: thu hồi ngay, trước mọi kiểm khác (client, scope), cùng transaction.
             metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
@@ -265,12 +274,16 @@ impl OAuthService {
                 metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
                 reuse_detected(&transaction, &tenant, &self.outbox, grant.id, Reused::Refresh)
                     .await?;
+            } else {
+                // Grant vừa bị thu hồi: nếu token này đã được một lượt khác dùng trước lúc thu hồi (dấu vết "đã dùng"),
+                // lượt này là lần dùng thứ hai — cảnh báo như gửi lại sau khi thu hồi.
+                revoked_reuse(&transaction, &tenant, &self.outbox, hash.clone()).await?;
             }
             transaction.commit().await?;
             return Err(invalid());
         }
         transaction.commit().await?;
-        self.issue(&tenant, &grant, now).await
+        self.issue(&tenant, &grant, now, Some(hash)).await
     }
 
     /// Grant còn hiệu lực (chưa thu hồi, chưa hết hạn).
@@ -289,11 +302,13 @@ impl OAuthService {
     }
 
     /// Cấp một cặp access + refresh token mới cho `grant`.
+    /// `rotated`: băm của refresh token vừa đánh dấu đã dùng để đổi lấy cặp này (đường làm mới).
     async fn issue(
         &self,
         tenant: &TenantContext,
         grant: &GrantRow,
         now: Timestamp,
+        rotated: Option<String>,
     ) -> Result<TokenResponse, OAuthError> {
         self.ensure_user_alive(tenant, grant.user_id).await?;
         let tenant_hex = tenant.id().as_uuid().simple().to_string();
@@ -307,6 +322,18 @@ impl OAuthService {
         // token vừa ghi. Không bao giờ còn token sống của một grant đã thu hồi, và client không nhận token chết.
         let held = hold_grant(&transaction, grant.id, now).await?;
         if !held {
+            // Grant bị thu hồi sau khi refresh token gửi tới đã bị đánh dấu đã dùng, trước khi cặp mới được cấp: client
+            // không nhận gì, nên token đó vẫn là token mới nhất của nó — dấu vết ghi lại "chưa dùng", client gửi lại
+            // (thử lại) không bị coi là kẻ trộm.
+            if let Some(hash) = rotated {
+                transaction
+                    .update::<RevokedTokenRow>()
+                    .set(RevokedTokenRow::USED, false)
+                    .filter(RevokedTokenRow::TOKEN_HASH.eq(hash))
+                    .exec()
+                    .await?;
+                transaction.commit().await?;
+            }
             return Err(OAuthError::invalid_grant(
                 "The approval was revoked or has expired; ask the person to connect again.",
             ));
@@ -567,6 +594,11 @@ async fn reuse_detected(
         super::grants::revoke_in(transaction, tenant, outbox, Actor::system(), grant_id, reason)
             .await?;
     tracing::info!(grant_id = %grant_id, reason, "OAuth grant revoked");
+    if !revoked && matches!(reused, Reused::Refresh) {
+        // Grant vừa bị thu hồi bởi lượt khác ngay trước câu thu hồi của lượt này (người dùng bấm thu hồi đúng lúc kẻ
+        // gian gửi lại token đã dùng): lần thu hồi kia đã giữ dấu vết, nên vẫn cảnh báo như gửi lại sau khi thu hồi.
+        return claim_revoked(transaction, tenant, outbox, grant_id).await;
+    }
     if revoked && matches!(reused, Reused::Refresh) {
         let grant = transaction.find::<GrantRow>().filter(GrantRow::ID.eq(grant_id)).one().await?;
         // Grant đã hết hạn (job dọn chưa xoá token): token của nó vô dụng, thư "đã thu hồi quyền" sẽ sai ngữ cảnh.
@@ -576,19 +608,90 @@ async fn reuse_detected(
                 user_id = %grant.user_id,
                 "OAuth refresh token reused; approval revoked"
             );
-            let event = crate::events::OauthRefreshTokenReused {
-                after: crate::events::ReusedOauthGrant {
-                    grant_id: grant.id,
-                    client_host: super::clients::host_of(&grant.client_id),
-                    client_id: grant.client_id,
-                    client_name: grant.client_name,
-                },
-            };
-            let subject = crate::events::user_subject(grant.user_id);
-            outbox.record(transaction, tenant, Actor::system(), subject, &event).await?;
+            record_reuse(transaction, tenant, outbox, grant, false).await?;
         }
     }
     Ok(())
+}
+
+/// Refresh token không còn dòng trong `auth_oauth_tokens`: nếu nó là token ĐÃ XOAY VÒNG của một grant đã thu hồi (dấu
+/// vết ở `auth_oauth_revoked_tokens`, `grants.rs`) thì là dùng lại sau khi thu hồi — ghi
+/// `auth.oauth_refresh_token_reused` (`already_revoked`) cùng transaction. Token mới nhất (chưa dùng) của grant đã thu
+/// hồi là client hợp lệ chưa biết người dùng đã thu hồi: không cảnh báo.
+///
+/// Một cảnh báo mỗi grant: lượt cảnh báo xoá mọi dấu vết của grant, và chỉ lượt mà câu `DELETE` xoá được dòng mới ghi
+/// event — nhiều lượt gửi lại đồng thời (Postgres: lượt sau chờ khoá dòng rồi thấy dòng đã mất; SQLite: một người ghi)
+/// chỉ sinh một event; gửi lại về sau trông như token lạ.
+async fn revoked_reuse(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &autoxide_kernel::event::Outbox,
+    hash: String,
+) -> Result<(), Error> {
+    let now = Timestamp::now();
+    let trace = transaction
+        .find::<RevokedTokenRow>()
+        .filter(RevokedTokenRow::TOKEN_HASH.eq(hash))
+        .filter(RevokedTokenRow::EXPIRES_AT.gt(now))
+        .one()
+        .await?;
+    let Some(trace) = trace.filter(|trace| trace.used) else {
+        return Ok(());
+    };
+    // Đếm ở đây (không trong `claim_revoked`): đường dùng lại khi grant còn sống đã đếm trước khi gọi.
+    metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
+    claim_revoked(transaction, tenant, outbox, trace.grant_id).await
+}
+
+/// Cảnh báo dùng lại sau khi thu hồi cho grant `grant_id`, nếu lượt này là lượt đầu: xoá mọi dấu vết của grant, và chỉ
+/// khi câu `DELETE` xoá được dòng mới ghi event (`already_revoked`). Không còn dấu vết (đã cảnh báo, grant thu hồi vì
+/// chính lần dùng lại, hết hạn): không làm gì.
+async fn claim_revoked(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &autoxide_kernel::event::Outbox,
+    grant_id: Uuid,
+) -> Result<(), Error> {
+    let claimed = transaction
+        .delete::<RevokedTokenRow>()
+        .filter(RevokedTokenRow::GRANT_ID.eq(grant_id))
+        .exec()
+        .await?;
+    if claimed == 0 {
+        return Ok(());
+    }
+    let grant = transaction.find::<GrantRow>().filter(GrantRow::ID.eq(grant_id)).one().await?;
+    if let Some(grant) = grant {
+        tracing::warn!(
+            grant_id = %grant.id,
+            user_id = %grant.user_id,
+            "used OAuth refresh token of a revoked approval sent again"
+        );
+        record_reuse(transaction, tenant, outbox, grant, true).await?;
+    }
+    Ok(())
+}
+
+/// Ghi `auth.oauth_refresh_token_reused` cho `grant` (chủ đề: người đã duyệt client); `already_revoked`: grant đã bị
+/// thu hồi từ trước lần gửi lại này.
+async fn record_reuse(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &autoxide_kernel::event::Outbox,
+    grant: GrantRow,
+    already_revoked: bool,
+) -> Result<(), Error> {
+    let event = crate::events::OauthRefreshTokenReused {
+        after: crate::events::ReusedOauthGrant {
+            grant_id: grant.id,
+            client_host: super::clients::host_of(&grant.client_id),
+            client_id: grant.client_id,
+            client_name: grant.client_name,
+            already_revoked,
+        },
+    };
+    let subject = crate::events::user_subject(grant.user_id);
+    outbox.record(transaction, tenant, Actor::system(), subject, &event).await
 }
 
 #[cfg(test)]

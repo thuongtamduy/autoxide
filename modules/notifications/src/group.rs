@@ -43,15 +43,15 @@ pub(crate) fn group_unavailable() -> Error {
     )
 }
 
-pub(crate) fn group_too_large(count: u64, max: u32) -> Error {
+/// Không nêu số người của nhóm: số đó gồm người thừa kế quyền từ đơn vị trên, có thể ngoài phạm vi người gửi.
+pub(crate) fn group_too_large(max: u32) -> Error {
     Error::new(
         ErrorKind::Validation,
         "notifications.group_too_large",
-        "This group has {count} people; one notification may reach at most {max} \
+        "This group has more than {max} people, the most one notification may reach \
          (AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS). Pick a smaller unit, leave out inherited or lower grants, or \
          split the send.",
     )
-    .with_param("count", count.to_string())
     .with_param("max", max.to_string())
 }
 
@@ -172,15 +172,16 @@ impl NotificationsService {
     }
 
     /// Gửi theo nhóm theo yêu cầu của người gọi (REST, MCP): `notifications.send`, và `notifications.send_group` tại
-    /// đơn vị nhắm tới (tính cả nhánh dưới → tại gốc của khách). Permission kiểm TRƯỚC mọi tra cứu. Trả số người nhận
-    /// lúc xếp hàng.
+    /// đơn vị nhắm tới (tính cả nhánh dưới → tại gốc của khách). Permission kiểm TRƯỚC mọi tra cứu. Chỉ trả lần này có
+    /// xếp job không: số người của nhóm gồm cả người thừa kế quyền từ đơn vị cha / gốc — ngoài phạm vi người gửi (vd
+    /// gửi permission chỉ quản trị viên có tại đơn vị con thì đếm ra số quản trị viên cả khách), nên không trả.
     pub(crate) async fn send_group(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         mut notification: Notification,
         mut problems: Vec<FieldError>,
-    ) -> Result<(u64, bool), Error> {
+    ) -> Result<bool, Error> {
         principal.require(&SEND)?;
         principal.may_attempt(&SEND_GROUP)?;
         let Recipient::Holders(group) = &notification.recipient else {
@@ -216,14 +217,14 @@ impl NotificationsService {
     }
 
     /// Xếp lần gửi tới nhóm `notification.recipient` (đã kiểm loại, giá trị, quyền người gọi nếu có): permission có
-    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại, khoá và nhóm không xếp thêm. Trả số người và
-    /// lần này có xếp job không.
+    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại, khoá và nhóm không xếp thêm. Trả lần này có
+    /// xếp job không.
     pub(crate) async fn queue_group(
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
         notification: Notification,
-    ) -> Result<(u64, bool), Error> {
+    ) -> Result<bool, Error> {
         let Recipient::Holders(group) = &notification.recipient else {
             return Err(Error::internal("queue_group needs a group recipient"));
         };
@@ -253,7 +254,7 @@ impl NotificationsService {
             .ok_or_else(|| Error::internal("the permission holder list gave no total"))?;
         let max = self.config.group_max_recipients;
         if count > u64::from(max) {
-            return Err(group_too_large(count, max));
+            return Err(group_too_large(max));
         }
         let job = GroupSend {
             kind: kind.key().to_owned(),
@@ -287,7 +288,7 @@ impl NotificationsService {
             .is_some();
         transaction.commit().await?;
         tracing::info!(kind = kind.key(), recipients = count, queued, "group notification queued");
-        Ok((count, queued))
+        Ok(queued)
     }
 
     /// Một lượt của job: một trang người giữ quyền; ghi tin của cả trang và job trang kế trong một transaction.

@@ -193,6 +193,14 @@ pub struct Tool {
     /// `content.write_own` - the service checks the detailed scope).
     // Danh sách: một tool có thể nhận nhiều permission thay thế, như endpoint REST khai `permission = [a, b, c]`.
     alternatives: Vec<Permission>,
+    /// Permissions the caller must hold as well, whichever of `permission` / `alternatives` opens the tool (e.g.
+    /// `notifications.messages.read` on top of `notifications.send` for a tool whose answer is a send log row).
+    // Danh sách "và": mỗi phần tử đều phải có; tách khỏi `permission` / `alternatives` (nghĩa "bất kỳ một") để gate
+    // `mcp-parity` vẫn so được tập "bất kỳ một" với `x-permissions` của REST.
+    also: Vec<Permission>,
+    /// `requires` was called a second time with another permission (it replaces the first, so the first is not
+    /// checked): reported by [`problems`](Self::problems).
+    requires_replaced: Option<(Permission, Permission)>,
     /// Short human-readable name for UIs (MCP `title`); derived from the name when not declared.
     title: Option<&'static str>,
     read_only: bool,
@@ -252,6 +260,8 @@ impl Tool {
             description,
             permission: None,
             alternatives: Vec::new(),
+            also: Vec::new(),
+            requires_replaced: None,
             title: None,
             read_only: false,
             destructive: false,
@@ -317,12 +327,39 @@ impl Tool {
     }
 
     /// Only people with `permission` can see and call the tool (a [`ScopedPermission`](crate::access::ScopedPermission)
-    /// too: the service still checks the record's unit).
+    /// too: the service still checks the record's unit). Call it once: a tool that needs a second permission
+    /// as well declares it with [`also_requires`](Self::also_requires), one that a second permission opens
+    /// instead with [`or_requires`](Self::or_requires); calling `requires` twice with different permissions is a
+    /// declaration error reported when the modules start.
     pub fn requires(mut self, permission: impl Into<Permission>) -> Self {
         let permission = permission.into();
+        if let Some(first) = self.permission
+            && first != permission
+            && self.requires_replaced.is_none()
+        {
+            self.requires_replaced = Some((first, permission));
+        }
         self.alternatives.retain(|alternative| *alternative != permission);
         self.permission = Some(permission);
         self
+    }
+
+    /// The caller must hold `permission` as well, on top of the permission that opens the tool
+    /// ([`requires`](Self::requires) or one of [`or_requires`](Self::or_requires)): without it the tool is not
+    /// listed and calling it is refused, like REST refusing a call the service checks with both. Call it once
+    /// per extra permission. A tool declared only with `also_requires` needs every one of them.
+    pub fn also_requires(mut self, permission: impl Into<Permission>) -> Self {
+        let permission = permission.into();
+        if !self.also.contains(&permission) {
+            self.also.push(permission);
+        }
+        self
+    }
+
+    /// The permissions declared with [`also_requires`](Self::also_requires), in declaration order: the caller
+    /// needs every one of them.
+    pub fn also_required(&self) -> &[Permission] {
+        &self.also
     }
 
     /// People with this `permission` (in place of the permission of [`requires`](Self::requires)) can also
@@ -425,7 +462,8 @@ impl Tool {
     }
 
     /// Every permission that opens the tool: [`permission`](Self::permission) then the
-    /// [`alternatives`](Self::alternatives). Empty for a tool any signed-in caller may use.
+    /// [`alternatives`](Self::alternatives) — any one of them is enough. Empty for a tool any signed-in caller may
+    /// use, or one declared only with [`also_required`](Self::also_required) permissions.
     pub fn permissions(&self) -> impl Iterator<Item = Permission> + '_ {
         self.permission.into_iter().chain(self.alternatives.iter().copied())
     }
@@ -506,9 +544,10 @@ impl Tool {
             return false;
         }
         // Không khai permission nào (`for_any_signed_in`): ai đăng nhập cũng được; khai rồi (kể cả chỉ `or_requires`):
-        // phải có ít nhất một.
+        // phải có ít nhất một; và phải có MỌI permission của `also_requires`.
         let mut permissions = self.permissions().peekable();
-        permissions.peek().is_none() || permissions.any(|permission| principal.has(&permission))
+        (permissions.peek().is_none() || permissions.any(|permission| principal.has(&permission)))
+            && self.also.iter().all(|permission| principal.has(permission))
     }
 
     /// Whether `tools/list` shows the tool to the caller: [`allows`](Self::allows), and for a read-only caller (a
@@ -534,18 +573,26 @@ impl Tool {
             return Err(crate::access::read_only_access());
         }
         let permissions: Vec<Permission> = self.permissions().collect();
+        // Permission "và" kiểm như REST kiểm từng permission ở service (`Principal::require`: thiếu → 403, cần xác nhận
+        // lại → `step_up_required`), sau permission mở tool để lỗi thiếu permission chính báo trước.
         if permissions.is_empty() {
-            return Ok(());
+            return self.authorize_also(principal);
         }
         // Có permission nào thì `require_any` trên MỌI permission đang có, như lớp kiểm của REST: chỉ đòi xác nhận lại
         // khi mọi permission đang có đều cần, không phụ thuộc thứ tự khai.
         if permissions.iter().any(|permission| principal.has(permission)) {
-            return principal.require_any(&permissions.iter().collect::<Vec<_>>());
+            principal.require_any(&permissions.iter().collect::<Vec<_>>())?;
+            return self.authorize_also(principal);
         }
         // Thiếu hết: cùng lỗi như lớp kiểm của REST (một permission chỉ chờ bật MFA thì nói thẳng điều đó).
         let names =
             permissions.iter().map(|permission| permission.name().to_owned()).collect::<Vec<_>>();
         principal.require_any_named(&names)
+    }
+
+    /// Every [`also_required`](Self::also_required) permission, checked like REST checks one (step-up included).
+    fn authorize_also(&self, principal: &Principal) -> Result<(), Error> {
+        self.also.iter().try_for_each(|permission| principal.require(permission))
     }
 
     /// Calls the tool (no permission check - the caller checks with [`allows`](Self::allows)).
@@ -600,6 +647,21 @@ impl Tool {
         problems.extend(output::problems(&self.name, &self.output_schema));
         if self.title.is_some_and(|title| title.trim().is_empty()) {
             problems.push(format!("tool `{}`: the title must not be empty", self.name));
+        }
+        if let Some((first, second)) = &self.requires_replaced {
+            problems.push(format!(
+                "tool `{}` calls `requires` twice (`{}`, then `{}`): the second replaces the first; declare a \
+                 permission needed as well with `also_requires`, one that opens the tool instead with `or_requires`",
+                self.name,
+                first.name(),
+                second.name()
+            ));
+        }
+        if self.any_signed_in && !self.also.is_empty() {
+            problems.push(format!(
+                "tool `{}` is for any signed-in caller but also requires a permission; drop one of the two",
+                self.name
+            ));
         }
         if let Some(problem) = self.elicitation.as_ref().and_then(Elicitation::problem) {
             problems.push(format!("tool `{}` {problem}", self.name));

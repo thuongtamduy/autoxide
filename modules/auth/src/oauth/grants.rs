@@ -2,7 +2,7 @@
 //! tài khoản (khoá, xoá, lấy lại tài khoản, đổi mật khẩu kèm đăng xuất khắp nơi).
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantTx};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::http::Schema;
@@ -13,7 +13,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::clients::host_of;
-use super::entity::{GrantRow, TokenRow};
+use super::entity::{GrantRow, RevokedTokenRow, TokenRow};
 use super::{OAuthService, require_person};
 use crate::events;
 
@@ -191,7 +191,10 @@ pub(crate) async fn revoke_in(
     id: Uuid,
     reason: &'static str,
 ) -> Result<bool, Error> {
-    let revoked = revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
+    // Thu hồi vì chính refresh token bị dùng lại: thư cảnh báo đã đi kèm lần này, không giữ dấu vết (của grant và grant
+    // con) để cảnh báo lần hai cho cùng sự cố.
+    let traces = reason != "refresh_reused";
+    let revoked = revoke_one(transaction, tenant, outbox, actor, id, reason, traces).await?;
     // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được.
     // Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
     // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
@@ -205,7 +208,7 @@ pub(crate) async fn revoke_in(
         .map(|row| row.id)
         .collect();
     for child in children {
-        revoke_one(transaction, tenant, outbox, actor, child, "parent_revoked").await?;
+        revoke_one(transaction, tenant, outbox, actor, child, "parent_revoked", traces).await?;
     }
     Ok(revoked)
 }
@@ -234,7 +237,8 @@ pub(crate) async fn revoke_user_grants_in(
     Ok(())
 }
 
-/// Thu hồi đúng một grant (không xét con): đánh dấu, xoá token, ghi event (một lần). `true` khi câu này thu hồi.
+/// Thu hồi đúng một grant (không xét con): đánh dấu, giữ dấu vết refresh token (`traces`), xoá token, ghi event (một
+/// lần). `true` khi câu này thu hồi.
 async fn revoke_one(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -242,19 +246,68 @@ async fn revoke_one(
     actor: Actor,
     id: Uuid,
     reason: &'static str,
+    traces: bool,
 ) -> Result<bool, Error> {
+    let now = Timestamp::now();
     let updated = transaction
         .update::<GrantRow>()
-        .set(GrantRow::REVOKED_AT, Some(Timestamp::now()))
+        .set(GrantRow::REVOKED_AT, Some(now))
         .filter(GrantRow::ID.eq(id))
         .filter(GrantRow::REVOKED_AT.is_null())
         .exec()
         .await?;
+    if traces {
+        keep_refresh_traces(transaction, tenant, id, now).await?;
+    }
     transaction.delete::<TokenRow>().filter(TokenRow::GRANT_ID.eq(id)).exec().await?;
     if updated == 1 {
         outbox.record(transaction, tenant, actor, subject(id), &revoked_event(id, reason)).await?;
     }
     Ok(updated == 1)
+}
+
+/// Chép dấu vết các refresh token còn hạn của grant `id` (băm, đã dùng hay chưa, hạn) vào `auth_oauth_revoked_tokens`
+/// trước khi xoá dòng token: refresh token ĐÃ XOAY VÒNG bị gửi lại sau khi grant bị thu hồi vẫn được nhận ra là dùng
+/// lại (`tokens.rs`), còn token mới nhất (client hợp lệ chưa biết grant đã bị thu hồi) thì không. Không giữ token thô,
+/// không giữ mã hay access token. Cùng transaction với lúc thu hồi; dòng giữ tới hạn của chính token.
+async fn keep_refresh_traces(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    id: Uuid,
+    now: Timestamp,
+) -> Result<(), Error> {
+    // Đọc bằng một câu `UPDATE … RETURNING` không đổi gì (`kind = kind`) thay vì `SELECT`: câu ghi khoá dòng token, nên
+    // một lần xoay vòng đồng thời (đánh dấu `used_at` trong transaction riêng) hoặc commit trước — Postgres đọc lại bản
+    // vừa commit — hoặc chờ tới khi lần thu hồi xong; dấu vết không bao giờ ghi "chưa dùng" cho token vừa được dùng.
+    // SQLite chỉ có một người ghi, không có kẽ hở này.
+    let traces: Vec<RevokedTokenRow> = transaction
+        .update::<TokenRow>()
+        .set_expr(TokenRow::KIND, TokenRow::KIND.expr())
+        .filter(TokenRow::GRANT_ID.eq(id))
+        .filter(TokenRow::KIND.eq(super::tokens::REFRESH.to_owned()))
+        .filter(TokenRow::EXPIRES_AT.gt(now))
+        .returning()
+        .await?
+        .into_iter()
+        .map(|row| RevokedTokenRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            id: Uuid::now_v7(),
+            grant_id: id,
+            token_hash: row.token_hash,
+            used: row.used_at.is_some(),
+            expires_at: row.expires_at,
+        })
+        .collect();
+    // Băm đã có dấu vết (không xảy ra: dòng token xoá ngay sau, cùng transaction): bỏ qua, không làm hỏng lần thu hồi.
+    transaction
+        .insert_many(traces)
+        .on_conflict_do_nothing([
+            RevokedTokenRow::TENANT_ID.key(),
+            RevokedTokenRow::TOKEN_HASH.key(),
+        ])
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Event `auth.oauth_revoked` của grant `id`.

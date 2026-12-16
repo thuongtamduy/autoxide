@@ -13,13 +13,42 @@ fn body(recipient: Value, key: &str) -> Value {
     json!({"kind": SHIPPED.key(), "recipient": recipient, "params": {"code": "DH001"}, "dedupe_key": key})
 }
 
+/// ID các tin của một lần gửi. Gửi `tenant_admins` trả kết quả rỗng (không lộ số quản trị viên), nên tin của nó tìm
+/// qua nhật ký gửi (`notifications.messages.read`) theo loại và khoá `~admins:<khoá>`.
 async fn send(fx: &Fixture, recipient: Value, key: &str) -> Vec<Uuid> {
+    let admins = recipient == json!({"tenant_admins": true});
     let (status, answer) =
         call(&fx.app, "POST", "/messages", "admin", Some(body(recipient, key))).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let mut ids: Vec<Uuid> = serde_json::from_value(answer["data"]["message_ids"].clone()).unwrap();
+    let mut ids: Vec<Uuid> = if admins {
+        assert_eq!(answer["data"], json!({"message_ids": [], "skipped": []}), "{answer}");
+        logged(fx, &format!("~admins:{key}")).await.into_iter().map(|row| row.0).collect()
+    } else {
+        serde_json::from_value(answer["data"]["message_ids"].clone()).unwrap()
+    };
     ids.sort();
     ids
+}
+
+/// (ID, trạng thái, lý do bỏ) của các tin mang khoá `dedupe_key`, tìm qua `GET /messages?kind=…` như người có
+/// `notifications.messages.read`.
+async fn logged(fx: &Fixture, dedupe_key: &str) -> Vec<(Uuid, String, String)> {
+    let uri = format!("/messages?kind={}&limit=200", SHIPPED.key());
+    let (status, page) = call(&fx.app, "GET", &uri, "admin", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    page["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["dedupe_key"] == dedupe_key)
+        .map(|row| {
+            (
+                serde_json::from_value(row["id"].clone()).unwrap(),
+                row["status"].as_str().unwrap().to_owned(),
+                row["skip_reason"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
 }
 
 /// Gửi cho quản trị viên rồi dò `user_id` với khoá `K:<id>`: quản trị viên và người thường cùng nhận tin mới.
@@ -170,13 +199,27 @@ async fn gui_lai_can_quyen_doc_nhat_ky() {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        let id = answer["data"]["message_ids"][0].as_str().unwrap().to_owned();
+        assert_eq!(answer["data"]["message_ids"], json!([]), "{answer}");
+        let id = logged(&fx, "~admins:r").await[0].0;
         let (status, problem) =
             call(&fx.app, "POST", &format!("/messages/{id}/retry"), "sender", None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(problem["code"], "permission_denied", "{problem}");
         assert!(!problem.to_string().contains("admin@example.com"), "{problem}");
         let client = fx.app.mcp("sender").await.unwrap();
+        // Tool khai `also_requires(messages.read)`: người chỉ có `send` không thấy nó trong `tools/list`; người có đủ thấy,
+        // và mô tả nêu permission cần thêm.
+        let listed = |tools: Vec<autoxide_testkit::mcp::Tool>| {
+            tools.into_iter().find(|tool| tool.name == "notifications.retry_message")
+        };
+        assert!(listed(client.list_all_tools().await.unwrap()).is_none());
+        let admin = fx.app.mcp("admin").await.unwrap();
+        let shown = listed(admin.list_all_tools().await.unwrap()).unwrap();
+        let description = shown.description.unwrap_or_default();
+        assert!(
+            description.contains("Also requires `notifications.messages.read`."),
+            "{description}"
+        );
         let answer = client
             .call_tool(autoxide_testkit::tool("notifications.retry_message", json!({"id": id})))
             .await;
@@ -200,16 +243,12 @@ async fn gioi_han_moi_gio_khong_do_duoc_quan_tri_vien() {
     TestDatabase::run(async |test| {
         let fx = fixture_with(test, "2").await;
         let skipped = |answer: &Value| answer["data"]["skipped"].to_string();
+        let throttled = async |key: &str| {
+            logged(&fx, &format!("~admins:{key}")).await.iter().any(|row| row.2 == "throttled")
+        };
         for key in ["t1", "t2"] {
-            let (_, answer) = call(
-                &fx.app,
-                "POST",
-                "/messages",
-                "admin",
-                Some(body(json!({"tenant_admins": true}), key)),
-            )
-            .await;
-            assert!(!skipped(&answer).contains("throttled"), "{answer}");
+            let _ = send(&fx, json!({"tenant_admins": true}), key).await;
+            assert!(!throttled(key).await, "{key}");
         }
         let (_, admin) = call(
             &fx.app,
@@ -247,18 +286,8 @@ async fn gioi_han_moi_gio_khong_do_duoc_quan_tri_vien() {
         )
         .await;
         assert!(skipped(&over).contains("throttled"), "trần vẫn áp cho gửi thẳng: {over}");
-        let (_, admins) = call(
-            &fx.app,
-            "POST",
-            "/messages",
-            "admin",
-            Some(body(json!({"tenant_admins": true}), "t3")),
-        )
-        .await;
-        assert!(
-            skipped(&admins).contains("throttled"),
-            "ngăn riêng của tenant_admins cũng có trần: {admins}"
-        );
+        let _ = send(&fx, json!({"tenant_admins": true}), "t3").await;
+        assert!(throttled("t3").await, "ngăn riêng của tenant_admins cũng có trần");
     })
     .await
     .unwrap();
@@ -298,6 +327,49 @@ async fn khoa_nguoi_nhan_chuan_hoa_va_khong_giu_dia_chi() {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert!(problem.to_string().contains("reserved"), "{problem}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gửi `tenant_admins` không lộ số quản trị viên hay ID tin của họ: REST và tool MCP trả kết quả rỗng cho người chỉ có
+/// `notifications.send`, kể cả khi gọi lại cùng khoá; tin vẫn được ghi, người có `notifications.messages.read` tìm thấy
+/// qua nhật ký gửi.
+#[tokio::test]
+async fn gui_tenant_admins_khong_lo_so_quan_tri_vien() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let empty = json!({"message_ids": [], "skipped": []});
+        for _ in 0..2 {
+            let (status, answer) = call(
+                &fx.app,
+                "POST",
+                "/messages",
+                "sender",
+                Some(body(json!({"tenant_admins": true}), "hidden")),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(answer["data"], empty, "{answer}");
+        }
+        let client = fx.app.mcp("sender").await.unwrap();
+        let input =
+            json!({"kind": SHIPPED.key(), "tenant_admins": true, "dedupe_key": "hidden-mcp"});
+        let answer = client
+            .call_tool(autoxide_testkit::tool("notifications.send_notification", input))
+            .await
+            .unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        assert_eq!(answer.structured_content, Some(json!({"data": empty})), "{answer:?}");
+        // Tin vẫn được ghi (một bộ cho mỗi lần gửi, không trùng khi gọi lại) và gửi tới quản trị viên.
+        let rest = logged(&fx, "~admins:hidden").await;
+        let mcp = logged(&fx, "~admins:hidden-mcp").await;
+        assert_eq!(rest.len(), SHIPPED.channels.len(), "{rest:?}");
+        assert_eq!(mcp.len(), SHIPPED.channels.len(), "{mcp:?}");
+        run_jobs(&fx.app).await;
+        let to_admin =
+            fx.mails.sent().into_iter().filter(|mail| mail.to_user == Some(ADMIN)).count();
+        assert_eq!(to_admin, 2, "{:?}", fx.mails.sent());
     })
     .await
     .unwrap();

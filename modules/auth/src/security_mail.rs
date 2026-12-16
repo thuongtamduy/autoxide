@@ -1,6 +1,6 @@
 //! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
 //! phòng, dùng một mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại hay
-//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại.
+//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại (kể cả sau khi đã thu hồi).
 //!
 //! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
 //! cho chủ biết để kịp đổi mật khẩu. Đổi mật khẩu đã có thư của `notifications`, đổi email có thư tới địa chỉ cũ
@@ -8,9 +8,10 @@
 //!
 //! Cách làm: `auth` nghe chính event của mình (`StartContext::subscribe`). Event ghi trong CÙNG transaction với thay
 //! đổi, nên thao tác rollback thì không có thư, và thư gửi SAU commit, ngoài transaction ghi. Gửi lỗi thì bộ phát event
-//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event (refresh token dùng
-//! lại, token của phiên đã kết thúc, refresh token OAuth dùng lại: mỗi loại tối đa một thư mỗi người mỗi giờ, để kẻ
-//! phát lại token nhiều lần không làm ngập hộp thư) — `mail` bỏ thư thứ hai cùng khoá.
+//! thử lại sau — thao tác chính đã xong, không bị chặn. Event giao lại: `dedupe_key` theo ID event — `mail` bỏ thư thứ
+//! hai cùng khoá. Refresh token dùng lại, token của phiên đã kết thúc, refresh token OAuth dùng lại: mỗi loại tối đa một
+//! thư mỗi người mỗi giờ tính từ thư gần nhất (bảng `auth_throttle`), để kẻ phát lại token nhiều lần không làm ngập hộp
+//! thư.
 //!
 //! Thư không bao giờ mang secret: không token, không mã, không API key (cả phần đầu `prefix`); tên người dùng tự đặt
 //! (passkey, API key) viết trên một dòng, cắt ngắn, không còn dạng link (xem `clip`).
@@ -23,6 +24,7 @@ use autoxide_kernel::event::{Delivered, Event, EventHandler, Subscription};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -172,6 +174,19 @@ const OAUTH_REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const OAUTH_REVOKED_TOKEN_REUSED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_oauth_revoked_token_reused",
+    "An app whose access was revoked tried to use your account again",
+    concat!(
+        "At {at} UTC a sign-in token of the app \"{client}\", whose access to your account {email} had already \
+         been revoked, was sent again. That token had already been used before the access was revoked, so it may \
+         have been stolen. It was refused: the app cannot act for you. Approve the app again only if you start the \
+         connection yourself. To see the apps you allowed, open the list of your app approvals (`GET \
+         /api/v1/auth/me/oauth-grants`).\n\nWeb address the app identifies itself with: {host}.",
+        not_you!()
+    ),
+);
+
 const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
     "auth.mail.security_recovery_code_used",
     "A recovery code was used",
@@ -230,7 +245,13 @@ struct Alert {
     template: MailTemplate,
     params: Vec<(&'static str, String)>,
     dedupe: String,
+    /// Khoá giới hạn "tối đa một thư mỗi [`ALERT_EVERY`] kể từ thư gần nhất" (cảnh báo có thể bị kẻ gian kích hoạt lặp
+    /// lại); `None`: không giới hạn.
+    limit: Option<String>,
 }
+
+/// Cảnh báo có giới hạn: tối đa một thư mỗi loại mỗi người trong khoảng này, tính từ thư gần nhất.
+const ALERT_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
 
 impl SecurityMail {
     /// Thư cho `event`; `None`: event này không cần thư (liên kết lúc tự đăng ký, payload lạ).
@@ -238,6 +259,7 @@ impl SecurityMail {
         let payload = &event.payload;
         let default_dedupe = format!("auth.security:{}", event.id);
         let mut params = Vec::new();
+        let mut limit = None;
         let (user_id, template, dedupe) = match event.name.as_str() {
             name if name == <events::MfaEnabled as Event>::NAME => {
                 (subject_user(event), MFA_ENABLED, default_dedupe)
@@ -302,11 +324,8 @@ impl SecurityMail {
                 } else {
                     ("revoked_token_used", REVOKED_TOKEN_USED)
                 };
-                let dedupe = user.map_or(default_dedupe, |user: Uuid| {
-                    let hour = event.occurred_at.format("%Y%m%d%H");
-                    format!("auth.security:{kind}:{user}:{hour}")
-                });
-                (user, template, dedupe)
+                limit = user.map(|user| limit_key(kind, user));
+                (user, template, default_dedupe)
             }
             name if name == <events::OauthRefreshTokenReused as Event>::NAME => {
                 // Tên client do chính client tự khai (đăng ký động, chưa kiểm): một dòng, cắt ngắn, không thành link —
@@ -315,18 +334,24 @@ impl SecurityMail {
                 // Client đăng ký động không có địa chỉ web (`client_host` rỗng): ghi `-`.
                 let host = one_line(&payload["after"]["client_host"]);
                 params.push(("host", if host.is_empty() { "-".to_owned() } else { host }));
-                // Tối đa một thư mỗi người mỗi giờ (như refresh token của phiên): kẻ cầm token của nhiều grant phát lại
-                // từng cái không làm ngập hộp thư.
+                // Tối đa một thư mỗi mẫu mỗi người mỗi giờ (như refresh token của phiên): kẻ cầm token của nhiều grant
+                // phát lại từng cái không làm ngập hộp thư.
                 let user = subject_user(event);
-                let dedupe = user.map_or(default_dedupe, |user: Uuid| {
-                    let hour = event.occurred_at.format("%Y%m%d%H");
-                    format!("auth.security:oauth_refresh_token_reused:{user}:{hour}")
-                });
-                (user, OAUTH_REFRESH_TOKEN_REUSED, dedupe)
+                // Grant đã bị thu hồi từ trước (người dùng, quản trị…) và token đã xoay vòng của nó bị gửi lại: lần này
+                // không thu hồi gì, thư nói đúng như vậy. Mỗi mẫu một khoá: kẻ cầm token cũ của grant đã thu hồi không
+                // "đốt" được suất của thư dùng lại thật (grant còn sống bị thu hồi ngay).
+                let (kind, template) =
+                    if payload["after"]["already_revoked"].as_bool() == Some(true) {
+                        ("oauth_revoked_token_reused", OAUTH_REVOKED_TOKEN_REUSED)
+                    } else {
+                        ("oauth_refresh_token_reused", OAUTH_REFRESH_TOKEN_REUSED)
+                    };
+                limit = user.map(|user| limit_key(kind, user));
+                (user, template, default_dedupe)
             }
             _ => return Ok(None),
         };
-        Ok(user_id.map(|user_id| Alert { user_id, template, params, dedupe }))
+        Ok(user_id.map(|user_id| Alert { user_id, template, params, dedupe, limit }))
     }
 
     /// API key mới: báo chủ key; key của tài khoản dịch vụ (không email) thì báo người tạo.
@@ -345,14 +370,16 @@ impl SecurityMail {
             return Ok(None);
         };
         if !account.service_account {
-            return Ok(Some(Alert { user_id: owner, template: API_KEY_CREATED, params, dedupe }));
+            let template = API_KEY_CREATED;
+            return Ok(Some(Alert { user_id: owner, template, params, dedupe, limit: None }));
         }
         let Some(creator) = event.actor.user_id else {
             // Người vận hành tạo bằng CLI: không có hộp thư để báo.
             return Ok(None);
         };
         params.push(("account", clip(&account.name, NAME_MAX)));
-        Ok(Some(Alert { user_id: creator, template: SERVICE_API_KEY_CREATED, params, dedupe }))
+        let template = SERVICE_API_KEY_CREATED;
+        Ok(Some(Alert { user_id: creator, template, params, dedupe, limit: None }))
     }
 
     /// Quốc gia lúc mở phiên `session`, nếu có ghi.
@@ -406,8 +433,29 @@ impl SecurityMail {
             .account()
             .to_user(user.id)
             .dedupe_key(alert.dedupe);
-        self.mailer.send(tenant, mail).await
+        let Some(key) = alert.limit else {
+            return self.mailer.send(tenant, mail).await;
+        };
+        // Giới hạn tính từ thư gần nhất (cửa sổ bắt đầu lúc thư được gửi), không theo khung giờ đồng hồ: hai event
+        // cách nhau vài giây hai bên mốc xx:00 không thành hai thư. Mỗi lượt lấy một suất bằng MỘT câu "thêm hay cộng"
+        // của kernel: nhiều event giao đồng thời (nhiều máy chủ) chỉ một lượt nhận suất, trên cả hai database.
+        let limiter = Throttle::new("auth", 1, ALERT_EVERY)?;
+        if limiter.take(tenant, &key, 1).await?.granted == 0 {
+            return Ok(());
+        }
+        if let Err(error) = self.mailer.send(tenant, mail).await {
+            // Gửi lỗi thì trả suất: bộ phát event giao lại event này, lần sau gửi được. `dedupe_key` theo ID event
+            // giữ cho lần giao lại không thành thư thứ hai.
+            limiter.clear(tenant, &key).await?;
+            return Err(error);
+        }
+        Ok(())
     }
+}
+
+/// Khoá giới hạn thư loại `kind` của người dùng `user` (bảng `auth_throttle` lưu dạng băm).
+fn limit_key(kind: &str, user: Uuid) -> String {
+    format!("security-mail:{kind}:{user}")
 }
 
 /// Người dùng ghi ở `subject` (`auth.user:<id>`) của event.

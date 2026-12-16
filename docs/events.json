@@ -2049,14 +2049,18 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A used refresh token of an MCP / OAuth client was sent again: the approval (`after`: grant_id, client_id, client_host, client_name) was revoked in case the token was stolen, and the person who approved it is told. `auth.oauth_revoked` with reason `refresh_reused` is recorded in the same transaction.",
+      "description": "A used refresh token of an MCP / OAuth client was sent again, so it may have been stolen, and the person who approved the client is told (`after`: grant_id, client_id, client_host, client_name, already_revoked). When `after.already_revoked` is `false` the approval was revoked now, and `auth.oauth_revoked` with reason `refresh_reused` is recorded in the same transaction; when `true` it had been revoked before (once per approval).",
       "module": "auth",
       "name": "auth.oauth_refresh_token_reused",
       "payload": {
         "$defs": {
           "ReusedOauthGrant": {
-            "description": "An approval of an MCP / OAuth client revoked because a used refresh token was sent again. Never the token.",
+            "description": "An approval of an MCP / OAuth client whose used refresh token was sent again. Never the token.",
             "properties": {
+              "already_revoked": {
+                "description": "`true`: the approval had already been revoked (by the person, an administrator, a sign-out everywhere…) and a\nrefresh token it had already used was sent afterwards; nothing was revoked now. `false`: the approval was revoked\nnow, because of this reuse.",
+                "type": "boolean"
+              },
               "client_host": {
                 "description": "Host of `client_id`.",
                 "type": "string",
@@ -2082,7 +2086,8 @@
               "grant_id",
               "client_id",
               "client_host",
-              "client_name"
+              "client_name",
+              "already_revoked"
             ],
             "type": "object"
           }
@@ -2092,7 +2097,7 @@
         "properties": {
           "after": {
             "$ref": "#/$defs/ReusedOauthGrant",
-            "description": "The approval that was revoked because one of its refresh tokens was sent again."
+            "description": "The approval one of whose used refresh tokens was sent again."
           }
         },
         "required": [
@@ -12697,6 +12702,44 @@
         "$ref": "#/$defs/Deadline",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "RequestDeadline"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person without an account asked for a new request link by email and the address matched a data subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+      "module": "privacy",
+      "name": "privacy.request_link_requested",
+      "payload": {
+        "$defs": {
+          "RequestLinkAsk": {
+            "description": "A person without an account asked for a new request link by email, and the address matched this subject.",
+            "properties": {
+              "link_id": {
+                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "The data subject the address belongs to.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "link_id",
+              "subject_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/RequestLinkAsk",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestLinkRequested"
       },
       "recipient": false,
       "scope": "tenant",

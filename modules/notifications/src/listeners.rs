@@ -3,6 +3,7 @@
 //! - `auth.password_changed`: mail bảo mật tới chính chủ tài khoản.
 //! - `privacy.request_deadline`, `privacy.breach_deadline`: nhắc hạn luật định tới người xử lý việc đó.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
+//! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
 //!
 //! Mỗi tin gửi trong đúng khách của event (`event.tenant`), không bao giờ sang khách khác. Event giao lại thì
 //! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
@@ -50,6 +51,9 @@ pub(crate) const REQUEST_DEADLINE: &str = "privacy.request_deadline";
 /// Event của module `privacy`: việc báo vi phạm dữ liệu cá nhân sắp / đã quá hạn.
 pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
 
+/// Event của module `privacy`: chủ thể không tài khoản xin lại link yêu cầu bằng email.
+pub(crate) const REQUEST_LINK_REQUESTED: &str = autoxide_privacy::api::REQUEST_LINK_REQUESTED;
+
 /// Permission của module `privacy` cho người xử lý yêu cầu của chủ thể dữ liệu. Viết thẳng tên (không phụ thuộc phần
 /// riêng của `privacy`): tên đổi mà quên sửa ở đây thì permission không còn khai → rơi về quản trị viên, không mất tin.
 const REQUESTS_MANAGE: &str = "privacy.requests.manage";
@@ -75,6 +79,58 @@ fn one_line(value: &Value, max: usize) -> String {
         .filter(|w| !w.is_empty())
         .collect();
     words.join(" ").chars().take(max).collect()
+}
+
+/// Chủ thể không tài khoản xin lại link yêu cầu (`privacy`): hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
+/// `RequestLinks` (event chỉ mang ID, không địa chỉ, không token), rồi gửi thư tới đúng địa chỉ đó. `privacy` trả `None`
+/// (lần xin đã quá một ngày, chủ thể vừa bị xoá, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo
+/// `link_id` (token sinh lại ở lần giao sau không được dùng vì tin đã có).
+pub(crate) struct PrivacyRequestLinkListener {
+    pub service: Arc<NotificationsService>,
+    pub links: autoxide_kernel::module::Later<dyn autoxide_privacy::api::RequestLinks>,
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyRequestLinkListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(link_id) = autoxide_privacy::api::request_link_id(event) else {
+            return Ok(());
+        };
+        let Some(links) = self.links.get()? else {
+            return Ok(());
+        };
+        let Some(mail) = links.request_link_mail(&event.tenant, link_id).await? else {
+            return Ok(());
+        };
+        let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
+        let (kind, params) = match &mail.link {
+            Some(link) => {
+                (registry::PRIVACY_REQUEST_LINK, json!({"page": link, "expires_at": expires_at}))
+            }
+            None => (
+                registry::PRIVACY_REQUEST_TOKEN,
+                json!({"token": mail.token, "expires_at": expires_at}),
+            ),
+        };
+        let notification = Notification::new(
+            kind.key(),
+            Recipient::Email(mail.email),
+            params,
+            format!("{REQUEST_LINK_REQUESTED}:{link_id}"),
+        )
+        .locale(mail.locale)
+        .reason(Reason::Security);
+        match self.service.notify(&event.tenant, notification).await {
+            Ok(_) => Ok(()),
+            // Địa chỉ `privacy` nhận mà bên gửi thư không nhận (luật kiểm email chặt hơn): giao lại cũng vậy — bỏ, không
+            // để event thử lại mãi. Không ghi địa chỉ vào log.
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                tracing::warn!(%link_id, code = error.code(), "privacy request link not mailed: address refused");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// Mật khẩu đổi: mail bảo mật tới chính chủ tài khoản (kể cả khi quản trị viên đặt lại giúp). Tài khoản đã xoá

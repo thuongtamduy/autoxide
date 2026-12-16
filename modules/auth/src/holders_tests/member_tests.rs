@@ -257,6 +257,8 @@ async fn thanh_vien_di_theo_index_khong_sap_lai() {
                 .iter()
                 .find(|sql| sql.contains("FROM \"auth_user\"") && sql.contains("LIMIT"))
                 .unwrap_or_else(|| panic!("{statements:#?}"));
+            // Nút ít membership: `IN` (đi từ tập khớp), không `EXISTS` tương quan (đi qua tài khoản của cả khách).
+            assert!(!list.contains("EXISTS"), "{list}");
             let plan = plan(&database, test.backend(), &values, list).await;
             let message = format!("{:?} {query:?}: {list}\n{plan:#?}", test.backend());
             assert!(
@@ -273,6 +275,124 @@ async fn thanh_vien_di_theo_index_khong_sap_lai() {
                 assert!(plan.iter().all(|line| !line.contains("TEMP B-TREE")), "{message}");
             }
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Thành viên của một nút, tập membership nhỏ rồi lớn (thêm 1000 membership của tài khoản đã khoá — không ai được liệt
+/// kê thêm): danh sách, cursor hai chiều và `total` giống nhau; tập nhỏ dùng `IN`, tập lớn — và gốc, luôn — dùng
+/// `EXISTS` tương quan, SQLite không dựng danh sách của câu con cho mỗi trang (không `LIST SUBQUERY`).
+#[tokio::test]
+async fn thanh_vien_tap_nho_va_lon_cursor_hai_chieu_goc_luon_exists() {
+    use crate::list_plan_tests::{Values, plan};
+    use autoxide_kernel::config::DatabaseBackend;
+    use autoxide_kernel::pagination::Page;
+    TestDatabase::run(async |test| {
+        let (app, services) = crate::http::test_support::app(test).await;
+        let tenant = app.default_tenant();
+        let root = root_of(tenant.id());
+        let unit = tree(&services, tenant.id(), &[0]).await[1];
+        let plain = make_role(&tenant, role(&[("notes.read", "unit")])).await;
+        let query = MemberQuery::new(unit);
+        let before = 0;
+        let mut people = Vec::new();
+        for index in 0..6 {
+            let user = person(&tenant).await;
+            // Một người hai role ở nút (không lặp trong danh sách).
+            let at = Some(unit);
+            member(&tenant, user, plain, at, false, None).await;
+            if index == 0 {
+                let other = make_role(&tenant, role(&[("notes.write", "unit")])).await;
+                member(&tenant, user, other, at, false, None).await;
+            }
+            people.push(user);
+        }
+        let ids = |page: Page<Holder>| page.data.iter().map(|h| h.user_id).collect::<Vec<_>>();
+        let database = autoxide_testkit::all_tenants(app.database());
+        let values = Values { tenant: tenant.id().as_uuid(), role: plain, orgs: vec![] };
+        for large in [false, true] {
+            if large {
+                // 1000 tài khoản đã khoá (không bao giờ được liệt kê), mỗi người một membership ở nút.
+                let key = TenantKey::new(tenant.id());
+                let mut random = autoxide_testkit::bench_seed::Pseudo::new(7);
+                let now = Timestamp::now();
+                let users: Vec<UserRow> = (0..1000)
+                    .map(|index| UserRow {
+                        // Sau mọi người ở trên theo id: tập còn lại sau cursor của các trang dưới vẫn lớn.
+                        id: Uuid::now_v7(),
+                        disabled_at: Some(now),
+                        ..crate::bench_seed::user(key, index, "-", now, &mut random)
+                    })
+                    .collect();
+                let roles = users.iter().map(|user| UserRoleRow {
+                    id: Uuid::now_v7(),
+                    tenant_id: key,
+                    user_id: user.id,
+                    role_id: plain,
+                    org_id: Some(unit.as_uuid()),
+                    created_at: now,
+                    conditions: None,
+                    eligible: false,
+                });
+                let roles: Vec<UserRoleRow> = roles.collect();
+                let write = tenant.db().begin_write().await.unwrap();
+                write.insert_many(users).exec().await.unwrap();
+                write.insert_many(roles).exec().await.unwrap();
+                write.commit().await.unwrap();
+            }
+            let all: Vec<Uuid> =
+                all_members(&tenant, query, 2).await.into_iter().map(|h| h.user_id).collect();
+            assert_eq!(all.len(), before + 6, "large={large}");
+            assert_eq!(all[before..], people[..]);
+            let page = |order, cursor| PageRequest::first(2, order).after(cursor);
+            let down = crate::holders::members(&tenant, &query, &page(Order::Desc, people[4]))
+                .await
+                .unwrap();
+            assert_eq!(ids(down), vec![people[3], people[2]]);
+            let up = crate::holders::members(&tenant, &query, &page(Order::Asc, people[1]))
+                .await
+                .unwrap();
+            assert_eq!(ids(up), vec![people[2], people[3]]);
+            let counted = crate::holders::members(
+                &tenant,
+                &query,
+                &PageRequest::first(2, Order::Asc).counted(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(counted.pagination.total, Some((before + 6) as u64));
+
+            let (found, statements) = app
+                .statements(crate::holders::members(&tenant, &query, &page(Order::Asc, people[0])))
+                .await;
+            assert_eq!(found.unwrap().data.len(), 2);
+            let list = statements
+                .iter()
+                .find(|sql| sql.contains("FROM \"auth_user\"") && sql.contains("LIMIT"))
+                .unwrap_or_else(|| panic!("{statements:#?}"));
+            assert_eq!(list.contains("EXISTS"), large, "{list}");
+            if large && test.backend() == DatabaseBackend::Sqlite {
+                let plan = plan(&database, test.backend(), &values, list).await;
+                let message = format!("{list}\n{plan:#?}");
+                assert!(plan.iter().all(|line| !line.contains("LIST SUBQUERY")), "{message}");
+                assert!(plan.iter().all(|line| line.trim() != "SCAN auth_user_role"), "{message}");
+            }
+        }
+        // Gốc: luôn `EXISTS`, kể cả khi ít người.
+        let (found, statements) = app
+            .statements(crate::holders::members(
+                &tenant,
+                &MemberQuery::new(root),
+                &PageRequest::first(2, Order::Asc),
+            ))
+            .await;
+        found.unwrap();
+        let list = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"auth_user\"") && sql.contains("LIMIT"))
+            .unwrap_or_else(|| panic!("{statements:#?}"));
+        assert!(list.contains("EXISTS"), "{list}");
     })
     .await
     .unwrap();

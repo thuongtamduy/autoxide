@@ -450,7 +450,7 @@ Tenant settings replace server settings for one tenant:
 | `kernel.public_url` | `AUTOXIDE_HTTP_PUBLIC_URL` in mail links |
 | `mail.connection.smtp.url`, `mail.connection.smtp.from` | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
 | `auth.passkey_rp_id` | `AUTOXIDE_AUTH_PASSKEY_RP_ID`; only a verified domain of the tenant, checked at every use (lost domain → server value, passkeys on it stop working) |
-| `<module>.link.<page>` (group `link`) | `AUTOXIDE_…_URL` page addresses: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report` |
+| `<module>.link.<page>` (group `link`) | `AUTOXIDE_…_URL` page addresses: `auth.link.password_reset`, `auth.link.email_verification`, `auth.link.invitation`, `auth.link.login`, `auth.link.email_change_report`; `privacy.link.subject_request` (no server variable: unset, the request-link mail carries the token) |
 
 - `GET /api/v1/kernel/settings` (`?group=connection` for partner connections, `?group=link` for links) lists them;
   `PUT …/settings/{name}` `{"value": "…"}` and `DELETE` with `kernel.settings.manage`. Platform staff:

@@ -98,10 +98,20 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
             let mut notes = Vec::new();
             let permissions: Vec<String> =
                 tool.permissions().map(|permission| format!("`{}`", permission.name())).collect();
-            notes.push(if permissions.is_empty() {
-                "signed in".to_owned()
-            } else {
-                permissions.join(" or ")
+            // Permission cần thêm (`also_requires`): mọi cái, nối bằng "and"; tool chỉ khai chúng thì không ghi
+            // "signed in" (không phải ai đăng nhập cũng gọi được).
+            let also: Vec<String> = tool
+                .also_required()
+                .iter()
+                .map(|permission| format!("`{}`", permission.name()))
+                .collect();
+            notes.push(match (permissions.is_empty(), also.is_empty()) {
+                (true, true) => "signed in".to_owned(),
+                (true, false) => also.join(" and "),
+                (false, true) => permissions.join(" or "),
+                (false, false) => {
+                    format!("{} and {}", permissions.join(" or "), also.join(" and "))
+                }
             });
             if tool.is_read_only() {
                 notes.push("read-only".to_owned());

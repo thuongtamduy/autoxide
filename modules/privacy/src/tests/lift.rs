@@ -40,6 +40,8 @@ fn service(app: &TestApp) -> crate::service::PrivacyService {
             processors: Default::default(),
             retention: Default::default(),
             secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+            jobs: autoxide_kernel::job::JobQueue::new("privacy"),
+            links: Default::default(),
         },
     )
 }

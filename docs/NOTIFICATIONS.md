@@ -137,7 +137,9 @@ Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
 `POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds).
 With `notifications.send` alone a manual notification reaches only users of the tenant (`user_id`, `tenant_admins`);
 a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.send_external` (403
-`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`;
+`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. A manual send to `tenant_admins`
+always answers an empty `message_ids` and `skipped`, so it never tells how many admins there are or who they are; with
+`notifications.messages.read`, find its messages in the send log by `kind` (`dedupe_key` `~admins:<key>`). Send log `GET /messages[/{id}]` (`notifications.messages.read`;
 each filter `status`, `kind`, `channel`, `user_id` alone follows its own index, while combined filters have no index of
 their own and read more rows), `POST /messages/{id}/retry` (`notifications.send` and `notifications.messages.read`, plus
 `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,
@@ -153,8 +155,10 @@ holds `permission` at the unit `unit_id` — by default exactly those the permis
 given a role at the unit, whatever the role grants (`include_below: true`: at any unit below it too). Needs
 `notifications.send` and the unit-scoped `notifications.send_group` at that unit (at the tenant's root with
 `include_below`). Service accounts are never included. Needs a module that lists permission holders and members (`auth`), else 422
-`notifications.group_unavailable`. The answer is 202 with only `recipients` (the group's size) and `queued` (`false`
-when this kind and `dedupe_key` were sent to this same group before); the people are never listed. More than
+`notifications.group_unavailable`. The answer is 202 with only `queued` (`false` when this kind and `dedupe_key` were
+sent to this same group before): neither the people nor their number, since the group counts grants inherited from
+units above, which may be outside the sender's scope. With `notifications.messages.read`, find the messages in the send
+log by `kind`. More than
 `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (1000) people → 422 `notifications.group_too_large`; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (reserved for the keys of each person's
@@ -179,6 +183,7 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
 | `auth.support_access_requested` | `notifications.support_access_requested` | every admin of the tenant (once per request) | in-app, email |
 | `privacy.request_deadline` | `notifications.privacy_request_due_soon` / `_overdue` | holders of `privacy.requests.manage` through a root membership, else every admin | in-app, email |
+| `privacy.request_link_requested` | `notifications.privacy_request_link` (the tenant set the page `privacy.link.subject_request`) / `notifications.privacy_request_token` | the address the person typed, from `privacy`'s `RequestLinks` (once per ask) | email |
 | `privacy.breach_deadline` | `notifications.privacy_breach_due_soon` / `_overdue` | holders of `privacy.breaches.manage` through a root membership, else every admin | in-app, email |
 | `webhooks.endpoint_paused` | `notifications.webhook_paused` | every admin of the tenant (once per endpoint per UTC day) | in-app, email |
 | `files.file_infected` | `notifications.file_infected` | every admin of the tenant (once per UTC hour) | in-app, email |

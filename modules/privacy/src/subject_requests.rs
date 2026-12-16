@@ -13,8 +13,10 @@
 //! [`MAX_OPEN_BY_LINK`] yêu cầu còn mở gửi qua link (429), cộng giới hạn theo IP chung của server.
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
@@ -67,7 +69,7 @@ pub(crate) struct RequestToken {
 
 impl PrivacyService {
     /// Token gửi yêu cầu cho chủ thể `subject_id`, dùng được [`TOKEN_DAYS`] ngày từ bây giờ.
-    async fn request_token(
+    pub(crate) async fn request_token(
         &self,
         tenant: &TenantContext,
         subject_id: Uuid,
@@ -150,6 +152,30 @@ impl PrivacyService {
         request.map_err(|error| {
             if error.code() == "privacy.subject_not_found" { invalid_token() } else { error }
         })
+    }
+
+    /// Trạng thái các yêu cầu của chủ thể cầm token (không đăng nhập): một trang, mới trước theo mặc định. Token như
+    /// [`PrivacyService::submit_by_token`]: chủ thể chưa từng đăng ký, đã xoá hay là người dùng báo cùng lỗi với token
+    /// sai. Handler chỉ trả loại, trạng thái và các mốc ngày — không nội dung tự do, không tên người giám hộ.
+    pub(crate) async fn requests_by_token(
+        &self,
+        tenant: &TenantContext,
+        token: &str,
+        page: &PageRequest,
+    ) -> Result<Page<Request>, Error> {
+        let subject_id = self.verify_request_token(tenant, token).await?;
+        let live = self.live_subject(tenant, subject_id).await.ok();
+        if live.is_none_or(|subject| subject.kind == USER) {
+            return Err(invalid_token());
+        }
+        // Index `(tenant_id, user_id, id)` của `privacy_request` (như danh sách của chính người dùng).
+        tenant
+            .db()
+            .read()
+            .find::<Request>()
+            .filter(Request::USER_ID.eq(subject_id))
+            .page(Request::ID, page)
+            .await
     }
 
     /// ID chủ thể của một token đúng chữ ký của khách này (khoá hiện tại hay khoá cũ còn giữ), còn hạn.

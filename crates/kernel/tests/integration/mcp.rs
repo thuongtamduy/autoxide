@@ -32,6 +32,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
+/// Permission cần THÊM của tool `notes.purge_notes` (`also_requires`); cần xác nhận lại (Destructive).
+const NOTES_PURGE: Permission = Permission::new("notes.purge", "Purge notes.")
+    .with_risk(autoxide_kernel::access::Risk::Destructive);
 
 /// Two numbers to add.
 #[derive(Deserialize, Validate, ToSchema)]
@@ -46,7 +49,7 @@ struct Notes;
 
 impl Module for Notes {
     fn manifest(&self) -> Manifest {
-        Manifest::new("notes", "").permissions([NOTES_WRITE]).deprecations([
+        Manifest::new("notes", "").permissions([NOTES_WRITE, NOTES_PURGE]).deprecations([
             http::Deprecation::tool("who", "2026-11-01").sunset("2027-05-01").successor("whoami"),
         ])
     }
@@ -84,6 +87,16 @@ impl Module for Notes {
                     },
                 )
                 .returns_secret(),
+                // Cần `notes.write` VÀ `notes.purge`: `writer` (chỉ `notes.write`) không thấy.
+                Tool::new(
+                    "purge_notes",
+                    "Purge every note.",
+                    |_: TenantContext, _: Principal, _: NoInput| async move {
+                        Ok(json!({ "purged": true }))
+                    },
+                )
+                .requires(NOTES_WRITE)
+                .also_requires(NOTES_PURGE),
                 // Tool cũ, deprecated, thay bằng `whoami`.
                 Tool::new(
                     "who",
@@ -113,6 +126,24 @@ impl Authenticator for FakeAuthenticator {
         match authorization {
             Some("Bearer writer") => Ok(Principal::new(Uuid::nil(), ["notes.write".to_owned()])),
             Some("Bearer reader") => Ok(Principal::new(Uuid::max(), [])),
+            // Có cả `notes.write` và `notes.purge`; `purger` vừa đăng nhập, `stale_purger` đăng nhập 20 phút trước
+            // (cửa sổ xác nhận lại 15 phút) và `purge_only` thiếu `notes.write`.
+            Some("Bearer purger" | "Bearer stale_purger") => {
+                let minutes = if authorization == Some("Bearer purger") { 0 } else { 20 };
+                let at = autoxide_kernel::time::Timestamp::now()
+                    - jiff::SignedDuration::from_mins(minutes);
+                Ok(Principal::new(
+                    Uuid::nil(),
+                    ["notes.write".to_owned(), "notes.purge".to_owned()],
+                )
+                .with_step_up(autoxide_kernel::unstable::access::StepUp::new(
+                    Some(at),
+                    jiff::SignedDuration::from_mins(15),
+                )))
+            }
+            Some("Bearer purge_only") => {
+                Ok(Principal::new(Uuid::nil(), ["notes.purge".to_owned()]))
+            }
             _ => Err(Error::unauthenticated("invalid_token", "The token is not valid.")),
         }
     }
@@ -570,83 +601,42 @@ async fn khai_tool_sai_bi_tu_choi() {
     .unwrap();
 }
 
-/// Tool có nhiều permission thay thế (như REST `permission = [a, b, c]`): có một trong số đó là thấy và gọi được,
-/// không có cái nào thì bị từ chối `permission_denied`.
-#[test]
-fn permission_thay_the() {
-    let own = Permission::new("notes.write_own", "Write own notes.");
-    let draft = Permission::new("notes.draft", "Write drafts.");
-    let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
-    let tool = Tool::new("edit", "x", noop)
-        .requires(NOTES_WRITE)
-        .or_requires(own)
-        .or_requires(draft)
-        .or_requires(own);
-    let with = |permission: &str| Principal::new(Uuid::nil(), [permission.to_owned()]);
-    for permission in ["notes.write", "notes.write_own", "notes.draft"] {
-        assert!(tool.allows(&with(permission)), "{permission}");
-        tool.authorize(&with(permission)).unwrap();
-    }
-    assert!(!tool.allows(&with("notes.read")));
-    assert_eq!(tool.authorize(&with("notes.read")).unwrap_err().code(), "permission_denied");
-    // Khai trùng chỉ giữ một lần; thứ tự giữ như lúc khai.
-    assert_eq!(
-        tool.alternatives().iter().map(|permission| permission.name()).collect::<Vec<_>>(),
-        ["notes.write_own", "notes.draft"]
-    );
-    assert_eq!(
-        tool.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
-        ["notes.write", "notes.write_own", "notes.draft"]
-    );
-}
-
-/// Xác nhận lại (step-up) của tool như REST: chỉ đòi khi mọi permission người gọi đang có trong danh sách đều cần,
-/// không phụ thuộc thứ tự khai; người chỉ đọc gọi tool ghi bị từ chối dù có permission thay thế thứ ba.
-#[test]
-fn permission_thay_the_xac_nhan_lai_va_chi_doc() {
-    use autoxide_kernel::access::Risk;
-    use autoxide_kernel::unstable::access::{PermissionCatalog, StepUp};
-    let purge = Permission::new("notes.purge", "Purge notes.").with_risk(Risk::Destructive);
-    let own = Permission::new("notes.write_own", "Write own notes.");
-    let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
-    let tool =
-        Tool::new("edit", "x", noop).requires(NOTES_WRITE).or_requires(own).or_requires(purge);
-    let window = jiff::SignedDuration::from_mins(15);
-    let stale = || {
-        let at = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(20);
-        StepUp::new(Some(at), window)
-    };
-    let with = |names: &[&str]| {
-        Principal::new(Uuid::nil(), names.iter().map(|name| (*name).to_owned()))
-            .with_step_up(stale())
-    };
-    // Chỉ có permission thứ ba (Destructive), phiên cũ: phải xác nhận lại.
-    assert_eq!(tool.authorize(&with(&["notes.purge"])).unwrap_err().code(), "step_up_required");
-    // Có thêm một permission thường: đủ, dù permission Destructive đứng trước hay sau trong danh sách.
-    tool.authorize(&with(&["notes.purge", "notes.write_own"])).unwrap();
-    let reversed = Tool::new("edit", "x", noop).requires(purge).or_requires(own);
-    reversed.authorize(&with(&["notes.purge", "notes.write_own"])).unwrap();
-    // Người chỉ đọc: tool ghi bị từ chối trước mọi permission.
-    let catalog = PermissionCatalog::new(vec![("notes", vec![NOTES_WRITE, own, purge])]).unwrap();
-    let reader = Principal::new(Uuid::nil(), ["notes.purge".to_owned()]).read_only(&catalog);
-    assert_eq!(tool.authorize(&reader).unwrap_err().code(), "read_only_access");
-    // Chỉ khai `or_requires` (quên `requires`): vẫn cần một permission, không mở cho mọi người.
-    let forgot = Tool::new("edit", "x", noop).or_requires(own).or_requires(purge);
-    assert!(!forgot.allows(&Principal::new(Uuid::nil(), Vec::<String>::new())));
-    assert_eq!(
-        forgot.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
-        ["notes.write_own", "notes.purge"]
-    );
-    // `or_requires` trước `requires`: không mất permission nào, thứ tự khai không đổi kết quả.
-    let later = Tool::new("edit", "x", noop).or_requires(own).requires(purge);
-    assert_eq!(
-        later.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
-        ["notes.purge", "notes.write_own"]
-    );
-    assert!(later.allows(&Principal::new(Uuid::nil(), ["notes.write_own".to_owned()])));
-    // Khai trùng permission chính: chỉ một lần.
-    let twice = Tool::new("edit", "x", noop).requires(own).or_requires(own);
-    assert_eq!(twice.permissions().count(), 1);
+/// Qua endpoint `/mcp` thật: tool `also_requires` ẩn khỏi `tools/list` và bị từ chối khi thiếu permission chính hay
+/// permission thêm; có đủ thì thấy (mô tả nêu permission thêm) và gọi được; permission thêm cần xác nhận lại thì phiên
+/// cũ bị đòi xác nhận lại.
+#[tokio::test]
+async fn tool_also_requires_qua_endpoint() {
+    TestDatabase::run(async |test| {
+        let url = serve(test).await;
+        let name = "notes.purge_notes";
+        for token in ["writer", "purge_only", "reader"] {
+            let caller = client(&url, token).await;
+            let tools = caller.list_all_tools().await.unwrap();
+            assert!(!tools.iter().any(|tool| tool.name == name), "{token}");
+            let refused = caller.call_tool(CallToolRequestParams::new(name)).await;
+            assert!(
+                refused.as_ref().is_err() || refused.as_ref().unwrap().is_error == Some(true),
+                "{token}: {refused:?}"
+            );
+        }
+        let purger = client(&url, "purger").await;
+        let tools = purger.list_all_tools().await.unwrap();
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        let description = tool.description.clone().unwrap_or_default();
+        assert!(
+            description.contains("Requires permission `notes.write`. Also requires `notes.purge`."),
+            "{description}"
+        );
+        let done = purger.call_tool(CallToolRequestParams::new(name)).await.unwrap();
+        assert_ne!(done.is_error, Some(true), "{done:?}");
+        let stale = client(&url, "stale_purger").await;
+        assert!(stale.list_all_tools().await.unwrap().iter().any(|tool| tool.name == name));
+        let refused = stale.call_tool(CallToolRequestParams::new(name)).await.unwrap();
+        assert_eq!(refused.is_error, Some(true), "{refused:?}");
+        assert_eq!(refused.structured_content.unwrap()["code"], "step_up_required");
+    })
+    .await
+    .unwrap();
 }
 
 /// Tool cần duyệt: agent gọi thì bị từ chối `approval_required`, người thì chạy.

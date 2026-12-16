@@ -906,3 +906,16 @@
     index auth_user_role_user_list_idx (tenant_id, user_id, id)
     FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0010_oauth_revoked_tokens
++ table auth_oauth_revoked_tokens
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column grant_id uuid_text NOT NULL
+    column token_hash varchar(64) NOT NULL
+    column used boolean NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index auth_oauth_revoked_tokens_hash_unique (tenant_id, token_hash)
+    index auth_oauth_revoked_tokens_grant_idx (tenant_id, grant_id)
+    index auth_oauth_revoked_tokens_sweep_idx (expires_at)

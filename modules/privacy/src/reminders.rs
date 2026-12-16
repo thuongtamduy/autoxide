@@ -5,6 +5,8 @@
 //! Mỗi dòng mang `remind_at` (lần nhắc kế tiếp, tính sẵn khi dòng đổi). Job quét `remind_at <= bây giờ` của mọi khách
 //! bằng index riêng, rồi xử lý từng dòng ở khách của nó: đọc lại và khoá dòng trong transaction ghi, ghi event, đặt
 //! `remind_at` kế tiếp — chạy lại hay hai máy cùng chạy cũng không nhắc hai lần cùng một mốc.
+//!
+//! Cùng lượt, job xoá email thô của các lần xin link yêu cầu đã quá một ngày (`request_links.rs`).
 
 use std::sync::Arc;
 
@@ -28,7 +30,8 @@ pub(crate) const REMIND: &str = "privacy.remind";
 pub(crate) const REMIND_REASON: CrossTenant = CrossTenant::new(
     "privacy.remind",
     "The deadline reminder (one job per database) finds the data subject requests and breach notifications of every \
-     tenant that are near or past their legal deadline, then records the reminder in the tenant each belongs to.",
+     tenant that are near or past their legal deadline, then records the reminder in the tenant each belongs to; it \
+     also deletes, across tenants, the email addresses kept for request-link mails once they are a day old.",
 );
 
 /// Số dòng mỗi loại mỗi lượt; còn thì lượt sau.
@@ -94,6 +97,14 @@ impl JobHandler for Reminders {
         }
         if sent > 0 || failed > 0 {
             tracing::info!(sent, failed, "privacy deadline reminders recorded");
+        }
+        // Email thô của lần xin link yêu cầu: xoá khi quá hạn giữ (`request_links::KEEP_HOURS`). Lỗi thì lượt sau.
+        match crate::request_links::purge(&sweep).await {
+            Ok(0) => {}
+            Ok(deleted) => tracing::info!(deleted, "privacy request-link addresses deleted"),
+            Err(error) => {
+                tracing::warn!(%error, "privacy request-link clean-up failed; retried next run")
+            }
         }
         Ok(())
     }

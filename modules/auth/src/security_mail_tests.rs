@@ -402,21 +402,6 @@ async fn replay_refresh(app: &TestApp, email: &str, password: &str, agent: &str)
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// Đặt mọi event `name` của khách về CÙNG một mốc trước khi giao: khoá chống trùng theo giờ của thư lấy giờ từ
-/// `occurred_at`, nên test "một thư mỗi giờ" không đỏ khi các event rơi hai bên mốc xx:00.
-pub(crate) async fn pin_event_time(tenant: &TenantContext, name: &str) {
-    use autoxide_kernel::unstable::db::SqlQueries as _;
-    let transaction = tenant.db().begin_write().await.unwrap();
-    transaction
-        .sql("UPDATE auth_events SET occurred_at = :at WHERE tenant_id = :tenant AND name = :name")
-        .bind("at", Timestamp::now())
-        .bind("name", name.to_owned())
-        .execute()
-        .await
-        .unwrap();
-    transaction.commit().await.unwrap();
-}
-
 #[tokio::test]
 async fn nhieu_phien_dung_lai_token_toi_da_mot_thu_moi_gio() {
     TestDatabase::run(async |test| {
@@ -426,8 +411,7 @@ async fn nhieu_phien_dung_lai_token_toi_da_mot_thu_moi_gio() {
         for agent in ["one", "two", "three"] {
             replay_refresh(&app, "ada@example.com", PASSWORD, agent).await;
         }
-        // Ghi đủ ba event rồi mới giao, cùng một mốc giờ.
-        pin_event_time(&services.tenant, "auth.refresh_token_reused").await;
+        // Ghi đủ ba event rồi mới giao.
         settle(&app).await;
         one(&take(&services), "A session of your account was ended for safety");
     })
@@ -603,4 +587,5 @@ async fn revoked_events(services: &Services) -> usize {
     rows.len()
 }
 
+mod limit;
 mod revoked;

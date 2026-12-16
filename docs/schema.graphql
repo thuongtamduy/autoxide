@@ -4579,6 +4579,10 @@ type ModuleSchedule {
 An MCP tool.
 """
 type ModuleTool {
+	"""
+	The caller needs every one of these as well (on top of one of `permissions`).
+	"""
+	also_requires: [String]
 	deprecation: ModuleToolDeprecation
 	description: String
 	"""
@@ -7964,8 +7968,8 @@ type Mutation {
 	
 	Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
 	root). The people are looked up and sent to in the background, page by page; each one gets the message on the
-	kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
-	number of people is returned. Service accounts are never included.
+	kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the
+	people nor their number are returned. Service accounts are never included.
 	
 	REST: `POST /api/v1/notifications/messages/group`. Permission: `notifications.send_group`.
 	"""
@@ -7981,7 +7985,9 @@ type Mutation {
 	Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
 	`user_id` or `tenant_admins` does not). Channels without
 	preference, address or provider are skipped and listed in `skipped`. Delivery runs in
-	the background; follow it with `GET /messages/{id}`.
+	the background; follow it with `GET /messages/{id}`. For `tenant_admins` both lists are always empty (they would
+	tell how many admins there are); with `notifications.messages.read`, find those messages with
+	`GET /messages?kind=…` (their `dedupe_key` is `~admins:<your key>`).
 	
 	REST: `POST /api/v1/notifications/messages`. Permission: `notifications.send`.
 	"""
@@ -8624,6 +8630,38 @@ type Mutation {
 		approval: ID
 	): DossierResponse
 	"""
+	See where your requests stand, with the token of a request link.
+	
+	Needs no account: the token of the link names the person (the same token as for
+	`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
+	Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
+	deadlines, date closed. The details of a request and who made it are never shown here.
+	
+	REST: `POST /api/v1/privacy/subject-requests/status`.
+	"""
+	privacy_get_subject_request_status(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean,
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: SubjectRequestStatusBodyInput!
+	): SubjectRequestStatusConnection
+	"""
 	Lift a completed restriction or objection.
 	
 	For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
@@ -8781,6 +8819,24 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
+	"""
+	Ask for a new request link by email, without an account.
+	
+	Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
+	sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
+	When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
+	a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
+	they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
+	instead.
+	
+	REST: `POST /api/v1/privacy/subject-requests/links`.
+	"""
+	privacy_request_subject_request_link(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: RequestLinkBodyInput!
+	): Boolean
 	"""
 	Find or register a data subject without an account.
 	
@@ -9714,7 +9770,9 @@ input NotificationEmailRequestInput {
 }
 
 """
-A queued group notification.
+A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+the send log by `kind`.
 """
 type NotificationGroupQueued {
 	"""
@@ -9722,10 +9780,6 @@ type NotificationGroupQueued {
 	queued.
 	"""
 	queued: Boolean
-	"""
-	How many people were in the group when the send was queued (the people themselves are never listed).
-	"""
-	recipients: Int64
 }
 
 """
@@ -10144,7 +10198,8 @@ input NotificationRecipientInput {
 	"""
 	phone: String
 	"""
-	`true`: every active admin of the tenant.
+	`true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+	there are, or who they are.
 	"""
 	tenant_admins: Boolean
 	"""
@@ -16209,6 +16264,16 @@ type Reminders {
 }
 
 """
+An email address to send a request link to.
+"""
+input RequestLinkBodyInput {
+	"""
+	Your email address, the one the sender knows you by.
+	"""
+	email: String!
+}
+
+"""
 A data subject request and its legal deadlines.
 """
 type RequestResponse {
@@ -17495,6 +17560,68 @@ type SubjectRequestReceipt {
 	`received`.
 	"""
 	status: String
+}
+
+"""
+Where one of your requests stands: its kind, status and dates, nothing more.
+"""
+type SubjectRequestStatus {
+	"""
+	When it was closed (completed, rejected or cancelled); `null` while open.
+	"""
+	closed_at: String
+	"""
+	Legal deadline to carry it out, including the one extension the law allows, if used.
+	"""
+	due_at: String
+	"""
+	See `kind` of `POST /api/v1/privacy/me/requests`.
+	"""
+	kind: String
+	received_at: String
+	"""
+	Legal deadline for the first answer.
+	"""
+	respond_by: String
+	"""
+	`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+	was carried out, then lifted).
+	"""
+	status: String
+}
+
+"""
+The token of a request link, to see the requests it was used for.
+"""
+input SubjectRequestStatusBodyInput {
+	"""
+	The token from the link.
+	"""
+	token: String!
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type SubjectRequestStatusConnection {
+	edges: [SubjectRequestStatusEdge!]!
+	nodes: [SubjectRequestStatus]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type SubjectRequestStatusEdge {
+	node: SubjectRequestStatus
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """

@@ -103,6 +103,39 @@ pub(crate) const PRIVACY_REQUEST_OVERDUE: NotificationKind = NotificationKind::n
     ),
 ).server_only();
 
+/// Chủ thể dữ liệu không có tài khoản xin lại link yêu cầu bằng email (module `privacy`): thư tới đúng địa chỉ người đó
+/// gõ, mang link (trang của khách, đã điền token). Nhóm bảo mật: thư mang quyền gửi yêu cầu thay người đó, không tắt được;
+/// `privacy` đã giới hạn số thư mỗi địa chỉ mỗi ngày. `{page}` chứa token: chỉ nằm trong tin gửi đi (cột `params`, không
+/// trả ra ngoài, xoá theo hạn lưu).
+pub(crate) const PRIVACY_REQUEST_LINK: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_request_link",
+        "Your link to your personal data requests",
+        "You asked for a link to make requests about your personal data (to see, correct or delete it, among \
+         others) or to see where your requests stand. Open it before {expires_at} (UTC):\n\n{page}\n\nIf you did \
+         not ask for it, ignore this mail: nothing happens without the link. Do not forward it: whoever holds it can \
+         make requests in your name.",
+        "Personal data request link",
+    ),
+).server_only();
+
+/// Như [`PRIVACY_REQUEST_LINK`] khi khách chưa đặt trang nhận link (`privacy.link.subject_request`): thư mang token.
+pub(crate) const PRIVACY_REQUEST_TOKEN: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_request_token",
+        "Your token for your personal data requests",
+        "You asked for a way to make requests about your personal data (to see, correct or delete it, among \
+         others) or to see where your requests stand. Use this token before {expires_at} (UTC) where the sender \
+         asks for it:\n\n{token}\n\nIf you did not ask for it, ignore this mail: nothing happens without the token. \
+         Do not forward it: whoever holds it can make requests in your name.",
+        "Personal data request token",
+    ),
+).server_only();
+
 /// Một lần báo bắt buộc về vi phạm dữ liệu cá nhân (báo cơ quan trong 72 giờ, báo chủ thể) sắp tới hạn.
 pub(crate) const PRIVACY_BREACH_DUE_SOON: NotificationKind = NotificationKind::new(
     Category::Security,
@@ -199,7 +232,7 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const BUILT_IN: [NotificationKind; 14] = [
+pub(crate) const BUILT_IN: [NotificationKind; 16] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
@@ -210,6 +243,8 @@ pub(crate) const BUILT_IN: [NotificationKind; 14] = [
     PRIVACY_REQUEST_OVERDUE,
     PRIVACY_BREACH_DUE_SOON,
     PRIVACY_BREACH_OVERDUE,
+    PRIVACY_REQUEST_LINK,
+    PRIVACY_REQUEST_TOKEN,
     SUPPORT_ACCESS_REQUESTED,
     WEBHOOK_PAUSED,
     FILE_INFECTED,

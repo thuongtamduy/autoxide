@@ -536,6 +536,28 @@ fn tool_thanh_pha_huy_hay_doi_permission_chi_canh_bao() {
     assert_eq!(warnings, ["tool.now_destructive", "tool.permissions_changed"]);
 }
 
+/// Thêm, bớt hay đổi `also_requires` (permission cần thêm) là đổi quyền: cảnh báo như đổi `permissions`; trường thiếu và
+/// mảng rỗng là như nhau.
+#[test]
+fn tool_doi_also_requires_canh_bao() {
+    let with_also = |also: Value| {
+        let mut tool = plain();
+        tool["also_requires"] = also;
+        tool
+    };
+    let warned = |old: Value, new: Value| {
+        diff_tools(&manifest(vec![old]), &manifest(vec![new]), today())
+            .findings
+            .iter()
+            .any(|finding| finding.rule == "tool.permissions_changed")
+    };
+    assert!(warned(plain(), with_also(json!(["notes.audit"]))));
+    assert!(warned(with_also(json!(["notes.audit"])), plain()));
+    assert!(warned(with_also(json!(["notes.audit"])), with_also(json!(["notes.purge"]))));
+    assert!(!warned(plain(), with_also(json!([]))));
+    assert!(!warned(with_also(json!(["notes.audit"])), with_also(json!(["notes.audit"]))));
+}
+
 #[test]
 fn tool_ket_qua_bo_truong_hay_doi() {
     let with_output = |output: Value| {

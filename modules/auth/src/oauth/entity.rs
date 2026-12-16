@@ -1,4 +1,4 @@
-//! Ba bảng OAuth trên lớp `db` của kernel. Khoá chính (`tenant_id`, `id`).
+//! Bảng OAuth trên lớp `db` của kernel. Khoá chính (`tenant_id`, `id`).
 
 use autoxide_kernel::db::{Record, TenantKey};
 use autoxide_kernel::time::Timestamp;
@@ -62,4 +62,17 @@ pub(crate) struct TokenRow {
     pub expires_at: Timestamp,
     pub used_at: Option<Timestamp>,
     pub created_at: Timestamp,
+}
+
+/// Dấu vết refresh token của một grant đã thu hồi (`auth_oauth_revoked_tokens`): chỉ băm, grant, đã dùng hay chưa;
+/// giữ tới `expires_at` của chính token. Gửi lại một token đã dùng sau khi grant bị thu hồi là dấu hiệu bị đánh cắp.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_oauth_revoked_tokens", scope = tenant)]
+pub(crate) struct RevokedTokenRow {
+    pub tenant_id: TenantKey,
+    pub id: Uuid,
+    pub grant_id: Uuid,
+    pub token_hash: String,
+    pub used: bool,
+    pub expires_at: Timestamp,
 }

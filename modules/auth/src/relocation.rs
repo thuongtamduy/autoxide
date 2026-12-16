@@ -72,6 +72,8 @@ pub(crate) fn relocation() -> Relocation {
             // mới. Client đăng ký động thuộc issuer của nền tảng.
             "auth_oauth_grants",
             "auth_oauth_tokens",
+            // Dấu vết refresh token của grant đã thu hồi: token mang ID khách nguồn, ở khách mới không khớp gì.
+            "auth_oauth_revoked_tokens",
             "auth_oauth_clients",
             // Rào nằm ở database nền tảng, theo ID khách: không theo dữ liệu khi tách / gộp.
             "auth_tenant_guardrails",

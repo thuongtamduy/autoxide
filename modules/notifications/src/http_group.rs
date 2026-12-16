@@ -1,5 +1,5 @@
 //! REST gửi theo nhóm (`POST /api/v1/notifications/messages/group`): mọi người giữ một permission ở một đơn vị, hay
-//! mọi thành viên của một đơn vị (`members: true`). Chỉ trả SỐ người nhận; danh sách người không bao giờ ra ngoài.
+//! mọi thành viên của một đơn vị (`members: true`). Không trả danh sách hay số người nhận.
 //! Logic ở `crate::group`.
 
 use std::sync::Arc;
@@ -112,12 +112,12 @@ impl GroupRequest {
     }
 }
 
-/// A queued group notification.
+/// A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+/// from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+/// the send log by `kind`.
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[schema(as = NotificationGroupQueued)]
 pub(crate) struct GroupQueued {
-    /// How many people were in the group when the send was queued (the people themselves are never listed).
-    pub(crate) recipients: u64,
     /// `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
     /// queued.
     pub(crate) queued: bool,
@@ -127,8 +127,8 @@ pub(crate) struct GroupQueued {
 ///
 /// Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
 /// root). The people are looked up and sent to in the background, page by page; each one gets the message on the
-/// kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
-/// number of people is returned. Service accounts are never included.
+/// kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the
+/// people nor their number are returned. Service accounts are never included.
 #[endpoint(
     post,
     path = "/messages/group",
@@ -136,7 +136,7 @@ pub(crate) struct GroupQueued {
     operation_id = "send_group_notification",
     request_body = GroupRequest,
     responses(
-        (status = 202, description = "Queued; `recipients` is the size of the group now.", body = Data<GroupQueued>),
+        (status = 202, description = "Queued, or already queued before (`queued: false`).", body = Data<GroupQueued>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send` or `notifications.send_group` (`permission_denied`), or `notifications.send_group` not held at that unit, or not at the root with `include_below` (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "With `include_below`: no such unit in the tenant (`org_not_found`). Without it, a unit outside the caller's scope, including one that does not exist, is 403 `org_out_of_scope`.", body = Problem),
@@ -150,7 +150,6 @@ async fn send_group_notification(
     ValidJson(input): ValidJson<GroupRequest>,
 ) -> Result<Accepted<GroupQueued>, Error> {
     let (notification, problems) = input.into_notification();
-    let (recipients, queued) =
-        service.send_group(&tenant, &principal, notification, problems).await?;
-    Ok(Accepted(GroupQueued { recipients, queued }))
+    let queued = service.send_group(&tenant, &principal, notification, problems).await?;
+    Ok(Accepted(GroupQueued { queued }))
 }

@@ -2750,15 +2750,17 @@ export type Data_NotificationDeviceToken = {
 
 /** Envelope of a single result. */
 export type Data_NotificationGroupQueued = {
-  /** A queued group notification. */
+  /**
+   * A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+   * from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+   * the send log by `kind`.
+   */
   data: {
     /**
      * `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
      * queued.
      */
     queued: boolean;
-    /** How many people were in the group when the send was queued (the people themselves are never listed). */
-    recipients: number;
   };
 };
 
@@ -5837,6 +5839,8 @@ export type ModuleSchedule = {
 
 /** An MCP tool. */
 export type ModuleTool = {
+  /** The caller needs every one of these as well (on top of one of `permissions`). */
+  also_requires: string[];
   deprecation?: ModuleToolDeprecation | null;
   description: string;
   /** The tool deletes or overwrites data that cannot be recovered. */
@@ -6142,15 +6146,17 @@ export type NotificationEmailRequest = {
   recipient: NotificationRecipient;
 };
 
-/** A queued group notification. */
+/**
+ * A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+ * from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+ * the send log by `kind`.
+ */
 export type NotificationGroupQueued = {
   /**
    * `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
    * queued.
    */
   queued: boolean;
-  /** How many people were in the group when the send was queued (the people themselves are never listed). */
-  recipients: number;
 };
 
 /**
@@ -6372,7 +6378,10 @@ export type NotificationRecipient = {
   email?: string | null;
   /** A phone number, e.g. `+84912345678`. */
   phone?: string | null;
-  /** `true`: every active admin of the tenant. */
+  /**
+   * `true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+   * there are, or who they are.
+   */
   tenant_admins?: boolean;
   /** A user of the tenant (email from the account, in-app, push). */
   user_id?: string | null;
@@ -8714,6 +8723,28 @@ export type Page_ShareLinkResponse = {
 };
 
 /** One page of a list. */
+export type Page_SubjectRequestStatus = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** When it was closed (completed, rejected or cancelled); `null` while open. */
+    closed_at?: string | null;
+    /** Legal deadline to carry it out, including the one extension the law allows, if used. */
+    due_at: string;
+    /** See `kind` of `POST /api/v1/privacy/me/requests`. */
+    kind: string;
+    received_at: string;
+    /** Legal deadline for the first answer. */
+    respond_by: string;
+    /**
+     * `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+     * was carried out, then lifted).
+     */
+    status: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SupportGrantResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -9866,6 +9897,12 @@ export type Reminders = {
   request_hours_before: number;
 };
 
+/** An email address to send a request link to. */
+export type RequestLinkBody = {
+  /** Your email address, the one the sender knows you by. */
+  email: string;
+};
+
 /** A data subject request and its legal deadlines. */
 export type RequestResponse = {
   assignee_id?: string | null;
@@ -10639,6 +10676,30 @@ export type SubjectRequestReceipt = {
   respond_by: string;
   /** `received`. */
   status: string;
+};
+
+/** Where one of your requests stands: its kind, status and dates, nothing more. */
+export type SubjectRequestStatus = {
+  /** When it was closed (completed, rejected or cancelled); `null` while open. */
+  closed_at?: string | null;
+  /** Legal deadline to carry it out, including the one extension the law allows, if used. */
+  due_at: string;
+  /** See `kind` of `POST /api/v1/privacy/me/requests`. */
+  kind: string;
+  received_at: string;
+  /** Legal deadline for the first answer. */
+  respond_by: string;
+  /**
+   * `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+   * was carried out, then lifted).
+   */
+  status: string;
+};
+
+/** The token of a request link, to see the requests it was used for. */
+export type SubjectRequestStatusBody = {
+  /** The token from the link. */
+  token: string;
 };
 
 /**
@@ -17898,6 +17959,35 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subject-requests/links": {
+    /** Ask for a new request link by email, without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      requestBody: RequestLinkBody;
+      responses: {
+        202: void;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subject-requests/status": {
+    /** See where your requests stand, with the token of a request link. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      requestBody: SubjectRequestStatusBody;
+      responses: {
+        200: Page_SubjectRequestStatus;
+        400: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

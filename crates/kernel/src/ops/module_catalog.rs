@@ -322,6 +322,8 @@ pub(crate) struct ModuleTool {
     /// The caller needs one of these permissions to see and call the tool; empty means any
     /// signed-in caller.
     permissions: Vec<String>,
+    /// The caller needs every one of these as well (on top of one of `permissions`).
+    also_requires: Vec<String>,
     /// The tool changes nothing.
     read_only: bool,
     /// The tool deletes or overwrites data that cannot be recovered.

@@ -673,9 +673,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
 - **Gate `mcp-parity`** (`xtask/src/mcp_parity.rs`, đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
-  (`x-permissions` và `Tool::requires` + `or_requires` — gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
+  (`x-permissions` và `Tool::requires` + `or_requires` — `or_requires` gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"; `also_requires` không thuộc tập này). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
+- **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
+  (`requires` / `or_requires`) VÀ mọi permission `also_requires`; áp cả `tools/list` (`Tool::allows`) lẫn lúc gọi
+  (`Tool::authorize`, từng cái qua `Principal::require` như service REST, kể cả xác nhận lại). Tách khỏi tập "bất kỳ
+  một" để `mcp-parity` vẫn so tập đó với `x-permissions`; `docs/mcp-tools.json` ghi trường `also_requires` (chỉ khi có),
+  mô tả tool trong `tools/list` thêm "Also requires …", danh mục module trả `also_requires`. Gọi `requires` hai lần với
+  hai permission khác nhau là lỗi khai (lần hai từng âm thầm thay lần một: `send_group_notification` thực chất chỉ cần
+  `notifications.send_group`) — module không khởi động được. Vì: service kiểm cả hai, nhưng tool vẫn hiện với người
+  thiếu một permission (vd `retry_message` cần `send` và `messages.read`), mời một lời gọi chắc chắn hỏng.
 
 ### Duyệt lệnh rủi ro khi agent gọi
 - **Lệnh rủi ro mang `x-approval: "agent"`:** mọi `DELETE`, lệnh có đuôi là động từ chạm tiền / không hoàn tác (`RISKY`
@@ -842,7 +850,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
   không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
   `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
-  từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Thư không mang token,
+  từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Giờ tính từ thư gần nhất,
+  không theo khung giờ đồng hồ (hai event vài giây hai bên mốc xx:00 từng ra hai thư): `Throttle::take` của kernel trên
+  `auth_throttle`, một câu "thêm hay cộng" nên event giao đồng thời chỉ một lượt nhận suất; gửi lỗi thì `clear` để lần
+  giao lại gửi được. Giới hạn: tiến trình chết giữa lúc lấy suất và lúc gửi thì lần giao lại không có suất, thư đó mất
+  (tối đa một giờ không có thư loại đó cho người đó). Thư không mang token,
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
@@ -1002,9 +1014,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`organizations` chỉ có nút và nhóm nút, không có người). Thêm hàm vào trait có sẵn thay vì trait mới: module dùng đã
   khai `optional::<dyn PermissionHolders>`, không phải khai thêm. `members` không có cài mặc định trên trait: mặc định "không hỗ trợ" để bên cung cấp quên
   cài vẫn biên dịch, lỗi chỉ lộ lúc chạy; 0.x không giữ tương thích nên bên cài ngoài repo thêm hàm là đủ. Truy vấn: kiểm nút (closure) rồi một câu trang trên
-  `auth_user` theo id, câu con membership theo index `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (auth
-  m0009, chỉ đọc index); cả nhánh dùng câu con closure không kèm `OR` chính nút (nút đã có dòng closure của chính nó) để
-  Postgres giữ index. Postgres với nút ít membership đọc tập khớp từ index rồi sắp (tập của nút, không phải cả khách).
+  `auth_user` theo id, lọc bằng câu con membership: `IN` cho nút thường (đọc tập khớp theo
+  `auth_user_role_org_user_idx`, auth m0009), `EXISTS` tương quan (`Col::exists_in` của kernel, tra từng tài khoản của
+  trang qua index `(tenant_id, user_id, …)`) ở gốc và ở nút có ≥ 1000 membership còn lại sau cursor (một câu dò tối đa
+  1000 dòng index); câu con chặn thêm `user_id` theo cursor. Cả nhánh dùng câu con closure không kèm `OR` chính nút
+  (nút đã có dòng closure của chính nó) để Postgres giữ index.
+  Vì (đo bằng `auth.bench_seed`, mọi tài khoản ở gốc, quét hết theo trang 50, máy cloud 4 CPU, 16/12/2026): chỉ `IN`
+  thì SQLite dựng lại cả tập câu con mỗi trang (`LIST SUBQUERY`, quét hết thành bậc hai), Postgres ghép merge quét
+  membership từ đầu — 30k: SQLite 7,2–7,9 s, Postgres sau `ANALYZE` 2,2–2,7 s; 100k: SQLite 83 s (40 ms/trang),
+  Postgres 1,9–8,7 s. Chỉ `EXISTS` thì nút 5 người trong khách 100k chậm (mỗi trang đi qua gần cả khách; kiểm độc lập
+  đo SQLite 25 ms so với 0,04 ms của `IN`). Cách hiện tại: 30k SQLite 1,0–1,1 s / Postgres 0,66–0,69 s; 100k SQLite
+  3,4 s (1,6 ms/trang) / Postgres 1,8–2,2 s (0,8–1,0 ms/trang); nút 5 người trong khách 100k: SQLite 0,5–0,75 ms,
+  Postgres 1,6–2,2 ms một trang. Lượt quét hết bằng `EXISTS` đi qua mỗi tài khoản một lần (tuyến tính).
+  Giới hạn: gốc ít thành viên trong khách lớn (mọi người xếp ở nút con) vẫn `EXISTS`: trang đầu đi qua gần cả khách
+  (tuyến tính, một lần); nút đông thêm câu dò mỗi trang (~2 ms ở 1000 dòng). Câu dò đếm cả membership của tài khoản
+  đã khoá / người dùng cuối / tài khoản dịch vụ: nút nhiều dòng như vậy mà ít người hoạt động cũng đi `EXISTS`.
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1137,7 +1161,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gỡ; `Principal::concealed` bỏ qua nhật ký request, `kernel.sensitive_data_read`, "online / đang gõ". Chỉ dựng cơ chế,
   không mặc định giữ kín.
   Căn cứ: do AI rà 03/12/2026, chưa tra được văn bản quy định trường hợp được giữ kín và thời hạn.
-  Chưa làm: thông báo quản trị khách khi có yêu cầu, nhật ký request theo lần cấp.
+  Chưa làm: nhật ký request theo lần cấp.
+  Giới hạn: `auth.support_access_requested` báo mọi quản trị viên của khách (`TenantAdmins`, mục `notifications`), không
+  lọc theo người duyệt được: chỉ người giữ role toàn quyền mới duyệt được (người duyệt phải có mọi permission của role
+  được xin), người khác chỉ nhận tin.
   Giới hạn: event ghi sang khách sau commit ở database nền tảng (không qua job) — lỗi ghi lúc đó mất event đó.
 - **"Đăng nhập thay" chỉ là "xem như", chỉ đọc** (`POST /auth/view-as`, step-up), người dùng cấp phép: người mua tạo mã
   đồng ý; nhân viên — người xem bao trùm mọi quyền, không ai xem chủ khách; nhân sự nền tảng chỉ qua `support`. Token
@@ -1197,9 +1224,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `grant_id`, `client_id`, `client_host`, `client_name`, không token; thư nêu tên client (chữ tự khai, qua `clip`) và
   host của `client_id` (`-` với client đăng ký động); tối đa một thư mỗi người mỗi giờ (khoá riêng). Client nhận
   `invalid_grant` y như token lạ.
-  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây);
-  token của grant ĐÃ bị thu hồi trước đó (thu hồi xoá token, nên gửi lại trông như token lạ — muốn báo thì phải giữ
-  dòng token, cần migration).
+  Gửi lại SAU khi grant đã bị thu hồi (người dùng, quản trị, khoá / "đăng xuất khắp nơi", mã dùng lại): thu hồi chép
+  dấu vết refresh token còn hạn vào `auth_oauth_revoked_tokens` (m0010: băm, `grant_id`, `used`, `expires_at` = hạn của
+  token; job `auth.cleanup` xoá khi hết hạn; không giữ khi thu hồi vì chính refresh token dùng lại — thư đã đi kèm).
+  Token đã dùng gửi lại → cùng event, `after.already_revoked = true`, thư riêng ("ứng dụng đã bị thu hồi quyền"); token
+  mới nhất (client hợp lệ chưa biết bị thu hồi) → không. Một cảnh báo mỗi grant: lượt có câu `DELETE` dấu vết xoá được
+  dòng mới ghi event. Thu hồi commit ngay trước câu thu hồi của lượt gửi lại (`revoke_in` trả `false`) cũng đi đường này.
+  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây).
+  Thu hồi đúng lúc client đang làm mới: dấu vết đọc bằng `UPDATE … RETURNING` (khoá dòng token) nên không ghi "chưa
+  dùng" cho token vừa xoay vòng; token đã đánh dấu dùng mà client không nhận được cặp mới (grant bị thu hồi trước khi
+  cấp) được ghi lại "chưa dùng". Thư "đã thu hồi" có khoá giới hạn riêng (không đốt suất của thư dùng lại thật).
+  Giới hạn: token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của một grant không
+  ra thư mới; gửi lại token đã dùng của grant đã thu hồi trước khi có m0010 cũng không (không có dấu vết). Client thật
+  mất câu trả lời của một lần làm mới đã cấp xong, rồi người dùng thu hồi và client thử lại token cũ: thư "đã thu hồi"
+  báo nhầm (cùng bản chất chính sách không ân hạn). Grant con (đổi token) giữ dấu vết riêng: một sự cố có thể ra hai
+  event (thư vẫn một mỗi giờ).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng
@@ -1705,8 +1744,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giữa các người nhận / cách chọn người nhận thì kết quả lộ tin của người khác — dò được ai là quản trị viên
   (`tenant_admins` khoá `K` rồi `user_id = X` khoá `K:X`) hay ai đã nhận một khoá. Kết quả một yêu cầu chỉ phụ thuộc tin
   trước đó của chính (loại, người nhận / `tenant_admins`, khoá); gọi lại y hệt vẫn không gửi trùng.
-  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần; gửi
-  lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
+  Gửi tay `tenant_admins` (REST, MCP) trả kết quả rỗng: số tin / kênh bị bỏ theo từng quản trị viên cho người chỉ có
+  `notifications.send` đếm được khách có bao nhiêu quản trị viên; người có `notifications.messages.read` tìm tin qua
+  nhật ký gửi (lọc `kind`, khoá `~admins:<khoá>`). `Notifier::notify` của module khác vẫn trả đủ (bên gọi là code tin
+  cậy, cần biết đã gửi được chưa). Gửi theo nhóm (`/messages/group`) cũng không trả số người (mục gửi theo nhóm). Giới hạn: phản hồi `POST /messages` có `Idempotency-Key` lưu
+  trước bản này vẫn được phát lại nguyên (có `message_ids`) tới khi khoá hết hạn giữ; thời gian trả lời tăng theo số
+  quản trị viên (ghi tin từng người trong lượt gọi) — đo được về lý thuyết, chấp nhận.
+  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
+  kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
+  `mail.address_suppressed` giao lại sau nâng cấp); gửi lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
 - **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
   `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
   `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
@@ -1724,8 +1770,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
   `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
   (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
-  kernel chưa có cách hỏi "quyền này phủ cả cây con không". Permission riêng vì số người nhận lộ "bao nhiêu người có
-  quyền gì ở đâu"; REST / MCP / GraphQL chỉ trả số, không bao giờ trả danh sách. Lúc nhận yêu cầu chỉ kiểm (permission
+  kernel chưa có cách hỏi "quyền này phủ cả cây con không". REST / MCP / GraphQL chỉ trả `queued`, không danh sách
+  hay số người (chủ dự án, 16/12/2026); lỗi vượt trần chỉ nêu trần. Giới hạn: 422 vượt trần vẫn cho biết nhóm có hơn
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` người (một ngưỡng do máy chủ đặt, không dò dần được); phản hồi có
+  `Idempotency-Key` lưu trước bản này vẫn phát lại `recipients` tới khi khoá hết hạn giữ. Vì: nhóm mặc định tính cả người thừa kế quyền từ đơn vị cha / gốc — ngoài
+  phạm vi người gửi chỉ giữ `send_group` ở đơn vị con (gửi permission chỉ quản trị viên có tại đơn vị con thì số người
+  ≈ số quản trị viên cả khách); đếm riêng phần trong phạm vi thì phức tạp, nên không trả số. Người có
+  `notifications.messages.read` tìm tin qua nhật ký gửi (lọc `kind`). Lúc nhận yêu cầu chỉ kiểm (permission
   có trong danh mục, một câu đếm `total`) rồi xếp job; job mở từng trang 50 người theo user id, phần đọc của từng người
   như gửi cho một người (tuỳ chọn, giờ yên lặng, đồng ý, giới hạn mỗi giờ), rồi ghi cả trang cùng job trang kế trong
   một transaction. Chống trùng: mỗi lần gửi có mã = băm (SHA-256, 32 hex) của loại + khoá + bộ chọn nhóm (permission hay
@@ -1873,10 +1924,40 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 3–4 đọc bản quét) Điều 5 khoản 1 (bên kiểm
   soát xây dựng quy trình, thủ tục, biểu mẫu để chủ thể thực hiện quyền), khoản 2–4 (thời hạn, không đổi — bảng
   `rules/vn.json`); tìm văn bản sửa Điều 5 sau NĐ 392/2026: không thấy; Bộ luật Dân sự 2015 Điều 136 (như mục trẻ em).
-  Giới hạn: không có trang tự phục vụ "nhập email để nhận link" — cần gửi thư, `privacy` không phụ thuộc `mail`; khách
-  tự gửi link (hay module gửi thư dùng `request_token`). Người cầm token không xem được trạng thái yêu cầu (nhân sự trả
-  lời qua địa chỉ đã nhận link). Không xác minh người tự xưng là cha mẹ ở đường link — nhân sự xác minh trước khi
-  thực hiện, như mọi yêu cầu.
+  Giới hạn: ở đường link, người xưng là cha mẹ không được máy xác minh; nhân viên xác minh trước khi thực hiện.
+- **Người không có tài khoản tự theo dõi và tự xin link.** Xem trạng thái: dùng lại chính token yêu cầu (không token
+  riêng — một link vừa gửi yêu cầu vừa xem, không thêm khoá hay bảng; đọc được thì cũng đã gửi yêu cầu được), `POST
+  /privacy/subject-requests/status` công khai (token trong thân, không trên URL), `Page` mọi yêu cầu của chủ thể đó chỉ
+  gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
+  khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
+  /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
+  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
+  `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
+  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
+  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai) và ghi event
+  `privacy.request_link_requested` (chỉ `link_id`, `subject_id`) cùng transaction. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
+  sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
+  `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
+  `notifications`.
+  Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
+  ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
+  Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
+  (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
+  Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện
+  thuận lợi, không gây khó khăn, cản trở), khoản 5 (kịp thời thực hiện trong thời hạn), Điều 3 khoản 2, 3 (đúng mục đích;
+  lưu trong thời gian phù hợp mục đích — cơ sở giữ email thô một ngày); NĐ 356/2025/NĐ-CP bản ký số gốc
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 3–4 bản quét, ban hành 31/12/2025, hiệu lực
+  01/01/2026) Điều 5 khoản 1 (quy trình, thủ tục, biểu mẫu rõ ràng; bảo đảm chủ thể được biết về thủ tục thực hiện quyền
+  của Điều 4 khoản 1 Luật), khoản 2–3 (phản hồi 02 ngày làm việc, cung cấp đầy đủ thông tin về thủ tục). Văn bản sửa
+  đổi: trang văn bản của NĐ 356 trên chinhphu.vn không liệt kê văn bản sửa đổi / thay thế; NĐ 392/2026/NĐ-CP (như mục
+  "Căn cứ và phạm vi") không sửa Điều 5; tìm văn bản mới hơn không thấy.
+  Giới hạn: thư mang token và địa chỉ nằm ở chỗ cần để giao: cột `params` của tin `notifications` (không trả qua API,
+  xoá theo hạn lưu của `notifications`) và payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
+  hạn 30 ngày của token); xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
+  của chủ thể, kể cả yêu cầu nhân sự ghi thay; quá 3 lần xin / ngày cho một email thì khoá email đó 24 giờ — người lạ
+  xin 4 lần mỗi ngày là chặn được việc tự xin của chủ thể (người đó vẫn liên hệ nhân sự), và lần xin bị khoá trả nhanh
+  hơn (chỉ lộ "email này vừa bị xin nhiều", không lộ có trong sổ); khách đặt / bỏ trang
+  `privacy.link.subject_request` đúng lúc event được giao lại thì có thể gửi hai thư (chống trùng theo loại tin).
 - **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
   thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
   cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan

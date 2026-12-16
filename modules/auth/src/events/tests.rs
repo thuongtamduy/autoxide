@@ -359,6 +359,7 @@ fn oauth_refresh_token_dung_lai_giu_nguyen_json() {
             client_id: "https://app.example/client.json".to_owned(),
             client_host: "app.example".to_owned(),
             client_name: "App".to_owned(),
+            already_revoked: true,
         },
     };
     assert_eq!(
@@ -368,6 +369,7 @@ fn oauth_refresh_token_dung_lai_giu_nguyen_json() {
             "client_id": "https://app.example/client.json",
             "client_host": "app.example",
             "client_name": "App",
+            "already_revoked": true,
         }})
     );
 }

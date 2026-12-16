@@ -72,7 +72,8 @@ pub async fn render(settings: Settings) -> Result<String, String> {
 
 fn describe(tool: &Tool) -> Value {
     let permissions: Vec<&str> = tool.permissions().map(|permission| permission.name()).collect();
-    json!({
+    let also: Vec<&str> = tool.also_required().iter().map(|permission| permission.name()).collect();
+    let mut described = json!({
         "name": tool.name(),
         "title": tool.title(),
         "description": tool.description(),
@@ -103,7 +104,12 @@ fn describe(tool: &Tool) -> Value {
             "sunset": deprecation.sunset,
             "successor": deprecation.successor,
         })),
-    })
+    });
+    // Permission cần THÊM (mọi cái, ngoài một trong `permissions`); chỉ ghi khi có, để tool khác không đổi dòng nào.
+    if !also.is_empty() {
+        described["also_requires"] = json!(also);
+    }
+    described
 }
 
 #[cfg(test)]

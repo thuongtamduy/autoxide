@@ -342,6 +342,17 @@ pub async fn set_token_times(database: &Database, created: Timestamp, expires: O
     tx.commit().await.unwrap();
 }
 
+/// Đặt mốc bắt đầu cửa sổ đếm của mọi dòng `auth_throttle` (`Throttle` của kernel): cho thời gian trôi qua.
+pub async fn set_throttle_window(database: &Database, started: Timestamp) {
+    let tx = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+    tx.sql("UPDATE auth_throttle SET window_started_at = :started")
+        .bind("started", started)
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Đặt `expires_at` của mọi token trong `auth_tokens`.
 pub async fn set_token_expiry(database: &Database, expires: Timestamp) {
     let tx = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();

@@ -237,6 +237,8 @@ async fn xoa_tai_khoan_dong_yeu_cau() {
                 processors: Default::default(),
                 retention: Default::default(),
                 secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+                jobs: autoxide_kernel::job::JobQueue::new("privacy"),
+                links: Default::default(),
             },
         );
         let deleted = Delivered::new(
@@ -420,6 +422,8 @@ async fn xoa_tai_khoan_huy_yeu_cau_khac() {
                 processors: Default::default(),
                 retention: Default::default(),
                 secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+                jobs: autoxide_kernel::job::JobQueue::new("privacy"),
+                links: Default::default(),
             },
         );
         service

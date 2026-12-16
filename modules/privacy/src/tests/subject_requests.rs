@@ -46,7 +46,7 @@ fn code(answer: &(StatusCode, Value)) -> (StatusCode, Option<&str>) {
 }
 
 /// Service dùng cùng khoá gốc với app: ký được token tuỳ ý (hết hạn, chủ thể không có).
-fn service(app: &TestApp) -> crate::service::PrivacyService {
+pub(super) fn service(app: &TestApp) -> crate::service::PrivacyService {
     crate::service::PrivacyService::new(
         Outbox::standalone("privacy", crate::events::all()),
         crate::rules::Rules::vietnam().unwrap(),
@@ -55,6 +55,8 @@ fn service(app: &TestApp) -> crate::service::PrivacyService {
             processors: Default::default(),
             retention: Default::default(),
             secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+            jobs: autoxide_kernel::job::JobQueue::new("privacy"),
+            links: Default::default(),
         },
     )
 }
