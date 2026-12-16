@@ -64,6 +64,16 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
          retention period, then deletes each one for good, with its content, in the tenant it belongs to.",
     );
 
+/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt và file chờ quét quá lâu của mọi khách
+/// trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây vì `uploads::cleanup`
+/// là module riêng tư của `uploads`.
+pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "files.sweep_uploads",
+        "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads and the files \
+         waiting too long for a virus scan of every tenant, then ends each one in the tenant it belongs to.",
+    );
+
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
 /// danh sách lý do xuyên khách của module không đổi theo feature).
 pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
@@ -136,6 +146,7 @@ impl Module for FilesModule {
         ])
         .cross_tenant([
             PURGE_TRASH_REASON,
+            SWEEP_UPLOADS_REASON,
             uploads::LINK_REASON,
             downloads::DOWNLOAD_LINK_REASON,
             share::SHARE_LINK_REASON,

@@ -130,7 +130,8 @@ module code is the same either way. Classify every table:
   `JobContext::tenant`) and queries through `tenant.db()`, which filters every tenant record — the module never names
   `tenant_id` in a filter, and an insert for another tenant is refused. `api` trait methods take `&TenantContext`.
 - Enqueue jobs with `JobQueue::enqueue(…, tenant, …)` in the change's transaction; a sweep of every tenant uses
-  `enqueue_database` and `job.all_tenants("reason")`.
+  `enqueue_database` and `job.sweep_all_tenants(&REASON)?`, `REASON` a `CrossTenant` declared in
+  `Manifest::cross_tenant`.
 - Anything else that crosses tenants goes through `TenantDirectory` (unstable tier) with a reason declared in
   `Manifest::cross_tenant`:
 

@@ -19,7 +19,6 @@ use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{
     all_tenants, control_plane, register_control_plane, register_tenant_tables,
 };
-use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Record, Debug, Clone, PartialEq)]
@@ -465,34 +464,6 @@ async fn adjust_cot_i32_khong_tran_hai_database() {
         let row = tx.find::<Counter>().one().await.unwrap().unwrap();
         assert_eq!(row.attempts, i32::MAX);
         tx.commit().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Job của một khách gọi `JobContext::all_tenants` là dùng nhầm: bản debug dừng ngay,
-/// bản release chỉ cảnh báo. Job của cả database thì được.
-#[tokio::test]
-async fn job_cua_mot_khach_goi_all_tenants_bi_bat() {
-    use autoxide_kernel::job::JobContext;
-    TestDatabase::run(async |test| {
-        let database = open(test).await;
-        let whole = JobContext::for_database(database.clone(), "kernel.sweep", Value::Null, 1);
-        let swept = whole.all_tenants("test sweep").read().find::<Counter>().count().await.unwrap();
-        assert_eq!(swept, 0);
-        let one = JobContext::for_tenant(tenant(&database, 0xA), "kernel.sweep", Value::Null, 1);
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = one.all_tenants("misuse");
-        }));
-        assert_eq!(caught.is_err(), cfg!(debug_assertions), "debug: panics; release: warns");
-        if let Err(payload) = caught {
-            let message = payload
-                .downcast_ref::<&str>()
-                .map(|text| (*text).to_owned())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_default();
-            assert!(message.contains("a job of one tenant"), "{message}");
-        }
     })
     .await
     .unwrap();
@@ -1130,8 +1101,8 @@ async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
         assert_eq!(a.db().read().find::<Counter>().count().await.unwrap(), 1);
 
         let control = control_plane(&database, "kernel");
-        let everyone =
-            control.all_tenants_in(&database, "test: every tenant").begin_snapshot().await.unwrap();
+        let reason = autoxide_kernel::tenancy::CrossTenant::new("kernel.test", "Test.");
+        let everyone = control.sweep_all_tenants(&reason).unwrap().begin_snapshot().await.unwrap();
         assert_eq!(everyone.find::<Counter>().count().await.unwrap(), 2);
         everyone.finish().await.unwrap();
     })

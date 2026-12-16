@@ -279,7 +279,7 @@ impl JobHandler for Sweep {
         self.service
             .sweep_uploads(
                 &self.databases,
-                job.all_tenants("abandoned uploads and stuck virus scans of every tenant"),
+                job.sweep_all_tenants(&crate::SWEEP_UPLOADS_REASON)?,
                 Timestamp::now(),
             )
             .await

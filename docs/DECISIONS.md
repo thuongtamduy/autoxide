@@ -211,7 +211,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Record`, không `ActiveModel`.** `#[derive(Record)]` bắt buộc `scope = tenant|global`, cột là hằng có kiểu, tiền tố
   bảng = tên module kiểm lúc biên dịch. Vì: bản lớn của thư viện không được buộc module sửa.
 - **Handle quyết khách.** `tenant.db()` tự lọc record `tenant`; `database.db()` không nhận record `tenant` (lỗi biên
-  dịch); quét mọi khách bằng `all_tenants("lý do")`. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
+  dịch); quét mọi khách bằng `sweep_all_tenants(&REASON)?` với lý do khai. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
 - **Đọc có trần thời gian** `within(limit)`: database tự dừng câu (cả khi future bị drop) → `503 db.query_timeout`.
 - **SQL viết tay là hạng thử nghiệm**: `db.sql(…)` ở trait `unstable::db::SqlQueries`, không ở `Queries` ổn định; trên
   `TenantDb` bắt buộc `:tenant`; gate `raw-statement` chặn `Statement::from_sql_and_values`; khoá theo tên dùng
@@ -1294,8 +1294,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không chặn module viết ra để phá (cùng tiến trình); chưa cách ly mã không tin cậy (`docs/COMPATIBILITY.md`).
 - **Cửa xuyên khách: `TenantDirectory` và `sweep_all_tenants`**, nhận `&CrossTenant` đã khai, chưa khai →
   `internal_error`, đếm `kernel_cross_tenant_access_total`. Hàm chỉ trả ID khách không cần lý do.
-  Giới hạn: đường cũ (`DatabaseRegistry` trong `unstable`, `all_tenants("lý do")`, `all_tenants_in`) còn song song tới
-  khi chuyển hết module; danh sách ở `docs/COMPATIBILITY.md`.
+  **Quét mọi khách chỉ một đường** (16/12/2026): `sweep_all_tenants(&CrossTenant)` trên `ControlPlane`, `JobContext`,
+  `UpgradeContext` (hay `TenantDirectory`); đường lý do chuỗi tự do (`all_tenants("lý do")`, `all_tenants_in`) đã gỡ,
+  `Throttle::purge` không còn nhận `Database` thô. Kernel cũng khai hằng `kernel.<lý do>` cho mỗi lần quét của nó (handle
+  kernel nhận mọi lý do, nên tên là chỗ giữ trật tự). Mọi khoá — module và kernel — nằm trong
+  `xtask/cross-tenant-baseline.txt`; gate `cross-tenant` chặn khoá lạ, khoá kernel không mang `kernel.`, và cách gọi cũ.
+  Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`), sổ khách `DatabaseRegistry::all_tenants()`
+  (trả danh sách khách, không mở handle), `autoxide_testkit::all_tenants(&db)` (chỉ test).
+  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable` vì `files` (mở khách theo ID ở job dọn, quét) và test của
+  `audit`, `mail` còn dùng; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một schema, một `Migrator` cho mọi database**; bảng control plane chỉ có dữ liệu ở database điều khiển.
 - **ID cố định** (ngoại lệ có chủ đích của UUIDv7): `DEFAULT_TENANT` (cũng là khách nền tảng), `MAIN_PLACEMENT`,
   `NO_TENANT` cho job cả database (không `NULL` vì unique coi `NULL` khác nhau).

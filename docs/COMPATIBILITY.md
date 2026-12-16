@@ -335,12 +335,15 @@ configuration (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::loa
 (`DATABASE_URL`) still reads it: deliberate, and outside this promise. `cargo autoxide check` builds each module alone
 (`cargo check --lib`), so using such an item fails even if a workspace turns the feature on for tests.
 
+Sweeping every tenant has one way: `sweep_all_tenants(&REASON)?` on `ControlPlane`, `JobContext` or `UpgradeContext`
+(or `TenantDirectory::sweep_database_of` / `every_database`), with a reason the module declares; the kernel's own
+sweeps name a `kernel.<reason>` too. Every reason, the kernel's included, is listed in `xtask/cross-tenant-baseline.txt`,
+and `cargo xtask check` (rule `cross-tenant`) refuses an undeclared one and the removed free-text form.
+
 **Known limits** (all in the unstable tier): `unstable::tenancy::DatabaseRegistry` and
-`DormantContext::tenancy()` hand out the whole tenant registry; `ControlPlane::all_tenants_in` and
-`JobContext::database` reach a raw database (`unstable::throttle::Throttle::purge` accepts one);
-`ControlPlane::all_tenants` and `JobContext::all_tenants` take a free-form reason, not a
-declared `CrossTenant` (their `sweep_all_tenants` already do); `unstable::tenancy::resolve_link_token` takes the whole
-registry (`TenantDirectory::resolve_link_token` takes a declared reason). New code uses `TenantDirectory`.
+`DormantContext::tenancy()` hand out the whole tenant registry; `JobContext::database` reaches a raw database;
+`unstable::tenancy::resolve_link_token` takes the whole registry (`TenantDirectory::resolve_link_token` takes a
+declared reason). New code uses `TenantDirectory`.
 
 **Not a sandbox.** These rules stop accidental cross-tenant access and make deliberate access visible (named call,
 declared reason, metric, list reviewed with every change). A module runs in the server process with its permissions,
