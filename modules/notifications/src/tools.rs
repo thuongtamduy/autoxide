@@ -297,7 +297,9 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "send_notification",
             "Send a notification of a declared kind to one recipient (user, email, phone or every \
              admin). A raw `email` or `phone` also needs `notifications.send_external`. Always pass a \
-             `dedupe_key`: retrying with it (same kind and recipient) sends nothing new.",
+             `dedupe_key`: retrying with it (same kind and recipient) sends nothing new. With \
+             `tenant_admins` the answer is always empty (it never tells how many admins there are); find \
+             those messages with `list_messages` by `kind`.",
             move |tenant: TenantContext, principal: Principal, input: SendInput| {
                 let service = send.clone();
                 async move {

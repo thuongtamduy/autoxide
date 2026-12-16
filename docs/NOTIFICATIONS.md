@@ -137,7 +137,9 @@ Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
 `POST /messages` and `POST /messages/email` (`notifications.send`; not for [server-only](#server-only-kinds) kinds).
 With `notifications.send` alone a manual notification reaches only users of the tenant (`user_id`, `tenant_admins`);
 a raw recipient `email` or `phone`, and any `cc` / `bcc`, also needs `notifications.send_external` (403
-`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. Send log `GET /messages[/{id}]` (`notifications.messages.read`;
+`permission_denied` otherwise, nothing recorded) — the same over REST and MCP. A manual send to `tenant_admins`
+always answers an empty `message_ids` and `skipped`, so it never tells how many admins there are or who they are; with
+`notifications.messages.read`, find its messages in the send log by `kind` (`dedupe_key` `~admins:<key>`). Send log `GET /messages[/{id}]` (`notifications.messages.read`;
 each filter `status`, `kind`, `channel`, `user_id` alone follows its own index, while combined filters have no index of
 their own and read more rows), `POST /messages/{id}/retry` (`notifications.send` and `notifications.messages.read`, plus
 `notifications.send_external` for a manual message to a raw address or with `cc` / `bcc`). `POST /platform-notices` (`notifications.platform_notices.send`,

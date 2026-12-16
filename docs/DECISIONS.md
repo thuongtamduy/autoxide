@@ -1705,8 +1705,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giữa các người nhận / cách chọn người nhận thì kết quả lộ tin của người khác — dò được ai là quản trị viên
   (`tenant_admins` khoá `K` rồi `user_id = X` khoá `K:X`) hay ai đã nhận một khoá. Kết quả một yêu cầu chỉ phụ thuộc tin
   trước đó của chính (loại, người nhận / `tenant_admins`, khoá); gọi lại y hệt vẫn không gửi trùng.
-  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần; gửi
-  lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
+  Gửi tay `tenant_admins` (REST, MCP) trả kết quả rỗng: số tin / kênh bị bỏ theo từng quản trị viên cho người chỉ có
+  `notifications.send` đếm được khách có bao nhiêu quản trị viên; người có `notifications.messages.read` tìm tin qua
+  nhật ký gửi (lọc `kind`, khoá `~admins:<khoá>`). `Notifier::notify` của module khác vẫn trả đủ (bên gọi là code tin
+  cậy, cần biết đã gửi được chưa). Gửi theo nhóm (`/messages/group`) vẫn trả số người: lộ số là chủ đích, có permission
+  riêng `notifications.send_group` (mục gửi theo nhóm).
+  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
+  kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
+  `mail.address_suppressed` giao lại sau nâng cấp); gửi lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
 - **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
   `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
   `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
