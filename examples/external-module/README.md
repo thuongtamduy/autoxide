@@ -8,7 +8,8 @@ server `acme` that runs it next to the official modules.
 | `bookmarks/` | the module: tables, service, REST routes with OpenAPI, MCP tools, jobs, settings, tests |
 | `server/` | the binary: the official modules plus this one |
 | `check.sh` | format, lints, a build of the server, and every test on SQLite and PostgreSQL |
-| `.github/workflows/ci.yml` | CI that runs `check.sh` on both databases |
+| `.github/workflows/ci.yml` | CI that installs `cargo autoxide` and runs `check.sh` on both databases |
+| `Dockerfile` | image of the server (`docker build -t acme .`); deploying: [guide](https://github.com/thuongtamduy/autoxide/blob/main/docs/MODULE_GUIDE.md#deploying-a-server-with-your-module) |
 | `AGENTS.md` | rules for AI agents working here (`CLAUDE.md` links to it; a short version for Cursor in `.cursor/rules/`) |
 
 The Rust API of the core: [`autoxide_kernel` reference](https://thuongtamduy.com/autoxide/latest/api/autoxide_kernel/).

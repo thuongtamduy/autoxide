@@ -3,7 +3,9 @@
 //!
 //! Chỉ chạy luật đọc mã nguồn của chính module: bề mặt crate, route, handler không chạm database,
 //! lint không bị nới, cấu hình qua `ConfigReader`, câu SQL viết tay, bản dịch, `tenant_id` của
-//! entity, lọc theo khách, tool MCP theo phạm vi. Luật về bố cục workspace (license chung, vị trí
+//! entity, lọc theo khách, tool MCP theo phạm vi, migration cũ, feature `unstable`, nhãn số đo, khoá theo
+//! địa chỉ, kiểm quyền trước khi đọc trang, permission theo nút, độ dài file, thư viện database gọi thẳng. Luật nào áp
+//! được và luật nào không (kèm lý do): bảng trong `docs/MODULE_GUIDE.md`. Luật về bố cục workspace (license chung, vị trí
 //! crate, một chương trình test) là quy ước của repo core, không áp cho người ngoài. Luật nằm trong
 //! cấu trúc database (sở hữu bảng, foreign key, index) do test của testkit kiểm, không ở đây.
 //!
@@ -50,6 +52,18 @@ pub fn check(dir: &Path) -> Result<(String, Vec<Violation>), String> {
     violations.extend(boundaries::check_external_module(&workspace)?);
     violations.extend(i18n::check_translations(&workspace)?);
     violations.extend(tenancy::check_entities(&workspace)?);
+    // Luật nguồn của `cargo xtask check` mà module ngoài repo cũng chịu: cùng mã, hàm `check_workspace` /
+    // `check_external` chạy trên `workspace` một crate này thay vì đọc cả repo core (bảng luật ở docs/MODULE_GUIDE.md,
+    // "Rules `cargo autoxide check` runs").
+    violations.extend(crate::migration_legacy::check(&workspace)?);
+    violations.extend(crate::unstable_feature::check(&workspace)?);
+    violations.extend(crate::library_layer::check_external(&workspace)?);
+    violations.extend(crate::metric_labels::check_workspace(&workspace)?);
+    violations.extend(crate::address_keys::check_workspace(&workspace)?);
+    violations.extend(crate::permission_first::check_workspace(&workspace)?);
+    violations.extend(crate::permission_prefix::check(&workspace)?);
+    violations.extend(crate::scoped_check::check_workspace(&workspace)?);
+    violations.extend(crate::file_length::check_workspace(&workspace)?);
     violations.extend(tenant_scope::check(&workspace)?);
     violations.extend(mcp_principal::check(&workspace)?);
     // Đường riêng của kernel (`__private`, hàm dựng ẩn của lớp HTTP): module ngoài repo cũng không được gọi.
@@ -258,6 +272,9 @@ fn link(target: &Path, link: &Path) -> Result<(), String> {
 fn link(_target: &Path, _link: &Path) -> Result<(), String> {
     Err("`cargo autoxide check` needs symbolic links; run it on Linux, macOS or WSL".to_owned())
 }
+
+#[cfg(test)]
+mod rules_tests;
 
 #[cfg(test)]
 mod tests {
