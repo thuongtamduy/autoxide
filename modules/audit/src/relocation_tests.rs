@@ -189,6 +189,14 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
         let strays: Vec<AuditEntry> = every_row(&spare).await;
         assert!(strays.is_empty(), "{strays:?}");
         chain_intact(&app).await;
+        // Event tới muộn ở khách đã gộp (chuỗi đã dọn): bộ ghi bỏ qua, không lỗi lặp lại, không dựng lại dòng nào.
+        let merged = tenant(&app, "a-north").await;
+        let late =
+            Delivered::new(merged, "kernel", "kernel.relocation_started", json!({"kind": "merge"}))
+                .occurred_at(Timestamp::now());
+        recorder.handle(&late).await.unwrap();
+        assert!(rows(&spare, north).await.is_empty());
+        assert_eq!(heads(&spare, north).await, 0);
     })
     .await
     .unwrap();

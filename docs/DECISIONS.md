@@ -353,7 +353,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý, trừ khi
   luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Audit không
   giữ IP / cổng nguồn đăng nhập. Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
-  Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`). Chi tiết: `modules/audit/src/erased.rs`.
+  Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`); event tới muộn ở khách `merged` /
+  `deleted` không được ghi (bộ ghi bỏ qua, có log). Chi tiết: `modules/audit/src/erased.rs`.
   Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
   cuối cùng là bằng chứng nguyên vẹn tới lúc ký), doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
   tới khi cache hết hạn; truy xuất phần giữ lại chỉ bằng SQL của người vận hành (API trả `tenant_not_found`); dòng ghi
@@ -374,7 +375,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
   Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
-  che dữ liệu cá nhân như danh sách audit (`shown_all`), như lịch sử theo bản ghi.
+  che dữ liệu cá nhân như danh sách audit (`shown_all`), như lịch sử theo bản ghi; chỗ trống không điền được hiện `—`.
   Giới hạn: dòng cũ giữ nút lúc xảy ra (dời nút, gộp khách không cập nhật).
 - **Lịch sử theo bản ghi chỉ ở audit log** (trait `RecordHistory`, `audit` cung cấp):
   `GET /kernel/records/{kind}/{id}/activity` kiểm đọc được bản ghi TRƯỚC rồi mới báo 404 khi không có audit. Không có

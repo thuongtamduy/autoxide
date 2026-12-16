@@ -165,6 +165,7 @@ async fn hoat_dong_che_du_lieu_ca_nhan() {
         ] {
             assert!(!masked[0].contains(hidden), "lộ `{hidden}`: {masked:?}");
         }
+        assert_eq!(masked[0], "— changed —: — / — / —", "chỗ trống đã che thành dấu —");
         let full = sentences(&app, "full").await;
         assert!(full[0].contains("ada@example.com") && full[0].contains("0902222222"), "{full:?}");
         assert!(!full[0].contains("hunter2-secret"), "bí mật không bao giờ hiện: {full:?}");

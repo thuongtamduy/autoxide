@@ -13,6 +13,8 @@ use serde_json::Value;
 
 use autoxide_kernel::unstable::security::DataKeys;
 
+use autoxide_kernel::unstable::tenancy::TenantStatus;
+
 use crate::chain;
 use crate::entity::{AuditEntry, ForgottenSubject};
 
@@ -25,6 +27,17 @@ pub(crate) struct Recorder {
 #[autoxide_kernel::async_trait]
 impl EventHandler for Recorder {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        // Khách đã gộp / đã xoá hẳn: chuỗi của nó đã dọn (gộp: dòng đã ghi lại ở khách nhận) hay không còn khoá chuỗi.
+        // Event tới muộn (vd. `kernel.relocation_started` của lượt gộp, kernel cố ý vẫn giao) không ghi được: bỏ qua, có
+        // log, thay vì lỗi lặp lại tới khi thành giao hỏng. Khách nhận đã có `kernel.relocation_finished`.
+        if matches!(event.tenant.status(), TenantStatus::Merged | TenantStatus::Deleted) {
+            tracing::info!(
+                tenant_id = %event.tenant.id(),
+                event = %event.name,
+                "event of a merged or deleted tenant not recorded in the audit log"
+            );
+            return Ok(());
+        }
         let (before, after, details) = split(&redacted(event));
         let details = with_access(details, event.actor.access);
         let payload_hash =
