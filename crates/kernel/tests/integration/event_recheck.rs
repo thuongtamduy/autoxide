@@ -24,6 +24,11 @@ use serde::Serialize;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+use crate::stream_probe::{Probe, recorder};
+
+/// Số đo khung đã xếp vào bộ đệm của kết nối stream.
+const QUEUED: &str = "kernel_event_stream_frames_queued_total";
+
 const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.");
 const SECRETS_READ: Permission = Permission::new("notes.secrets_read", "Read secret notes.");
 
@@ -312,13 +317,15 @@ async fn sse_xet_lai_loi_may_chu_giu_stream_co_tran() {
 #[tokio::test]
 async fn sse_khung_dang_cho_theo_bo_loc_moi() {
     TestDatabase::run(async |test| {
+        let recorder = recorder();
+        let probe = Probe::start(&recorder);
         let server = server(test).await;
         let mut stream = server.open("ada").await;
         // Không đọc: poller (100 ms) phát, kết nối xếp khung vào bộ đệm.
         server.record(&SecretCreated { title: "queued secret".into() }).await;
         server.record(&NoteCreated { title: "queued plain".into() }).await;
-        // Chưa có móc quan sát bộ đệm của kết nối (cần sửa code sản phẩm), nên còn chờ poller (100 ms) bằng giờ.
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        // Chờ cả hai khung đã nằm trong bộ đệm của kết nối (số đo khung đã xếp), rồi mới đổi quyền.
+        probe.wait_counter(QUEUED, 2).await;
         server.tokens.set("ada", &["notes.read"]);
         wait_recheck(&server).await;
         let (names, closed) = read_events(&mut stream, 1).await;
@@ -332,12 +339,14 @@ async fn sse_khung_dang_cho_theo_bo_loc_moi() {
 #[tokio::test]
 async fn sse_thu_hoi_thi_khong_gui_khung_dang_cho() {
     TestDatabase::run(async |test| {
+        let recorder = recorder();
+        let probe = Probe::start(&recorder);
         let server = server(test).await;
         let mut stream = server.open("ada").await;
         server.record(&NoteCreated { title: "queued".into() }).await;
         server.record(&SecretCreated { title: "queued secret".into() }).await;
-        // Chưa có móc quan sát bộ đệm của kết nối (cần sửa code sản phẩm), nên còn chờ poller (100 ms) bằng giờ.
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        // Chờ cả hai khung đã nằm trong bộ đệm của kết nối (số đo khung đã xếp), rồi mới thu hồi token.
+        probe.wait_counter(QUEUED, 2).await;
         server.tokens.0.lock().unwrap().remove("ada");
         wait_recheck(&server).await;
         let (names, closed) = read(&mut stream, Duration::from_secs(30)).await;

@@ -2,12 +2,18 @@
 //! Postgres): đường registry → outbox → `files` nhận event vòng đời `Removed` → gỡ liên kết.
 //!
 //! Binary không có module thật nào khai event `Removed` hay gắn file vào bản ghi, nên bài thêm một module thử
-//! `e2e_records` (chỉ trong test; không có bảng bản ghi riêng, xem migration) làm đúng việc một module nghiệp vụ của người dùng sẽ làm: bảng riêng, khai
-//! `Manifest::resource_events`, xoá bản ghi và ghi event `Removed` cùng transaction, gắn file qua `dyn Attachments`.
+//! `e2e_records` (chỉ trong test) làm đúng việc một module nghiệp vụ của người dùng sẽ làm: khai
+//! `Manifest::resource_events`, ghi event `Removed` qua outbox, gắn file qua `dyn Attachments`. Module thử không có
+//! bảng bản ghi riêng (chỉ hàng đợi event; "bản ghi" là khoá `e2e_records.record:<id>`), nên "xoá bản ghi" ở đây chỉ
+//! là ghi event `Removed`.
+//!
+//! Bài thứ hai: file mà chủ đã xoá tài khoản (vẫn được giữ vì còn bản ghi giữ) thì vào thùng rác ngay khi bản ghi cuối
+//! cùng giữ nó bị xoá.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_files::api::{Attachments, RecordKey};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
@@ -215,6 +221,83 @@ async fn xoa_ban_ghi_thi_files_go_file_gan_vao_no() {
         })
         .await;
         assert_eq!(attached(&*attachments, &other, &key(first)).await, [theirs]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Chủ file xoá tài khoản: file còn bản ghi giữ thì được giữ (mất dấu chủ); bản ghi cuối cùng giữ nó bị xoá thì file
+/// vào thùng rác (không khôi phục được vì không còn chủ). File còn bản ghi khác giữ thì vẫn sống.
+#[tokio::test]
+async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-orphan-{}", Uuid::now_v7()));
+        let mut builder = TestApp::builder(test)
+            .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
+            .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
+            .principal("staff", Principal::with_all_permissions(Uuid::from_u128(1)));
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.module(RecordsModule).build().await.unwrap();
+        let tenant = app.default_tenant();
+        let accounts = app.api::<dyn Accounts>().unwrap();
+        let password = "a long enough password for leaving";
+        let owner = NewAccount::new("owner@example.com".to_owned(), "Owner".to_owned())
+            .password(Some(password.to_owned()))
+            .admin(true);
+        let owner = accounts.create(&tenant, owner).await.unwrap().id;
+        // Quản trị khác, để xoá được quản trị cuối cùng còn lại không bị chặn.
+        let keeper =
+            NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
+        accounts.create(&tenant, keeper).await.unwrap();
+        let token = super::usable::kit::login(&app, "owner@example.com", password).await;
+
+        let records = app.api::<dyn Records>().unwrap();
+        let attachments = app.api::<dyn Attachments>().unwrap();
+        let key = |id: Uuid| RecordKey::new(KIND, id).unwrap();
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        let only = upload_file(&app, &token, "only.txt").await;
+        let both = upload_file(&app, &token, "both.txt").await;
+        let principal = Principal::new(owner, ["files.upload".to_owned()]);
+        for (record, file) in [(first, only), (first, both), (second, both)] {
+            attachments.attach(&tenant, &principal, &key(record), file).await.unwrap();
+        }
+
+        // Chủ xoá tài khoản: file còn bản ghi giữ nên vẫn sống, chưa vào thùng rác.
+        let answer =
+            app.delete(&format!("/api/v1/auth/users/{owner}")).token("staff").send().await.unwrap();
+        assert!(answer.status_code().is_success(), "{}", answer.text());
+        let in_trash = async |file: Uuid| {
+            let page = app.get("/api/v1/files/trash").token("staff").send().await.unwrap();
+            assert_eq!(page.status_code(), StatusCode::OK, "{}", page.text());
+            page.json()["data"].as_array().unwrap().iter().any(|item| {
+                item["file"]["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()) == Some(file)
+            })
+        };
+        until(&app, "tài khoản xoá xong, file vẫn gắn bản ghi", async || {
+            let answer =
+                app.get(&format!("/api/v1/auth/users/{owner}")).token("staff").send().await;
+            answer.unwrap().status_code() == StatusCode::NOT_FOUND
+        })
+        .await;
+        assert!(!in_trash(only).await && !in_trash(both).await);
+
+        // Bản ghi `first` bị xoá: `only` hết bản ghi giữ → thùng rác; `both` còn `second` giữ → vẫn sống.
+        records.delete(&tenant, first).await.unwrap();
+        until(&app, "file không còn bản ghi giữ vào thùng rác", async || {
+            in_trash(only).await
+        })
+        .await;
+        assert!(!in_trash(both).await);
+
+        // Bản ghi cuối `second` bị xoá: `both` cũng vào thùng rác.
+        records.delete(&tenant, second).await.unwrap();
+        until(&app, "file thứ hai vào thùng rác khi hết bản ghi giữ", async || {
+            in_trash(both).await
+        })
+        .await;
+        let _ = std::fs::remove_dir_all(&dir);
     })
     .await
     .unwrap();
