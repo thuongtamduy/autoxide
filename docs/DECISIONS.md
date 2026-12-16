@@ -676,6 +676,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`x-permissions` và `Tool::requires` + `or_requires` — gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
+- **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
+  (`requires` / `or_requires`) VÀ mọi permission `also_requires`; áp cả `tools/list` (`Tool::allows`) lẫn lúc gọi
+  (`Tool::authorize`, từng cái qua `Principal::require` như service REST, kể cả xác nhận lại). Tách khỏi tập "bất kỳ
+  một" để `mcp-parity` vẫn so tập đó với `x-permissions`; `docs/mcp-tools.json` ghi trường `also_requires` (chỉ khi có),
+  mô tả tool trong `tools/list` thêm "Also requires …", danh mục module trả `also_requires`. Gọi `requires` hai lần với
+  hai permission khác nhau là lỗi khai (lần hai từng âm thầm thay lần một: `send_group_notification` thực chất chỉ cần
+  `notifications.send_group`) — module không khởi động được. Vì: service kiểm cả hai, nhưng tool vẫn hiện với người
+  thiếu một permission (vd `retry_message` cần `send` và `messages.read`), mời một lời gọi chắc chắn hỏng.
 
 ### Duyệt lệnh rủi ro khi agent gọi
 - **Lệnh rủi ro mang `x-approval: "agent"`:** mọi `DELETE`, lệnh có đuôi là động từ chạm tiền / không hoàn tác (`RISKY`

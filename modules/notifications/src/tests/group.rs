@@ -310,6 +310,15 @@ async fn quyen_gui_nhom_theo_don_vi() {
         for who in ["sender", "group_only", "alice"] {
             let (status, answer) = call(&fx.app, "POST", "/messages/group", who, Some(body(fx.units.a, "x"))).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {answer}");
+            // Tool MCP cần cả `send_group` và `send` (`also_requires`): thiếu một là không thấy, gọi thì bị từ chối.
+            let client = fx.app.mcp(who).await.unwrap();
+            let name = "notifications.send_group_notification";
+            assert!(!client.list_all_tools().await.unwrap().iter().any(|tool| tool.name == name), "{who}");
+            let refused = client.call_tool(autoxide_testkit::tool(name, body(fx.units.a, "x"))).await;
+            assert!(
+                refused.as_ref().is_err() || refused.as_ref().unwrap().is_error == Some(true),
+                "{who}: {refused:?}"
+            );
         }
         // Quyền ở A: gửi được tới A, không tới B, không kèm nhánh dưới.
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "branch", Some(body(fx.units.b, "b"))).await;

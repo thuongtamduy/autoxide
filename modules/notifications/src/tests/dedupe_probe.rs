@@ -207,6 +207,19 @@ async fn gui_lai_can_quyen_doc_nhat_ky() {
         assert_eq!(problem["code"], "permission_denied", "{problem}");
         assert!(!problem.to_string().contains("admin@example.com"), "{problem}");
         let client = fx.app.mcp("sender").await.unwrap();
+        // Tool khai `also_requires(messages.read)`: người chỉ có `send` không thấy nó trong `tools/list`; người có đủ thấy,
+        // và mô tả nêu permission cần thêm.
+        let listed = |tools: Vec<autoxide_testkit::mcp::Tool>| {
+            tools.into_iter().find(|tool| tool.name == "notifications.retry_message")
+        };
+        assert!(listed(client.list_all_tools().await.unwrap()).is_none());
+        let admin = fx.app.mcp("admin").await.unwrap();
+        let shown = listed(admin.list_all_tools().await.unwrap()).unwrap();
+        let description = shown.description.unwrap_or_default();
+        assert!(
+            description.contains("Also requires `notifications.messages.read`."),
+            "{description}"
+        );
         let answer = client
             .call_tool(autoxide_testkit::tool("notifications.retry_message", json!({"id": id})))
             .await;

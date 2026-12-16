@@ -547,6 +547,13 @@ async fn khai_tool_sai_bi_tu_choi() {
                         Tool::new("either", "x", noop)
                             .requires(NOTES_WRITE)
                             .or_requires(Permission::new("notes.write_own", "x")),
+                        // `requires` hai lần: lần hai thay lần một (bẫy) — báo lỗi khai.
+                        Tool::new("double", "x", noop)
+                            .requires(NOTES_WRITE)
+                            .requires(Permission::new("notes.publish", "x")),
+                        Tool::new("extra", "x", noop)
+                            .requires(NOTES_WRITE)
+                            .also_requires(Permission::new("notes.audit", "x")),
                     ]
                 })?;
                 Ok(())
@@ -563,6 +570,16 @@ async fn khai_tool_sai_bi_tu_choi() {
         );
         assert!(
             error.contains("requires permission `notes.write_own`, which no module declares"),
+            "{error}"
+        );
+        assert!(
+            error.contains(
+                "tool `broken.double` calls `requires` twice (`notes.write`, then `notes.publish`)"
+            ),
+            "{error}"
+        );
+        assert!(
+            error.contains("requires permission `notes.audit`, which no module declares"),
             "{error}"
         );
     })
@@ -647,6 +664,61 @@ fn permission_thay_the_xac_nhan_lai_va_chi_doc() {
     // Khai trùng permission chính: chỉ một lần.
     let twice = Tool::new("edit", "x", noop).requires(own).or_requires(own);
     assert_eq!(twice.permissions().count(), 1);
+}
+
+/// `also_requires`: người gọi cần permission mở tool VÀ mọi permission thêm — thiếu một là không thấy tool
+/// (`allows`, nền của `tools/list`) và gọi bị từ chối; permission thêm cần xác nhận lại thì đòi xác nhận lại như REST.
+#[test]
+fn permission_them_an_tool_va_tu_choi_luc_goi() {
+    use autoxide_kernel::access::Risk;
+    use autoxide_kernel::unstable::access::StepUp;
+    let read = Permission::new("notes.log.read", "Read the log.");
+    let purge = Permission::new("notes.purge", "Purge notes.").with_risk(Risk::Destructive);
+    let own = Permission::new("notes.write_own", "Write own notes.");
+    let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
+    let tool = Tool::new("retry", "x", noop)
+        .requires(NOTES_WRITE)
+        .or_requires(own)
+        .also_requires(read)
+        .also_requires(read);
+    assert_eq!(tool.also_required(), [read]);
+    // Tập "bất kỳ một" không đổi (gate `mcp-parity` so nó với REST).
+    assert_eq!(
+        tool.permissions().map(|permission| permission.name()).collect::<Vec<_>>(),
+        ["notes.write", "notes.write_own"]
+    );
+    let with =
+        |names: &[&str]| Principal::new(Uuid::nil(), names.iter().map(|name| (*name).to_owned()));
+    for missing in [vec!["notes.write"], vec!["notes.write_own"], vec!["notes.log.read"], vec![]] {
+        let principal = with(&missing);
+        assert!(!tool.allows(&principal), "{missing:?}");
+        assert_eq!(
+            tool.authorize(&principal).unwrap_err().code(),
+            "permission_denied",
+            "{missing:?}"
+        );
+    }
+    for enough in [["notes.write", "notes.log.read"], ["notes.write_own", "notes.log.read"]] {
+        assert!(tool.allows(&with(&enough)), "{enough:?}");
+        tool.authorize(&with(&enough)).unwrap();
+    }
+    // Permission thêm là loại cần xác nhận lại, phiên đã cũ: thấy tool, nhưng gọi phải xác nhận lại.
+    let guarded = Tool::new("wipe", "x", noop).requires(NOTES_WRITE).also_requires(purge);
+    let at = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(20);
+    let stale = with(&["notes.write", "notes.purge"])
+        .with_step_up(StepUp::new(Some(at), jiff::SignedDuration::from_mins(15)));
+    assert!(guarded.allows(&stale));
+    assert_eq!(guarded.authorize(&stale).unwrap_err().code(), "step_up_required");
+    let fresh = with(&["notes.write", "notes.purge"]).with_step_up(StepUp::new(
+        Some(autoxide_kernel::time::Timestamp::now()),
+        jiff::SignedDuration::from_mins(15),
+    ));
+    guarded.authorize(&fresh).unwrap();
+    // Chỉ khai `also_requires`: cần mọi permission của nó.
+    let only = Tool::new("audit", "x", noop).also_requires(read).also_requires(NOTES_WRITE);
+    assert!(!only.allows(&with(&["notes.log.read"])));
+    assert_eq!(only.authorize(&with(&["notes.write"])).unwrap_err().code(), "permission_denied");
+    only.authorize(&with(&["notes.write", "notes.log.read"])).unwrap();
 }
 
 /// Tool cần duyệt: agent gọi thì bị từ chối `approval_required`, người thì chạy.

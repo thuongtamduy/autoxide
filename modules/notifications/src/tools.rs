@@ -389,8 +389,8 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             "Send a `failed` message of the send log again (e.g. after the provider account was \
              fixed). A message still waiting is returned unchanged; a sent, skipped or canceled one \
              cannot be sent again (`notifications.message_not_retryable`). A message sent by hand of a \
-             kind only the server sends is refused (422, error `automatic` on `kind`). Also needs \
-             `notifications.messages.read` (the answer is the send log row). A manual message \
+             kind only the server sends is refused (422, error `automatic` on `kind`). Needs \
+             `notifications.messages.read` as well (the answer is the send log row). A manual message \
              to a raw address or with `cc` / `bcc` also needs `notifications.send_external`.",
             move |tenant: TenantContext, principal: Principal, input: RetryInput| {
                 let service = retry.clone();
@@ -402,7 +402,8 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         )
         .idempotent()
         .open_world()
-        .requires(SEND),
+        .requires(SEND)
+        .also_requires(MESSAGES_READ),
     ];
     tools.extend(crate::tools_inbox::all(service));
     tools.extend(crate::tools_me::all(service));

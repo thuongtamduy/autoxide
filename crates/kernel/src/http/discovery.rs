@@ -103,6 +103,9 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
             } else {
                 permissions.join(" or ")
             });
+            for permission in tool.also_required() {
+                notes.push(format!("and `{}`", permission.name()));
+            }
             if tool.is_read_only() {
                 notes.push("read-only".to_owned());
             }

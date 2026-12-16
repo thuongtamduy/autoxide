@@ -133,6 +133,11 @@ impl ModuleInfo {
                             .permissions()
                             .map(|permission| permission.name().to_owned())
                             .collect(),
+                        also_requires: tool
+                            .also_required()
+                            .iter()
+                            .map(|permission| permission.name().to_owned())
+                            .collect(),
                         read_only: tool.is_read_only(),
                         destructive: tool.is_destructive(),
                         deprecation: deprecations

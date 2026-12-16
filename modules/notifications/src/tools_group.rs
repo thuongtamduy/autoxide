@@ -33,7 +33,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
             },
         )
         .open_world()
-        .requires(SEND)
-        .requires(SEND_GROUP),
+        .requires(SEND_GROUP)
+        .also_requires(SEND),
     ]
 }

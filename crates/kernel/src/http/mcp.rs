@@ -197,6 +197,11 @@ fn describe(tool: &Tool) -> Value {
     if !permissions.is_empty() {
         description.push_str(&format!(" Requires permission {}.", permissions.join(" or ")));
     }
+    let also: Vec<String> =
+        tool.also_required().iter().map(|permission| format!("`{}`", permission.name())).collect();
+    if !also.is_empty() {
+        description.push_str(&format!(" Also requires {}.", also.join(" and ")));
+    }
     if tool.is_experimental() {
         description.push(' ');
         description.push_str(super::deprecation::EXPERIMENTAL_NOTE);
