@@ -74,8 +74,10 @@ pub struct FeedbackOutcome {
 #[autoxide_kernel::async_trait]
 pub trait MailFeedback: Send + Sync {
     /// Records `feedback` for `tenant`. Errors with `validation_failed` (field `email`) when the address is
-    /// malformed, and with `mail.message_not_found` when [`Feedback::message_id`] is set but names no mail of
-    /// `tenant` to `email` (a mail of another tenant included): nothing is recorded then.
+    /// malformed, with `validation_failed` (field `message_id`) when [`Feedback::message_id`] is not a `Message-ID`,
+    /// and with `mail.message_not_found` when it names a mail of another tenant or not sent by this server: nothing
+    /// is recorded then. A mail of `tenant` no longer in the log is recorded by address, like a report without
+    /// `message_id`.
     async fn record(
         &self,
         tenant: &TenantContext,
@@ -85,8 +87,12 @@ pub trait MailFeedback: Send + Sync {
     /// Records `feedback` in the tenant that sent the mail named by [`Feedback::message_id`] (required): for a
     /// connector of the server's own SMTP provider, shared by every tenant, which cannot tell the tenant. `Ok(None)`
     /// when the `Message-ID` names no mail of this server to `email` (unknown form, unknown or unavailable tenant,
-    /// a mail to another address): nothing is recorded in any tenant. Errors with `validation_failed` (fields `email`,
-    /// `message_id`) when the address is malformed or the `Message-ID` is missing.
+    /// a mail to another address, a mail no longer in the log): nothing is recorded in any tenant. Errors with
+    /// `validation_failed` (fields `email`, `message_id`) when the address is malformed or the `Message-ID` is missing.
+    ///
+    /// Only for the server's own SMTP provider: it trusts the caller to have checked the report came from that
+    /// provider. A connector of a provider that belongs to one tenant (its webhook secret held by that tenant) calls
+    /// [`record`](MailFeedback::record) with that tenant instead, so the tenant cannot report on another's mail.
     async fn record_for_message(
         &self,
         feedback: Feedback,

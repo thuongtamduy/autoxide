@@ -335,8 +335,9 @@ pub(crate) struct FeedbackRequest {
     #[validate(length(max = 100))]
     pub(crate) code: Option<String>,
     /// The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
-    /// the bounce message gives it. Set: the report applies only when this tenant sent that mail to `email` (else
-    /// `404 mail.message_not_found`, nothing recorded). Unset: the most recent mail delivered to `email`.
+    /// the bounce message gives it. Set: the report applies to that mail of this tenant; a mail of another tenant, or
+    /// not sent by this server, is `404 mail.message_not_found` (nothing recorded); a mail of this tenant no longer in
+    /// the log is recorded by address. Unset: the most recent mail delivered to `email`.
     #[validate(length(max = 300))]
     pub(crate) message_id: Option<String>,
 }
@@ -391,8 +392,8 @@ impl From<FeedbackOutcome> for FeedbackResponse {
         (status = 200, description = "Recorded.", body = Data<FeedbackResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `mail.feedback.write`; code `permission_denied`.", body = Problem),
-        (status = 404, description = "`message_id` names no mail of this tenant to `email`; code `mail.message_not_found`. Nothing was recorded.", body = Problem),
-        (status = 422, description = "`email` is not a mail address, or `kind` is unknown; see `errors`.", body = Problem),
+        (status = 404, description = "`message_id` names a mail of another tenant or not sent by this server; code `mail.message_not_found`. Nothing was recorded.", body = Problem),
+        (status = 422, description = "`email` is not a mail address, `message_id` is not a `Message-ID`, or `kind` is unknown; see `errors`.", body = Problem),
     )
 )]
 async fn record_mail_feedback(

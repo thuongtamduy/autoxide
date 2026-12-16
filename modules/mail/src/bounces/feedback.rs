@@ -50,6 +50,14 @@ fn no_message(raw: &str) -> Error {
         .with_param("id", raw.chars().take(200).collect::<String>())
 }
 
+fn bad_message_id() -> Error {
+    Error::validation(vec![FieldError::new(
+        "message_id",
+        "invalid",
+        "must be the `Message-ID` of the mail the report is about",
+    )])
+}
+
 fn bad_email() -> Error {
     Error::validation(vec![FieldError::new(
         "email",
@@ -68,23 +76,21 @@ impl Bounces {
         let Some(address) = address_of(&feedback.email) else {
             return Err(bad_email());
         };
-        // Phản hồi nêu thư: chỉ áp khi token của thư nêu đúng khách này và khách này có bản của thư tới địa chỉ đó.
+        // Phản hồi nêu thư: chỉ áp khi token của thư nêu đúng khách này (thư của khách khác, dạng lạ → 404, không ghi gì).
+        // Thư của khách này mà nhật ký không còn dòng (đã dọn theo hạn giữ, hay thư xếp hàng trước khi có cột
+        // `message_id`): vẫn ghi theo địa chỉ như phản hồi không nêu thư — khiếu nại là lời từ chối nhận, phải chặn ngay
+        // (NĐ 91/2020 Điều 13 khoản 4); chỉ chạm sổ của chính khách gọi.
         let copy = match feedback.message_id.as_deref() {
             None => None,
             Some(raw) => {
-                let message = local_part(raw)
-                    .and_then(|local| {
-                        let (_, part) =
-                            autoxide_kernel::unstable::tenancy::split_link_token(local)?;
+                let Some(local) = local_part(raw) else { return Err(bad_message_id()) };
+                let message = autoxide_kernel::unstable::tenancy::split_link_token(local)
+                    .and_then(|(_, part)| {
                         let id = Uuid::try_parse(part).ok()?;
                         (link_token(tenant, part) == local).then_some(id)
                     })
                     .ok_or_else(|| no_message(raw))?;
-                Some(
-                    self.copy_of(tenant, message, &address)
-                        .await?
-                        .ok_or_else(|| no_message(raw))?,
-                )
+                self.copy_of(tenant, message, &address).await?
             }
         };
         self.apply(tenant, &address, &feedback, copy).await
@@ -99,11 +105,7 @@ impl Bounces {
             return Err(bad_email());
         };
         let Some(raw) = feedback.message_id.as_deref() else {
-            return Err(Error::validation(vec![FieldError::new(
-                "message_id",
-                "required",
-                "must be the `Message-ID` of the mail the report is about",
-            )]));
+            return Err(bad_message_id());
         };
         let directory = self
             .directory
@@ -116,6 +118,9 @@ impl Bounces {
         else {
             return Ok(None);
         };
+        // Không gọi `ensure_writable_from_token`: khách chỉ đọc (theo gói) vẫn ghi sổ dội — chặn địa chỉ đã dội / khiếu nại
+        // bảo vệ người nhận và uy tín gửi của máy chủ chung, không phải dữ liệu nghiệp vụ của khách. Dòng nhật ký đã dọn
+        // (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
         let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
         let Some(copy) = self.copy_of(&tenant, message, &address).await? else {
             return Ok(None);

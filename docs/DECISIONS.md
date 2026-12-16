@@ -1550,13 +1550,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trong link (`link_token`: khách mặc định chỉ UUID thư, khách khác `t<ID khách>.<UUID thư>`); `mail_messages.message_id`
   (`m0005_message_id`) giữ UUID đó trên mọi bản to / cc / bcc. Phản hồi nêu `message_id` chỉ áp khi khách trong token là
   khách được ghi VÀ khách đó có bản của thư tới đúng địa chỉ được báo (`message_id` + mã băm người nhận); không thì không
-  áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Bộ nối SMTP chung (không
+  áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
+  khi token đúng là khách gọi mà nhật ký không còn dòng (đã dọn theo hạn giữ, thư xếp hàng trước bản này): ghi theo địa
+  chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` ghi cả vào
+  khách chỉ đọc (sổ chặn bảo vệ người nhận, không là dữ liệu nghiệp vụ) và chỉ dành cho bộ nối của SMTP chung của server;
+  bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
   biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
   (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
   cần cấu hình hộp thư dội riêng như VERP. Giới hạn: token là định danh, không phải chữ ký — người nhận thấy `Message-ID`
   của thư mình nhận và địa chỉ `to` / `cc` nên giả được phản hồi cho thư đó (trong cùng khách); bộ nối phải tự kiểm nguồn
-  (chữ ký webhook). Bộ nối chạy NGOÀI server chỉ có REST theo khách (API key của từng khách), không có đường REST xuyên
-  khách. Thư gửi trước bản này (không có `message_id`) chỉ gán theo địa chỉ như cũ.
+  (chữ ký webhook); hộp thư dội nhận DSN không xác thực thì người nhận cc / bcc giả được dội cứng cho địa chỉ `to`
+  (cần đủ ngưỡng dội cách nhau 24 giờ). Chặn hẳn thì cần token riêng từng bản (VERP + HMAC) — chưa làm. Bộ nối chạy
+  NGOÀI server chỉ có REST theo khách (API key của từng khách), không có đường REST xuyên khách. Thư gửi trước bản này (không có `message_id`) chỉ gán theo địa chỉ như cũ.
 - **Căn cứ chống thư rác** (do AI rà 16/12/2026): Nghị định 91/2020/NĐ-CP ngày 14/8/2020 về chống tin nhắn rác, thư điện
   tử rác, cuộc gọi rác, hiệu lực 01/10/2020 (Điều 35 khoản 1); chưa thấy văn bản đã ban hành sửa các điều về thư điện tử.
   - Thư của core là thư giao dịch / hệ thống (xác minh, đặt lại mật khẩu, thông báo dịch vụ), không phải "thư điện tử
@@ -1565,7 +1571,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     cáo thì coi là thư quảng cáo.
   - Module gửi quảng cáo (repo riêng) tự chịu: đồng ý trước (Điều 11 khoản 2, 4) và lưu đăng ký / từ chối ít nhất 01 năm
     (Điều 11 khoản 7); nhãn `[QC]` / `[AD]` đầu tiêu đề (Điều 18), thông tin người quảng cáo (Điều 19), chức năng từ chối
-    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13
+    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2), thư xác nhận từ chối gửi đúng một lần, không quảng cáo
+    (Điều 20 khoản 3–4); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13
     khoản 5; không giới hạn giờ gửi với thư điện tử, khoản 6). Core cho đặt header `List-Unsubscribe*` và có sổ chặn theo
     khách.
   - Từ chối có hiệu lực ngay (Điều 13 khoản 4, Điều 20 khoản 3): khiếu nại và chặn tay chặn địa chỉ ngay, kiểm cả lúc xếp

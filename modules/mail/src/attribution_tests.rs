@@ -197,21 +197,76 @@ async fn phan_hoi_qua_smtp_chung_gan_dung_khach_va_thu() {
                 }))
                 .send()
         };
-        for foreign in [b_new.as_str(), &format!("<t{a_hex}.{b_raw}>")] {
-            let answer = post(foreign).await.unwrap();
-            assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.text());
-            assert_eq!(answer.json()["code"], json!("mail.message_not_found"));
-        }
+        // Thư của B (token nêu B): 404, không ghi gì ở đâu.
+        let answer = post(&b_new).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.text());
+        assert_eq!(answer.json()["code"], json!("mail.message_not_found"));
         assert_eq!(
-            seen(&app, "reader-b", "ada@example.com").await,
-            (vec!["sent".to_owned(), "complained".to_owned()], true)
+            seen(&app, "connector-a", "ada@example.com").await,
+            (vec!["sent".to_owned(), "sent".to_owned()], false)
         );
+        // Thư có thật của A: đúng thư đó đổi trạng thái, thư mới hơn giữ nguyên.
         let answer = post(&a_old).await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(
             seen(&app, "connector-a", "ada@example.com").await.0,
             ["sent".to_owned(), "bounced".to_owned()]
         );
+        // Mã thư của B ghép tiền tố của A: A không có thư đó → chỉ ghi theo địa chỉ trong sổ của chính A (như thư đã dọn
+        // khỏi nhật ký); B không đổi gì.
+        let answer = post(&format!("<t{a_hex}.{b_raw}>")).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(
+            seen(&app, "reader-b", "ada@example.com").await,
+            (vec!["sent".to_owned(), "complained".to_owned()], true)
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
+    use crate::messages::entity::MailMessage as Row;
+    use autoxide_kernel::db::Queries as _;
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let feedback = app.api::<dyn MailFeedback>().unwrap();
+
+        // Khách mặc định: token không tiền tố, vẫn gán đúng thư.
+        let default = app.default_tenant();
+        let plain = send(&app, &outbox, &default, "cy@example.com").await;
+        assert!(!plain.starts_with("<t"), "{plain}");
+        let report = Feedback::new("cy@example.com", FeedbackKind::Complaint).message_id(plain);
+        assert!(feedback.record_for_message(report).await.unwrap().expect("attributed").suppressed);
+
+        // Thư của A không còn dòng nhật ký (dọn theo hạn giữ): đường không biết khách bỏ qua; REST của chính A vẫn ghi
+        // theo địa chỉ — khiếu nại phải chặn ngay.
+        let a = app.tenant("a").await.unwrap();
+        let gone = send(&app, &outbox, &a, "dan@example.com").await;
+        let transaction = a.db().begin_write().await.unwrap();
+        transaction.delete::<Row>().exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let report =
+            Feedback::new("dan@example.com", FeedbackKind::Complaint).message_id(gone.clone());
+        assert_eq!(feedback.record_for_message(report).await.unwrap(), None);
+        assert_eq!(seen(&app, "connector-a", "dan@example.com").await, (vec![], false));
+        let post = |message_id: &str| {
+            app.post("/api/v1/mail/feedback")
+                .token("connector-a")
+                .json(json!({ "email": "dan@example.com", "kind": "complaint", "message_id": message_id }))
+                .send()
+        };
+        let answer = post(&gone).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(seen(&app, "connector-a", "dan@example.com").await, (vec![], true));
+
+        // `message_id` không phải dạng `Message-ID`: lỗi đầu vào, không phải "không thấy thư".
+        for bad in ["", "no-at-sign"] {
+            let answer = post(bad).await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.text());
+        }
     })
     .await
     .unwrap();
