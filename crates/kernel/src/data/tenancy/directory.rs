@@ -272,7 +272,7 @@ impl TenantDirectory {
                 name,
                 database,
                 module: self.module,
-                reason: reason.key,
+                reason: *reason,
             })
             .collect())
     }
@@ -287,7 +287,7 @@ impl TenantDirectory {
         reason: &CrossTenant,
     ) -> Result<crate::db::AllTenants<'t>, Error> {
         self.admit(reason, Kind::Sweep)?;
-        Ok(crate::db::AllTenants::counted(tenant.database(), self.module, reason.key()))
+        Ok(crate::db::AllTenants::counted(tenant.database(), self.module, reason))
     }
 
     /// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
@@ -339,7 +339,7 @@ pub struct DatabaseSweep {
     name: String,
     database: Database,
     module: &'static str,
-    reason: &'static str,
+    reason: CrossTenant,
 }
 
 impl std::fmt::Debug for DatabaseSweep {
@@ -360,10 +360,10 @@ impl DatabaseSweep {
     }
 
     /// Handles that read and write tenant records of every tenant on this database, counted like
-    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants) under the reason given to
+    /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants) under the reason given to
     /// [`TenantDirectory::every_database`].
     pub fn all_tenants(&self) -> crate::db::AllTenants<'_> {
-        crate::db::AllTenants::counted(&self.database, self.module, self.reason)
+        crate::db::AllTenants::counted(&self.database, self.module, &self.reason)
     }
 }
 

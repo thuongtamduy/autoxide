@@ -176,7 +176,7 @@ pub struct StartContext<'a> {
 
 impl StartContext<'_> {
     /// The control-plane handles of this module (`crate::db`): global records only; sweeping every tenant
-    /// is `all_tenants("reason")`. Tenant data goes through `tenant.db()`.
+    /// is `sweep_all_tenants(&REASON)?`, under a declared reason. Tenant data goes through `tenant.db()`.
     pub(crate) fn control_plane(&self) -> crate::db::ControlPlane {
         crate::db::ControlPlane::declared(
             self.database.clone(),

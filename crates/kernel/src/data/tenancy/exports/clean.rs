@@ -10,7 +10,7 @@ impl TenantExports {
     pub(crate) async fn clean(&self, at: Timestamp) -> Result<usize, Error> {
         // Quét mọi khách: việc dọn theo thời gian, không theo một khách.
         let plane = self.plane();
-        let sweep = plane.all_tenants("clean up the exports of every tenant");
+        let sweep = plane.sweep_all_tenants(&CLEAN_EXPORT_ROWS)?;
         // Lượt chưa xong quá lâu: job đã hết (lượt chạy sớm nhất cũng đã thất bại sau `REQUESTED_EVENT_WINDOW`).
         let write = sweep.begin_write().await?;
         write
@@ -89,7 +89,7 @@ impl TenantExports {
     async fn sweep_orphans(&self) -> Result<usize, Error> {
         let plane = self.plane();
         let tenants: Vec<(TenantKey,)> = plane
-            .all_tenants("find orphan export files of every tenant")
+            .sweep_all_tenants(&CLEAN_EXPORT_ROWS)?
             .read()
             .find::<ExportRow>()
             .select((ExportRow::TENANT_ID,))

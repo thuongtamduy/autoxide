@@ -375,8 +375,7 @@ fn expired(before: Timestamp, now: Timestamp) -> Condition {
 const PURGE_BATCH: u64 = 1000;
 
 /// Where [`Throttle::purge`] deletes: a handle of `db` ([`Executor`](crate::db::Executor)) — the write transaction
-/// of `job.sweep_all_tenants(&REASON)?.begin_write()` — or a raw [`Database`], the old path that is going away.
-/// Sealed: only these.
+/// of `job.sweep_all_tenants(&REASON)?.begin_write()`. Sealed: only these.
 pub trait PurgeTarget: purge_target::Sealed + Sync {
     #[doc(hidden)]
     fn purge_connection(&self) -> crate::db::Connection<'_>;
@@ -391,16 +390,6 @@ impl<C: crate::db::Executor + ?Sized> purge_target::Sealed for C {}
 impl<C: crate::db::Executor + ?Sized> PurgeTarget for C {
     fn purge_connection(&self) -> crate::db::Connection<'_> {
         self.executor()
-    }
-}
-
-// Đường cũ (module chưa chuyển sang `sweep_all_tenants`, vd `auth`): xoá thẳng trên kết nối ghi, mỗi lô tự commit. Gỡ
-// cùng `JobContext.database` công khai.
-impl purge_target::Sealed for Database {}
-
-impl PurgeTarget for Database {
-    fn purge_connection(&self) -> crate::db::Connection<'_> {
-        crate::db::Connection::legacy(self.write())
     }
 }
 

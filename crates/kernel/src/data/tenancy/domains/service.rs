@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// Why a domain claim reads the rows of every tenant: a domain belongs to the whole platform, so adding or verifying
+/// it must see whether another tenant already holds it.
+const DOMAIN_CLAIMS: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::new(
+    "kernel.domain_claims",
+    "See the claims of every tenant on a domain, to know whether another tenant verified it first.",
+);
+
 impl TenantDomains {
     pub(crate) fn new(
         registry: DatabaseRegistry,
@@ -294,7 +301,7 @@ impl TenantDomains {
     async fn claims(&self, domain: &str) -> Result<Vec<DomainRow>, Error> {
         // tenant-scope: một tên miền thuộc cả nền tảng; phải thấy dòng của mọi khách để biết đã có ai xác minh chưa.
         plane(self.control())
-            .all_tenants("claims of a domain across tenants")
+            .sweep_all_tenants(&DOMAIN_CLAIMS)?
             .read_latest()
             .find::<DomainRow>()
             .filter(DomainRow::DOMAIN.eq(domain.to_owned()))
@@ -310,7 +317,7 @@ impl TenantDomains {
     ) -> Result<bool, Error> {
         // tenant-scope: tên miền thuộc cả nền tảng; hỏi dòng `verified` của khách KHÁC.
         plane(database)
-            .all_tenants("verified claim of a domain by another tenant")
+            .sweep_all_tenants(&DOMAIN_CLAIMS)?
             .read_latest()
             .find::<DomainRow>()
             .filter(DomainRow::DOMAIN.eq(row.domain.clone()))

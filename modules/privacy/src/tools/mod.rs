@@ -133,7 +133,8 @@ pub(crate) struct NotificationInput {
     notified_at: Option<autoxide_kernel::time::Timestamp>,
     /// For `authority`: the receipt or file number.
     reference: Option<String>,
-    /// For `subjects` (required): `individual` or `public`.
+    /// For `subjects` (required): `individual` or `public`; after `public`, record `individual` too once each person
+    /// is notified.
     method: Option<String>,
 }
 
@@ -355,7 +356,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
         .requires(BREACHES_MANAGE),
         Tool::new(
             "record_breach_notification",
-            "Record that the authority or the subjects were notified of a breach.",
+            "Record that the authority or the subjects were notified of a breach; a public notice to the subjects is followed by an individual one before closing.",
             move |tenant: TenantContext, principal: Principal, input: NotificationInput| {
                 let service = notify.clone();
                 async move {

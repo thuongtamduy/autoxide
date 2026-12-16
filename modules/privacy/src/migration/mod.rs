@@ -6,7 +6,8 @@
 //! data subjects without an account (looked up by a keyed hash) and consent given by a parent or guardian;
 //! `m0008_request_guardian` records the parent or guardian who made a request for a child; `m0009_request_links` keeps,
 //! for a day at most, the address of a person without an account who asked for a new request link, and counts those
-//! asks.
+//! asks; `m0010_breach_individual_notice` records when the subjects of a breach were notified one by one after a public
+//! notice; `m0011_subject_representative` records why an adult has a legal representative.
 
 mod m0001_create_privacy;
 mod m0002_notice_reconsent;
@@ -17,6 +18,8 @@ mod m0006_request_lift;
 mod m0007_subjects;
 mod m0008_request_guardian;
 mod m0009_request_links;
+mod m0010_breach_individual_notice;
+mod m0011_subject_representative;
 
 use autoxide_kernel::migration::Migration;
 
@@ -31,5 +34,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0007_subjects::Migration),
         Box::new(m0008_request_guardian::Migration),
         Box::new(m0009_request_links::Migration),
+        Box::new(m0010_breach_individual_notice::Migration),
+        Box::new(m0011_subject_representative::Migration),
     ]
 }

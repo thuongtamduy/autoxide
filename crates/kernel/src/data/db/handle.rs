@@ -49,7 +49,7 @@ pub struct InTenant(pub(crate) Uuid, pub(crate) bool);
 #[derive(Debug, Clone, Copy)]
 pub struct ControlPlaneOnly;
 
-/// Access across every tenant, with a reason (`control_plane.all_tenants("…")`).
+/// Access across every tenant, under a declared reason (`control_plane.sweep_all_tenants(&REASON)?`).
 #[derive(Debug, Clone, Copy)]
 pub struct EveryTenant;
 
@@ -280,11 +280,6 @@ enum Inner<'a> {
 }
 
 impl<'a> Connection<'a> {
-    // Kết nối thô của chính kernel, không gắn khách (như `Raw`): cho đường cũ còn nhận `&Database`.
-    pub(crate) fn legacy(connection: &'a DatabaseConnection) -> Self {
-        Connection(Inner::Legacy(connection), None, false)
-    }
-
     // Pool của handle đọc (`Read`, `Latest`): câu chọn đường của kernel (mẫu dòng của chỉ mục "chứa") chạy trên đó.
     // Kết nối thô, KHÔNG qua chốt chặn khách: chỉ câu của kernel đã tự lọc khách (hay không đọc dữ liệu khách) được
     // chạy trên nó; không bao giờ trao cho module.
@@ -435,7 +430,7 @@ impl<'a> TenantDb<'a> {
 
 /// The control-plane handles of one module, from `StartContext::kernel::<ControlPlane>()` (modules that own global
 /// tables, such as `auth` and `plans`). Global records only; scanning every tenant is
-/// [`all_tenants`](Self::all_tenants).
+/// [`sweep_all_tenants`](Self::sweep_all_tenants).
 #[derive(Clone)]
 pub struct ControlPlane {
     database: Database,
@@ -496,25 +491,17 @@ impl ControlPlane {
         Ok(Tx { transaction: self.database.begin_write().await?, access: ControlPlaneOnly })
     }
 
-    /// Handles that read and write tenant records of **every** tenant, without the tenant filter: jobs that
-    /// sweep all tenants, platform reports. `reason` says why, in a few words; each use is counted in the
-    /// metric `kernel_all_tenant_queries{module}`, so the sweeps of a module are visible. Being replaced by
-    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason.
-    pub fn all_tenants(&self, reason: &'static str) -> AllTenants<'_> {
-        AllTenants::counted(&self.database, self.module, reason)
-    }
-
     /// Handles that read and write tenant records of **every** tenant on the control database, without the tenant
     /// filter: jobs that sweep all tenants' control-plane rows, platform reports. `reason` is one the module declares in
     /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant); another reason is refused (`internal_error`).
     /// Each use is counted in `kernel_cross_tenant_access_total{module, kind = "sweep"}` and
-    /// `kernel_all_tenant_queries{module}`. Replaces [`all_tenants`](Self::all_tenants), which is going away.
+    /// `kernel_all_tenant_queries{module}`. The only way to sweep every tenant from the control plane.
     pub fn sweep_all_tenants(
         &self,
         reason: &crate::tenancy::CrossTenant,
     ) -> Result<AllTenants<'_>, Error> {
         self.reasons.admit(self.module, reason, crate::tenancy::directory::Kind::Sweep)?;
-        Ok(AllTenants::counted(&self.database, self.module, reason.key()))
+        Ok(AllTenants::counted(&self.database, self.module, reason))
     }
 
     /// Handles of one tenant on the control-plane database: the rows of `tenant` in the control-plane tables that
@@ -524,25 +511,15 @@ impl ControlPlane {
     /// wherever the tenant's own data is placed. A tenant record whose table is not a declared control-plane table
     /// (`control_plane_tables`) is refused before anything is sent: the tenant's own tables live in the tenant's
     /// database (`tenant.db()`). Global records run as usual. Not a sweep: not counted in
-    /// `kernel_all_tenant_queries`. A query over several tenants uses [`all_tenants`](Self::all_tenants).
+    /// `kernel_all_tenant_queries`. A query over several tenants uses [`sweep_all_tenants`](Self::sweep_all_tenants).
     pub fn tenant(&self, tenant: crate::tenancy::TenantId) -> TenantDb<'_> {
         TenantDb { database: &self.database, tenant: tenant.as_uuid(), control_plane: true }
     }
-
-    /// Like [`all_tenants`](Self::all_tenants), on another database of the installation: a placement's own
-    /// database, from [`DatabaseRegistry::databases`](crate::tenancy::DatabaseRegistry::databases). For a check
-    /// or a sweep that must look at every database (`autoxide doctor` verifying every tenant's data). Counted in
-    /// the same metric under this module.
-    pub fn all_tenants_in<'d>(
-        &self,
-        database: &'d Database,
-        reason: &'static str,
-    ) -> AllTenants<'d> {
-        AllTenants::counted(database, self.module, reason)
-    }
 }
 
-/// See [`ControlPlane::all_tenants`].
+/// Handles across every tenant of one database, from a cross-tenant door that names a declared reason
+/// ([`ControlPlane::sweep_all_tenants`], `JobContext::sweep_all_tenants`, `UpgradeContext::sweep_all_tenants`,
+/// `TenantDirectory::sweep_database_of`, `DatabaseSweep::all_tenants`).
 #[derive(Debug, Clone, Copy)]
 pub struct AllTenants<'a> {
     // `pub(crate)`: bộ dựng cho test kit (`host::testing::all_tenants`) mở handle không qua đếm số đo.
@@ -550,10 +527,18 @@ pub struct AllTenants<'a> {
 }
 
 impl<'a> AllTenants<'a> {
-    // Mọi đường mở handle quét mọi khách đi qua đây: đếm theo module (số đo) và ghi lý do (log debug).
-    pub(crate) fn counted(database: &'a Database, module: &str, reason: &'static str) -> Self {
+    // Mọi đường mở handle quét mọi khách đi qua đây: đếm theo module (số đo) và ghi lý do (log debug). Lý do là một
+    // `CrossTenant` có tên (của module khai trong manifest, hay hằng của kernel), không phải chuỗi tự do: mọi handle
+    // `AllTenants` — cả của kernel — mang một khoá rà được (`xtask/cross-tenant-baseline.txt`), trừ handle của test kit
+    // (`host::testing::all_tenants`, feature `testing`). Chỗ kernel dọn bằng kết nối thô không qua đây; chúng nằm dưới
+    // gate `tenant-scope`.
+    pub(crate) fn counted(
+        database: &'a Database,
+        module: &str,
+        reason: &crate::tenancy::CrossTenant,
+    ) -> Self {
         metrics::counter!("kernel_all_tenant_queries", "module" => module.to_owned()).increment(1);
-        tracing::debug!(module, reason, "query across every tenant");
+        tracing::debug!(module, reason = reason.key(), "query across every tenant");
         AllTenants { database }
     }
 

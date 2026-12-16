@@ -208,24 +208,6 @@ impl JobContext {
     }
 
     /// Handles of `db` that read and write tenant records of **every** tenant on [`database`](Self::database),
-    /// without the tenant filter: for a job of the whole database (a cleanup schedule) that sweeps rows of all
-    /// its tenants. A job of one tenant uses `tenant.db()` instead. `reason` says why, in a few words; each use
-    /// is counted in the metric `kernel_all_tenant_queries{module}` like
-    /// [`ControlPlane::all_tenants`](crate::db::ControlPlane::all_tenants). Being replaced by
-    /// [`sweep_all_tenants`](Self::sweep_all_tenants), which takes a declared reason.
-    ///
-    /// Calling it from a job of one tenant is a programming error: a debug build stops at once, a release build logs
-    /// a warning.
-    pub fn all_tenants(&self, reason: &'static str) -> crate::db::AllTenants<'_> {
-        // Job của một khách phải đi qua `tenant.db()`; dùng nhầm thì bắt sớm khi phát triển, bản chạy thật chỉ cảnh báo.
-        debug_assert!(self.tenant.is_none(), "a job of one tenant called JobContext::all_tenants");
-        if self.tenant.is_some() {
-            tracing::warn!(kind = %self.kind, reason, "a job of one tenant swept every tenant");
-        }
-        crate::db::AllTenants::counted(&self.database, self.sweeps.module, reason)
-    }
-
-    /// Handles of `db` that read and write tenant records of **every** tenant on [`database`](Self::database),
     /// without the tenant filter: for a job of the whole database (a cleanup schedule) that sweeps rows of all its
     /// tenants. `reason` is one the job's module (the part of [`kind`](Self::kind) before the first dot) declares in
     /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant). Each use is counted in
@@ -247,7 +229,7 @@ impl JobContext {
             )));
         }
         self.sweeps.reasons.admit(module, reason, crate::tenancy::directory::Kind::Sweep)?;
-        Ok(crate::db::AllTenants::counted(&self.database, module, reason.key()))
+        Ok(crate::db::AllTenants::counted(&self.database, module, reason))
     }
 }
 

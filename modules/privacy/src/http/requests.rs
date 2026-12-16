@@ -34,8 +34,9 @@ pub(crate) struct SubmitRequest {
     pub details: String,
     /// The purpose concerned (withdrawing consent, objecting, restricting).
     pub purpose_id: Option<Uuid>,
-    /// A parent or guardian making the request for a child; omitted: the person themselves. Required for a child
-    /// (by the birth date recorded), except to withdraw consent, restrict or object.
+    /// A parent, guardian or legal representative making the request; omitted: the person themselves. Required for a
+    /// child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw consent,
+    /// restrict or object.
     pub guardian: Option<GuardianInput>,
 }
 
@@ -54,8 +55,9 @@ pub(crate) struct RecordRequestBody {
     pub channel: String,
     /// When it was received (deadlines count from it); default now. Not in the future, not more than a year ago.
     pub received_at: Option<Timestamp>,
-    /// A parent or guardian who made the request for a child; omitted: the person themselves. Required for a child
-    /// (by the birth date recorded), except to withdraw consent, restrict or object.
+    /// A parent, guardian or legal representative who made the request; omitted: the person themselves. Required for
+    /// a child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw
+    /// consent, restrict or object.
     pub guardian: Option<GuardianInput>,
 }
 
@@ -145,7 +147,7 @@ impl From<SubmitRequest> for NewRequest {
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`.", body = Problem),
         (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "The subject is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`).", body = Problem),
+        (status = 409, description = "The subject is a child by the birth date recorded, or has a legal representative recorded, and `guardian` is missing (`privacy.guardian_required`); or `guardian` is given for anyone else (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -225,7 +227,7 @@ pub(super) async fn get_my_request(
         (status = 201, description = "Recorded.", body = Data<RequestResponse>),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this `purpose_id` (`privacy.purpose_not_found`), or `user_id` names an erased subject (`privacy.subject_not_found`).", body = Problem),
-        (status = 409, description = "The subject is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`).", body = Problem),
+        (status = 409, description = "The subject is a child by the birth date recorded, or has a legal representative recorded, and `guardian` is missing (`privacy.guardian_required`); or `guardian` is given for anyone else (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

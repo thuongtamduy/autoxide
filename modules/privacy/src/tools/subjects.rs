@@ -50,6 +50,16 @@ pub(crate) struct BirthDateInput {
     birth_date: Option<String>,
 }
 
+/// Why an adult data subject has a legal representative.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RepresentativeInput {
+    /// Id of the subject.
+    id: Uuid,
+    /// The ground, 1 to 500 characters (e.g. the number and date of a court decision); `null` clears it.
+    basis: Option<String>,
+}
+
 /// A data subject whose consents to list, paged.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -108,6 +118,7 @@ pub(crate) struct WithdrawalTokenInput {
 
 pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (resolve, get, birth) = (service.clone(), service.clone(), service.clone());
+    let representative = service.clone();
     let (consents, history, record) = (service.clone(), service.clone(), service.clone());
     let (token, export, erase) = (service.clone(), service.clone(), service.clone());
     let request_token = service.clone();
@@ -148,6 +159,21 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 async move {
                     let subject =
                         service.set_birth_date(&tenant, &principal, input.id, input.birth_date).await?;
+                    Ok::<_, Error>(SubjectResponse::of(&service, subject))
+                }
+            },
+        )
+        .requires(CONSENTS_RECORD)
+        .idempotent(),
+        Tool::new(
+            "set_subject_representative",
+            "Record or clear that an adult data subject has a legal representative (lacks, or has limited, legal \
+             capacity): only the representative's consent then counts, and they make requests for the person.",
+            move |tenant: TenantContext, principal: Principal, input: RepresentativeInput| {
+                let service = representative.clone();
+                async move {
+                    let subject =
+                        service.set_representative(&tenant, &principal, input.id, input.basis).await?;
                     Ok::<_, Error>(SubjectResponse::of(&service, subject))
                 }
             },

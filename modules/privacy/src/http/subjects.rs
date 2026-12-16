@@ -47,8 +47,11 @@ pub(crate) struct SubjectResponse {
     /// `YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.
     #[schema(example = "2015-04-30")]
     pub birth_date: Option<String>,
-    /// Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
-    /// `GET /api/v1/privacy/rules`, `children`).
+    /// Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the
+    /// representative's consent then counts, and they make requests on the person's behalf.
+    pub representative_basis: Option<String>,
+    /// Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or
+    /// `guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).
     #[schema(example = "subject")]
     pub requires: String,
     pub created_at: Timestamp,
@@ -57,12 +60,14 @@ pub(crate) struct SubjectResponse {
 
 impl SubjectResponse {
     pub(crate) fn of(service: &PrivacyService, subject: Subject) -> Self {
+        let requires = service.requires(Some(&subject)).as_str().to_owned();
         SubjectResponse {
             id: subject.subject_id,
             kind: subject.kind,
             contact_id: subject.contact_id,
             birth_date: subject.birth_date.map(|date| date.to_string()),
-            requires: service.requires(subject.birth_date).as_str().to_owned(),
+            representative_basis: subject.representative_basis,
+            requires,
             created_at: subject.created_at,
             updated_at: subject.updated_at,
         }
@@ -76,6 +81,17 @@ pub(crate) struct BirthDateRequest {
     /// `YYYY-MM-DD`, not in the future nor before 1900; `null` clears it (the person then counts as an adult).
     #[schema(example = "2015-04-30")]
     pub birth_date: Option<String>,
+}
+
+/// Why an adult has a legal representative.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RepresentativeRequest {
+    /// The ground, 1 to 500 characters: the number and date of the court decision declaring the person without, or
+    /// with limited, legal capacity, or with difficulty understanding or controlling their acts. Write only the
+    /// reference, never a diagnosis (it is returned with the subject). `null` clears it.
+    #[schema(example = "Decision 15/2026/QD-TA of the People's Court of District 1, 2026-03-02")]
+    pub basis: Option<String>,
 }
 
 /// A parent or guardian answering on behalf of a child.
@@ -268,6 +284,39 @@ pub(super) async fn set_subject_birth_date(
     Ok(Data { data: SubjectResponse::of(&service, subject) })
 }
 
+/// Record or clear that an adult data subject has a legal representative.
+///
+/// For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.
+/// While recorded, only the consent of the representative (`guardian`, any relation) counts, and requests are made by
+/// the representative, as for a young child; cleared, the person's own consent counts
+/// again. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,
+/// register the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires
+/// `privacy.consents.record` for the whole tenant.
+#[endpoint(
+    put,
+    path = "/subjects/{id}/representative",
+    permission = "privacy.consents.record",
+    params(("id" = Uuid, Path, description = "Id of the subject.")),
+    request_body = RepresentativeRequest,
+    responses(
+        (status = 200, description = "The subject.", body = Data<SubjectResponse>),
+        (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No subject with this id (a user not yet resolved, `POST /subjects/resolve`); code `privacy.subject_not_found`.", body = Problem),
+        (status = 422, description = "`basis` is empty or longer than 500 characters; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn set_subject_representative(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<RepresentativeRequest>,
+) -> Result<Data<SubjectResponse>, Error> {
+    principal.require(&CONSENTS_RECORD)?;
+    let subject = service.set_representative(&tenant, &principal, id, input.basis).await?;
+    Ok(Data { data: SubjectResponse::of(&service, subject) })
+}
+
 /// List a data subject's answers to each purpose.
 ///
 /// Whether each counts now (`effective`) and whose consent is required (`requires`). Requires
@@ -339,7 +388,7 @@ pub(super) async fn list_subject_consent_history(
         (status = 200, description = "The subject's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no subject with this id — never registered or erased (`privacy.subject_not_found`).", body = Problem),
-        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is not a child by the birth date recorded (`privacy.not_a_child`).", body = Problem),
+        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

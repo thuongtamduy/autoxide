@@ -18,7 +18,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use uuid::Uuid;
 
-use crate::api::{Subject as ApiSubject, SubjectConsent};
+use crate::api::{CurrentNotice, Subject as ApiSubject, SubjectConsent};
 use crate::consent::{ConsentInput, LINK_CHANNEL, Party, Recorder};
 use crate::entity::{ConsentState, Purpose};
 use crate::permissions::CONSENTS_RECORD;
@@ -190,6 +190,19 @@ impl crate::api::SubjectConsents for PrivacyService {
             return Ok(false);
         };
         self.consent_counts(tenant, subject_id, purpose).await
+    }
+
+    async fn current_notice(
+        &self,
+        tenant: &TenantContext,
+        purpose: &str,
+    ) -> Result<CurrentNotice, Error> {
+        let notice = self.notice_in_use(tenant, purpose).await?;
+        Ok(CurrentNotice {
+            version: notice.version,
+            text: notice.text,
+            sensitive: notice.sensitive,
+        })
     }
 
     async fn record_subject_consent(
