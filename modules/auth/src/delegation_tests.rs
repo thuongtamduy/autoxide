@@ -16,17 +16,17 @@ use crate::user::NewUser;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-struct Chain {
-    app: TestApp,
-    parent: TenantContext,
-    child: TenantContext,
+pub(crate) struct Chain {
+    pub(crate) app: TestApp,
+    pub(crate) parent: TenantContext,
+    pub(crate) child: TenantContext,
     /// Token của quản trị viên khách cha và của người giữ role `support`.
-    admin: String,
-    agent: String,
-    role_id: String,
+    pub(crate) admin: String,
+    pub(crate) agent: String,
+    pub(crate) role_id: String,
 }
 
-async fn person(
+pub(crate) async fn person(
     services: &crate::testing::Services,
     tenant: &TenantContext,
     email: &str,
@@ -39,7 +39,7 @@ async fn person(
     services.users.create(tenant, Actor::system(), input).await.unwrap().id
 }
 
-async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
+pub(crate) async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
     let body = json!({"email": email, "password": PASSWORD});
     let response = app
         .post("/api/v1/auth/login")
@@ -52,7 +52,7 @@ async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 
-async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
+pub(crate) async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     let services = crate::testing::services(test).await;
     let mailer: Arc<dyn Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
@@ -89,7 +89,7 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     (chain, services)
 }
 
-async fn call(
+pub(crate) async fn call(
     chain: &Chain,
     method: &str,
     path: &str,

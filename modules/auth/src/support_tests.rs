@@ -433,3 +433,41 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
     .await
     .unwrap();
 }
+
+/// Đặt `auth.require_mfa` = `value` ở khách `slug` bằng `token` (quản trị viên của khách đó, vừa đăng nhập).
+pub(crate) async fn set_require_mfa(app: &TestApp, slug: &str, token: &str, value: &str) {
+    let answer = app
+        .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/settings/auth.require_mfa")
+        .header("autoxide-tenant", slug)
+        .token(token)
+        .json(json!({"value": value}))
+        .send()
+        .await
+        .unwrap();
+    assert!(answer.status_code().is_success(), "{}", answer.json());
+}
+
+/// Khách được hỗ trợ bật `auth.require_mfa` (khách nền tảng không bật): nhân sự nền tảng chưa có MFA không dùng được
+/// lần cấp hỗ trợ ở đó.
+#[tokio::test]
+async fn khach_bat_mfa_cho_moi_nhan_su_ap_ca_nguoi_vao_ho_tro() {
+    TestDatabase::run(async |test| {
+        let (setup, _) = setup(test).await;
+        let body = grant_body(&setup, "support", 2);
+        let (status, granted) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        set_require_mfa(&setup.app, "shop", &setup.shop_admin, "true").await;
+        let (status, refused) =
+            call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        // Ở khách nền tảng (không bật) vẫn như cũ.
+        let (status, _) = call(&setup, "GET", "/me", &setup.agent, Some("default"), None).await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}

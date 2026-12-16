@@ -8,7 +8,7 @@ const MIN_SECRET_BYTES: usize = 16;
 impl MfaService {
     /// Bật TOTP (đã xác nhận) cho người dùng `user_id` bằng `secret` (base32) người vận hành đưa — không qua bước
     /// xác nhận bằng mã vì người vận hành giữ secret và trao cho chủ tài khoản. Không sinh recovery code (chủ tài khoản
-    /// sinh sau, `POST /me/mfa/recovery-codes`). Lỗi: secret không đọc được hay ngắn hơn 128 bit (`validation_failed`
+    /// sinh sau, `POST /me/mfa/recovery-codes`). Mọi phiên đang mở của người đó kết thúc, như `confirm_totp`. Lỗi: secret không đọc được hay ngắn hơn 128 bit (`validation_failed`
     /// ô `secret`), tài khoản đã bật TOTP (`auth.mfa_already_enabled`).
     pub(crate) async fn turn_on_with_secret(
         &self,
@@ -65,11 +65,22 @@ impl MfaService {
             })
             .exec()
             .await?;
+        // Như `confirm_totp`: bật lớp thứ hai thì mọi phiên đang mở của người đó kết thúc (phiên mở bằng mật khẩu trước
+        // đó — có thể của kẻ đã biết mật khẩu — không làm mới mãi được). Người vận hành không có phiên nào để giữ.
+        let revoked = crate::session::SessionService::revoke_sessions_in(
+            &transaction,
+            tenant,
+            &self.outbox,
+            actor,
+            user_id,
+            None,
+        )
+        .await?;
         let event = events::MfaEnabled { after: events::MfaMethod { method: "totp".to_owned() } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         transaction.commit().await?;
-        tracing::info!(%user_id, "two-step sign-in turned on by the server operator");
+        tracing::info!(%user_id, revoked, "two-step sign-in turned on by the server operator");
         Ok(())
     }
 }

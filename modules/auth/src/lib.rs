@@ -38,6 +38,8 @@ mod credential_key_tests;
 mod cross_tenant;
 mod delegation;
 #[cfg(test)]
+mod delegation_mfa_tests;
+#[cfg(test)]
 mod delegation_tests;
 mod doctor;
 mod email_report;

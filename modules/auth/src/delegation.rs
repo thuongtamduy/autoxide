@@ -503,7 +503,10 @@ impl DelegationService {
         let granted = crate::role::role_grants(&home, &roles).await?;
         // Role đòi MFA mà người này chưa bật MFA: không cấp ở khách con, như ở khách nhà (cấm vẫn
         // giữ).
-        let all_staff = self.mfa_policy.all_staff(&home).await?;
+        // `auth.require_mfa` của khách nhà HAY của khách con đang vào: khách con đã bắt mọi nhân sự có MFA thì người vào
+        // từ khách cha cũng không dùng quyền ở đó khi chưa có MFA (không thì cài đặt có lối vòng).
+        let all_staff =
+            self.mfa_policy.all_staff(&home).await? || self.mfa_policy.all_staff(target).await?;
         let blocked =
             crate::role::roles_blocked_by_mfa(&home, principal.user_id(), &roles, all_staff)
                 .await?;

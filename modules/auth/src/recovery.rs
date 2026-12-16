@@ -154,8 +154,13 @@ mod tests {
             assert_eq!(short.unwrap_err().code(), "validation_failed");
             let bad = recovery.turn_on_totp(&tenant, "boss@example.com", "not base32!!").await;
             assert_eq!(bad.unwrap_err().code(), "validation_failed");
+            // Một phiên đang mở trước khi bật: kết thúc cùng lúc bật, như khi chính chủ bật (`confirm_totp`).
+            let open =
+                services.sessions.open_session(&tenant, boss.id, "password", None).await.unwrap();
             let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
             let user = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await.unwrap();
+            let ended = services.sessions.refresh(Some(&tenant), &open.refresh_token).await;
+            assert!(ended.is_err(), "the session opened before is ended");
             assert_eq!(user.id, boss.id);
             assert!(services.mfa.status(&tenant, boss.id).await.unwrap().totp_enabled);
             let again = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await;

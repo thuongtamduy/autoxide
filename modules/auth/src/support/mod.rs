@@ -530,7 +530,10 @@ impl SupportService {
         let Some((all, rules)) = granted.get(&grant.role_id) else { return Ok(None) };
         // Role đòi MFA mà nhân sự chưa bật MFA: không vào được bằng lần cấp này, như role đó không
         // có hiệu lực ở khách nền tảng (rà soát bảo mật 2026-11).
-        let all_staff = self.mfa_policy.all_staff(&platform).await?;
+        // `auth.require_mfa` của khách nền tảng HAY của khách được hỗ trợ: khách đã bắt mọi nhân sự có MFA thì nhân sự
+        // nền tảng vào hỗ trợ cũng phải có MFA.
+        let all_staff = self.mfa_policy.all_staff(&platform).await?
+            || self.mfa_policy.all_staff(target).await?;
         let blocked = crate::role::roles_blocked_by_mfa(
             &platform,
             principal.user_id(),
