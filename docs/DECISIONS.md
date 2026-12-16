@@ -941,7 +941,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   MFA được). Mặc định `false`: phần nguy hiểm nhất (admin) đã đòi MFA; bắt mọi nhân sự thì khách đang mời người vào
   thấy ai cũng bị chặn tới khi tự bật MFA — để khách tự chọn siết. Đọc qua `TenantSettings` (có cache) vì cần ở mọi lần
   dựng quyền. Giới hạn: quyền "ngoài rào" (`unrailed_of`) không xét cài đặt này, nên chỉ mở rộng cho người còn dùng
-  được ít nhất một permission (người bị giữ hết thì không mở rộng gì).
+  được ít nhất một permission (người bị giữ hết thì không mở rộng gì); người vào bằng uỷ quyền / hỗ trợ theo cài đặt
+  của khách nhà / nền tảng, không theo khách đích (ghi trong mô tả cài đặt); bật / tắt có hiệu lực ở máy chủ khác sau
+  tối đa một chu kỳ cache cài đặt khách; khoá tài khoản, đặt lại mật khẩu, link đăng nhập đọc cài đặt (thường từ
+  cache) trong transaction ghi đang mở.
 - **Mức xác thực `acr` (RFC 9470):** `mfa` chỉ khi có TOTP / passkey; OIDC là `pwd`.
 
 ### Step-up

@@ -194,7 +194,7 @@ impl Module for AuthModule {
         .migrations(migration::all)
         .records(records())
         .org_settings(settings::all())
-        .tenant_settings(tenant_settings())
+        .tenant_settings(settings::tenant_settings())
         .retention(self.retention())
         .permissions(permissions::all())
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
@@ -782,18 +782,6 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
     ]
-}
-
-fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-    let mut settings = vec![
-        api_key::REQUIRE_APPROVAL,
-        step_up::STEP_UP,
-        step_up::STEP_UP_PERMISSIONS,
-        mfa::REQUIRE_MFA,
-        passkey::TENANT_RP_ID,
-    ];
-    settings.extend(links::ALL);
-    settings
 }
 
 /// Khoá ký token ngẫu nhiên 256 bit, khi người cài chưa đặt khoá.

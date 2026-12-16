@@ -19,8 +19,9 @@ pub(crate) const REQUIRE_MFA: TenantSetting = TenantSetting::new(
      app or a passkey) before its roles give any permission, as if every role had `requires_mfa`; \
      until then requests that need a permission get 403 `mfa_enrollment_required`, and `GET \
      /api/v1/auth/me` shows `mfa_required: true`. End users and service accounts are not \
-     affected. `false` (default): only roles with `requires_mfa` (the built-in `admin` role has \
-     it by default) need it.",
+     affected. Someone entering from another tenant (delegation, support access) follows the \
+     setting of their own tenant. `false` (default): only roles with `requires_mfa` (the built-in \
+     `admin` role has it by default) need it.",
 )
 .checked(check)
 .needs_step_up();
