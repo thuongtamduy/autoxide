@@ -265,6 +265,15 @@ pub(crate) struct Deadline {
     pub overdue: bool,
 }
 
+/// A person without an account asked for a new request link by email, and the address matched this subject.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct RequestLinkAsk {
+    /// Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`.
+    pub link_id: Uuid,
+    /// The data subject the address belongs to.
+    pub subject_id: Uuid,
+}
+
 /// Một loại event: tên + payload.
 macro_rules! event {
     ($kind:ident, $payload:ty, $name:literal) => {
@@ -297,6 +306,7 @@ event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_update
 event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered");
 event!(SubjectUpdated, Change<SubjectSnapshot>, "privacy.subject_updated");
 event!(SubjectErased, SubjectSnapshot, "privacy.subject_erased");
+event!(RequestLinkRequested, RequestLinkAsk, "privacy.request_link_requested");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -326,6 +336,11 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<SubjectErased>(
             "A data subject without an account was erased: their identifier, birth date and current consents are gone; \
              the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestLinkRequested>(
+            "A person without an account asked for a new request link by email and the address matched a data \
+             subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
         )
         .about_tenant(),
         EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),

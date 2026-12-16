@@ -32,6 +32,7 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 /// Name of the event recorded each time a person, or their parent or guardian, gives or withdraws consent to a
@@ -267,4 +268,68 @@ pub trait SubjectConsents: Send + Sync {
         tenant: &TenantContext,
         subject: &Subject,
     ) -> Result<String, Error>;
+}
+
+/// Name of the event recorded when a person without an account asked for a new request link by email
+/// (`POST /api/v1/privacy/subject-requests/links`) and the address matched a data subject. `payload` has `link_id` and
+/// `subject_id` only: never the address or a token. The module that sends mails subscribes to it, calls
+/// [`RequestLinks::request_link_mail`] with [`request_link_id`], and sends the mail it returns, once per `link_id`.
+pub const REQUEST_LINK_REQUESTED: &str = "privacy.request_link_requested";
+
+/// `link_id` of a [`REQUEST_LINK_REQUESTED`] event; `None` for another event or a wrong shape.
+pub fn request_link_id(event: &Delivered) -> Option<Uuid> {
+    if event.name != REQUEST_LINK_REQUESTED {
+        return None;
+    }
+    event.payload["link_id"].as_str()?.parse().ok()
+}
+
+/// The mail to send for one [`REQUEST_LINK_REQUESTED`] event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RequestLinkMail {
+    /// The address the person typed, normalized. Send only there.
+    pub email: String,
+    /// Language of the mail: `vi` or `en`.
+    pub locale: String,
+    /// A fresh request token (see [`SubjectConsents::request_token`]): it lets whoever holds it make requests and see
+    /// their status. Put it in the mail only; never log it or put it in an event.
+    pub token: String,
+    /// When the token stops working.
+    pub expires_at: Timestamp,
+    /// The page of the tenant's app that takes the token (the tenant setting `privacy.link.subject_request`, `{token}`
+    /// already filled); `None` when the tenant set none: put the token itself in the mail.
+    pub link: Option<String>,
+}
+
+impl RequestLinkMail {
+    /// A mail to `email` in `locale` carrying `token` (valid until `expires_at`), and the page `link` when the tenant
+    /// set one.
+    pub fn new(
+        email: impl Into<String>,
+        locale: impl Into<String>,
+        token: impl Into<String>,
+        expires_at: Timestamp,
+        link: Option<String>,
+    ) -> Self {
+        RequestLinkMail {
+            email: email.into(),
+            locale: locale.into(),
+            token: token.into(),
+            expires_at,
+            link,
+        }
+    }
+}
+
+/// Mails with request links for people without an account. The module providing [`Consents`] provides this too.
+#[autoxide_kernel::async_trait]
+pub trait RequestLinks: Send + Sync {
+    /// The mail for the ask `link_id` of a [`REQUEST_LINK_REQUESTED`] event, with a token issued now. `None` when there
+    /// is nothing to send any more: the ask is older than a day or was cleaned up, or the subject was erased since.
+    async fn request_link_mail(
+        &self,
+        tenant: &TenantContext,
+        link_id: Uuid,
+    ) -> Result<Option<RequestLinkMail>, Error>;
 }

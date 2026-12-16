@@ -11,6 +11,7 @@ mod mcp;
 mod reconsent;
 mod requests;
 mod restrictions;
+mod request_links;
 mod subject_requests;
 mod subjects;
 

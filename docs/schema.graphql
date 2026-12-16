@@ -8624,6 +8624,38 @@ type Mutation {
 		approval: ID
 	): DossierResponse
 	"""
+	See where your requests stand, with the token of a request link.
+	
+	Needs no account: the token of the link names the person (the same token as for
+	`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
+	Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
+	deadlines, date closed. The details of a request and who made it are never shown here.
+	
+	REST: `POST /api/v1/privacy/subject-requests/status`.
+	"""
+	privacy_get_subject_request_status(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean,
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: SubjectRequestStatusBodyInput!
+	): SubjectRequestStatusConnection
+	"""
 	Lift a completed restriction or objection.
 	
 	For a `restrict` or `object` request closed as `completed`: processing for its purpose (or every purpose) may resume.
@@ -8781,6 +8813,24 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
+	"""
+	Ask for a new request link by email, without an account.
+	
+	Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
+	sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
+	When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
+	a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
+	they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 mails per address per day; users sign in
+	instead.
+	
+	REST: `POST /api/v1/privacy/subject-requests/links`.
+	"""
+	privacy_request_subject_request_link(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: RequestLinkBodyInput!
+	): Boolean
 	"""
 	Find or register a data subject without an account.
 	
@@ -16209,6 +16259,16 @@ type Reminders {
 }
 
 """
+An email address to send a request link to.
+"""
+input RequestLinkBodyInput {
+	"""
+	Your email address, the one the sender knows you by.
+	"""
+	email: String!
+}
+
+"""
 A data subject request and its legal deadlines.
 """
 type RequestResponse {
@@ -17495,6 +17555,68 @@ type SubjectRequestReceipt {
 	`received`.
 	"""
 	status: String
+}
+
+"""
+Where one of your requests stands: its kind, status and dates, nothing more.
+"""
+type SubjectRequestStatus {
+	"""
+	When it was closed (completed, rejected or cancelled); `null` while open.
+	"""
+	closed_at: String
+	"""
+	Legal deadline to carry it out, including the one extension the law allows, if used.
+	"""
+	due_at: String
+	"""
+	See `kind` of `POST /api/v1/privacy/me/requests`.
+	"""
+	kind: String
+	received_at: String
+	"""
+	Legal deadline for the first answer.
+	"""
+	respond_by: String
+	"""
+	`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+	was carried out, then lifted).
+	"""
+	status: String
+}
+
+"""
+The token of a request link, to see the requests it was used for.
+"""
+input SubjectRequestStatusBodyInput {
+	"""
+	The token from the link.
+	"""
+	token: String!
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type SubjectRequestStatusConnection {
+	edges: [SubjectRequestStatusEdge!]!
+	nodes: [SubjectRequestStatus]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type SubjectRequestStatusEdge {
+	node: SubjectRequestStatus
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """

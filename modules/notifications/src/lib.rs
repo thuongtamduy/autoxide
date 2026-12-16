@@ -265,6 +265,14 @@ impl Module for NotificationsModule {
                 ))?;
             }
         }
+        // Chủ thể không tài khoản xin lại link yêu cầu (module `privacy`): thư tới đúng địa chỉ người đó gõ.
+        if context.events().contains(listeners::REQUEST_LINK_REQUESTED) {
+            let links = context.later::<dyn autoxide_privacy::api::RequestLinks>();
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_LINK_REQUESTED,
+                Arc::new(listeners::PrivacyRequestLinkListener { service: service.clone(), links }),
+            ))?;
+        }
         // Sự cố webhook / file / mail: báo mọi quản trị viên của khách (`crate::incidents`).
         for name in incidents::ALL {
             if context.events().contains(name) {

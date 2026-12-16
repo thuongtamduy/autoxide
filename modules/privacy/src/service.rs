@@ -37,6 +37,10 @@ pub(crate) struct PrivacyService {
     pub(crate) retention: RetentionCatalog,
     /// Khoá gốc của server: khoá băm email / số điện thoại của chủ thể, khoá ký link rút đồng ý (dẫn xuất theo khách).
     pub(crate) secrets: Arc<SecretKey>,
+    /// Hàng job của module (gửi link yêu cầu ngoài đường phản hồi).
+    pub(crate) jobs: autoxide_kernel::job::JobQueue,
+    /// Link trong thư theo khách.
+    pub(crate) links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 /// Công cụ kernel service cần (sổ bên xử lý, hạn lưu, bản xuất dữ liệu cá nhân).
@@ -45,12 +49,14 @@ pub(crate) struct KernelParts {
     pub processors: DataProcessorRegistry,
     pub retention: RetentionCatalog,
     pub secrets: Arc<SecretKey>,
+    pub jobs: autoxide_kernel::job::JobQueue,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 impl PrivacyService {
     pub(crate) fn new(outbox: Outbox, rules: Rules, parts: KernelParts) -> Self {
-        let KernelParts { export, processors, retention, secrets } = parts;
-        PrivacyService { outbox, rules, export, processors, retention, secrets }
+        let KernelParts { export, processors, retention, secrets, jobs, links } = parts;
+        PrivacyService { outbox, rules, export, processors, retention, secrets, jobs, links }
     }
 }
 
