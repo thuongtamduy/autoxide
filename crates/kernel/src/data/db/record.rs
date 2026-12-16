@@ -205,6 +205,32 @@ impl<R: Record, T: DbValue> Col<R, T> {
         condition
     }
 
+    /// `EXISTS (subquery AND inner = column)`: the outer row matches when `sub` has a row whose `inner` equals this
+    /// column (a correlated semi-join). Same rows as [`in_sub`](Self::in_sub) with a subquery selecting `inner`, and
+    /// the same tenant rule: `sub` comes from the same handle (`handle.sub(…)`), already filtered by tenant, and a query
+    /// of another handle refuses it.
+    ///
+    /// Choose it over `in_sub` for one page of a keyset list (`Find::page`) filtered by a subquery that matches many
+    /// rows (e.g. the members of a large unit): SQLite builds the whole result of an `IN` subquery for every page,
+    /// while `EXISTS` looks up only the rows of the page through an index on `inner`. Keep `in_sub` everywhere else.
+    /// `S` must be another table than `R`: a subquery on the outer table cannot name the outer row, so the query fails.
+    pub fn exists_in<S: Record, U>(
+        self,
+        sub: super::query::Sub<S, U>,
+        inner: Col<S, T>,
+    ) -> Cond<R> {
+        let mut statement = sub.statement;
+        statement.and_where(inner.sq().equals((table::<R>(), Alias::new(self.name))));
+        let mut condition = Cond::wrap(sea_query::Expr::exists(statement));
+        condition.subs = sub.subs;
+        // Cùng một bảng: tên cột đủ tên bảng ở câu con chỉ tới dòng của câu con, điều kiện tương quan thành luôn đúng
+        // — từ chối thay vì trả sai.
+        if S::TABLE == R::TABLE {
+            condition.subs.push(SubOrigin::SameTable(R::TABLE));
+        }
+        condition
+    }
+
     /// Join condition `self = other`.
     pub fn eq_col<S: Record>(self, other: Col<S, T>) -> On<R, S> {
         On { expr: self.sq().equals((table::<S>(), Alias::new(other.name))), _marker: PhantomData }
@@ -423,6 +449,8 @@ pub enum SubOrigin {
     Refused(&'static str),
     /// A tenant record on a non-control-plane table, from a handle of `ControlPlane::tenant`.
     OutsideControlPlane(&'static str),
+    /// A correlated subquery ([`Col::exists_in`]) on the same table as the outer query.
+    SameTable(&'static str),
 }
 
 pub(crate) type Subs = Vec<SubOrigin>;
@@ -440,6 +468,9 @@ pub(crate) fn foreign_sub(
         )),
         SubOrigin::Refused(table) => Some(global_refused(table)),
         SubOrigin::OutsideControlPlane(table) => Some(outside_control_plane(table)),
+        SubOrigin::SameTable(table) => Some(Error::internal(format!(
+            "`exists_in` on `{table}` with a subquery on the same table: the subquery cannot name the outer row"
+        ))),
     })
 }
 

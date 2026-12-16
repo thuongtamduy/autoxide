@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{
     Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders,
@@ -50,9 +50,9 @@ impl PermissionHolders for Holders {
 /// một nút trong nhánh khi `below`. Thành viên là "được xếp vào nút", không phải "có quyền gì ở nút": quyền kế thừa từ
 /// nút cha không làm ai thành thành viên.
 ///
-/// Hai câu: kiểm nút thuộc khách (bảng closure), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con
-/// `user_id IN (SELECT user_id FROM auth_user_role WHERE tenant_id = … AND org_id …)` đọc theo index
-/// `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (m0009); thêm câu đếm khi bên gọi xin `total`.
+/// Hai câu: kiểm nút thuộc khách (bảng closure), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con tương
+/// quan `EXISTS (SELECT … FROM auth_user_role WHERE tenant_id = … AND user_id = auth_user.id AND org_id …)`; thêm câu
+/// đếm khi bên gọi xin `total`. Số đo (30k / 100k tài khoản ở gốc, hai database): `docs/DECISIONS.md`.
 pub(crate) async fn members(
     tenant: &TenantContext,
     query: &MemberQuery,
@@ -85,13 +85,27 @@ pub(crate) async fn members(
         }
         at
     };
+    // Câu con chặn thêm theo cursor (dư về nghĩa: câu ngoài đã lọc `id` theo cursor): Postgres ghép hai bảng theo
+    // thứ tự `user_id` và nhờ đó bắt đầu quét membership từ cursor thay vì từ đầu. Trang có cursor không bao giờ đếm
+    // `total` (`PageRequest::wants_total`), nên câu đếm không bị chặn theo. `at` ở gốc là nhóm OR: bọc trong nhóm AND
+    // trước khi thêm điều kiện.
+    let mut at = Cond::all().with(at);
+    if let Some(cursor) = page.cursor() {
+        at = at.with(match page.order() {
+            Order::Asc => UserRoleRow::USER_ID.gt(cursor),
+            Order::Desc => UserRoleRow::USER_ID.lt(cursor),
+        });
+    }
     let memberships = read.sub(UserRoleRow::USER_ID).filter(at);
     let mut find = read
         .find::<UserRow>()
         .filter(UserRow::DISABLED_AT.is_null())
         // Như `realm_of`: giá trị khác `end_user` là nhân sự.
         .filter(UserRow::REALM.ne("end_user".to_owned()))
-        .filter(UserRow::ID.in_sub(memberships));
+        // `EXISTS` tương quan, không `IN`: ở gốc câu con khớp gần như mọi tài khoản, và SQLite dựng lại cả kết quả của
+        // `IN` cho mỗi trang (trang càng sau càng chậm); `EXISTS` chỉ tra từng dòng của trang qua index
+        // `(tenant_id, user_id, …)`.
+        .filter(UserRow::ID.exists_in(memberships, UserRoleRow::USER_ID));
     if !query.service_accounts {
         find = find.filter(UserRow::KIND.ne(SERVICE.to_owned()));
     }

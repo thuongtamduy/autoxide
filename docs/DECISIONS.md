@@ -842,7 +842,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
   không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
   `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
-  từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Thư không mang token,
+  từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Giờ tính từ thư gần nhất,
+  không theo khung giờ đồng hồ (hai event vài giây hai bên mốc xx:00 từng ra hai thư): `Throttle::take` của kernel trên
+  `auth_throttle`, một câu "thêm hay cộng" nên event giao đồng thời chỉ một lượt nhận suất; gửi lỗi thì `clear` để lần
+  giao lại gửi được. Thư không mang token,
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
@@ -1002,9 +1005,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`organizations` chỉ có nút và nhóm nút, không có người). Thêm hàm vào trait có sẵn thay vì trait mới: module dùng đã
   khai `optional::<dyn PermissionHolders>`, không phải khai thêm. `members` không có cài mặc định trên trait: mặc định "không hỗ trợ" để bên cung cấp quên
   cài vẫn biên dịch, lỗi chỉ lộ lúc chạy; 0.x không giữ tương thích nên bên cài ngoài repo thêm hàm là đủ. Truy vấn: kiểm nút (closure) rồi một câu trang trên
-  `auth_user` theo id, câu con membership theo index `auth_user_role_org_user_idx (tenant_id, org_id, user_id)` (auth
-  m0009, chỉ đọc index); cả nhánh dùng câu con closure không kèm `OR` chính nút (nút đã có dòng closure của chính nó) để
-  Postgres giữ index. Postgres với nút ít membership đọc tập khớp từ index rồi sắp (tập của nút, không phải cả khách).
+  `auth_user` theo id, lọc bằng câu con membership TƯƠNG QUAN (`Col::exists_in` của kernel: `EXISTS … user_id =
+  auth_user.id`, không `IN`), chặn thêm `user_id` theo cursor trong câu con; cả nhánh dùng câu con closure không kèm
+  `OR` chính nút (nút đã có dòng closure của chính nó) để Postgres giữ index. Index: `auth_user_role_org_user_idx` (auth
+  m0009) cho nút ít membership, `(tenant_id, user_id, …)` cho tra từng dòng của trang.
+  Vì (đo bằng `auth.bench_seed`, mọi tài khoản ở gốc, quét hết theo trang 50, máy cloud 4 CPU, 16/12/2026): với `IN`,
+  SQLite dựng lại cả kết quả câu con mỗi trang (`LIST SUBQUERY`), Postgres ghép merge quét membership từ đầu — 30k:
+  SQLite 7,2–7,9 s (12–13 ms/trang), Postgres sau `ANALYZE` 2,2–2,7 s; 100k: SQLite 83 s (40 ms/trang, tăng bậc hai),
+  Postgres 1,9–8,7 s tuỳ plan. Sau đổi: 30k SQLite 0,76 s / Postgres 0,40–0,43 s; 100k SQLite 2,5–2,6 s (1,3 ms/trang)
+  / Postgres 1,3–1,4 s (0,6–0,7 ms/trang). Trang đầu kèm `total` vẫn đếm cả danh sách (100k: 170 ms / 29 ms).
+  `exists_in` chỉ dùng cho trang keyset lọc bằng câu con khớp nhiều dòng; `in_sub` khác giữ nguyên (chưa đo thấy chậm).
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1137,7 +1147,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gỡ; `Principal::concealed` bỏ qua nhật ký request, `kernel.sensitive_data_read`, "online / đang gõ". Chỉ dựng cơ chế,
   không mặc định giữ kín.
   Căn cứ: do AI rà 03/12/2026, chưa tra được văn bản quy định trường hợp được giữ kín và thời hạn.
-  Chưa làm: thông báo quản trị khách khi có yêu cầu, nhật ký request theo lần cấp.
+  Chưa làm: nhật ký request theo lần cấp.
+  Giới hạn: `auth.support_access_requested` báo mọi quản trị viên của khách (`TenantAdmins`, mục `notifications`), không
+  lọc theo người duyệt được: chỉ người giữ role toàn quyền mới duyệt được (người duyệt phải có mọi permission của role
+  được xin), người khác chỉ nhận tin.
   Giới hạn: event ghi sang khách sau commit ở database nền tảng (không qua job) — lỗi ghi lúc đó mất event đó.
 - **"Đăng nhập thay" chỉ là "xem như", chỉ đọc** (`POST /auth/view-as`, step-up), người dùng cấp phép: người mua tạo mã
   đồng ý; nhân viên — người xem bao trùm mọi quyền, không ai xem chủ khách; nhân sự nền tảng chỉ qua `support`. Token
@@ -1197,9 +1210,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `grant_id`, `client_id`, `client_host`, `client_name`, không token; thư nêu tên client (chữ tự khai, qua `clip`) và
   host của `client_id` (`-` với client đăng ký động); tối đa một thư mỗi người mỗi giờ (khoá riêng). Client nhận
   `invalid_grant` y như token lạ.
-  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây);
-  token của grant ĐÃ bị thu hồi trước đó (thu hồi xoá token, nên gửi lại trông như token lạ — muốn báo thì phải giữ
-  dòng token, cần migration).
+  Gửi lại SAU khi grant đã bị thu hồi (người dùng, quản trị, khoá / "đăng xuất khắp nơi", mã dùng lại): thu hồi chép
+  dấu vết refresh token còn hạn vào `auth_oauth_revoked_tokens` (m0010: băm, `grant_id`, `used`, `expires_at` = hạn của
+  token; job `auth.cleanup` xoá khi hết hạn; không giữ khi thu hồi vì chính refresh token dùng lại — thư đã đi kèm).
+  Token đã dùng gửi lại → cùng event, `after.already_revoked = true`, thư riêng ("ứng dụng bạn đã ngắt kết nối"); token
+  mới nhất (client hợp lệ chưa biết bị thu hồi) → không. Một cảnh báo mỗi grant: lượt có câu `DELETE` dấu vết xoá được
+  dòng mới ghi event. Thu hồi commit ngay trước câu thu hồi của lượt gửi lại (`revoke_in` trả `false`) cũng đi đường này.
+  Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây).
+  Giới hạn: token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của một grant không
+  ra thư mới; gửi lại token đã dùng của grant đã thu hồi trước khi có m0010 cũng không (không có dấu vết).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng

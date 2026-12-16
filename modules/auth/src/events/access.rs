@@ -256,11 +256,11 @@ pub(crate) struct RevokedOauthGrant {
 /// Payload of `auth.oauth_refresh_token_reused`; the subject names the person who approved the client.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct OauthRefreshTokenReused {
-    /// The approval that was revoked because one of its refresh tokens was sent again.
+    /// The approval one of whose used refresh tokens was sent again.
     pub after: ReusedOauthGrant,
 }
 
-/// An approval of an MCP / OAuth client revoked because a used refresh token was sent again. Never the token.
+/// An approval of an MCP / OAuth client whose used refresh token was sent again. Never the token.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ReusedOauthGrant {
     /// The approval's id.
@@ -271,6 +271,10 @@ pub(crate) struct ReusedOauthGrant {
     pub client_host: String,
     /// Name the client gave itself when approved (unverified).
     pub client_name: String,
+    /// `true`: the approval had already been revoked (by the person, an administrator, a sign-out everywhere…) and a
+    /// refresh token it had already used was sent afterwards; nothing was revoked now. `false`: the approval was revoked
+    /// now, because of this reuse.
+    pub already_revoked: bool,
 }
 
 // --- Rào khách ---

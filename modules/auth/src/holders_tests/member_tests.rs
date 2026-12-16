@@ -277,3 +277,97 @@ async fn thanh_vien_di_theo_index_khong_sap_lai() {
     .await
     .unwrap();
 }
+
+/// Thành viên ở gốc (câu con khớp gần như mọi tài khoản): SQLite không dựng danh sách của câu con cho mỗi trang (câu
+/// con tương quan, không `LIST SUBQUERY`); trang có cursor theo cả hai chiều (câu con chặn thêm theo cursor) và
+/// `total` vẫn đúng.
+#[tokio::test]
+async fn thanh_vien_o_goc_cau_con_tuong_quan_va_cursor_hai_chieu() {
+    use crate::list_plan_tests::{Values, plan};
+    use autoxide_kernel::config::DatabaseBackend;
+    use autoxide_kernel::pagination::Page;
+    TestDatabase::run(async |test| {
+        let (app, services) = crate::http::test_support::app(test).await;
+        let tenant = app.default_tenant();
+        let root = root_of(tenant.id());
+        let plain = make_role(&tenant, role(&[("notes.read", "unit")])).await;
+        // Mọi tài khoản đang có của khách (người quản trị của app) cũng là thành viên ở gốc.
+        let before = crate::holders::members(
+            &tenant,
+            &MemberQuery::new(root),
+            &PageRequest::first(100, Order::Asc),
+        )
+        .await
+        .unwrap()
+        .data
+        .len();
+        let mut people = Vec::new();
+        for index in 0..6 {
+            let user = person(&tenant).await;
+            // Nửa ghi gốc bằng ID khách, nửa bằng NULL; một người hai role ở gốc (không lặp trong danh sách).
+            let at = if index % 2 == 0 { Some(root) } else { None };
+            member(&tenant, user, plain, at, false, None).await;
+            if index == 0 {
+                let other = make_role(&tenant, role(&[("notes.write", "unit")])).await;
+                member(&tenant, user, other, at, false, None).await;
+            }
+            people.push(user);
+        }
+        let query = MemberQuery::new(root);
+        let ids = |page: Page<Holder>| page.data.iter().map(|h| h.user_id).collect::<Vec<_>>();
+        let all: Vec<Uuid> =
+            all_members(&tenant, query, 2).await.into_iter().map(|h| h.user_id).collect();
+        assert_eq!(all.len(), before + 6);
+        assert_eq!(all[before..], people[..]);
+        // Giảm dần từ cursor.
+        let cursor = people[4];
+        let down = crate::holders::members(
+            &tenant,
+            &query,
+            &PageRequest::first(2, Order::Desc).after(cursor),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ids(down), vec![people[3], people[2]]);
+        let up = crate::holders::members(
+            &tenant,
+            &query,
+            &PageRequest::first(2, Order::Asc).after(people[1]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ids(up), vec![people[2], people[3]]);
+        // Trang đầu kèm `total`: đếm cả danh sách.
+        let counted =
+            crate::holders::members(&tenant, &query, &PageRequest::first(2, Order::Asc).counted())
+                .await
+                .unwrap();
+        assert_eq!(counted.pagination.total, Some((before + 6) as u64));
+
+        let database = autoxide_testkit::all_tenants(app.database());
+        let values = Values { tenant: tenant.id().as_uuid(), role: plain, orgs: vec![] };
+        let (page, statements) = app
+            .statements(crate::holders::members(
+                &tenant,
+                &query,
+                &PageRequest::first(2, Order::Asc).after(people[0]),
+            ))
+            .await;
+        assert_eq!(page.unwrap().data.len(), 2);
+        let list = statements
+            .iter()
+            .find(|sql| sql.contains("FROM \"auth_user\"") && sql.contains("LIMIT"))
+            .unwrap_or_else(|| panic!("{statements:#?}"));
+        assert!(list.contains("EXISTS"), "{list}");
+        if test.backend() == DatabaseBackend::Sqlite {
+            let plan = plan(&database, test.backend(), &values, list).await;
+            assert!(plan.iter().all(|line| !line.contains("LIST SUBQUERY")), "{list}\n{plan:#?}");
+            assert!(
+                plan.iter().all(|line| line.trim() != "SCAN auth_user_role"),
+                "{list}\n{plan:#?}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}

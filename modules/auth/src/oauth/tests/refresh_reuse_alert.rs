@@ -7,7 +7,7 @@ use crate::testing::Services;
 const SUBJECT: &str = "An app's access to your account was revoked for safety";
 
 /// Giao hết event đang chờ (và job do chúng sinh ra).
-async fn settle(app: &TestApp) {
+pub(super) async fn settle(app: &TestApp) {
     let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
@@ -20,37 +20,41 @@ async fn settle(app: &TestApp) {
 
 /// Số event `auth.oauth_refresh_token_reused` đã ghi trong khách mặc định.
 async fn reuse_events(services: &Services) -> usize {
+    reuse_payloads(&services.tenant).await.len()
+}
+
+/// Payload của các event `auth.oauth_refresh_token_reused` đã ghi trong khách `tenant`.
+pub(super) async fn reuse_payloads(tenant: &TenantContext) -> Vec<Value> {
     use autoxide_kernel::unstable::db::SqlQueries as _;
-    let rows: Vec<(String,)> = services
-        .tenant
+    let rows: Vec<(String,)> = tenant
         .db()
         .read_latest()
         .sql(
-            "SELECT name FROM auth_events WHERE tenant_id = :tenant \
+            "SELECT payload FROM auth_events WHERE tenant_id = :tenant \
              AND name = 'auth.oauth_refresh_token_reused'",
         )
         .all()
         .await
         .unwrap();
-    rows.len()
+    rows.into_iter().map(|(payload,)| serde_json::from_str(&payload).unwrap()).collect()
 }
 
 /// Thư tới boss, sau khi bỏ mọi thư cũ.
-fn take(services: &Services) -> Vec<autoxide_kernel::unstable::mail::Mail> {
+pub(super) fn take(services: &Services) -> Vec<autoxide_kernel::unstable::mail::Mail> {
     let mails = services.mails.to("boss@example.com");
     services.mails.clear();
     mails
 }
 
 /// Duyệt một client mới và đổi mã: trả `client_id` và câu trả lời token.
-async fn connected(app: &TestApp, session: &str) -> (String, Value) {
+pub(super) async fn connected(app: &TestApp, session: &str) -> (String, Value) {
     let (client_id, code) = approved_code(app, session, &["notes.write"]).await;
     let (status, tokens) = exchange(app, &client_id, &code, pkce_verifier()).await;
     assert_eq!(status, StatusCode::OK, "{tokens}");
     (client_id, tokens)
 }
 
-fn refreshing<'a>(refresh: &'a str, client_id: &'a str) -> [(&'a str, &'a str); 3] {
+pub(super) fn refreshing<'a>(refresh: &'a str, client_id: &'a str) -> [(&'a str, &'a str); 3] {
     [("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", client_id)]
 }
 
@@ -144,12 +148,6 @@ async fn nhieu_client_dung_lai_trong_mot_gio_mot_thu() {
             assert_eq!(form(&app, "/oauth/token", &pairs).await.0, StatusCode::BAD_REQUEST);
         }
         assert_eq!(reuse_events(&services).await, 2);
-        // Cùng một mốc giờ cho cả hai event trước khi giao: khoá chống trùng theo giờ không bị mốc xx:00 cắt đôi.
-        crate::security_mail_tests::pin_event_time(
-            &services.tenant,
-            "auth.oauth_refresh_token_reused",
-        )
-        .await;
         settle(&app).await;
         let mails: Vec<_> = take(&services).into_iter().filter(|m| m.subject == SUBJECT).collect();
         assert_eq!(mails.len(), 1);
