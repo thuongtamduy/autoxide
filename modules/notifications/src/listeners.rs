@@ -104,10 +104,9 @@ impl EventHandler for PrivacyRequestLinkListener {
         };
         let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
         let (kind, params) = match &mail.link {
-            Some(link) => (
-                registry::PRIVACY_REQUEST_LINK,
-                json!({"page": link, "expires_at": expires_at}),
-            ),
+            Some(link) => {
+                (registry::PRIVACY_REQUEST_LINK, json!({"page": link, "expires_at": expires_at}))
+            }
             None => (
                 registry::PRIVACY_REQUEST_TOKEN,
                 json!({"token": mail.token, "expires_at": expires_at}),

@@ -9,9 +9,9 @@ mod dossiers;
 mod lift;
 mod mcp;
 mod reconsent;
+mod request_links;
 mod requests;
 mod restrictions;
-mod request_links;
 mod subject_requests;
 mod subjects;
 

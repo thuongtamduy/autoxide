@@ -49,7 +49,12 @@ async fn request_token(app: &TestApp, who: &str, id: &str) -> String {
 }
 
 /// Gọi endpoint công khai `/api/v1/privacy{uri}` (không đăng nhập), ở khách `tenant` nếu nêu.
-async fn public(app: &TestApp, tenant: Option<&str>, uri: &str, body: Value) -> (StatusCode, Value) {
+async fn public(
+    app: &TestApp,
+    tenant: Option<&str>,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let mut request = app.request(Method::POST, &format!("/api/v1/privacy{uri}")).json(body);
     if let Some(tenant) = tenant {
         request = request.header("autoxide-tenant", tenant);
@@ -83,7 +88,8 @@ async fn xem_trang_thai_yeu_cau_bang_token() {
             assert_eq!(status, StatusCode::CREATED, "{made}");
         }
         // Một yêu cầu nhân sự ghi thay (kênh giấy) cũng là của người đó; một yêu cầu của người khác thì không.
-        let body = json!({"user_id": id, "kind": "delete", "channel": "paper", "details": "Paper form."});
+        let body =
+            json!({"user_id": id, "kind": "delete", "channel": "paper", "details": "Paper form."});
         let (status, paper) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{paper}");
         rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "access"}))).await;
@@ -99,13 +105,19 @@ async fn xem_trang_thai_yeu_cau_bang_token() {
         let rows = page["data"].as_array().unwrap();
         assert_eq!(rows.len(), 3, "{page}");
         // Mới trước: yêu cầu giấy đã đóng, rồi hai yêu cầu qua link.
-        assert_eq!((rows[0]["kind"].as_str(), rows[0]["status"].as_str()), (Some("delete"), Some("rejected")));
+        assert_eq!(
+            (rows[0]["kind"].as_str(), rows[0]["status"].as_str()),
+            (Some("delete"), Some("rejected"))
+        );
         assert!(rows[0]["closed_at"].is_string(), "{page}");
         assert!(rows[1]["closed_at"].is_null(), "{page}");
         for row in rows {
             let mut keys: Vec<&str> = row.as_object().unwrap().keys().map(String::as_str).collect();
             keys.sort_unstable();
-            assert_eq!(keys, ["closed_at", "due_at", "kind", "received_at", "respond_by", "status"]);
+            assert_eq!(
+                keys,
+                ["closed_at", "due_at", "kind", "received_at", "respond_by", "status"]
+            );
         }
         assert!(!page.to_string().contains("Private details"), "{page}");
 
@@ -181,7 +193,10 @@ async fn trang_thai_token_khong_hop_le_cung_mot_loi() {
         let answer = status_of(&app, Some("one"), &token).await;
         assert_eq!(answer.1["code"].as_str(), Some("privacy.invalid_request_token"), "{answer:?}");
         answers.push(answer.1["detail"].clone());
-        assert!(answers.windows(2).all(|pair| pair[0] == pair[1]), "mọi lỗi giống hệt nhau: {answers:?}");
+        assert!(
+            answers.windows(2).all(|pair| pair[0] == pair[1]),
+            "mọi lỗi giống hệt nhau: {answers:?}"
+        );
     })
     .await
     .unwrap();
@@ -195,11 +210,20 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
         let app = app(test).await;
         let id = resolve(&app, "dpo", EMAIL).await;
         // Người dùng có email: không phải chủ thể loại email, không nhận link (đăng nhập để gửi yêu cầu).
-        let known = public(&app, None, "/subject-requests/links", json!({"email": " walk.in@example.COM "})).await;
-        let unknown = public(&app, None, "/subject-requests/links", json!({"email": "ghost@example.com"})).await;
+        let known = public(
+            &app,
+            None,
+            "/subject-requests/links",
+            json!({"email": " walk.in@example.COM "}),
+        )
+        .await;
+        let unknown =
+            public(&app, None, "/subject-requests/links", json!({"email": "ghost@example.com"}))
+                .await;
         assert_eq!(known, (StatusCode::ACCEPTED, Value::Null));
         assert_eq!(unknown, known, "cùng một câu trả lời");
-        let invalid = public(&app, None, "/subject-requests/links", json!({"email": "not-an-email"})).await;
+        let invalid =
+            public(&app, None, "/subject-requests/links", json!({"email": "not-an-email"})).await;
         assert_eq!(invalid.0, StatusCode::UNPROCESSABLE_ENTITY, "{invalid:?}");
         // Trong request chưa tra gì: chưa có lần xin, chưa có event.
         assert!(asks(&app).await.is_empty());
@@ -228,7 +252,10 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
         let links = app.api::<dyn RequestLinks>().unwrap();
         let tenant = app.default_tenant();
         let mail = links.request_link_mail(&tenant, link_id).await.unwrap().unwrap();
-        assert_eq!((mail.email.as_str(), mail.locale.as_str(), mail.link.as_deref()), ("walk.in@example.com", "en", None));
+        assert_eq!(
+            (mail.email.as_str(), mail.locale.as_str(), mail.link.as_deref()),
+            ("walk.in@example.com", "en", None)
+        );
         assert_eq!(status_of(&app, None, &mail.token).await.0, StatusCode::OK);
         // ID không có: không có gì để gửi.
         assert!(links.request_link_mail(&tenant, Uuid::now_v7()).await.unwrap().is_none());
@@ -259,7 +286,8 @@ async fn email_tho_bi_xoa_sau_mot_ngay() {
         assert!(service.request_link_mail(&tenant, link_id).await.unwrap().is_some());
 
         // Lùi lúc xin về 25 giờ trước.
-        let old = autoxide_kernel::time::Timestamp::now() - autoxide_kernel::time::Duration::from_hours(25);
+        let old = autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(25);
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
             .update::<RequestLink>()
@@ -270,7 +298,9 @@ async fn email_tho_bi_xoa_sau_mot_ngay() {
             .unwrap();
         transaction.commit().await.unwrap();
         assert!(service.request_link_mail(&tenant, link_id).await.unwrap().is_none());
-        let deleted = crate::request_links::purge(&autoxide_testkit::all_tenants(app.database())).await.unwrap();
+        let deleted = crate::request_links::purge(&autoxide_testkit::all_tenants(app.database()))
+            .await
+            .unwrap();
         assert_eq!(deleted, 1);
         assert!(asks(&app).await.is_empty());
     })
@@ -308,7 +338,10 @@ async fn gioi_han_theo_email_va_dia_chi_mang_ke_ca_dong_thoi() {
         assert!(limited.retry_after().is_some_and(|seconds| seconds > 0));
         // Địa chỉ mạng khác vẫn xin được.
         let other: std::net::IpAddr = "198.51.100.9".parse().unwrap();
-        service.ask_request_link(&tenant, "person10@example.com", Some(other), Language::En).await.unwrap();
+        service
+            .ask_request_link(&tenant, "person10@example.com", Some(other), Language::En)
+            .await
+            .unwrap();
     })
     .await
     .unwrap();

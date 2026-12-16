@@ -102,7 +102,9 @@ impl JobHandler for Reminders {
         match crate::request_links::purge(&sweep).await {
             Ok(0) => {}
             Ok(deleted) => tracing::info!(deleted, "privacy request-link addresses deleted"),
-            Err(error) => tracing::warn!(%error, "privacy request-link clean-up failed; retried next run"),
+            Err(error) => {
+                tracing::warn!(%error, "privacy request-link clean-up failed; retried next run")
+            }
         }
         Ok(())
     }

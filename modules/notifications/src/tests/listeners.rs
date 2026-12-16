@@ -883,7 +883,8 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         listener.handle(&event(with_token)).await.unwrap();
         listener.handle(&event(gone)).await.unwrap();
         // Event khác tên hay sai dạng: bỏ qua, không hỏi `privacy`.
-        let other = Delivered::new(tenant.clone(), "privacy", "privacy.request_deadline", json!({}));
+        let other =
+            Delivered::new(tenant.clone(), "privacy", "privacy.request_deadline", json!({}));
         listener.handle(&other).await.unwrap();
         let wrong = Delivered::new(
             tenant.clone(),
@@ -897,7 +898,11 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         let sent = mails_to(&mails, "guest@example.com");
         assert_eq!(sent.len(), 1, "{:?}", mails.sent());
         assert_eq!(sent[0].subject, "Your link to your personal data requests");
-        assert!(sent[0].text.contains("https://app.example/rights?token=r1.secret-a"), "{}", sent[0].text);
+        assert!(
+            sent[0].text.contains("https://app.example/rights?token=r1.secret-a"),
+            "{}",
+            sent[0].text
+        );
         let sent = mails_to(&mails, "khach@example.com");
         assert_eq!(sent.len(), 1, "{:?}", mails.sent());
         assert_eq!(sent[0].subject, "Mã để gửi yêu cầu về dữ liệu cá nhân của bạn");

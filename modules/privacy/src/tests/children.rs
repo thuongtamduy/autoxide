@@ -184,9 +184,8 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
         let sixteen_days_ago = |days: i64| {
             today.checked_sub_days(days).unwrap().checked_add_months(-16 * 12).unwrap().to_string()
         };
-        let received = |days: i64| {
-            json!(Timestamp::now() - autoxide_kernel::time::Duration::from_days(days))
-        };
+        let received =
+            |days: i64| json!(Timestamp::now() - autoxide_kernel::time::Duration::from_days(days));
         let guardian = json!({"relation": "parent", "name": "Nguyen Van Binh"});
         let record = async |id: &Uuid, days: i64, guardian: Option<&serde_json::Value>| {
             let mut body = json!({
@@ -199,7 +198,8 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
         };
 
         // Tròn 16 mười ngày trước; hôm nay đã là người lớn.
-        let teen = consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16a))).await.unwrap();
+        let teen =
+            consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16a))).await.unwrap();
         let body = json!({"birth_date": sixteen_days_ago(10)});
         let (status, subject) =
             rest(&app, "PUT", &format!("/subjects/{teen}/birth-date"), "dpo", Some(body)).await;
@@ -216,7 +216,8 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
 
         // Tròn 16 hai mươi ngày trước, nhận mười ngày trước (đã 16): kèm người giám hộ bị từ chối, tự gửi thì nhận.
-        let adult = consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16b))).await.unwrap();
+        let adult =
+            consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16b))).await.unwrap();
         let body = json!({"birth_date": sixteen_days_ago(20)});
         rest(&app, "PUT", &format!("/subjects/{adult}/birth-date"), "dpo", Some(body)).await;
         let (status, problem) = record(&adult, 10, Some(&guardian)).await;
@@ -229,7 +230,11 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         // Cùng người đó, yêu cầu nhận trước sinh nhật 16 (hai mươi lăm ngày trước): cần người giám hộ.
         let (status, problem) = record(&adult, 25, None).await;
-        assert_eq!(problem["code"].as_str(), Some("privacy.guardian_required"), "{status} {problem}");
+        assert_eq!(
+            problem["code"].as_str(),
+            Some("privacy.guardian_required"),
+            "{status} {problem}"
+        );
     })
     .await
     .unwrap();
