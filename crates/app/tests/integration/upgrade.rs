@@ -231,14 +231,20 @@ impl Api {
         }
     }
 
-    /// Mã TOTP cho lần dùng kế tiếp: bước hiện tại, hay bước sau bước vừa dùng (máy chủ nhận lệch một bước).
-    fn totp_code(&self) -> String {
+    /// Mã TOTP cho lần dùng kế tiếp: bước hiện tại, hay bước sau bước vừa dùng (máy chủ nhận lệch một bước). Hai bước
+    /// liền đã dùng hết trong 30 giây này: chờ tới bước sau, như người thật chờ ứng dụng ra mã mới (tối đa 30 giây).
+    async fn totp_code(&self) -> String {
+        let step_now = || {
+            u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap() / 30
+        };
+        let wanted =
+            self.totp.lock().unwrap().as_ref().expect("two-step sign-in is not on yet").1 + 1;
+        while wanted > step_now() + 1 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
         let mut totp = self.totp.lock().unwrap();
-        let (secret, last) = totp.as_mut().expect("two-step sign-in is not on yet");
-        let now =
-            u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap() / 30;
-        let step = now.max(*last + 1);
-        assert!(step <= now + 1, "more than two TOTP codes within 30 seconds");
+        let (secret, last) = totp.as_mut().unwrap();
+        let step = step_now().max(wanted);
         *last = step;
         let bytes = totp_rs::Secret::try_from_base32(secret.as_str()).unwrap().as_bytes().to_vec();
         totp_rs::Builder::new().with_secret(bytes).build().unwrap().generate(step * 30).to_string()
@@ -254,7 +260,7 @@ impl Api {
         let now =
             u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap() / 30;
         *self.totp.lock().unwrap() = Some((secret, now - 1));
-        let body = json!({"code": self.totp_code()});
+        let body = json!({"code": self.totp_code().await});
         let confirmed = self.post("/api/v1/auth/me/mfa/totp/confirm", Some(token), body).await;
         assert_eq!(confirmed.status, 200, "confirm TOTP: {}", confirmed.body);
     }
@@ -336,8 +342,7 @@ impl Api {
             .await;
         // Sau khi bật TOTP: bước hai `POST /login/mfa`.
         let login = if login.status == 202 {
-            let body =
-                json!({"mfa_token": login.body["data"]["mfa_token"], "code": self.totp_code()});
+            let body = json!({"mfa_token": login.body["data"]["mfa_token"], "code": self.totp_code().await});
             self.post("/api/v1/auth/login/mfa", None, body).await
         } else {
             login

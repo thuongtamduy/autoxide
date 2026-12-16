@@ -179,10 +179,14 @@ async fn create(
     // Đóng kết nối cả khi tạo hỏng; lỗi lúc đóng không che kết quả (mật khẩu tự sinh vẫn được in).
     let user = runtime.close_after(outcome).await?;
     let role = if admin { " with the `admin` role" } else { " without any role" };
-    Ok(format!(
-        "Created user {} (id {}){role}.\nSign in with `POST /api/v1/auth/login`.\n",
-        user.email, user.id
-    ))
+    // Role `admin` đòi MFA: nói luôn bước người đó phải làm trước khi quản trị được.
+    let next = if admin {
+        "Sign in with `POST /api/v1/auth/login`, then turn on two-step sign-in (`POST \
+         /api/v1/auth/me/mfa/totp`): the `admin` role gives no permission until it is on."
+    } else {
+        "Sign in with `POST /api/v1/auth/login`."
+    };
+    Ok(format!("Created user {} (id {}){role}.\n{next}\n", user.email, user.id))
 }
 
 /// Lệnh `invite`: đọc cấu hình, mời qua `Invitations` của module `auth`, in kết quả.

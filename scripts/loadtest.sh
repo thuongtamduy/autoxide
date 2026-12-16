@@ -155,30 +155,36 @@ json() { python3 -c "import sys,json; print(json.load(sys.stdin)$1)"; }
 # Mọi POST đã đăng nhập cần `Idempotency-Key`; khoá mới cho mỗi lần gọi.
 new_key() { cat /proc/sys/kernel/random/uuid; }
 post() { curl -sf "$BASE$1" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(new_key)" -H 'content-type: application/json' -d "$2"; }
-# Mã TOTP (RFC 6238: SHA-1, 6 chữ số, 30 giây) của secret base32 $1 ở bước hiện tại + $2, chỉ thư viện chuẩn của Python.
+# Mã TOTP (RFC 6238: SHA-1, 6 chữ số, 30 giây) kế tiếp của tài khoản có file $1 (dòng 1: secret base32, dòng 2: bước
+# 30 giây vừa dùng), chỉ thư viện chuẩn của Python. Máy chủ không nhận lại mã của bước đã dùng và nhận lệch một bước: lấy
+# bước sau bước vừa dùng, chờ (tối đa 30 giây) khi bước đó còn quá xa; ghi lại bước đã lấy.
 totp_code() {
   python3 -c 'import base64,hmac,struct,sys,time
-s=sys.argv[1]; key=base64.b32decode(s+"="*(-len(s)%8))
-mac=hmac.new(key,struct.pack(">Q",int(time.time())//30+int(sys.argv[2])),"sha1").digest()
-o=mac[-1]&15; print("%06d"%((struct.unpack(">I",mac[o:o+4])[0]&0x7fffffff)%1000000))' "$1" "$2"
+lines=open(sys.argv[1]).read().split(); s=lines[0]; last=int(lines[1]) if len(lines)>1 else 0
+step=max(int(time.time())//30, last+1)
+while step > int(time.time())//30 + 1: time.sleep(0.25)
+key=base64.b32decode(s+"="*(-len(s)%8)); mac=hmac.new(key,struct.pack(">Q",step),"sha1").digest()
+o=mac[-1]&15; open(sys.argv[1],"w").write("%s\n%d\n"%(s,step))
+print("%06d"%((struct.unpack(">I",mac[o:o+4])[0]&0x7fffffff)%1000000))' "$1"
 }
 # Đăng nhập quản trị viên $2 ở khách $1 như người thật (role `admin` đòi MFA); in trường $3 của phiên (`access_token`,
-# `refresh_token`). Chưa bật MFA: bật TOTP qua REST (mã của bước trước, để lần đăng nhập sau trong cùng 30 giây vẫn có
-# mã mới), giữ secret trong thư mục làm việc. Đã bật: `/login` (202, `mfa_token`) rồi `/login/mfa`.
+# `refresh_token`). Chưa bật MFA: bật TOTP qua REST, giữ secret (và bước vừa dùng) trong thư mục làm việc. Đã bật:
+# `/login` (202, `mfa_token`) rồi `/login/mfa`.
 admin_sign_in() {
   local slug="$1" email="$2" field="$3" answer token secret file="$WORK/totp-$2"
   answer="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' -H "autoxide-tenant: $slug" \
     -d "{\"email\":\"$email\",\"password\":\"$PASSWORD\"}")"
   if echo "$answer" | grep -q '"mfa_token"'; then
     answer="$(curl -sf "$BASE/api/v1/auth/login/mfa" -H 'content-type: application/json' -H "autoxide-tenant: $slug" \
-      -d "{\"mfa_token\":\"$(echo "$answer" | json '["data"]["mfa_token"]')\",\"code\":\"$(totp_code "$(cat "$file")" 0)\"}")"
+      -d "{\"mfa_token\":\"$(echo "$answer" | json '["data"]["mfa_token"]')\",\"code\":\"$(totp_code "$file")\"}")"
   else
     token="$(echo "$answer" | json '["data"]["access_token"]')"
     secret="$(curl -sf "$BASE/api/v1/auth/me/mfa/totp" -H "authorization: Bearer $token" -H "idempotency-key: $(new_key)" \
       -H 'content-type: application/json' -d "{\"current_password\":\"$PASSWORD\"}" | json '["data"]["secret"]')"
+    # Chưa dùng mã nào: xác nhận bằng mã của bước hiện tại; `totp_code` lo các lần sau.
+    printf '%s\n%d\n' "$secret" $(( $(date +%s) / 30 - 1 )) >"$file"
     curl -sf "$BASE/api/v1/auth/me/mfa/totp/confirm" -H "authorization: Bearer $token" -H "idempotency-key: $(new_key)" \
-      -H 'content-type: application/json' -d "{\"code\":\"$(totp_code "$secret" -1)\"}" >/dev/null
-    printf '%s' "$secret" >"$file"
+      -H 'content-type: application/json' -d "{\"code\":\"$(totp_code "$file")\"}" >/dev/null
   fi
   echo "$answer" | json "[\"data\"][\"$field\"]"
 }

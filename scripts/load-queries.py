@@ -88,6 +88,7 @@ root = units[0]["id"]
 print(f"\nCâu SQL mỗi request (PostgreSQL, {N} request tuần tự mỗi đường, không tính BEGIN / COMMIT):\n")
 print("| Đường                                        | Câu  | Log  |")
 print("| -------------------------------------------- | ---: | ---: |")
+# Quản trị viên đã bật MFA (role `admin` đòi): bước mật khẩu, trả 202 `mfa_token` — bước mã không đo ở đây.
 measure("POST /auth/login", lambda *_: call("POST", "/api/v1/auth/login",
         {"email": "admin@example.com", "password": PASSWORD}, token=None))
 measure("POST /auth/refresh", do_refresh)
