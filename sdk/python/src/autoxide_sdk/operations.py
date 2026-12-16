@@ -77,7 +77,7 @@ class Operations:
         """`GET /api/v1/address/provinces`: List the provinces.
 
         No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged
-        with `limit` / `cursor`. Cached for a day; the `ETag` changes when a new list is imported.
+        with `limit` / `cursor`. Cached for a day; the `ETag` is the version of the list in force on `as_of`, so it changes when a new list is imported and again when a list takes effect.
         """
         return cast(
             'Page_AdministrativeUnit',

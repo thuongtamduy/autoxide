@@ -1545,7 +1545,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### files
 - **Hạn lưu khai ở `Manifest::retention`** (`modules/files/src/retention.rs`), chỉ khai điều job đang làm: file giữ tới khi
   xoá (thùng rác `AUTOXIDE_TRASH_RETENTION_DAYS`, job dọn nội dung mồ côi hằng ngày); lượt tải lên = hạn lượt
-  (`AUTOXIDE_FILES_UPLOAD_HOURS`, làm tròn lên ngày) + 7 ngày giữ dòng đã kết thúc, tính từ lúc kết thúc; link chia sẻ giữ
+  (`AUTOXIDE_FILES_UPLOAD_HOURS`) + 48 giờ hoàn tất (`COMPLETION_DEADLINE`) làm tròn lên ngày, + 1 ngày biên cho độ trễ job,
+  + 7 ngày giữ dòng đã kết thúc (tính từ lúc kết thúc; hằng `KEEP_ENDED`, test ghim với `ENDED_UPLOAD_KEEP_DAYS`); link chia sẻ giữ
   tới khi file bị xoá hẳn hay người tạo bị xoá (dòng chỉ có băm, ID người tạo, số lượt tải). Dòng link hết hạn chưa có job
   dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
@@ -1813,7 +1814,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### address
 - **`ETag` theo bộ đang hiệu lực** tại ngày `as_of` (mặc định hôm nay giờ VN), không theo bộ nhập mới nhất: bộ nhập
   trước ngày hiệu lực chưa đổi dữ liệu nên chưa đổi `ETag`; tới ngày hiệu lực cả hai đổi cùng lúc. Handler chốt `as_of` một lần
-  cho cả truy vấn lẫn `ETag`. `Cache-Control: max-age` một ngày vẫn có thể giữ bản cũ tới hết ngày: chấp nhận.
+  cho cả truy vấn lẫn `ETag`. Khi `as_of` mặc định, `max-age` bị cắt tới 00:00 giờ VN hôm sau để cache không giữ bản cũ qua ngày hiệu lực.
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,

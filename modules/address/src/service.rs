@@ -398,6 +398,11 @@ pub(crate) fn today_in_vietnam(now: Timestamp) -> String {
     }
 }
 
+/// Số giây đã qua kể từ 00:00 giờ Việt Nam của hôm nay (0 tới 86 399), để cắt `max-age` ở nửa đêm.
+pub(crate) fn seconds_into_vietnam_day(now: Timestamp) -> i64 {
+    (now.as_unix_seconds() + 7 * 3600).rem_euclid(86_400)
+}
+
 /// `as_of` đã kiểm (`YYYY-MM-DD`); không có thì hôm nay theo giờ Việt Nam ([`today_in_vietnam`]).
 pub(crate) fn as_of_date(raw: Option<&str>) -> Result<String, Error> {
     match raw.map(str::trim).filter(|raw| !raw.is_empty()) {

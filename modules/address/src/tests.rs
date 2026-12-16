@@ -158,6 +158,16 @@ async fn validate_bao_xa_khong_thuoc_tinh() {
     .unwrap();
 }
 
+#[test]
+fn max_age_cat_o_nua_dem_gio_viet_nam() {
+    use autoxide_kernel::time::Timestamp;
+    // 17:00 UTC = 00:00 hôm sau giờ VN; 16:59:59 UTC còn 1 giây.
+    let midnight = Timestamp::from_utc(2026, 1, 1, 17, 0, 0).unwrap();
+    assert_eq!(crate::service::seconds_into_vietnam_day(midnight), 0);
+    let before = Timestamp::from_utc(2026, 1, 1, 16, 59, 59).unwrap();
+    assert_eq!(crate::service::seconds_into_vietnam_day(before), 86_399);
+}
+
 #[tokio::test]
 async fn etag_tra_304() {
     TestDatabase::run(async |test| {
@@ -166,7 +176,13 @@ async fn etag_tra_304() {
         let first = app.get("/api/v1/address/provinces").send().await.unwrap();
         assert_eq!(first.status_code(), StatusCode::OK);
         let etag = first.header("etag").to_owned();
-        assert_eq!(first.header("cache-control"), "public, max-age=86400");
+        // Không nêu `as_of`: `max-age` tối đa một ngày nhưng không qua nửa đêm giờ Việt Nam.
+        let control = first.header("cache-control").to_owned();
+        let seconds: u32 = control.strip_prefix("public, max-age=").unwrap().parse().unwrap();
+        assert!((60..=86_400).contains(&seconds), "{control}");
+        // Nêu `as_of`: đủ một ngày.
+        let dated = app.get("/api/v1/address/provinces?as_of=2025-08-01").send().await.unwrap();
+        assert_eq!(dated.header("cache-control"), "public, max-age=86400");
         let again = app
             .get("/api/v1/address/provinces")
             .header("if-none-match", &etag)

@@ -17,7 +17,7 @@ use crate::retention::ENDED_UPLOAD_KEEP_DAYS;
 use crate::testing::{no_limits, service_on};
 
 /// Module khai đủ ba loại dữ liệu vào danh mục của kernel, loại nào cũng có mô tả, và hạn của lượt tải lên theo cấu hình
-/// (`AUTOXIDE_FILES_UPLOAD_HOURS` 49 giờ → 3 ngày làm tròn lên, cộng thời gian giữ dòng đã kết thúc).
+/// (`AUTOXIDE_FILES_UPLOAD_HOURS` 49 giờ + 48 giờ hoàn tất = 97 giờ → 5 ngày làm tròn lên, cộng 1 ngày biên và thời gian giữ dòng đã kết thúc).
 #[tokio::test]
 async fn manifest_khai_han_luu_cua_files() {
     TestDatabase::run(async |test| {
@@ -36,7 +36,7 @@ async fn manifest_khai_han_luu_cua_files() {
         assert_eq!(names, ["files.files", "files.uploads", "files.share_links"]);
         assert!(ours.iter().all(|policy| !policy.description.is_empty()));
         assert_eq!((ours[0].keep, ours[2].keep), (Keep::UntilDeleted, Keep::UntilDeleted));
-        assert_eq!(ours[1].keep, Keep::Days(3 + ENDED_UPLOAD_KEEP_DAYS));
+        assert_eq!(ours[1].keep, Keep::Days(5 + 1 + ENDED_UPLOAD_KEEP_DAYS));
         assert_eq!(ours[1].setting, Some("AUTOXIDE_FILES_UPLOAD_HOURS"));
     })
     .await

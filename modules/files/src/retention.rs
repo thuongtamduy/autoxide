@@ -10,12 +10,16 @@ use crate::config::{FilesConfig, UPLOAD_HOURS};
 /// `uploads/cleanup.rs`): hoàn tất gọi lại vẫn trả cùng file hay cùng lỗi.
 pub(crate) const ENDED_UPLOAD_KEEP_DAYS: u32 = 7;
 
-/// Hạn lưu của lượt tải lên: hạn của lượt (làm tròn lên ngày) cộng thời gian giữ dòng đã kết thúc.
+/// Hạn lưu của lượt tải lên, tính cho trường hợp dài nhất: lượt hoàn tất sát hạn rồi kẹt (hoàn tất đặt lại hạn thêm
+/// `COMPLETION_DEADLINE`, job dọn mỗi giờ mới đánh `failed`), cộng một ngày biên cho độ trễ của job, cộng thời gian
+/// giữ dòng đã kết thúc. Làm tròn lên ngày.
 fn upload_days(config: Option<&FilesConfig>) -> u32 {
     // Chưa có cấu hình (manifest dựng trước `configure`): mặc định của `UPLOAD_HOURS` (24 giờ).
     let hours = config.map_or(24, |config| config.uploads.ttl.as_hours());
-    u32::try_from((hours.max(1) + 23) / 24)
+    let longest = hours.max(1) + crate::uploads::COMPLETION_DEADLINE.as_hours();
+    u32::try_from((longest + 23) / 24)
         .unwrap_or(u32::MAX)
+        .saturating_add(1)
         .saturating_add(ENDED_UPLOAD_KEEP_DAYS)
 }
 
@@ -34,17 +38,17 @@ pub(crate) fn policies(config: Option<&FilesConfig>) -> [RetentionPolicy; 3] {
         RetentionPolicy::new(
             "files.uploads",
             "Upload sessions (who started them, file name and size, parts received). An upload not completed \
-             within `AUTOXIDE_FILES_UPLOAD_HOURS` is removed with the parts already sent by an hourly job; the \
-             row of an upload that finished or failed is kept one more week so repeating the completion call \
-             returns the same result.",
+             within `AUTOXIDE_FILES_UPLOAD_HOURS` is removed with the parts already sent by an hourly job (an upload \
+             being completed gets up to 48 more hours); the row of an upload that finished or failed is kept one \
+             more week so repeating the completion call returns the same result.",
             DataCategory::Basic,
             Keep::Days(upload_days(config)),
         )
         .setting(UPLOAD_HOURS.name),
         RetentionPolicy::new(
             "files.share_links",
-            "Public share links: hash of the link secret, creator id, end time and download counts (never the \
-             secret itself). An expired or revoked link stops working at once; its row stays as access history \
+            "Public share links: hash of the link secret, creator id (and revoker id), end time and download counts \
+             (never the secret itself). An expired or revoked link stops working at once; its row stays as access history \
              until its file is deleted for good or its creator's account is deleted.",
             DataCategory::Basic,
             Keep::UntilDeleted,
