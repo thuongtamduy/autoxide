@@ -114,6 +114,7 @@ mod security_headers;
 mod setting_system;
 mod stack;
 mod statement_reuse;
+mod stream_probe;
 mod sync_feed;
 mod sync_rate_limit;
 mod sync_timeout;
