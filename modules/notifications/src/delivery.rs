@@ -451,9 +451,15 @@ impl NotificationsService {
                 // Token bị nhà cung cấp từ chối (sai dạng, sai app): xoá, không thử lại.
                 Err(error) if is_permanent(&error) => {
                     tracing::info!(device_id = %item.id, error_code = error.code(), "mobile push token rejected; removed");
-                    self.remove_device_token(tenant, Actor::system(), item.id, item.user_id, "invalid")
-                        .await
-                        .map(|_| ())
+                    self.remove_device_token(
+                        tenant,
+                        Actor::system(),
+                        item.id,
+                        item.user_id,
+                        "invalid",
+                    )
+                    .await
+                    .map(|_| ())
                 }
                 // Lỗi tạm thời: đếm; quá giới hạn liên tiếp thì coi token là hỏng và xoá.
                 Err(error) => {
