@@ -273,7 +273,7 @@ async fn tran_so_nguoi_luc_xep_va_luc_chay() {
             .await
             .unwrap_err();
         assert_eq!(error.code(), "notifications.group_too_large");
-        // REST báo cùng lỗi, kèm số người và trần.
+        // REST báo cùng lỗi, chỉ kèm trần — không số người của nhóm (gồm người thừa kế ngoài phạm vi người gửi).
         let (status, body) = call(
             &fx.app,
             "POST",
@@ -284,6 +284,8 @@ async fn tran_so_nguoi_luc_xep_va_luc_chay() {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["code"], "notifications.group_too_large", "{body}");
+        assert!(body["detail"].as_str().unwrap().contains("more than 60 people"), "{body}");
+        assert!(!body.to_string().contains("61 people"), "{body}");
         // Nhóm lớn lên sau lúc xếp hàng: job dừng ở trần.
         holders.forget(DEFAULT_TENANT, Uuid::from_u128(70));
         fx.notifier.notify(DEFAULT_TENANT, to_group(&WAITING, fx.units.a, "grow")).await.unwrap();
@@ -330,7 +332,7 @@ async fn quyen_gui_nhom_theo_don_vi() {
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "branch", Some(body(fx.units.a, "a"))).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
         // Chỉ trả số người, không ID nào.
-        assert_eq!(answer["data"], json!({"recipients": 3, "queued": true}), "{answer}");
+        assert_eq!(answer["data"], json!({"queued": true}), "{answer}");
         assert!(!answer.to_string().contains(&Uuid::from_u128(10).to_string()));
         // Quyền ở gốc: được kèm nhánh dưới.
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(below)).await;
@@ -365,7 +367,7 @@ async fn quyen_gui_nhom_theo_don_vi() {
             .unwrap();
         assert_ne!(sent.is_error, Some(true), "{sent:?}");
         let sent = sent.structured_content.unwrap();
-        assert_eq!(sent["data"], json!({"recipients": 3, "queued": true}), "{sent}");
+        assert_eq!(sent["data"], json!({"queued": true}), "{sent}");
         drain(&fx.app).await;
         let tenant = fx.app.default_tenant();
         let inbox = rows(&tenant, WAITING.key(), Channel::InApp).await;
@@ -655,13 +657,13 @@ async fn gui_thanh_vien_don_vi_quyen_va_nhanh_duoi() {
             call(&fx.app, "POST", "/messages/group", "branch", Some(members_body(fx.units.a, "a")))
                 .await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
-        assert_eq!(answer["data"], json!({"recipients": 3, "queued": true}), "{answer}");
+        assert_eq!(answer["data"], json!({"queued": true}), "{answer}");
         assert!(!answer.to_string().contains(&Uuid::from_u128(10).to_string()));
         assert_eq!(holders.last_member_query(), Some(MemberQuery::new(fx.units.a)));
         // Quyền ở gốc: kèm nhánh dưới, câu hỏi tới bên tra mang `including_below`.
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "boss", Some(below)).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
-        assert_eq!(answer["data"]["recipients"], 3, "{answer}");
+        assert_eq!(answer["data"], json!({"queued": true}), "{answer}");
         assert_eq!(
             holders.last_member_query(),
             Some(MemberQuery::new(fx.units.a).including_below())
@@ -693,7 +695,7 @@ async fn gui_thanh_vien_don_vi_quyen_va_nhanh_duoi() {
             .await
             .unwrap();
         assert_ne!(sent.is_error, Some(true), "{sent:?}");
-        assert_eq!(sent.structured_content.unwrap()["data"]["recipients"], 3);
+        assert_eq!(sent.structured_content.unwrap()["data"], json!({"queued": true}));
         drain(&fx.app).await;
         let inbox = rows(&fx.app.default_tenant(), WAITING.key(), Channel::InApp).await;
         let a: Vec<Uuid> = (10..13).map(Uuid::from_u128).collect();
@@ -841,25 +843,23 @@ async fn cung_khoa_nhom_khac_khong_do_duoc() {
         let holders_at = |unit: OrgId| {
             json!({"kind": WAITING.key(), "permission": HELD, "unit_id": unit.as_uuid(), "dedupe_key": "k"})
         };
-        let mut sends = vec![
-            (holders_at(fx.units.a), 2),
-            (holders_at(fx.units.b), 1),
-            (members_body(fx.units.a, "k"), 1),
-        ];
+        // Phản hồi không nêu số người (chỉ `queued`); số người mỗi lần gửi kiểm qua hộp thư sau khi chạy job.
+        let mut sends =
+            vec![holders_at(fx.units.a), holders_at(fx.units.b), members_body(fx.units.a, "k")];
         let mut not_inherited = holders_at(fx.units.a);
         not_inherited["include_inherited"] = json!(false);
-        sends.push((not_inherited, 2));
+        sends.push(not_inherited);
         let mut below = holders_at(fx.units.a);
         below["include_below"] = json!(true);
-        sends.push((below, 2));
+        sends.push(below);
         let mut other_permission = holders_at(fx.units.a);
         other_permission["permission"] = json!("notifications.send");
-        sends.push((other_permission, 1));
-        for (body, count) in &sends {
+        sends.push(other_permission);
+        for body in &sends {
             let (status, answer) =
                 call(&fx.app, "POST", "/messages/group", "boss", Some(body.clone())).await;
             assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
-            assert_eq!(answer["data"], json!({"recipients": count, "queued": true}), "{body} {answer}");
+            assert_eq!(answer["data"], json!({"queued": true}), "{body} {answer}");
         }
         // Đúng yêu cầu cũ: không xếp thêm.
         let (_, again) = call(&fx.app, "POST", "/messages/group", "boss", Some(holders_at(fx.units.b))).await;

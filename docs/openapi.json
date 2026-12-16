@@ -7457,21 +7457,14 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "A queued group notification.",
+            "description": "A queued group notification. Neither the people nor their number are returned (the group counts grants inherited\nfrom units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in\nthe send log by `kind`.",
             "properties": {
               "queued": {
                 "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
                 "type": "boolean"
-              },
-              "recipients": {
-                "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
-              "recipients",
               "queued"
             ],
             "type": "object"
@@ -17021,21 +17014,14 @@
         "type": "object"
       },
       "NotificationGroupQueued": {
-        "description": "A queued group notification.",
+        "description": "A queued group notification. Neither the people nor their number are returned (the group counts grants inherited\nfrom units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in\nthe send log by `kind`.",
         "properties": {
           "queued": {
             "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
             "type": "boolean"
-          },
-          "recipients": {
-            "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
-          "recipients",
           "queued"
         ],
         "type": "object"
@@ -73392,7 +73378,7 @@
     },
     "/api/v1/notifications/messages/group": {
       "post": {
-        "description": "Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's\nroot). The people are looked up and sent to in the background, page by page; each one gets the message on the\nkind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the\nnumber of people is returned. Service accounts are never included.",
+        "description": "Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's\nroot). The people are looked up and sent to in the background, page by page; each one gets the message on the\nkind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the\npeople nor their number are returned. Service accounts are never included.",
         "operationId": "notifications_send_group_notification",
         "parameters": [
           {
@@ -73440,7 +73426,7 @@
                 }
               }
             },
-            "description": "Queued; `recipients` is the size of the group now."
+            "description": "Queued, or already queued before (`queued: false`)."
           },
           "401": {
             "content": {

@@ -30968,7 +30968,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count), or, with `members: true` and no `permission`, to every member of the unit (accounts given a role there). `include_below`: units below count too, needs `notifications.send_group` at the tenant's root. Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only how many people the group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+      "description": "Send a notification of a declared kind to everyone who holds `permission` at the unit `unit_id` (`include_inherited`, default true: grants from the unit's ancestors count), or, with `members: true` and no `permission`, to every member of the unit (accounts given a role there). `include_below`: units below count too, needs `notifications.send_group` at the tenant's root. Needs `notifications.send` and `notifications.send_group` at that unit. Sent in the background; returns only whether it was queued, never who or how many (find the messages with `list_messages` by `kind`). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to everyone who holds a permission at a unit, or to every member of a unit. Give exactly one of\n`permission` and `members: true`.",
@@ -31043,21 +31043,14 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "A queued group notification.",
+            "description": "A queued group notification. Neither the people nor their number are returned (the group counts grants inherited\nfrom units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in\nthe send log by `kind`.",
             "properties": {
               "queued": {
                 "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
                 "type": "boolean"
-              },
-              "recipients": {
-                "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
-              "recipients",
               "queued"
             ],
             "type": "object"

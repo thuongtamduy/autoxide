@@ -2150,7 +2150,9 @@ class Data_NotificationDeviceToken(TypedDict):
 class Data_NotificationGroupQueued(TypedDict):
     """Envelope of a single result."""
 
-    #: A queued group notification.
+    #: A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+    #: from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+    #: the send log by `kind`.
     data: NotificationGroupQueued
 
 
@@ -4914,14 +4916,14 @@ class NotificationEmailRequest(TypedDict):
 
 
 class NotificationGroupQueued(TypedDict):
-    """A queued group notification."""
+    """A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+    from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+    the send log by `kind`.
+    """
 
     #: `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
     #: queued.
     queued: bool
-
-    #: How many people were in the group when the send was queued (the people themselves are never listed).
-    recipients: int
 
 
 class NotificationGroupRequest(TypedDict):

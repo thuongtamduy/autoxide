@@ -20,15 +20,15 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
              (`include_inherited`, default true: grants from the unit's ancestors count), or, with `members: true` \
              and no `permission`, to every member of the unit (accounts given a role there). `include_below`: units \
              below count too, needs `notifications.send_group` at the tenant's root. Needs `notifications.send` and \
-             `notifications.send_group` at that unit. Sent in the background; returns only how many people the \
-             group has, never who. Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
+             `notifications.send_group` at that unit. Sent in the background; returns only whether it was queued, never who \
+             or how many (find the messages with `list_messages` by `kind`). Always pass a `dedupe_key`: retrying with it (same kind) sends nothing new.",
             move |tenant: TenantContext, principal: Principal, input: GroupRequest| {
                 let service = send.clone();
                 async move {
                     let (notification, problems) = input.into_notification();
-                    let (recipients, queued) =
+                    let queued =
                         service.send_group(&tenant, &principal, notification, problems).await?;
-                    Ok::<GroupQueued, Error>(GroupQueued { recipients, queued })
+                    Ok::<GroupQueued, Error>(GroupQueued { queued })
                 }
             },
         )

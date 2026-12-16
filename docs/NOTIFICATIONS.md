@@ -155,8 +155,10 @@ holds `permission` at the unit `unit_id` — by default exactly those the permis
 given a role at the unit, whatever the role grants (`include_below: true`: at any unit below it too). Needs
 `notifications.send` and the unit-scoped `notifications.send_group` at that unit (at the tenant's root with
 `include_below`). Service accounts are never included. Needs a module that lists permission holders and members (`auth`), else 422
-`notifications.group_unavailable`. The answer is 202 with only `recipients` (the group's size) and `queued` (`false`
-when this kind and `dedupe_key` were sent to this same group before); the people are never listed. More than
+`notifications.group_unavailable`. The answer is 202 with only `queued` (`false` when this kind and `dedupe_key` were
+sent to this same group before): neither the people nor their number, since the group counts grants inherited from
+units above, which may be outside the sender's scope. With `notifications.messages.read`, find the messages in the send
+log by `kind`. More than
 `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` (1000) people → 422 `notifications.group_too_large`; a group that grows
 past it while being sent stops there. A background job sends 50 people at a time, each under their own preferences,
 quiet hours and consent, never twice. A `dedupe_key` may not start with `~` (reserved for the keys of each person's

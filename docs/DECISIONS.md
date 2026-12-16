@@ -1716,8 +1716,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Gửi tay `tenant_admins` (REST, MCP) trả kết quả rỗng: số tin / kênh bị bỏ theo từng quản trị viên cho người chỉ có
   `notifications.send` đếm được khách có bao nhiêu quản trị viên; người có `notifications.messages.read` tìm tin qua
   nhật ký gửi (lọc `kind`, khoá `~admins:<khoá>`). `Notifier::notify` của module khác vẫn trả đủ (bên gọi là code tin
-  cậy, cần biết đã gửi được chưa). Gửi theo nhóm (`/messages/group`) vẫn trả số người: lộ số là chủ đích, có permission
-  riêng `notifications.send_group` (mục gửi theo nhóm). Giới hạn: phản hồi `POST /messages` có `Idempotency-Key` lưu
+  cậy, cần biết đã gửi được chưa). Gửi theo nhóm (`/messages/group`) cũng không trả số người (mục gửi theo nhóm). Giới hạn: phản hồi `POST /messages` có `Idempotency-Key` lưu
   trước bản này vẫn được phát lại nguyên (có `message_ids`) tới khi khoá hết hạn giữ.
   Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
   kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
@@ -1739,8 +1738,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
   `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
   (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
-  kernel chưa có cách hỏi "quyền này phủ cả cây con không". Permission riêng vì số người nhận lộ "bao nhiêu người có
-  quyền gì ở đâu"; REST / MCP / GraphQL chỉ trả số, không bao giờ trả danh sách. Lúc nhận yêu cầu chỉ kiểm (permission
+  kernel chưa có cách hỏi "quyền này phủ cả cây con không". REST / MCP / GraphQL chỉ trả `queued`, không danh sách
+  hay số người (chủ dự án, 16/12/2026); lỗi vượt trần chỉ nêu trần. Vì: nhóm mặc định tính cả người thừa kế quyền từ đơn vị cha / gốc — ngoài
+  phạm vi người gửi chỉ giữ `send_group` ở đơn vị con (gửi permission chỉ quản trị viên có tại đơn vị con thì số người
+  ≈ số quản trị viên cả khách); đếm riêng phần trong phạm vi thì phức tạp, nên không trả số. Người có
+  `notifications.messages.read` tìm tin qua nhật ký gửi (lọc `kind`). Lúc nhận yêu cầu chỉ kiểm (permission
   có trong danh mục, một câu đếm `total`) rồi xếp job; job mở từng trang 50 người theo user id, phần đọc của từng người
   như gửi cho một người (tuỳ chọn, giờ yên lặng, đồng ý, giới hạn mỗi giờ), rồi ghi cả trang cùng job trang kế trong
   một transaction. Chống trùng: mỗi lần gửi có mã = băm (SHA-256, 32 hex) của loại + khoá + bộ chọn nhóm (permission hay

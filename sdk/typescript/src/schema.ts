@@ -2750,15 +2750,17 @@ export type Data_NotificationDeviceToken = {
 
 /** Envelope of a single result. */
 export type Data_NotificationGroupQueued = {
-  /** A queued group notification. */
+  /**
+   * A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+   * from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+   * the send log by `kind`.
+   */
   data: {
     /**
      * `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
      * queued.
      */
     queued: boolean;
-    /** How many people were in the group when the send was queued (the people themselves are never listed). */
-    recipients: number;
   };
 };
 
@@ -6144,15 +6146,17 @@ export type NotificationEmailRequest = {
   recipient: NotificationRecipient;
 };
 
-/** A queued group notification. */
+/**
+ * A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+ * from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+ * the send log by `kind`.
+ */
 export type NotificationGroupQueued = {
   /**
    * `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
    * queued.
    */
   queued: boolean;
-  /** How many people were in the group when the send was queued (the people themselves are never listed). */
-  recipients: number;
 };
 
 /**

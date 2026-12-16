@@ -7968,8 +7968,8 @@ type Mutation {
 	
 	Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
 	root). The people are looked up and sent to in the background, page by page; each one gets the message on the
-	kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
-	number of people is returned. Service accounts are never included.
+	kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the
+	people nor their number are returned. Service accounts are never included.
 	
 	REST: `POST /api/v1/notifications/messages/group`. Permission: `notifications.send_group`.
 	"""
@@ -9720,7 +9720,9 @@ input NotificationEmailRequestInput {
 }
 
 """
-A queued group notification.
+A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+the send log by `kind`.
 """
 type NotificationGroupQueued {
 	"""
@@ -9728,10 +9730,6 @@ type NotificationGroupQueued {
 	queued.
 	"""
 	queued: Boolean
-	"""
-	How many people were in the group when the send was queued (the people themselves are never listed).
-	"""
-	recipients: Int64
 }
 
 """
