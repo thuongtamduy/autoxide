@@ -112,11 +112,24 @@ pub(crate) struct AccountFacts {
 pub(crate) struct UserService {
     passwords: Passwords,
     outbox: Outbox,
+    /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
+    mfa_policy: crate::mfa::MfaPolicy,
 }
 
 impl UserService {
     pub(crate) fn new(passwords: Passwords, outbox: Outbox) -> Self {
-        UserService { passwords, outbox }
+        UserService { passwords, outbox, mfa_policy: Default::default() }
+    }
+
+    /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).
+    pub(crate) fn with_mfa_policy(mut self, policy: crate::mfa::MfaPolicy) -> Self {
+        self.mfa_policy = policy;
+        self
+    }
+
+    /// Chính sách MFA của khách (cho service mượn `UserService`: phiên, link đăng nhập).
+    pub(crate) fn mfa_policy(&self) -> &crate::mfa::MfaPolicy {
+        &self.mfa_policy
     }
 
     /// Hộp thư event của module (cho service mượn `UserService`, vd tài khoản dịch vụ).
@@ -477,9 +490,10 @@ impl UserService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<OwnAccount>, Error> {
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let read = tenant.db().read();
         let pending = Expr::case_when(
-            crate::role::holds_mfa_role(&read, id)
+            crate::role::holds_mfa_role(&read, id, all_staff)
                 .with(!crate::role::has_second_factor_condition(&read, id)),
             Expr::value(Some("x".to_owned())),
             Expr::value(None),

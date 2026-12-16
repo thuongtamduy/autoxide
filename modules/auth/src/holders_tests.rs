@@ -243,7 +243,8 @@ async fn all_holders(
     let mut found = Vec::new();
     let mut page = PageRequest::first(limit, Order::Asc);
     loop {
-        let got = crate::role::holders(tenant, catalog, allowed, &query, &page).await.unwrap();
+        let got =
+            crate::role::holders(tenant, catalog, allowed, &query, &page, false).await.unwrap();
         assert!(got.data.len() <= limit as usize);
         found.extend(got.data.iter().copied());
         match got.data.last() {
@@ -486,6 +487,7 @@ async fn hai_khach_tach_biet() {
             None,
             &HolderQuery::new(NOTES_READ, units_b[1]),
             &PageRequest::first(10, Order::Asc),
+            false,
         )
         .await
         .unwrap_err();
@@ -497,6 +499,7 @@ async fn hai_khach_tach_biet() {
             None,
             &HolderQuery::new(NOTES_READ, root_of(b.id())),
             &PageRequest::first(10, Order::Asc),
+            false,
         )
         .await
         .unwrap_err();
@@ -527,6 +530,7 @@ async fn phan_trang_rao_va_permission_la() {
             None,
             &query,
             &PageRequest::first(2, Order::Asc).counted(),
+            false,
         )
         .await
         .unwrap();
@@ -544,6 +548,7 @@ async fn phan_trang_rao_va_permission_la() {
             None,
             &query,
             &PageRequest::first(2, Order::Desc),
+            false,
         )
         .await
         .unwrap();
@@ -552,7 +557,8 @@ async fn phan_trang_rao_va_permission_la() {
             vec![people[4], people[3]]
         );
         let after = PageRequest::first(2, Order::Desc).after(people[3]);
-        let older = crate::role::holders(&tenant, catalog, None, &query, &after).await.unwrap();
+        let older =
+            crate::role::holders(&tenant, catalog, None, &query, &after, false).await.unwrap();
         assert_eq!(
             older.data.iter().map(|h| h.user_id).collect::<Vec<_>>(),
             vec![people[2], people[1]]
@@ -578,6 +584,7 @@ async fn phan_trang_rao_va_permission_la() {
             None,
             &missing,
             &PageRequest::first(2, Order::Asc),
+            false,
         )
         .await
         .unwrap_err();
@@ -597,6 +604,7 @@ async fn phan_trang_rao_va_permission_la() {
             None,
             &query,
             &PageRequest::first(2, Order::Asc),
+            false,
         )
         .await
         .unwrap_err();

@@ -919,3 +919,5 @@
     UNIQUE index auth_oauth_revoked_tokens_hash_unique (tenant_id, token_hash)
     index auth_oauth_revoked_tokens_grant_idx (tenant_id, grant_id)
     index auth_oauth_revoked_tokens_sweep_idx (expires_at)
+
+## m0011_admin_requires_mfa (no schema change)

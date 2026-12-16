@@ -102,6 +102,8 @@ pub(crate) struct SupportService {
     pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
     /// Hàng job của `auth`: mở yêu cầu duyệt ở khách.
     pub jobs: autoxide_kernel::job::JobQueue,
+    /// `auth.require_mfa` của khách nền tảng: bắt mọi nhân sự bật MFA.
+    pub mfa_policy: crate::mfa::MfaPolicy,
 }
 
 pub(super) fn now() -> Timestamp {
@@ -528,9 +530,14 @@ impl SupportService {
         let Some((all, rules)) = granted.get(&grant.role_id) else { return Ok(None) };
         // Role đòi MFA mà nhân sự chưa bật MFA: không vào được bằng lần cấp này, như role đó không
         // có hiệu lực ở khách nền tảng (rà soát bảo mật 2026-11).
-        let blocked =
-            crate::role::roles_blocked_by_mfa(&platform, principal.user_id(), &[grant.role_id])
-                .await?;
+        let all_staff = self.mfa_policy.all_staff(&platform).await?;
+        let blocked = crate::role::roles_blocked_by_mfa(
+            &platform,
+            principal.user_id(),
+            &[grant.role_id],
+            all_staff,
+        )
+        .await?;
         if !blocked.is_empty() {
             return Ok(None);
         }

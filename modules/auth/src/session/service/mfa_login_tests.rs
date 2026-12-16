@@ -263,7 +263,7 @@ async fn dat_lai_mat_khau_giu_passkey_cua_role_doi_mfa() {
             .recover_password(&tenant, Actor::user(bob), bob, fresh.clone())
             .await
             .unwrap();
-        assert!(crate::role::passkey_required(&tenant, bob).await.unwrap(), "passkey còn");
+        assert!(crate::role::passkey_required(&tenant, bob, false).await.unwrap(), "passkey còn");
         let refused =
             services.sessions.login(&tenant, "bob@example.com", &fresh, None).await.unwrap_err();
         assert_eq!(refused.code(), "auth.passkey_required");

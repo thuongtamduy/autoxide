@@ -82,6 +82,7 @@ async fn setup(
         password: Some(PASSWORD.to_owned()),
     };
     services.users.create_with_roles(&tenant, Actor::system(), boss, true).await.unwrap();
+    crate::testing::admin_without_mfa(&tenant).await;
     let response = app
         .post("/api/v1/auth/login")
         .header("autoxide-tenant", TENANT)

@@ -374,7 +374,8 @@ impl LoginLinks {
             tracing::info!(%user_id, "unverified account kept: it has TOTP");
             return Ok(Claim::Unchanged);
         }
-        if crate::role::passkey_required_on(transaction, user_id).await? {
+        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
+        if crate::role::passkey_required_on(transaction, user_id, all_staff).await? {
             tracing::info!(%user_id, "unverified account kept: its passkey is a required second factor");
             return Ok(Claim::PasskeyOnly);
         }

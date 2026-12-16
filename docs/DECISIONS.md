@@ -899,6 +899,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bị giữ (403 `mfa_enrollment_required`); yếu tố hai duy nhất là passkey thì đăng nhập không qua nó bị từ chối. Áp cả uỷ
   quyền / hỗ trợ.
   Giới hạn: uỷ quyền xuống khách con báo `permission_denied` thay `mfa_enrollment_required`.
+- **Role `admin` đòi MFA mặc định** (căn cứ: OWASP ASVS 5.0 L2 V6.3.3, NIST SP 800-63B-4 AAL2 cho quyền quản trị):
+  khách mới được gieo `requires_mfa = true`; migration `auth/m0011_admin_requires_mfa` bật cho role toàn quyền của mọi
+  khách có sẵn (cả khách mặc định do m0001 tạo). Không khoá chết: quản trị viên chưa có MFA vẫn đăng nhập, `GET /me`
+  (`mfa_required: true`), bật TOTP / passkey, đăng xuất (endpoint chỉ cần đăng nhập); mọi permission chờ tới khi bật MFA
+  (403 `mfa_enrollment_required`), kể cả API key của họ. Khách có sẵn mà admin chưa có MFA: sau nâng cấp admin phải tự
+  bật MFA mới quản trị tiếp; muốn bỏ thì bật MFA rồi tắt `requires_mfa` của role `admin` (`PATCH /roles/{id}`). `down`
+  của m0011 không đảo (không biết khách nào đã tự bật trước đó; giữ `true` chỉ chặt hơn). Test không xét MFA tắt lại
+  `requires_mfa` của role `admin` bằng `testing::admin_without_mfa` (cấu hình khách tự chọn được).
+- **`auth.require_mfa`** (cài đặt khách của kernel, đổi cần step-up): `true` thì mọi nhân sự là tài khoản người coi như
+  mọi role đều `requires_mfa` — cùng luật ở mọi chỗ (dựng quyền, uỷ quyền / hỗ trợ theo cài đặt của khách nhà / nền
+  tảng, người giữ quyền, `passkey_required`, cờ `mfa_required`). Người dùng cuối và tài khoản dịch vụ không bị (không bật
+  MFA được). Mặc định `false`: phần nguy hiểm nhất (admin) đã đòi MFA; bắt mọi nhân sự thì khách đang mời người vào
+  thấy ai cũng bị chặn tới khi tự bật MFA — để khách tự chọn siết. Đọc qua `TenantSettings` (có cache) vì cần ở mọi lần
+  dựng quyền. Giới hạn: quyền "ngoài rào" (`unrailed_of`) không xét cài đặt này, nên chỉ mở rộng cho người còn dùng
+  được ít nhất một permission (người bị giữ hết thì không mở rộng gì).
 - **Mức xác thực `acr` (RFC 9470):** `mfa` chỉ khi có TOTP / passkey; OIDC là `pwd`.
 
 ### Step-up

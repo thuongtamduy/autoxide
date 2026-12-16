@@ -116,6 +116,7 @@ async fn setup(test: &TestDatabase) -> Setup {
     };
     let boss =
         services.users.create_with_roles(&tenant, Actor::system(), boss, true).await.unwrap();
+    crate::testing::admin_without_mfa(&tenant).await;
     let eve = NewUser {
         email: "eve@alpha.example".to_owned(),
         name: "Eve".to_owned(),

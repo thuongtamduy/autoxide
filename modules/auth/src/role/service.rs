@@ -136,6 +136,8 @@ pub(crate) struct RoleService {
     translations: autoxide_kernel::i18n::Translations,
     /// Hạn mức số nhân sự theo gói.
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
+    /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
+    mfa_policy: crate::mfa::MfaPolicy,
 }
 
 impl RoleService {
@@ -145,7 +147,19 @@ impl RoleService {
             outbox,
             translations: Default::default(),
             entitlements: Default::default(),
+            mfa_policy: Default::default(),
         }
+    }
+
+    /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).
+    pub(crate) fn with_mfa_policy(mut self, policy: crate::mfa::MfaPolicy) -> Self {
+        self.mfa_policy = policy;
+        self
+    }
+
+    /// Chính sách MFA của khách mà service này dùng.
+    pub(crate) fn mfa_policy(&self) -> &crate::mfa::MfaPolicy {
+        &self.mfa_policy
     }
 
     /// Hạn mức số nhân sự theo gói.

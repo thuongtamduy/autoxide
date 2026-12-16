@@ -39,6 +39,7 @@ async fn khach_chi_doc_dang_nhap_duoc_khong_tao_tai_khoan_moi() {
             password: Some(PASSWORD.to_owned()),
         };
         services.users.create_with_roles(&tenant, Actor::system(), root, true).await.unwrap();
+        crate::testing::admin_without_mfa(&tenant).await;
         let body = json!({"email": "root@example.com", "password": PASSWORD});
         let response = app
             .post("/api/v1/auth/login")
@@ -137,6 +138,7 @@ async fn khach_chi_doc_theo_trang_thai_dang_nhap_duoc_khong_tao_tai_khoan() {
             password: Some(PASSWORD.to_owned()),
         };
         services.users.create_with_roles(&tenant, Actor::system(), root, true).await.unwrap();
+        crate::testing::admin_without_mfa(&tenant).await;
         let login = json!({"email": "root@example.com", "password": PASSWORD});
         let response = app
             .post("/api/v1/auth/login")

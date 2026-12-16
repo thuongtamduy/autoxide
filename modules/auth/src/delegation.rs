@@ -56,6 +56,8 @@ pub(crate) struct DelegationService {
     pub outbox: Outbox,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm.
     pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
+    /// `auth.require_mfa` của khách nhà: bắt mọi nhân sự bật MFA.
+    pub mfa_policy: crate::mfa::MfaPolicy,
 }
 
 fn now() -> Timestamp {
@@ -204,11 +206,13 @@ impl DelegationService {
             .exists()
             .await?;
         if holds {
+            let all_staff = self.mfa_policy.all_staff(parent).await?;
             let lasting = crate::role::lasting_principal_on(
                 &transaction,
                 parent,
                 &self.catalog,
                 principal.user_id(),
+                all_staff,
             )
             .await?;
             if !self.covers_role(&lasting, None, parent_root, granted) {
@@ -499,7 +503,10 @@ impl DelegationService {
         let granted = crate::role::role_grants(&home, &roles).await?;
         // Role đòi MFA mà người này chưa bật MFA: không cấp ở khách con, như ở khách nhà (cấm vẫn
         // giữ).
-        let blocked = crate::role::roles_blocked_by_mfa(&home, principal.user_id(), &roles).await?;
+        let all_staff = self.mfa_policy.all_staff(&home).await?;
+        let blocked =
+            crate::role::roles_blocked_by_mfa(&home, principal.user_id(), &roles, all_staff)
+                .await?;
         let mut grants = Vec::new();
         // Lệnh cấm của mọi role người này giữ ở khách nhà, không chỉ của role được uỷ quyền.
         let mut denied = home_bans(principal, &self.catalog);

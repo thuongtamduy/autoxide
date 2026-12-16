@@ -372,7 +372,7 @@ async fn link_tren_tai_khoan_chua_xac_minh_co_passkey_giu_nguyen() {
         send(&services, &links).await;
         let refused = links.confirm(Some(tenant), &last_token(&services), None, None).await;
         assert_eq!(refused.unwrap_err().code(), "auth.login_link_passkey_required");
-        assert!(crate::role::passkey_required(tenant, id).await.unwrap(), "passkey còn");
+        assert!(crate::role::passkey_required(tenant, id, false).await.unwrap(), "passkey còn");
         let user = services.users.get(tenant, id).await.unwrap().unwrap();
         assert!(user.email_verified_at.is_none(), "không nhận tài khoản");
         let again = services.sessions.login(tenant, "ada@example.com", PASSWORD, None).await;

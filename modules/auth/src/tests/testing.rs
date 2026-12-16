@@ -82,6 +82,10 @@ pub struct Services {
 
 pub async fn services(test: &TestDatabase) -> Services {
     let database = database(test).await;
+    // Test dựng bằng đồ này không xét MFA của quản trị viên: role `admin` của khách mặc định (m0011 bật `requires_mfa`)
+    // trở về như trước, để quản trị viên đăng nhập bằng mật khẩu (xem `admin_without_mfa`). Hành vi mặc định kiểm ở
+    // `admin_mfa_tests`, trên database chỉ chạy migration.
+    admin_without_mfa(&TenantContext::default_on(database.clone())).await;
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
     let tenants = autoxide_testkit::tenant_directory(&database, &manifest());
     let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
@@ -215,6 +219,23 @@ pub async fn services(test: &TestDatabase) -> Services {
 pub async fn grant_admin(tenant: &TenantContext, user_id: uuid::Uuid) {
     let transaction = tenant.db().begin_write().await.unwrap();
     crate::role::grant_admin(&transaction, tenant, user_id).await.unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Tắt `requires_mfa` của role `admin` ở khách `tenant` — cho test KHÔNG xét MFA mà quản trị viên đăng nhập bằng mật
+/// khẩu (mã TOTP không dùng lại được trong cùng 30 giây, nên test đăng nhập nhiều lần không đi qua bước MFA được). Đây
+/// là cấu hình khách tự chọn được (`PATCH /api/v1/auth/roles/{id}` của role `admin`); hành vi mặc định (admin đòi MFA)
+/// kiểm ở `admin_mfa_tests`.
+pub async fn admin_without_mfa(tenant: &TenantContext) {
+    use crate::role::entity::RoleRow;
+    let transaction = tenant.db().begin_write().await.unwrap();
+    transaction
+        .update::<RoleRow>()
+        .set(RoleRow::REQUIRES_MFA, false)
+        .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+        .exec()
+        .await
+        .unwrap();
     transaction.commit().await.unwrap();
 }
 

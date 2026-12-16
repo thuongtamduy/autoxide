@@ -226,6 +226,7 @@ pub(super) async fn app(test: &TestDatabase, private: bool) -> (TestApp, Service
         password: Some(PASSWORD.to_owned()),
     };
     services.users.create_with_roles(&tenant, Actor::system(), root, true).await.unwrap();
+    crate::testing::admin_without_mfa(&tenant).await;
     let ada = NewUser {
         email: "ada@example.com".to_owned(),
         name: "Ada".to_owned(),
@@ -932,6 +933,7 @@ async fn provider_cua_khach_a_khong_dung_duoc_o_khach_b() {
             password: Some(PASSWORD.to_owned()),
         };
         services.users.create_with_roles(&a, Actor::system(), root, true).await.unwrap();
+        crate::testing::admin_without_mfa(&a).await;
         let login = app
             .post("/api/v1/auth/login")
             .header("autoxide-tenant", "a")

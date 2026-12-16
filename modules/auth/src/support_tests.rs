@@ -88,6 +88,7 @@ pub(crate) async fn setup_in(test: &TestDatabase) -> (Setup, crate::testing::Ser
         let write = tenant.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, tenant, user).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(tenant).await;
     }
     let role = RoleInput {
         denies: Vec::new(),
@@ -300,6 +301,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         };
         let boss = autoxide_kernel::access::Principal::with_all_permissions(uuid::Uuid::now_v7())
             .in_tenant(services.tenant.id());
@@ -416,6 +418,7 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         };
         let agent = autoxide_kernel::access::Principal::new(setup.agent_id, [])
             .in_tenant(services.tenant.id());

@@ -134,6 +134,7 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         let write = child.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &child, boss2.parse().unwrap()).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(&child).await;
         let role =
             json!({"name": "role-admin", "permissions": ["auth.delegations.manage", "auth.roles.read"]});
         let (status, role) = call(&app, "POST", "/roles", &young, Some(role)).await;

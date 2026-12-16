@@ -380,6 +380,7 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         };
         let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
             serde_json::from_value(json!({
@@ -452,6 +453,7 @@ async fn luot_quet_ghi_het_han() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         };
         support.sweep().await.unwrap();
         support.sweep().await.unwrap();
@@ -482,6 +484,7 @@ fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support
         max_hours: 8,
         catalog: services.roles.catalog().clone(),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
+        mfa_policy: Default::default(),
     }
 }
 
@@ -631,6 +634,7 @@ async fn nhan_su_nen_tang_xem_nhu_bang_lan_cap_ho_tro() {
         let write = setup.shop.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &setup.shop, clerk).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(&setup.shop).await;
         let (status, ended) = call(&setup, "GET", "/me", &view, None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
         // Khách thu hồi lần cấp: phiên xem thôi dùng được ngay.

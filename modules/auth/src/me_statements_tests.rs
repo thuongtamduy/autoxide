@@ -146,7 +146,8 @@ async fn mfa_required_chi_theo_membership_cua_nguoi_goi() {
         assert!(!pending(keyed.id).await, "đã có passkey");
         assert!(!pending(loose.id).await, "không giữ role đòi MFA");
 
-        let passkey_only = async |id| crate::role::passkey_required(&tenant, id).await.unwrap();
+        let passkey_only =
+            async |id| crate::role::passkey_required(&tenant, id, false).await.unwrap();
         assert!(passkey_only(keyed.id).await, "role đòi MFA, yếu tố duy nhất là passkey");
         assert!(!passkey_only(loose.id).await, "có passkey nhưng không giữ role đòi MFA");
         assert!(!passkey_only(holder.id).await, "giữ role đòi MFA nhưng không có passkey");

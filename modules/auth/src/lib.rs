@@ -12,6 +12,8 @@ mod access;
 mod activation_sweep_tests;
 #[cfg(test)]
 mod activation_tests;
+#[cfg(test)]
+mod admin_mfa_tests;
 mod antispam;
 #[cfg(test)]
 mod antispam_tests;
@@ -239,10 +241,14 @@ impl Module for AuthModule {
         let policy = policy::TenantPolicy::new(
             context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
         );
-        let users = Arc::new(UserService::new(
-            Passwords::new().with_policy(policy.clone()),
-            outbox.clone(),
-        ));
+        // `auth.require_mfa`: cài đặt khách của kernel (có cache), đọc ở mọi lần dựng quyền.
+        let mfa_policy = mfa::MfaPolicy::new(
+            context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
+        );
+        let users = Arc::new(
+            UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
+                .with_mfa_policy(mfa_policy.clone()),
+        );
         let secret = match config.token_secret.clone() {
             Some(secret) => secret,
             None => {
@@ -309,7 +315,8 @@ impl Module for AuthModule {
         let roles = Arc::new(
             RoleService::new(context.permissions().clone(), outbox.clone())
                 .with_translations(context.translations().clone())
-                .with_entitlements(entitlements.clone()),
+                .with_entitlements(entitlements.clone())
+                .with_mfa_policy(mfa_policy.clone()),
         );
         context.usage_counter(&crate::role::MEMBERS_LIMIT, Arc::new(crate::role::MemberCounter))?;
         let mut api_keys = ApiKeyService::new(
@@ -355,6 +362,7 @@ impl Module for AuthModule {
             tenants: tenants.clone(),
             outbox: outbox.clone(),
             catalog: context.permissions().clone(),
+            mfa_policy: mfa_policy.clone(),
         });
         let support = Arc::new(support::SupportService {
             tenants: tenants.clone(),
@@ -362,6 +370,7 @@ impl Module for AuthModule {
             max_hours: config.support_max_hours,
             catalog: context.permissions().clone(),
             jobs: jobs.clone(),
+            mfa_policy: mfa_policy.clone(),
         });
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             tenants.clone(),
@@ -780,6 +789,7 @@ fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
         api_key::REQUIRE_APPROVAL,
         step_up::STEP_UP,
         step_up::STEP_UP_PERMISSIONS,
+        mfa::REQUIRE_MFA,
         passkey::TENANT_RP_ID,
     ];
     settings.extend(links::ALL);

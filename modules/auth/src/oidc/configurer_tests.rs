@@ -62,6 +62,7 @@ async fn nguoi_cau_hinh_bi_khoa_het_cua_vao_thi_nha_cung_cap_khong_tu_gop() {
             .unwrap();
         transaction.commit().await.unwrap();
         crate::testing::grant_admin(&tenant, planted.id).await;
+        crate::testing::admin_without_mfa(&tenant).await;
 
         let (status, body) =
             sign_in(&app, &fake, "evil", claims(&fake, "evil", "s-root", "root@example.com", true))
@@ -217,6 +218,7 @@ async fn tu_dang_ky_voi_role_mac_dinh_kiem_lai_nguoi_cau_hinh() {
         };
         let second =
             services.users.create_with_roles(&tenant, Actor::system(), second, true).await.unwrap();
+        crate::testing::admin_without_mfa(&tenant).await;
         let second_token = token(&app, "second@example.com").await;
         let mut body = oidc_body(&fake, "staff", true);
         body["default_role_id"] = admin_role(&app, &admin).await;
@@ -410,6 +412,7 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
             password: Some(PASSWORD.to_owned()),
         };
         services.users.create_with_roles(&tenant, Actor::system(), boss, true).await.unwrap();
+        crate::testing::admin_without_mfa(&tenant).await;
         let response = app
             .post("/api/v1/auth/login")
             .header("autoxide-tenant", "alpha")

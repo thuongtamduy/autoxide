@@ -93,6 +93,7 @@ async fn tool_grant_oauth_khong_cham_khach_khac() {
             password: Some(PASSWORD.to_owned()),
         };
         services.users.create_with_roles(&other, Actor::system(), input, true).await.unwrap();
+        crate::testing::admin_without_mfa(&other).await;
         let body = json!({"email": "boss@other.example", "password": PASSWORD});
         let response = app
             .post("/api/v1/auth/login")
