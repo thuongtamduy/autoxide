@@ -86,7 +86,8 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
             "list_activity",
             "List recent activity as readable sentences (\"Ada published …\"), newest first — only the events whose \
              module lets you see them; no before / after values. Needs no `audit.read`: any signed-in user. Same \
-             answer as `GET /api/v1/audit/activity`. Follow `pagination.next_cursor` for more.",
+             answer as `GET /api/v1/audit/activity`: personal data in a sentence is masked (`—`) unless you may read it, and \
+             an old sign-in then fails with `step_up_required`. Follow `pagination.next_cursor` for more.",
             move |tenant: TenantContext, principal: Principal, input: ListActivityInput| {
                 let service = activity.clone();
                 async move {
