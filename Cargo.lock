@@ -612,6 +612,7 @@ version = "0.0.8"
 dependencies = [
  "autoxide-kernel",
  "autoxide-testkit",
+ "futures-util",
  "serde",
  "serde_json",
  "tokio",

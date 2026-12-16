@@ -34,6 +34,7 @@ mod migration;
 mod permissions;
 mod purposes;
 mod reminders;
+mod request_links;
 mod requests;
 mod restrictions;
 mod rules;
@@ -90,11 +91,13 @@ impl Module for PrivacyModule {
             autoxide_kernel::db::RecordInfo::of::<entity::Dossier>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Controller>(),
             autoxide_kernel::db::RecordInfo::of::<entity::Subject>(),
+            autoxide_kernel::db::RecordInfo::of::<entity::RequestLink>(),
         ])
         .permissions(permissions::all())
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([reminders::schedule()])
+        .tenant_settings([request_links::REQUEST_LINK_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
@@ -128,9 +131,22 @@ impl Module for PrivacyModule {
                     "privacy_dossier",
                     "privacy_subject",
                 ])
-                .ephemeral(&["privacy_consent_state", "privacy_controller"]),
+                .ephemeral(&[
+                    "privacy_consent_state",
+                    "privacy_controller",
+                    // Email thô của lần xin link (giữ một ngày) và bộ đếm: không theo khi tách / gộp.
+                    "privacy_request_link",
+                    "privacy_throttle",
+                ]),
         )
         .retention([
+            RetentionPolicy::new(
+                "privacy.request_links",
+                "The email address a person without an account typed to get a new request link: deleted as soon as \
+                 it is found to match no data subject, otherwise after one day (the mail is sent by then).",
+                DataCategory::Basic,
+                Keep::Days(1),
+            ),
             RetentionPolicy::new(
                 "privacy.consents",
                 "Every consent and withdrawal, with the notice version and channel: the proof the tenant must \
@@ -156,11 +172,21 @@ impl Module for PrivacyModule {
             processors: context.kernel()?,
             retention: context.kernel()?,
             secrets: context.require::<autoxide_kernel::secret::SecretKey>()?,
+            jobs: context.kernel()?,
+            // Link trong thư theo khách (`privacy.link.subject_request`; kernel kiểm host).
+            links: context
+                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
+                .map(|links| (*links).clone())
+                .unwrap_or_default(),
         };
         let service = Arc::new(PrivacyService::new(context.kernel()?, rules, parts));
         context.job(autoxide_kernel::job::JobRegistration::new(
             reminders::REMIND,
             Arc::new(reminders::Reminders { service: service.clone(), tenants: context.kernel()? }),
+        ))?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            request_links::SEND_REQUEST_LINK,
+            Arc::new(request_links::RequestLinkSender(service.clone())),
         ))?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.subscribe(Subscription::new(
@@ -181,6 +207,7 @@ impl Module for PrivacyModule {
         ))?;
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::SubjectConsents>(service.clone())?;
+        context.provide::<dyn api::RequestLinks>(service.clone())?;
         context.provide::<dyn api::Consents>(service)
     }
 

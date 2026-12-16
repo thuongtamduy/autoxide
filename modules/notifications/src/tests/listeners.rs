@@ -1,8 +1,9 @@
 //! Tin cho event của `auth` và `privacy` (module giả chỉ khai event): đổi mật khẩu → mail bảo mật tới chính chủ, tài
 //! khoản đã xoá thì bỏ qua; hạn yêu cầu chủ thể dữ liệu / báo vi phạm → người giữ `privacy.requests.manage` /
 //! `privacy.breaches.manage` ở gốc của đúng khách nhận (người giữ quyền giả là `FakeHolders`), không ai giữ hay không có
-//! bên tra người giữ quyền thì quản trị viên nhận (không sang khách khác); nhân sự xin vào dữ liệu → quản trị viên nhận
-//! một tin mỗi yêu cầu. Event giao lại không sinh tin thứ hai. Chạy trên SQLite và Postgres.
+//! bên tra người giữ quyền thì quản trị viên nhận (không sang khách khác). Event giao lại không sinh tin thứ hai. Chạy
+//! trên SQLite và Postgres. Nhân sự xin vào dữ liệu: `support_requests.rs`; thư xin lại link yêu cầu của `privacy`:
+//! `request_links.rs`.
 
 use super::*;
 
@@ -91,7 +92,7 @@ fn privacy() -> Emitter {
 /// Payload tuỳ ý dưới tên `NAME`.
 #[derive(serde::Serialize)]
 #[serde(transparent)]
-struct Raw<const N: usize>(Value);
+pub(super) struct Raw<const N: usize>(pub(super) Value);
 
 impl Event for Raw<0> {
     const NAME: &'static str = "auth.password_changed";
@@ -127,15 +128,15 @@ impl TenantAdmins for Directory {
     }
 }
 
-struct Setup {
-    app: TestApp,
-    mails: Arc<FakeMailer>,
+pub(super) struct Setup {
+    pub(super) app: TestApp,
+    pub(super) mails: Arc<FakeMailer>,
     directory: Shared,
 }
 
 /// Khách mặc định: quản trị viên 1, người thường 2 (Alice), người xử lý yêu cầu 3 (`dpo`), người xử lý vi phạm 4
 /// (`breach`); khách `other`: quản trị viên 11, người xử lý yêu cầu 12 (`dpo-other`). Không có bên tra người giữ quyền.
-async fn setup(test: &TestDatabase) -> Setup {
+pub(super) async fn setup(test: &TestDatabase) -> Setup {
     setup_with(test, None, None).await
 }
 
@@ -214,7 +215,7 @@ impl TenantAdmins for Shared {
     }
 }
 
-async fn record<E: Event + serde::Serialize>(
+pub(super) async fn record<E: Event + serde::Serialize>(
     tenant: &TenantContext,
     module: &'static str,
     subject: Option<String>,
@@ -227,14 +228,14 @@ async fn record<E: Event + serde::Serialize>(
 }
 
 /// Giao mọi event rồi chạy job gửi.
-async fn deliver(app: &TestApp) {
+pub(super) async fn deliver(app: &TestApp) {
     let dispatcher = app.modules().dispatcher().unwrap();
     while dispatcher.run_once().await.unwrap() > 0 {}
     run_jobs(app).await;
 }
 
 /// Giao lại đúng một event (cùng ID) hai lần thẳng vào listener, như khi bộ phát giao lại sau khi máy chết giữa chừng.
-async fn twice(app: &TestApp, event: &Delivered) {
+pub(super) async fn twice(app: &TestApp, event: &Delivered) {
     use autoxide_kernel::event::EventHandler;
     let service = app.api::<NotificationsService>().unwrap();
     let handler: Box<dyn EventHandler> = match event.name.as_str() {
@@ -247,13 +248,13 @@ async fn twice(app: &TestApp, event: &Delivered) {
     run_jobs(app).await;
 }
 
-async fn inbox(app: &TestApp, who: &str) -> Vec<Value> {
+pub(super) async fn inbox(app: &TestApp, who: &str) -> Vec<Value> {
     let (status, inbox) = call(app, "GET", "/me/inbox", who, None).await;
     assert_eq!(status, StatusCode::OK, "{inbox}");
     inbox["data"].as_array().unwrap().clone()
 }
 
-fn mails_to(mails: &FakeMailer, to: &str) -> Vec<autoxide_kernel::unstable::mail::Mail> {
+pub(super) fn mails_to(mails: &FakeMailer, to: &str) -> Vec<autoxide_kernel::unstable::mail::Mail> {
     mails.sent().into_iter().filter(|mail| mail.to == to).collect()
 }
 
@@ -664,145 +665,6 @@ async fn han_privacy_ben_tra_tu_choi_thi_quan_tri_vien_nhan() {
         assert_eq!(inbox(&app, "admin").await.len(), 1);
         assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
         assert!(inbox(&app, "admin-other").await.is_empty());
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn yeu_cau_ho_tro_bao_quan_tri_vien_mot_lan_moi_yeu_cau() {
-    TestDatabase::run(async |test| {
-        let Setup { app, mails, .. } = setup(test).await;
-        let tenant = app.default_tenant();
-        let request = Uuid::now_v7();
-        let payload = json!({"after": {
-            "request_id": request,
-            "staff_user_id": Uuid::now_v7(),
-            "staff_name": "Sam Support",
-            "role_id": Uuid::now_v7(),
-            "scope": "read",
-            "hours": 4,
-            "reason": "Customer reported\n\na broken invoice",
-            "ticket_reference": "T-42",
-            "expires_at": "2999-12-11T09:00:00Z",
-        }});
-        // `auth` có thể ghi event hai lần cho cùng một yêu cầu (hai ID event khác nhau).
-        record(&tenant, "auth", None, &Raw::<1>(payload.clone())).await;
-        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
-        deliver(&app).await;
-
-        let rows = inbox(&app, "admin").await;
-        assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0]["title"], "Platform support asks to enter your workspace");
-        assert_eq!(rows[0]["reason"], "role");
-        let body = rows[0]["body"].as_str().unwrap();
-        for part in [
-            "Sam Support",
-            "`read`",
-            "4 hours",
-            "reported a broken invoice",
-            "T-42",
-            "2999-12-11 09:00",
-        ] {
-            assert!(body.contains(part), "{part}: {body}");
-        }
-        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
-        assert!(inbox(&app, "alice").await.is_empty());
-        assert!(inbox(&app, "admin-other").await.is_empty());
-
-        // Giao lại cùng event: vẫn một tin.
-        let event = Delivered::new(
-            tenant.clone(),
-            "auth",
-            "auth.support_access_requested",
-            json!({"after": {"request_id": request, "staff_name": "Sam Support"}}),
-        );
-        twice(&app, &event).await;
-        assert_eq!(inbox(&app, "admin").await.len(), 1);
-        assert_eq!(mails_to(&mails, "admin@example.com").len(), 1);
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn yeu_cau_ho_tro_da_het_han_khong_bao() {
-    TestDatabase::run(async |test| {
-        let Setup { app, mails, .. } = setup(test).await;
-        let tenant = app.default_tenant();
-        let payload = json!({"after": {
-            "request_id": Uuid::now_v7(),
-            "staff_name": "Sam Support",
-            "scope": "read",
-            "hours": 4,
-            "reason": "Late event",
-            "expires_at": "2020-01-01T00:00:00Z",
-        }});
-        record(&tenant, "auth", None, &Raw::<1>(payload)).await;
-        deliver(&app).await;
-        assert!(inbox(&app, "admin").await.is_empty());
-        assert!(mails.sent().is_empty());
-    })
-    .await
-    .unwrap();
-}
-
-// Loại chỉ máy chủ gửi (mọi loại `notifications` tự khai, mọi loại bảo mật kể cả do module khác khai, loại khai
-// `server_only()`): gửi tay (REST hay MCP, cùng service; cả `POST /messages` và `POST /messages/email`) bị từ chối, để
-// người giữ `notifications.send` không gửi được thư mang lời của hệ thống kèm link của mình. Loại giao dịch do module
-// khai vẫn gửi tay được; `GET /kinds` báo trước loại nào chỉ máy chủ gửi.
-#[tokio::test]
-async fn loai_tu_dong_khong_gui_tay_duoc() {
-    TestDatabase::run(async |test| {
-        let fx = fixture(test).await;
-        const SERVER_ONLY: NotificationKind = NotificationKind::new(
-            Category::Transactional,
-            &[Channel::Email, Channel::InApp],
-            template("shop.account_closed", "Account closed", "Your account was closed.", "Closed"),
-        )
-        .server_only();
-        fx.notifier.declare(SERVER_ONLY).unwrap();
-        assert!(crate::registry::BUILT_IN.iter().all(NotificationKind::is_server_only));
-        let mut refused: Vec<&str> = crate::registry::BUILT_IN.iter().map(|kind| kind.key()).collect();
-        // Viết thẳng khoá (không chỉ qua danh sách nội bộ), loại bảo mật của module khác, loại khai `server_only()`.
-        refused.extend(["notifications.platform_notice", SIGN_IN.key(), SERVER_ONLY.key()]);
-        for key in refused {
-            for path in ["/messages", "/messages/email"] {
-                let body = json!({
-                    "kind": key,
-                    "recipient": {"email": "x@example.com"},
-                    "params": {"title": "t", "body": "b"},
-                    "link": "https://example.com",
-                    "dedupe_key": format!("auto-{path}"),
-                });
-                let (status, problem) = call(&fx.app, "POST", path, "admin", Some(body)).await;
-                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {key}: {problem}");
-                assert_eq!(problem["errors"][0]["code"], "automatic", "{problem}");
-            }
-        }
-        for path in ["/messages", "/messages/email"] {
-            let body = json!({
-                "kind": SHIPPED.key(),
-                "recipient": {"email": "x@example.com"},
-                "params": {"code": "DH001"},
-                "dedupe_key": format!("ok-{path}"),
-            });
-            let (status, answer) = call(&fx.app, "POST", path, "admin", Some(body)).await;
-            assert_eq!(status, StatusCode::OK, "{path}: {answer}");
-        }
-        run_jobs(&fx.app).await;
-        assert_eq!(fx.mails.sent().len(), 2);
-
-        let (status, kinds) = call(&fx.app, "GET", "/kinds?limit=100", "alice", None).await;
-        assert_eq!(status, StatusCode::OK, "{kinds}");
-        let server_only = |key: &str| {
-            kinds["data"].as_array().unwrap().iter().find(|kind| kind["key"] == key).unwrap()["server_only"]
-                .clone()
-        };
-        assert_eq!(server_only("notifications.platform_notice"), true);
-        assert_eq!(server_only(SIGN_IN.key()), true);
-        assert_eq!(server_only(SERVER_ONLY.key()), true);
-        assert_eq!(server_only(SHIPPED.key()), false);
     })
     .await
     .unwrap();

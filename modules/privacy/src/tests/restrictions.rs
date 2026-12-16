@@ -198,6 +198,8 @@ async fn yeu_cau_xoa_dong_kem_bang_chung() {
                 processors: Default::default(),
                 retention: Default::default(),
                 secrets: app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+                jobs: autoxide_kernel::job::JobQueue::new("privacy"),
+                links: Default::default(),
             },
         );
         let deleted = Delivered::new(

@@ -8723,6 +8723,28 @@ export type Page_ShareLinkResponse = {
 };
 
 /** One page of a list. */
+export type Page_SubjectRequestStatus = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** When it was closed (completed, rejected or cancelled); `null` while open. */
+    closed_at?: string | null;
+    /** Legal deadline to carry it out, including the one extension the law allows, if used. */
+    due_at: string;
+    /** See `kind` of `POST /api/v1/privacy/me/requests`. */
+    kind: string;
+    received_at: string;
+    /** Legal deadline for the first answer. */
+    respond_by: string;
+    /**
+     * `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+     * was carried out, then lifted).
+     */
+    status: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SupportGrantResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -9875,6 +9897,12 @@ export type Reminders = {
   request_hours_before: number;
 };
 
+/** An email address to send a request link to. */
+export type RequestLinkBody = {
+  /** Your email address, the one the sender knows you by. */
+  email: string;
+};
+
 /** A data subject request and its legal deadlines. */
 export type RequestResponse = {
   assignee_id?: string | null;
@@ -10648,6 +10676,30 @@ export type SubjectRequestReceipt = {
   respond_by: string;
   /** `received`. */
   status: string;
+};
+
+/** Where one of your requests stands: its kind, status and dates, nothing more. */
+export type SubjectRequestStatus = {
+  /** When it was closed (completed, rejected or cancelled); `null` while open. */
+  closed_at?: string | null;
+  /** Legal deadline to carry it out, including the one extension the law allows, if used. */
+  due_at: string;
+  /** See `kind` of `POST /api/v1/privacy/me/requests`. */
+  kind: string;
+  received_at: string;
+  /** Legal deadline for the first answer. */
+  respond_by: string;
+  /**
+   * `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+   * was carried out, then lifted).
+   */
+  status: string;
+};
+
+/** The token of a request link, to see the requests it was used for. */
+export type SubjectRequestStatusBody = {
+  /** The token from the link. */
+  token: string;
 };
 
 /**
@@ -17907,6 +17959,35 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subject-requests/links": {
+    /** Ask for a new request link by email, without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      requestBody: RequestLinkBody;
+      responses: {
+        202: void;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subject-requests/status": {
+    /** See where your requests stand, with the token of a request link. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      requestBody: SubjectRequestStatusBody;
+      responses: {
+        200: Page_SubjectRequestStatus;
+        400: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

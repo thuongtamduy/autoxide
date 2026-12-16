@@ -1,0 +1,261 @@
+//! Chủ thể không có tài khoản tự xin lại link yêu cầu bằng email (Luật 91/2025/QH15 Điều 4: chủ thể có quyền được
+//! biết, xem, yêu cầu; Nghị định 356/2025/NĐ-CP Điều 5 khoản 1: bên kiểm soát phải có cách để chủ thể thực hiện quyền).
+//! Căn cứ đầy đủ ở `docs/DECISIONS.md`, mục `privacy`.
+//!
+//! Không dò được ai có trong sổ, kể cả qua thời gian phản hồi:
+//!
+//! - `ask_request_link` (trong request): kiểm dạng email, đếm theo địa chỉ mạng (429 nếu quá — như nhau với mọi
+//!   email), đếm theo email (quá thì im lặng bỏ qua), rồi ghi lần xin vào `privacy_request_link` (email thô, chưa biết
+//!   chủ thể) và xếp job mang ID của nó, cùng transaction. KHÔNG tra chủ thể: trả 202 như nhau, cùng thời gian.
+//! - Job [`SEND_REQUEST_LINK`] (payload chỉ có ID): tra mã băm email; không khớp chủ thể email còn sống thì xoá dòng
+//!   ngay; khớp thì gắn `subject_id` vào dòng và ghi event [`crate::api::REQUEST_LINK_REQUESTED`] (chỉ ID) trong CÙNG
+//!   transaction — cập nhật có điều kiện `subject_id IS NULL`, nên job chạy lại không ghi event thứ hai.
+//! - Module gửi thư (`notifications`) nhận event, gọi [`crate::api::RequestLinks`]: token sinh lúc đó (không bao giờ nằm
+//!   trong event, job hay log). Giao lại event không gửi trùng: bên gửi chống trùng theo `link_id`.
+//! - Email thô chỉ ở dòng `privacy_request_link` — job nhắc hạn xoá mọi dòng sau [`KEEP_HOURS`] giờ, kể cả khi job gửi
+//!   lỗi hẳn (payload job không mang email, nên hàng job chết không giữ nó) — và ở tin của bên gửi thư (hạn lưu của bên
+//!   đó). Khoá đếm lưu dạng HMAC (kernel dọn sau một ngày).
+
+use std::net::IpAddr;
+use std::sync::Arc;
+
+use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::i18n::Language;
+use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
+use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
+use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle, address_key};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::entity::RequestLink;
+use crate::events::{self, RequestLinkAsk, RequestLinkRequested};
+use crate::service::{PrivacyService, now};
+use crate::subjects::{EMAIL, Identifier, normalize_email};
+
+/// Loại job gửi link yêu cầu.
+pub(crate) const SEND_REQUEST_LINK: &str = "privacy.send_request_link";
+/// Số lần xin tối đa mỗi giờ từ một địa chỉ mạng (một IPv4, hay một khối IPv6 /64).
+pub(crate) const PER_ADDRESS_PER_HOUR: u32 = 10;
+/// Số lần xin tối đa mỗi ngày cho một email; quá thì không gửi (vẫn trả 202): chặn dùng endpoint để dội thư vào
+/// hộp thư người khác.
+pub(crate) const PER_EMAIL_PER_DAY: u32 = 3;
+/// Số giờ giữ dòng `privacy_request_link` (email thô): đủ cho bên gửi thư nhận event, kể cả giao lại sau sự cố.
+pub(crate) const KEEP_HOURS: i64 = 24;
+
+/// Trang của giao diện nhận token link yêu cầu.
+pub(crate) const REQUEST_LINK_PAGE: TenantSetting = TenantSetting::link(
+    "privacy.link.subject_request",
+    "Page of this tenant's app where a person without an account makes a data subject request or sees where their \
+     requests stand, such as `https://app.example/quyen-du-lieu?token={token}`. Must be on this tenant's own host. \
+     When unset, the mail carries the token itself.",
+    &["{token}"],
+);
+
+/// Job [`SEND_REQUEST_LINK`]: chỉ ID lần xin (email nằm ở dòng `privacy_request_link`, bị dọn theo hạn).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct RequestLinkJob {
+    pub link_id: Uuid,
+}
+
+impl Job for RequestLinkJob {
+    const KIND: &'static str = SEND_REQUEST_LINK;
+}
+
+/// Bên chạy job [`SEND_REQUEST_LINK`].
+pub(crate) struct RequestLinkSender(pub Arc<PrivacyService>);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for RequestLinkSender {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let tenant = job
+            .tenant
+            .as_ref()
+            .ok_or_else(|| Error::internal("a request-link job must belong to a tenant"))?;
+        let job: RequestLinkJob =
+            serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
+        self.0.send_request_link(tenant, &job).await
+    }
+}
+
+fn rate_limited(seconds: u64) -> Error {
+    Error::too_many_requests(
+        "privacy.request_link_rate_limited",
+        "Too many requests for a link from this network. Wait {seconds} seconds, then try again.",
+    )
+    .with_param("seconds", seconds)
+    .with_retry_after(seconds)
+}
+
+fn per_address() -> Result<Throttle, Error> {
+    Throttle::new("privacy", PER_ADDRESS_PER_HOUR, std::time::Duration::from_secs(3600))
+}
+
+fn per_email() -> Result<Throttle, Error> {
+    Throttle::new("privacy", PER_EMAIL_PER_DAY, std::time::Duration::from_secs(24 * 3600))
+}
+
+impl PrivacyService {
+    /// Xếp việc gửi link yêu cầu cho `email` (không đăng nhập). Như nhau dù email có khớp chủ thể nào hay không: không
+    /// tra gì ở đây.
+    pub(crate) async fn ask_request_link(
+        &self,
+        tenant: &TenantContext,
+        email: &str,
+        client: Option<IpAddr>,
+        language: Language,
+    ) -> Result<(), Error> {
+        let Some(email) = normalize_email(email) else {
+            return Err(Error::validation(vec![FieldError::new(
+                "email",
+                "format",
+                "must be an email address",
+            )]));
+        };
+        // Theo địa chỉ mạng: báo 429 (người thật cần biết phải chờ); không phụ thuộc email nên không lộ gì.
+        if let Some(ip) = client
+            && let Outcome::Limited { retry_after } =
+                per_address()?.hit(tenant, &address_key("request-link", ip)).await?
+        {
+            return Err(rate_limited(retry_after));
+        }
+        // Theo email: quá thì im lặng (vẫn 202) — báo 429 sẽ cho người lạ biết có ai vừa xin cho email này.
+        if !per_email()?.hit(tenant, &format!("request-link-email:{email}")).await?.is_allowed() {
+            return Ok(());
+        }
+        let ask = RequestLink {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            subject_id: None,
+            email,
+            locale: language.tag().to_owned(),
+            created_at: now(),
+        };
+        let job = RequestLinkJob { link_id: ask.id };
+        let transaction = tenant.db().begin_write().await?;
+        transaction.insert(ask).exec().await?;
+        self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
+        transaction.commit().await
+    }
+
+    /// Job: email của lần xin khớp một chủ thể email còn sống thì gắn chủ thể và ghi event cùng transaction; không khớp
+    /// thì xoá lần xin (email thô không ở lại lâu hơn cần).
+    pub(crate) async fn send_request_link(
+        &self,
+        tenant: &TenantContext,
+        job: &RequestLinkJob,
+    ) -> Result<(), Error> {
+        let ask = tenant
+            .db()
+            .read_latest()
+            .find::<RequestLink>()
+            .filter(RequestLink::ID.eq(job.link_id))
+            .one()
+            .await?;
+        // Đã dọn, hay đã xử lý ở lần chạy trước: không làm gì.
+        let Some(ask) = ask.filter(|ask| ask.subject_id.is_none()) else {
+            return Ok(());
+        };
+        // Mã băm đã gồm loại: chỉ chủ thể loại `email` khớp (người dùng đăng nhập để gửi yêu cầu).
+        let found = match Identifier::parse(EMAIL, &ask.email) {
+            Ok(identifier) => self.find_subject(tenant, &identifier).await?,
+            Err(_) => None,
+        };
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá chia sẻ dòng chủ thể: lệnh xoá chủ thể (khoá ghi) đang chạy xong trước; chủ thể vừa bị xoá thì như không
+        // khớp — không gắn email thô vào một chủ thể đã xoá (lệnh xoá dọn các lần xin đã gắn).
+        let found = match found {
+            Some(subject) => crate::subjects::subject_for_share(&transaction, subject.subject_id)
+                .await?
+                .filter(|subject| subject.erased_at.is_none()),
+            None => None,
+        };
+        let Some(subject) = found else {
+            transaction.delete::<RequestLink>().filter(RequestLink::ID.eq(ask.id)).exec().await?;
+            return transaction.commit().await;
+        };
+        // Có điều kiện: job chạy lại (giao ít nhất một lần) không ghi event thứ hai.
+        let claimed = transaction
+            .update::<RequestLink>()
+            .set(RequestLink::SUBJECT_ID, Some(subject.subject_id))
+            .filter(RequestLink::ID.eq(ask.id))
+            .filter(RequestLink::SUBJECT_ID.is_null())
+            .exec()
+            .await?;
+        if claimed == 0 {
+            return transaction.rollback().await;
+        }
+        let event = RequestLinkRequested(RequestLinkAsk {
+            link_id: ask.id,
+            subject_id: subject.subject_id,
+        });
+        let name = events::subject_subject(subject.subject_id);
+        self.outbox.record(&transaction, tenant, Actor::public(), name, &event).await?;
+        transaction.commit().await?;
+        tracing::info!(link_id = %ask.id, "privacy request link asked for");
+        Ok(())
+    }
+
+    /// Thư cho lần xin `link_id`, token sinh ngay lúc này; `None` khi không còn gì để gửi.
+    pub(crate) async fn request_link_mail(
+        &self,
+        tenant: &TenantContext,
+        link_id: Uuid,
+    ) -> Result<Option<crate::api::RequestLinkMail>, Error> {
+        let ask = tenant
+            .db()
+            .read_latest()
+            .find::<RequestLink>()
+            .filter(RequestLink::ID.eq(link_id))
+            .one()
+            .await?;
+        let fresh = |ask: &RequestLink| ask.created_at > now() - Duration::from_hours(KEEP_HOURS);
+        let Some((ask, subject_id)) =
+            ask.filter(fresh).and_then(|ask| ask.subject_id.map(|id| (ask, id)))
+        else {
+            return Ok(None);
+        };
+        // Chủ thể bị xoá sau lúc xin: không gửi.
+        let live = self.live_subject(tenant, subject_id).await.ok();
+        if live.is_none_or(|subject| subject.kind != EMAIL) {
+            return Ok(None);
+        }
+        let issued = self.request_token(tenant, subject_id).await?;
+        let page = self.links.link(tenant, &REQUEST_LINK_PAGE, None).await?;
+        let link = page.map(|page| page.replace("{token}", &issued.token));
+        Ok(Some(crate::api::RequestLinkMail {
+            email: ask.email,
+            locale: ask.locale,
+            token: issued.token,
+            expires_at: issued.expires_at,
+            link,
+        }))
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::RequestLinks for PrivacyService {
+    async fn request_link_mail(
+        &self,
+        tenant: &TenantContext,
+        link_id: Uuid,
+    ) -> Result<Option<crate::api::RequestLinkMail>, Error> {
+        PrivacyService::request_link_mail(self, tenant, link_id).await
+    }
+}
+
+/// Xoá các lần xin cũ hơn [`KEEP_HOURS`] giờ của mọi khách trên database của job nhắc hạn (gọi mỗi giờ). Trả số dòng đã
+/// xoá.
+pub(crate) async fn purge(sweep: &autoxide_kernel::db::AllTenants<'_>) -> Result<u64, Error> {
+    let cutoff = now() - Duration::from_hours(KEEP_HOURS);
+    let transaction = sweep.begin_write().await?;
+    let deleted = transaction
+        .delete::<RequestLink>()
+        .filter(RequestLink::CREATED_AT.lte(cutoff))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(deleted)
+}

@@ -45,7 +45,9 @@ mod list_plan;
 mod listeners;
 mod mobile;
 mod purge;
+mod request_links;
 mod schedule;
+mod support_requests;
 mod templates;
 mod tools;
 

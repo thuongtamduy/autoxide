@@ -4,7 +4,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::http::{
+    ClientInfo, Path, Query, Queued, Schema, State, ValidJson, Validate, endpoint,
+};
+use autoxide_kernel::i18n::Language;
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -140,4 +144,111 @@ pub(super) async fn submit_subject_request(
     };
     let request = service.submit_by_token(&tenant, &input.token, request).await?;
     Ok(Created::new(format!("/privacy/requests/{}", request.id), request.into()))
+}
+
+/// The token of a request link, to see the requests it was used for.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SubjectRequestStatusBody {
+    /// The token from the link.
+    #[schema(write_only)]
+    pub token: String,
+}
+
+/// Where one of your requests stands: its kind, status and dates, nothing more.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct SubjectRequestStatus {
+    /// See `kind` of `POST /api/v1/privacy/me/requests`.
+    pub kind: String,
+    /// `received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted` (a restriction or objection that
+    /// was carried out, then lifted).
+    pub status: String,
+    pub received_at: Timestamp,
+    /// Legal deadline for the first answer.
+    pub respond_by: Timestamp,
+    /// Legal deadline to carry it out, including the one extension the law allows, if used.
+    pub due_at: Timestamp,
+    /// When it was closed (completed, rejected or cancelled); `null` while open.
+    pub closed_at: Option<Timestamp>,
+}
+
+impl From<Request> for SubjectRequestStatus {
+    fn from(request: Request) -> Self {
+        SubjectRequestStatus {
+            kind: request.kind,
+            status: request.status,
+            received_at: request.received_at,
+            respond_by: request.respond_by,
+            due_at: request.due_at,
+            closed_at: request.closed_at,
+        }
+    }
+}
+
+/// See where your requests stand, with the token of a request link.
+///
+/// Needs no account: the token of the link names the person (the same token as for
+/// `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
+/// Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
+/// deadlines, date closed. The details of a request and who made it are never shown here.
+#[endpoint(
+    post,
+    path = "/subject-requests/status",
+    public,
+    request_body = SubjectRequestStatusBody,
+    params(PageQuery),
+    responses(
+        (status = 200, description = "One page of the person's requests.", body = Page<SubjectRequestStatus>),
+        (status = 400, description = "The token is not valid for this tenant (`privacy.invalid_request_token`) or has expired (`privacy.request_token_expired`).", body = Problem),
+        (status = 422, description = "A value or paging parameter is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn get_subject_request_status(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    Query(query): Query<PageQuery>,
+    ValidJson(input): ValidJson<SubjectRequestStatusBody>,
+) -> Result<NoStore<Page<SubjectRequestStatus>>, Error> {
+    let page = PageRequest::try_from(query)?;
+    let requests = service.requests_by_token(&tenant, &input.token, &page).await?;
+    Ok(NoStore(requests.map(SubjectRequestStatus::from)))
+}
+
+/// An email address to send a request link to.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RequestLinkBody {
+    /// Your email address, the one the sender knows you by.
+    #[schema(example = "you@example.com")]
+    pub email: String,
+}
+
+/// Ask for a new request link by email, without an account.
+///
+/// Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
+/// sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
+/// When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
+/// a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
+/// they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
+/// instead.
+#[endpoint(
+    post,
+    path = "/subject-requests/links",
+    public,
+    request_body = RequestLinkBody,
+    responses(
+        (status = 202, description = "If the address belongs to a data subject without an account, a mail is on its way."),
+        (status = 422, description = "`email` is not an email address; see `errors`.", body = Problem),
+        (status = 429, description = "Too many asks from this network in the last hour (10); code `privacy.request_link_rate_limited`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+    )
+)]
+pub(super) async fn request_subject_request_link(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    language: Language,
+    client: ClientInfo,
+    ValidJson(input): ValidJson<RequestLinkBody>,
+) -> Result<Queued, Error> {
+    service.ask_request_link(&tenant, &input.email, client.ip, language).await?;
+    Ok(Queued)
 }

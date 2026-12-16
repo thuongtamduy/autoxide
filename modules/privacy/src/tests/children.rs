@@ -169,3 +169,93 @@ async fn dong_y_thay_khong_go_phan_doi() {
     .await
     .unwrap();
 }
+
+/// Nhân sự ghi lùi ngày nhận yêu cầu qua mốc 16 tuổi: tuổi tính theo NGÀY NHẬN, không theo hôm nay. Trẻ vừa tròn 16
+/// mười ngày trước, yêu cầu nhận hai mươi ngày trước (lúc đó 15 tuổi): vẫn cần người giám hộ. Người tròn 16 hai mươi ngày
+/// trước, yêu cầu nhận mười ngày trước (lúc đó đã 16): kèm người giám hộ thì bị từ chối.
+#[tokio::test]
+async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let consents = app.api::<dyn SubjectConsents>().unwrap();
+        let tenant = app.default_tenant();
+        let today = crate::rules::vietnam_date(Timestamp::now());
+        // Sinh ngày để tròn 16 tuổi đúng `days` ngày trước (theo lịch Việt Nam).
+        let sixteen_days_ago = |days: i64| {
+            today.checked_sub_days(days).unwrap().checked_add_months(-16 * 12).unwrap().to_string()
+        };
+        let received =
+            |days: i64| json!(Timestamp::now() - autoxide_kernel::time::Duration::from_days(days));
+        let guardian = json!({"relation": "parent", "name": "Nguyen Van Binh"});
+        let record = async |id: &Uuid, days: i64, guardian: Option<&serde_json::Value>| {
+            let mut body = json!({
+                "user_id": id, "kind": "access", "channel": "paper", "received_at": received(days),
+            });
+            if let Some(guardian) = guardian {
+                body["guardian"] = guardian.clone();
+            }
+            rest(&app, "POST", "/requests", "dpo", Some(body)).await
+        };
+
+        // Tròn 16 mười ngày trước; hôm nay đã là người lớn.
+        let teen =
+            consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16a))).await.unwrap();
+        let body = json!({"birth_date": sixteen_days_ago(10)});
+        let (status, subject) =
+            rest(&app, "PUT", &format!("/subjects/{teen}/birth-date"), "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{subject}");
+        assert_eq!(subject["data"]["requires"], "subject", "hôm nay đã đủ 16");
+        // Nhận hai mươi ngày trước (15 tuổi): thiếu người giám hộ thì 409, có thì nhận.
+        let (status, problem) = record(&teen, 20, None).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.guardian_required")),
+            "{problem}"
+        );
+        let (status, created) = record(&teen, 20, Some(&guardian)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+
+        // Tròn 16 hai mươi ngày trước, nhận mười ngày trước (đã 16): kèm người giám hộ bị từ chối, tự gửi thì nhận.
+        let adult =
+            consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16b))).await.unwrap();
+        let body = json!({"birth_date": sixteen_days_ago(20)});
+        let (status, _) =
+            rest(&app, "PUT", &format!("/subjects/{adult}/birth-date"), "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, problem) = record(&adult, 10, Some(&guardian)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.not_a_child")),
+            "{problem}"
+        );
+        let (status, created) = record(&adult, 10, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        // Cùng người đó, yêu cầu nhận trước sinh nhật 16 (hai mươi lăm ngày trước): cần người giám hộ.
+        let (status, problem) = record(&adult, 25, None).await;
+        assert_eq!(
+            problem["code"].as_str(),
+            Some("privacy.guardian_required"),
+            "{status} {problem}"
+        );
+
+        // Đúng biên: nhận năm ngày trước, đúng ngày sinh nhật 16 → đã 16; sinh sau một ngày → còn 15.
+        let birthday = today.checked_sub_days(5).unwrap().checked_add_months(-16 * 12).unwrap();
+        for (contact, born, guardian_sent, expected) in [
+            (0x16c, birthday, true, "privacy.not_a_child"),
+            (0x16d, birthday.checked_add_days(1).unwrap(), false, "privacy.guardian_required"),
+        ] {
+            let id = consents
+                .subject_id(&tenant, &Subject::Contact(Uuid::from_u128(contact)))
+                .await
+                .unwrap();
+            let body = json!({"birth_date": born.to_string()});
+            let (status, _) =
+                rest(&app, "PUT", &format!("/subjects/{id}/birth-date"), "dpo", Some(body)).await;
+            assert_eq!(status, StatusCode::OK);
+            let (_, problem) = record(&id, 5, guardian_sent.then_some(&guardian)).await;
+            assert_eq!(problem["code"].as_str(), Some(expected), "{born} {problem}");
+        }
+    })
+    .await
+    .unwrap();
+}
