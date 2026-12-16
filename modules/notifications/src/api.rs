@@ -427,7 +427,7 @@ impl Notification {
 pub enum SkipReason {
     /// The person turned this kind or channel off.
     PreferenceOff,
-    /// No address on this channel (no email, phone number, push subscription…).
+    /// No address on this channel (no verified email, phone number, push subscription…).
     NoAddress,
     /// The channel is turned off: no module on this server provides a sender for it (SMS, web push and
     /// mobile push need a connector module), or the tenant has not set up its account at the provider

@@ -5290,7 +5290,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed.",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
                 "type": [
                   "string",
                   "null"
@@ -5743,7 +5743,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -12502,7 +12502,7 @@
             ]
           },
           "last_error": {
-            "description": "Why the last attempt failed.",
+            "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
             "type": [
               "string",
               "null"
@@ -13090,7 +13090,7 @@
             ]
           },
           "paused_reason": {
-            "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
             "type": [
               "string",
               "null"
@@ -13365,6 +13365,14 @@
           },
           "kind": {
             "$ref": "#/components/schemas/FeedbackKindInput"
+          },
+          "message_id": {
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail\ndelivered to `email`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "required": [
@@ -20300,7 +20308,7 @@
                   ]
                 },
                 "last_error": {
-                  "description": "Why the last attempt failed.",
+                  "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
                   "type": [
                     "string",
                     "null"
@@ -20644,7 +20652,7 @@
                   ]
                 },
                 "paused_reason": {
-                  "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                   "type": [
                     "string",
                     "null"
@@ -33916,7 +33924,7 @@
     },
     "/api/v1/address/provinces": {
       "get": {
-        "description": "No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged\nwith `limit` / `cursor`. Cached for a day; the `ETag` changes when a new list is imported.",
+        "description": "No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged\nwith `limit` / `cursor`. Cached for a day (until midnight in Vietnam when `as_of` is omitted); the `ETag` is the\nversion of the list in force on `as_of` combined with the latest imported list, so it changes when a new list is\nimported and again when a list takes effect.",
         "operationId": "address_list_provinces",
         "parameters": [
           {
@@ -70217,7 +70225,7 @@
     },
     "/api/v1/mail/feedback": {
       "post": {
-        "description": "Requires `mail.feedback.write`; meant for a provider connector running outside the server (with an\nAPI key), which checks the provider's webhook signature and translates its payload into this\nneutral shape. A connector inside the server calls the `MailFeedback` trait instead. A\n`hard_bounce` counts like a hard bounce seen while sending (suppressed after\n`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the\naddress at once. Sending the same report again is safe.",
+        "description": "Requires `mail.feedback.write`; meant for a provider connector running outside the server (with an\nAPI key), which checks the provider's webhook signature and translates its payload into this\nneutral shape. A connector inside the server calls the `MailFeedback` trait instead. A\n`hard_bounce` counts like a hard bounce seen while sending (suppressed after\n`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the\naddress at once. Sending the same report again is safe. With `message_id`, the report reaches exactly that\nmail of this tenant; a mail of another tenant is never touched (a connector of the server's own SMTP server, shared\nby every tenant, uses the `MailFeedback::record_for_message` trait method inside the server instead).",
         "operationId": "mail_record_mail_feedback",
         "parameters": [
           {
@@ -70287,6 +70295,16 @@
             },
             "description": "Missing permission `mail.feedback.write`; code `permission_denied`."
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`message_id` names another tenant or is not of the form this server writes; code `mail.message_not_found`. Nothing was recorded."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -70295,7 +70313,7 @@
                 }
               }
             },
-            "description": "`email` is not a mail address, or `kind` is unknown; see `errors`."
+            "description": "`email` is not a mail address, `message_id` is not a `Message-ID`, or `kind` is unknown; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -86706,7 +86724,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown, or you turn the endpoint on while its stored address is no longer allowed by the server settings (e.g. `http://` once `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off, or a private address): send a new `url` with it; `errors` lists every problem."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

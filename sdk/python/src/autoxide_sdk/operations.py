@@ -77,7 +77,9 @@ class Operations:
         """`GET /api/v1/address/provinces`: List the provinces.
 
         No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged
-        with `limit` / `cursor`. Cached for a day; the `ETag` changes when a new list is imported.
+        with `limit` / `cursor`. Cached for a day (until midnight in Vietnam when `as_of` is omitted); the `ETag` is the
+        version of the list in force on `as_of` combined with the latest imported list, so it changes when a new list is
+        imported and again when a list takes effect.
         """
         return cast(
             'Page_AdministrativeUnit',
@@ -5549,7 +5551,9 @@ class Operations:
         neutral shape. A connector inside the server calls the `MailFeedback` trait instead. A
         `hard_bounce` counts like a hard bounce seen while sending (suppressed after
         `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the
-        address at once. Sending the same report again is safe.
+        address at once. Sending the same report again is safe. With `message_id`, the report reaches exactly that
+        mail of this tenant; a mail of another tenant is never touched (a connector of the server's own SMTP server, shared
+        by every tenant, uses the `MailFeedback::record_for_message` trait method inside the server instead).
         """
         return cast(
             'FeedbackResponse',

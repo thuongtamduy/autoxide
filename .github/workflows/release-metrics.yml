@@ -54,13 +54,15 @@ jobs:
         with:
           ref: ${{ steps.release.outputs.tag }}
           persist-credentials: false
-      # Lỗi docker / mạng ở đây chỉ làm chỉ số "tải về → request đầu tiên" thành "chưa đo" (file rỗng).
+      # Lỗi docker / mạng / đường cài hỏng làm chỉ số "tải về → request đầu tiên" thành "chưa đo" (file rỗng) nhưng bước này
+      # ĐỎ và log script còn nguyên (không nuốt lỗi); `continue-on-error` chỉ để bảng chỉ số vẫn được dựng.
       - name: Time from download to the first request
         continue-on-error: true
         env:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
-          scripts/release-time-to-first-request.sh "$VERSION" "$GH_REPO" > first-request.json || : > first-request.json
+          : > first-request.json
+          scripts/release-time-to-first-request.sh "$VERSION" "$GH_REPO" > first-request.json
           cat first-request.json
       # Bộ eval agent: file kết quả `docs/quality/agent-eval.json` (định dạng agent-eval.schema.json) nếu bản này có.
       - name: Table

@@ -1591,7 +1591,9 @@ class CreatedEndpointResponse(TypedDict):
 
     #: Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
-    #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+    #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
+    #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -2844,7 +2846,8 @@ class DeliveryDetailResponse(TypedDict):
 
     last_attempt_at: NotRequired[str | None]
 
-    #: Why the last attempt failed.
+    #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -2885,7 +2888,8 @@ class DeliveryResponse(TypedDict):
 
     last_attempt_at: NotRequired[str | None]
 
-    #: Why the last attempt failed.
+    #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -3146,7 +3150,9 @@ class EndpointResponse(TypedDict):
 
     #: Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
-    #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+    #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
+    #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -3280,6 +3286,13 @@ class FeedbackRequest(TypedDict):
     email: str
 
     kind: FeedbackKindInput
+
+    #: The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
+    #: the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
+    #: tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
+    #: this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
+    #: delivered to `email`.
+    message_id: NotRequired[str | None]
 
 
 class FeedbackResponse(TypedDict):

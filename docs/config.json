@@ -1208,7 +1208,7 @@
     },
     {
       "default": null,
-      "description": "SMTP server that sends mail: `smtps://user:password@host:465` (TLS), or `smtp://user:password@host:587?tls=required` (STARTTLS). Percent-encode special characters in the user and password. When unset, mail is written as `.eml` files to AUTOXIDE_MAIL_FILE_DIR instead of being sent — fine for development, not for production.",
+      "description": "SMTP server that sends mail: `smtps://user:password@host:465` (TLS), or `smtp://user:password@host:587?tls=required` (STARTTLS). With a password, the connection must be encrypted: plain `smtp://` and `?tls=opportunistic` are refused at start-up (they can send the password unencrypted); a server that needs no sign-in may use `smtp://host:port`. Percent-encode special characters in the user and password. When unset, mail is written as `.eml` files to AUTOXIDE_MAIL_FILE_DIR instead of being sent — fine for development, not for production.",
       "name": "AUTOXIDE_MAIL_SMTP_URL",
       "old_names": [],
       "required": false,
@@ -1568,7 +1568,7 @@
     },
     {
       "default": "false",
-      "description": "Allow webhook addresses that start with `http://` (unencrypted). Only for development on one machine; in production every address must use `https://`.",
+      "description": "Allow webhook addresses that start with `http://` (unencrypted). Only for development on one machine; in production every address must use `https://`. Turned off later, endpoints saved with `http://` are not sent to: the server turns them off (`insecure_url`).",
       "name": "AUTOXIDE_WEBHOOKS_ALLOW_HTTP",
       "old_names": [],
       "required": false,

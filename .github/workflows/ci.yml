@@ -155,7 +155,7 @@ jobs:
             # Dựng thử image (~25 phút): trên pull request chỉ khi chạm chính thứ dựng image — Dockerfile, compose, about.*,
             # toolchain, workflow phát hành image. Cargo.lock, deny.toml và ci.yml không còn
             # kéo theo: push `main` luôn dựng, lỗi image do thư viện lộ ra ở đó.
-            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|deploy/compose\.quickstart\.yml|\.config/about\.(toml|hbs)|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
+            echo "image=$(pr_touches '^(Dockerfile|\.dockerignore|compose(\.[a-z0-9-]+)?\.ya?ml|deploy/compose\.quickstart\.yml|scripts/release-time-to-first-request\.sh|\.config/about\.(toml|hbs)|rust-toolchain\.toml)$|^\.github/workflows/(release|release-image)\.yml$')"
             # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Chữ ký của phần ổn định trong kernel / testkit.
@@ -795,7 +795,7 @@ jobs:
       - run: pipx run reuse==6.3.0 lint
 
   # Dựng thử image (không push) khi pull request chạm thứ dựng image (Dockerfile, compose, about.*, toolchain, workflow phát hành
-  # image; không chạy trên mọi PR):
+  # image, script thử đường cài; không chạy trên mọi PR):
   # `cargo auditable chef cook`, RUSTFLAGS, `cargo about` chạy lần đầu ở đây chứ không phải lúc phát hành. Kiểm thêm binary
   # có danh sách crate nhúng (`.dep-v0`) và image có văn bản giấy phép bên thứ ba. Push main và chạy tay luôn dựng (job `plan`).
   image-build:
@@ -825,6 +825,13 @@ jobs:
           docker rm "$container" >/dev/null
           objdump -h "$RUNNER_TEMP/autoxide" | grep -q '\.dep-v0'
           test -s "$RUNNER_TEMP/licenses.html"
+      # Đường cài của README (Quickstart) tới request đầu tiên, chạy trên chính image vừa dựng và `deploy/compose.quickstart.yml`
+      # của commit này: `up -d --wait`, `autoxide initial-password`, đăng nhập, `GET /api/v1/auth/me`. Image distroless không có
+      # `cat` hay shell, nên đường cài hỏng (như khi README gọi lệnh image không có) lộ ra ở đây, không đợi tới bản phát hành.
+      - name: The README quickstart reaches the first authenticated request
+        run: |
+          QUICKSTART_COMPOSE_FILE=deploy/compose.quickstart.yml QUICKSTART_IMAGE=autoxide:ci \
+            scripts/release-time-to-first-request.sh ci
 
   # Luật cảnh báo Prometheus (deploy/prometheus): cú pháp (`promtool check rules`) và test, kể cả ca series chưa tồn tại
   # (`promtool test rules`). `promtool` dựng từ mã nguồn ghim phiên bản (module Go v0.316.0 = Prometheus 3.16, đã ra ≥ 7 ngày;

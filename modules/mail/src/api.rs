@@ -33,12 +33,23 @@ pub struct Feedback {
     /// The status the provider gave, kept on the record for people to read, e.g. `550 5.1.1`; at most 20
     /// characters are kept. `None`: the record shows `provider`.
     pub code: Option<String>,
+    /// The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider's
+    /// webhook or the bounce message (RFC 3464, with the original headers) gives it. Mail sent by this server names
+    /// its tenant and mail in it, so the report reaches exactly that mail. `None`: the most recent mail delivered to
+    /// `email` in the tenant.
+    pub message_id: Option<String>,
 }
 
 impl Feedback {
     /// A report of `kind` for `email`, without a status code.
     pub fn new(email: impl Into<String>, kind: FeedbackKind) -> Self {
-        Feedback { email: email.into(), kind, code: None }
+        Feedback { email: email.into(), kind, code: None, message_id: None }
+    }
+
+    /// Sets the `Message-ID` of the mail the report is about.
+    pub fn message_id(mut self, message_id: impl Into<String>) -> Self {
+        self.message_id = Some(message_id.into());
+        self
     }
 
     /// Sets the status the provider gave.
@@ -63,12 +74,30 @@ pub struct FeedbackOutcome {
 #[autoxide_kernel::async_trait]
 pub trait MailFeedback: Send + Sync {
     /// Records `feedback` for `tenant`. Errors with `validation_failed` (field `email`) when the address is
-    /// malformed.
+    /// malformed, with `validation_failed` (field `message_id`) when [`Feedback::message_id`] is not a `Message-ID`,
+    /// and with `mail.message_not_found` when it names another tenant or is not of the form this server writes: nothing
+    /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` delivered under it is in the log
+    /// (deleted after its retention, or sent to another address), the report is recorded by address, like one without
+    /// `message_id`.
     async fn record(
         &self,
         tenant: &TenantContext,
         feedback: Feedback,
     ) -> Result<FeedbackOutcome, Error>;
+
+    /// Records `feedback` in the tenant that sent the mail named by [`Feedback::message_id`] (required): for a
+    /// connector of the server's own SMTP provider, shared by every tenant, which cannot tell the tenant. `Ok(None)`
+    /// when the `Message-ID` names no mail of this server to `email` (unknown form, unknown or unavailable tenant,
+    /// a mail to another address, a mail no longer in the log): nothing is recorded in any tenant. Errors with
+    /// `validation_failed` (fields `email`, `message_id`) when the address is malformed or the `Message-ID` is missing.
+    ///
+    /// Only for the server's own SMTP provider: it trusts the caller to have checked the report came from that
+    /// provider. A connector of a provider that belongs to one tenant (its webhook secret held by that tenant) calls
+    /// [`record`](MailFeedback::record) with that tenant instead, so the tenant cannot report on another's mail.
+    async fn record_for_message(
+        &self,
+        feedback: Feedback,
+    ) -> Result<Option<FeedbackOutcome>, Error>;
 }
 
 /// Checks a mail exactly as `Mailer::send` would before queuing it, without queuing anything: addresses, extra
