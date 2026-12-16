@@ -293,6 +293,9 @@ impl Connection {
                     return match permit {
                         Ok(permit) => {
                             permit.send(frame);
+                            // Điểm quan sát: khung đã vào bộ đệm của kết nối (chưa chắc client đã đọc). Test chờ theo
+                            // số này thay vì ngủ cố định.
+                            metrics::counter!("kernel_event_stream_frames_queued_total").increment(1);
                             true
                         }
                         Err(_) => false,
