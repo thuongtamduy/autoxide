@@ -272,6 +272,8 @@ impl crate::api::Consents for PrivacyService {
             .one()
             .await?
             .ok_or_else(|| crate::purposes::purpose_key_not_found(purpose))?;
+        // Ai phải đồng ý đọc trước trạng thái (như `consent_counts`).
+        let requires = self.requires_of(&read, user_id).await?;
         let state = read
             .find::<crate::entity::ConsentState>()
             .filter(crate::entity::ConsentState::USER_ID.eq(user_id))
@@ -279,7 +281,6 @@ impl crate::api::Consents for PrivacyService {
             .one()
             .await?;
         // Chỉ một lần ĐỒNG Ý sau yêu cầu mới gỡ nó; rút đồng ý không phải ý muốn được xử lý.
-        let requires = self.requires_of(&read, user_id).await?;
         let consented_at =
             state.as_ref().and_then(|state| crate::consent::consented_at(state, requires));
         let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
@@ -309,18 +310,19 @@ impl PrivacyService {
         // `consent_from_version` chỉ tăng — nên đúng lúc ghi, miễn khoá chưa đổi giữa chừng: đổi khoá buộc đăng bản
         // mới trước khi nhận đồng ý, nên `counts_for` từ chối đồng ý theo bản mới hơn bản đã đọc. Đọc mục đích sau
         // trạng thái thì sai: mục đích bật lại được, ghép với một lần đồng ý đã rút ngay sau câu đọc trạng thái.
+        // Ai phải đồng ý (ngày sinh, người đại diện) đọc TRƯỚC trạng thái: đổi cờ người đại diện vô hiệu trạng thái trong
+        // cùng transaction, nên cờ cũ ghép với trạng thái mới, hay cờ mới với trạng thái đã vô hiệu, đều ra `false`;
+        // đọc sau thì ghép được cờ mới với một đồng ý đưa ra dưới cờ cũ. Một câu theo khoá chính.
+        let requires = self.requires_of(&read, subject_id).await?;
         let state = read
             .find::<crate::entity::ConsentState>()
             .filter(crate::entity::ConsentState::USER_ID.eq(subject_id))
             .filter(crate::entity::ConsentState::PURPOSE_ID.eq(found.id))
             .one()
             .await?;
-        // Không bên nào đang đồng ý: `false` ngay, không thêm câu nào (đường thường của người chưa đồng ý).
         let Some(state) = state.filter(|state| state.granted || state.guardian_granted) else {
             return Ok(false);
         };
-        // Trẻ em (theo ngày sinh đã ghi): một câu theo khoá chính, chỉ khi có đồng ý để xét.
-        let requires = self.requires_of(&read, subject_id).await?;
         if !crate::consent::counts_for(&found, &state, requires) {
             return Ok(false);
         }

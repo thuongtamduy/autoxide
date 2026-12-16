@@ -419,6 +419,8 @@ impl PrivacyService {
         // Đọc lại các trạng thái SAU mục đích, cùng thứ tự với `has_consent` (lý do ở đó): ghép trạng thái đọc trước với
         // mục đích đọc sau có thể ra `effective` chưa từng đúng lúc nào. Trạng thái giữ ID khi cập nhật; dòng đã xoá
         // (người dùng bị xoá) thì bỏ khỏi trang.
+        // Ai phải đồng ý đọc trước lần đọc lại trạng thái (lý do ở `consent_counts`): một câu cho cả trang.
+        let requires = self.requires_of(&read, user_id).await?;
         let page_ids: Vec<Uuid> = states.data.iter().map(|state| state.id).collect();
         let mut fresh: HashMap<Uuid, ConsentState> = read
             .find::<ConsentState>()
@@ -429,8 +431,6 @@ impl PrivacyService {
             .into_iter()
             .map(|state| (state.id, state))
             .collect();
-        // Trẻ em: đồng ý cần có theo ngày sinh đã ghi, một câu cho cả trang.
-        let requires = self.requires_of(&read, user_id).await?;
         // Hạn chế / phản đối của người đó, một câu cho cả trang: `effective` theo đúng quy tắc của `has_consent`.
         let restrictions = crate::restrictions::restrictions(&read, user_id).await?;
         let pagination = states.pagination;

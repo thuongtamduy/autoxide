@@ -81433,7 +81433,7 @@
                 }
               }
             },
-            "description": "No purpose with this key, or it is turned off; code `privacy.purpose_not_found`."
+            "description": "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by a merged tenant, or the key changed since); code `privacy.purpose_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -84778,7 +84778,7 @@
     },
     "/api/v1/privacy/subjects/{id}/representative": {
       "put": {
-        "description": "For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.\nWhile recorded, only the consent of the representative (`guardian` with relation `court_appointed` or `guardian`)\ncounts, and requests are made by the representative, as for a young child; cleared, the person's own consent counts\nagain. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,\nregister the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires\n`privacy.consents.record` for the whole tenant.",
+        "description": "For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.\nWhile recorded, only the consent of the representative (`guardian`, any relation) counts, and requests are made by\nthe representative, as for a young child; cleared, the person's own consent counts\nagain. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,\nregister the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires\n`privacy.consents.record` for the whole tenant.",
         "operationId": "privacy_set_subject_representative",
         "parameters": [
           {

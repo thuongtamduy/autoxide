@@ -180,7 +180,7 @@ pub(crate) struct PublicNoticeResponse {
     params(("key" = String, Path, description = "Key of the purpose.")),
     responses(
         (status = 200, description = "The notice in use.", body = Data<PublicNoticeResponse>),
-        (status = 404, description = "No purpose with this key, or it is turned off; code `privacy.purpose_not_found`.", body = Problem),
+        (status = 404, description = "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by a merged tenant, or the key changed since); code `privacy.purpose_not_found`.", body = Problem),
     )
 )]
 pub(super) async fn get_public_notice(
