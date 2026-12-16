@@ -441,10 +441,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đầu một từ; xếp ba tầng, trong tầng theo id, vì điểm không làm khoá keyset được. Không dùng `SearchIndex` cho danh
   sách (ghi sau commit nên không thấy ngay, lặp dữ liệu cá nhân, phá bộ lọc / phạm vi / thứ tự). Đo:
   `docs/BENCHMARKS.md`.
-- **Không phân biệt dấu, tính trong Rust**: khoá tìm lưu `search::fold`, khoá chặn trùng `search::normalize`; không
-  `LOWER` của SQL — để hai database cho cùng kết quả.
-- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains` / `Col::starts_with` của `db` (kernel tự thoát `%`,
-  `_`, `\`); lọc phân biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
+- **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
+  `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
+  ASCII, Postgres theo locale, nên `ưu` tìm ra `Ưu đãi` ở bên này mà không ở bên kia. Kernel không có bộ lọc dựa
+  `LOWER` (đã gỡ `Col::contains` / `Col::starts_with` kiểu cũ); muốn bỏ qua hoa thường thì thêm cột đã fold (migration
+  có bước dữ liệu điền dòng cũ).
+- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains_verbatim` / `starts_with_verbatim` /
+  `ends_with_verbatim` của `db` (kernel tự thoát `%`, `_`, `\`; thêm `REPLACE` / `SUBSTR(…) = …` để phân biệt hoa thường,
+  vì SQLite `LIKE` không phân biệt hoa thường với ASCII).
 - **Chỉ mục "chứa" sau trait `TextIndex`** (SQLite FTS5 `trigram`, Postgres GIN `gin_trgm_ops`), chỉ trên cột `fold`;
   chỉ mục chỉ thu hẹp, `LIKE` vẫn quyết. Vì: giữ "chứa chuỗi con" — `tsvector` / FTS5 `unicode61` chỉ khớp nguyên từ,
   Postgres không có cấu hình tiếng Việt. Bảng module lớn thì mở `TextIndex` cho chính cột đó, không chuyển sang

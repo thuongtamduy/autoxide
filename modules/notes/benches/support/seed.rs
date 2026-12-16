@@ -150,6 +150,7 @@ impl Plan {
             tenant_id: TenantKey::new(autoxide_kernel::tenancy::TenantId::from_uuid(self.tenant)),
             org_id: self.tenant,
             owner_id: owner,
+            title_folded: autoxide_kernel::unstable::search::fold(&title),
             title,
             body,
             created_at,

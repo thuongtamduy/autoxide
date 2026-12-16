@@ -10,6 +10,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Order, Page, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::search::fold;
 use serde::Deserialize;
 
 use crate::permissions::{NOTE_SHARES, NOTES_READ};
@@ -108,9 +109,10 @@ impl NoteService {
         let read = tenant.db().read();
         let mut find = read.find::<Note>().filter(scope);
         if let Some(q) = &listing.q {
-            // `contains` thoát `%`, `_`, `\` và không phân biệt hoa thường (ASCII); không dùng được index, nhưng chạy
+            // So trên cột đã `fold` (Rust tính lúc ghi) với chữ tìm cũng `fold`: không phân biệt hoa thường và dấu, cùng
+            // kết quả trên SQLite và Postgres; `%`, `_`, `\` là chữ thường. Không dùng được index, nhưng chạy
             // TRONG phạm vi và thứ tự của index đã chọn, nên trang đầu dừng sớm khi có nhiều dòng khớp.
-            find = find.filter(Note::TITLE.contains(q));
+            find = find.filter(Note::TITLE_FOLDED.contains_verbatim(&fold(q)));
         }
         match listing.sort {
             // Mặc định: `id` là UUIDv7 nên sắp theo `id` chính là theo lúc tạo; trang đi theo hai nhánh (của mình /

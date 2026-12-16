@@ -241,47 +241,13 @@ pub struct Updated<R> {
     _marker: PhantomData<fn() -> R>,
 }
 
-// Cột chữ, kể cả cột cho phép NULL (`LIKE` trên NULL cho NULL: dòng NULL không bao giờ khớp).
-impl<R: Record, T: super::value::Text> Col<R, T> {
-    /// Contains `text`, ignoring case, with `%`, `_` and `\` in `text` matched literally. ASCII letters ignore
-    /// case on both databases, and every letter matches when typed as stored (`Ưu` finds `Ưu đãi`). Other letters
-    /// in another case depend on the database's `LOWER`: SQLite folds only ASCII (`ưu` does not find `Ưu đãi`);
-    /// Postgres follows the database's locale (`LC_CTYPE`) — a UTF-8 locale folds every letter (`ưu` finds it), the
-    /// `C` locale behaves like SQLite. For the same result on both, search a column stored folded
-    /// (`autoxide_kernel::unstable::search::fold`) with [`contains_verbatim`](Self::contains_verbatim).
-    pub fn contains(self, text: &str) -> Cond<R> {
-        self.lowered_like(text, |text| format!("%{text}%"))
-    }
-
-    /// Starts with `prefix`, ignoring case like [`contains`](Self::contains), matched literally. `LOWER(column)`
-    /// does not use a plain index on the column: on a large table, search a column stored folded and indexed.
-    pub fn starts_with(self, prefix: &str) -> Cond<R> {
-        self.lowered_like(prefix, |prefix| format!("{prefix}%"))
-    }
-
-    // `LOWER(cột) LIKE <mẫu hạ hết> OR LOWER(cột) LIKE <mẫu chỉ hạ ASCII>`: vế đầu khớp trên Postgres có locale UTF-8
-    // (`LOWER` hạ mọi chữ), vế sau khớp trên SQLite và Postgres locale `C` (`LOWER` chỉ hạ ASCII, nên chữ có dấu phải giữ nguyên như người dùng gõ). Mẫu
-    // không có chữ ngoài ASCII thì hai vế như nhau, chỉ gửi một.
-    fn lowered_like(self, text: &str, shape: impl Fn(&str) -> String) -> Cond<R> {
-        let like = |text: &str| {
-            let pattern = shape(&crate::search::escape_like(text));
-            lowered(self.sq()).like(LikeExpr::new(pattern).escape('\\'))
-        };
-        let (full, ascii) = (text.to_lowercase(), text.to_ascii_lowercase());
-        if full == ascii {
-            return Cond::wrap(like(&full));
-        }
-        Cond::from_condition(sea_query::Condition::any().add(like(&full)).add(like(&ascii)))
-    }
-}
-
 // Cột chữ, kể cả cột cho phép NULL (NULL không khớp mẫu nào, trên cả hai database).
 impl<R: Record, T: super::value::Text> Col<R, T> {
     /// Contains `text` exactly as written: case and accents count, `%`, `_` and `\` are ordinary characters.
-    /// For a column stored already normalized ([`fold`](crate::search::fold) or
-    /// [`exact_key`](crate::search::exact_key) form), where the caller normalizes `text` the same way; to ignore
-    /// case on raw text, use [`contains`](Self::contains). Same result on both databases (SQLite's `LIKE` alone
-    /// ignores ASCII case, so the kernel adds a case-sensitive check that both databases evaluate alike).
+    /// Same result on both databases (SQLite's `LIKE` alone ignores ASCII case, so the kernel adds a case-sensitive
+    /// check that both databases evaluate alike). To ignore case and accents, store the column folded
+    /// ([`fold`](crate::search::fold)) when writing and search it with `fold(text)`: the database's `LOWER` is not
+    /// offered, because SQLite folds only ASCII and Postgres follows its locale.
     pub fn contains_verbatim(self, text: &str) -> Cond<R> {
         let pattern = format!("%{}%", crate::search::escape_like(text));
         let like = self.sq().like(LikeExpr::new(pattern).escape('\\'));
@@ -397,10 +363,6 @@ pub(crate) fn global_refused(table: &str) -> Error {
         "record of `{table}` is `scope = global`, but `{table}` is not a control-plane table any module declares \
          (`control_plane_tables`): a tenant table's records are `scope = tenant`"
     ))
-}
-
-fn lowered(expr: sea_query::Expr) -> sea_query::Expr {
-    Func::lower(expr).into()
 }
 
 /// `JOIN … ON` condition between records `R` and `S` (`R::X.eq_col(S::Y)`).
