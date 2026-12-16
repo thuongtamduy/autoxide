@@ -578,13 +578,6 @@ async fn khai_tool_sai_bi_tu_choi() {
                         Tool::new("either", "x", noop)
                             .requires(NOTES_WRITE)
                             .or_requires(Permission::new("notes.write_own", "x")),
-                        // `requires` hai lần: lần hai thay lần một (bẫy) — báo lỗi khai.
-                        Tool::new("double", "x", noop)
-                            .requires(NOTES_WRITE)
-                            .requires(Permission::new("notes.publish", "x")),
-                        Tool::new("extra", "x", noop)
-                            .requires(NOTES_WRITE)
-                            .also_requires(Permission::new("notes.audit", "x")),
                     ]
                 })?;
                 Ok(())
@@ -601,16 +594,6 @@ async fn khai_tool_sai_bi_tu_choi() {
         );
         assert!(
             error.contains("requires permission `notes.write_own`, which no module declares"),
-            "{error}"
-        );
-        assert!(
-            error.contains(
-                "tool `broken.double` calls `requires` twice (`notes.write`, then `notes.publish`)"
-            ),
-            "{error}"
-        );
-        assert!(
-            error.contains("requires permission `notes.audit`, which no module declares"),
             "{error}"
         );
     })

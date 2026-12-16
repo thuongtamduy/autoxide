@@ -3,11 +3,19 @@
 //! `mcp.rs`.
 
 use autoxide_kernel::access::{Permission, Principal};
+use autoxide_kernel::config::ConfigReader;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::error::Error;
 use autoxide_kernel::mcp::{NoInput, Tool};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
 const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
+const NOTES_PUBLISH: Permission = Permission::new("notes.publish", "Publish notes.");
 
 /// Tool có nhiều permission thay thế (như REST `permission = [a, b, c]`): có một trong số đó là thấy và gọi được,
 /// không có cái nào thì bị từ chối `permission_denied`.
@@ -141,4 +149,71 @@ fn permission_them_an_tool_va_tu_choi_luc_goi() {
     assert!(!only.allows(&with(&["notes.log.read"])));
     assert_eq!(only.authorize(&with(&["notes.write"])).unwrap_err().code(), "permission_denied");
     only.authorize(&with(&["notes.write", "notes.log.read"])).unwrap();
+}
+
+/// Lỗi khai permission của tool báo lúc khởi động module: `requires` gọi hai lần với hai permission khác nhau (lần hai
+/// từng âm thầm thay lần một), `for_any_signed_in` cùng `also_requires` (mâu thuẫn), permission `also_requires` không
+/// module nào khai. Khai đúng (`requires` lặp lại cùng permission, `requires` + `also_requires`) thì không lỗi.
+#[tokio::test]
+async fn loi_khai_permission_cua_tool() {
+    TestDatabase::run(async |test| {
+        struct Declared(bool);
+        impl Module for Declared {
+            fn manifest(&self) -> Manifest {
+                Manifest::new("notes", "").permissions([NOTES_WRITE, NOTES_PUBLISH])
+            }
+
+            fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+                let noop = |_: TenantContext, _: Principal, _: NoInput| async move { Ok(()) };
+                let mut tools = vec![
+                    Tool::new("same", "x", noop).requires(NOTES_WRITE).requires(NOTES_WRITE),
+                    Tool::new("both", "x", noop).requires(NOTES_WRITE).also_requires(NOTES_PUBLISH),
+                ];
+                if self.0 {
+                    tools.extend([
+                        Tool::new("double", "x", noop)
+                            .requires(NOTES_WRITE)
+                            .requires(NOTES_PUBLISH),
+                        Tool::new("anyone", "x", noop)
+                            .for_any_signed_in()
+                            .also_requires(NOTES_WRITE),
+                        Tool::new("extra", "x", noop)
+                            .requires(NOTES_WRITE)
+                            .also_requires(Permission::new("notes.audit", "x")),
+                    ]);
+                }
+                context.tools(tools)
+            }
+        }
+        let started = async |broken: bool| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = DatabaseConfig::read(&mut reader);
+            let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+            let mut modules = Modules::new(vec![Box::new(Declared(broken))]).unwrap();
+            modules.start(&database).unwrap();
+            modules
+        };
+        assert!(started(false).await.tools().is_ok());
+        let error = started(true).await.tools().unwrap_err().to_string();
+        assert!(
+            error.contains(
+                "tool `notes.double` calls `requires` twice (`notes.write`, then `notes.publish`)"
+            ),
+            "{error}"
+        );
+        assert!(
+            error.contains(
+                "tool `notes.anyone` is for any signed-in caller but also requires a permission"
+            ),
+            "{error}"
+        );
+        assert!(
+            error.contains("requires permission `notes.audit`, which no module declares"),
+            "{error}"
+        );
+        assert!(!error.contains("notes.same") && !error.contains("notes.both"), "{error}");
+    })
+    .await
+    .unwrap();
 }

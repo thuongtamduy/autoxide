@@ -213,19 +213,18 @@ impl NotificationsService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let (_, queued) = self.queue_group(tenant, &kind, notification).await?;
-        Ok(queued)
+        self.queue_group(tenant, &kind, notification).await
     }
 
     /// Xếp lần gửi tới nhóm `notification.recipient` (đã kiểm loại, giá trị, quyền người gọi nếu có): permission có
-    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại, khoá và nhóm không xếp thêm. Trả số người và
-    /// lần này có xếp job không.
+    /// thật (trừ nhóm thành viên), có bên tra người giữ quyền, số người ≤ trần. Gọi lại cùng loại, khoá và nhóm không xếp thêm. Trả lần này có
+    /// xếp job không.
     pub(crate) async fn queue_group(
         &self,
         tenant: &TenantContext,
         kind: &NotificationKind,
         notification: Notification,
-    ) -> Result<(u64, bool), Error> {
+    ) -> Result<bool, Error> {
         let Recipient::Holders(group) = &notification.recipient else {
             return Err(Error::internal("queue_group needs a group recipient"));
         };
@@ -289,7 +288,7 @@ impl NotificationsService {
             .is_some();
         transaction.commit().await?;
         tracing::info!(kind = kind.key(), recipients = count, queued, "group notification queued");
-        Ok((count, queued))
+        Ok(queued)
     }
 
     /// Một lượt của job: một trang người giữ quyền; ghi tin của cả trang và job trang kế trong một transaction.
