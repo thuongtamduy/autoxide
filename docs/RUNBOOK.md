@@ -23,6 +23,8 @@ annotation. Thresholds are starting points: tune them after a few weeks.
 
 | Alert | Fires on | Section |
 | --- | --- | --- |
+| `AutoxideDown` | a server does not answer the metrics scrape for 2 min | [Server down or no worker](#server-down-or-no-worker) |
+| `AutoxideNoWorker` | no process exports the job backlog gauges for 5 min | [Server down or no worker](#server-down-or-no-worker) |
 | `AutoxideHigh5xxRate` | 5xx above 2% for 10 min | [Server errors](#server-errors) |
 | `AutoxideSlowP95` | p95 of a route slow for 10 min | [Slow requests and database connections](#slow-requests-and-database-connections) |
 | `AutoxideDbPoolExhausted` | a pool 90% in use | [Slow requests and database connections](#slow-requests-and-database-connections) |
@@ -47,6 +49,25 @@ persists: that placement's jobs and events are not running, and its tenants see 
 notifications. Fix: read the `error` in the log (wrong or rotated URL, database down, network, missing tables), repair
 the placement database or its URL, then run `autoxide migrate up --all` if tables are missing. No restart is needed.
 Errors of the control (`main`) database are not counted here; they stop the worker round as usual.
+
+## Server down or no worker
+
+Two alerts watch for silence, which the other rules cannot see: a server that is down exports nothing.
+
+- **`AutoxideDown`**: Prometheus cannot scrape an instance (`up{job="autoxide"} == 0`; the rule assumes the scrape job is
+  named `autoxide`). **Check:** is the process running (`systemctl status`, `docker ps`, `kubectl get pods`), does it
+  answer `/health/live` (alive) and `/health/ready` (database reachable), and can Prometheus reach the metrics address
+  (`AUTOXIDE_HTTP_METRICS`, `AUTOXIDE_HTTP_METRICS_ADDRESS`; a firewall or a wrong target also gives `up == 0`)? Start with
+  the last log lines of the process (a crash, an out-of-memory kill, a refused migration: `autoxide doctor`).
+  **Fix:** restart it; if it dies again, fix what the log says, or roll back
+  ([An upgrade failed](#an-upgrade-failed-or-went-wrong)).
+- **`AutoxideNoWorker`**: no process exports `jobs_pending`. Those backlog gauges are set only by a process that runs
+  background work (`AUTOXIDE_PROCESS_ROLE` `all` or `worker`) with `AUTOXIDE_HTTP_METRICS` on, and they vanish when that
+  process stops, so no series means no worker: jobs and events (mail, webhooks, notifications, retention) pile up
+  unseen. **Check:** a process with role `all` or `worker` runs and Prometheus scrapes it; role `api` alone never
+  exports them. **Fix:** start one, or scrape the one that runs. When every server is down both alerts fire: fix
+  `AutoxideDown` first. Once a worker is back, the queue drains by itself ([Stuck queue](#stuck-queue-and-dead-letter-queue)).
+  The alert cannot see a worker whose process lives but whose loop hangs: that shows as `AutoxideJobsStuck`.
 
 ## Server errors
 
@@ -239,8 +260,12 @@ errors, database addresses included, are in the command's log.
 
 ## Personal data breaches
 
-In Vietnam the report to the authority is due **72 hours after detection**. The core keeps no breach register: record it
-in your own process at once. Find what was reached with the audit log
+In Vietnam the report to the authority is due **72 hours after detection**. The `privacy` module keeps the breach
+register: staff with `privacy.breaches.manage` record the breach at once (`POST /api/v1/privacy/breaches`); the server
+sets the deadlines (72 hours for the authority, and for the people affected when location or biometric data is
+concerned) and reminds the holders of `privacy.breaches.manage`. Record each notification when it is made. How:
+[`PRIVACY.md`, Breach register](PRIVACY.md#breach-register). Without the `privacy` module, record it in your own
+process. Find what was reached with the audit log
 (`GET /api/v1/audit`), the request log (`GET /api/v1/kernel/devtools/requests`) and the server logs.
 
 ## After the incident
