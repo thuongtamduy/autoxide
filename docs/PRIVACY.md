@@ -15,16 +15,20 @@ texts. A request or breach keeps the version in force on the day it was received
    requires consent again (`reconsent: true`): consents to earlier versions stop counting, since the person did not
    know the new content (Article 9, clause 2). `reconsent: false` is for wording fixes only, refused when the version
    adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.
-2. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
+2. Anyone can read the notice in use without signing in: `GET /notices/{key}` (the tenant of the request) returns only
+   `purpose`, `version`, `text` and `sensitive`; a purpose that is off, unknown, or whose notice cannot take consent
+   (published by a merged tenant, or its key changed since) is `404 privacy.purpose_not_found`.
+   Other modules read it with `SubjectConsents::current_notice` before recording a consent with its version.
+3. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
    Consent must name the version in use (else `409 privacy.notice_outdated`); withdrawing always works. Silence is never
    consent: no answer = `false`. A consent **counts** (`effective: true`) only while it is the latest answer, the
    purpose is on, its notice in use was published by this tenant (not `inherited`), and it was given to version
    `consent_from_version` of the purpose or later; `reconsent_required: true` marks a consent to a replaced notice.
    Changing a purpose's `key` also ends every consent to it: publish a new notice version, then ask again.
-3. Every answer is appended to an unchangeable history (`GET /me/consents/history`), the proof the controller must keep
+4. Every answer is appended to an unchangeable history (`GET /me/consents/history`), the proof the controller must keep
    (Decree 356/2025, Article 6). Staff record paper / phone answers with `privacy.consents.record` (`channel`,
    `evidence`) and read anyone's with `privacy.consents.read`.
-4. Other modules ask before processing:
+5. Other modules ask before processing:
 
    ```rust
    let consents = context.require::<dyn autoxide_privacy::api::Consents>()?;
@@ -38,7 +42,7 @@ texts. A request or breach keeps the version in force on the day it was received
    Ongoing processing subscribes to `privacy.consent_recorded` and stops when
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose; it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
-5. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
+6. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
    locked out because someone else may have held it (`auth.access_revoked` with reason `locked_out`: the mailbox owner
    claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
    email), every consent in force that was recorded before that moment is **voided**: the history gains a withdrawal
@@ -99,8 +103,8 @@ consent as well. Both thresholds are rules with an effective date: see `children
   clause 1, point a, fines skipping it); the module only applies the birth date it is given.
 - A parent or guardian answers with `guardian: {"relation": "parent" | "guardian" | "court_appointed", "name": "…"}`
   and a required `evidence` (how they were identified) on `PUT /subjects/{id}/consents/{purpose_id}`, or with
-  `SubjectConsent::by_guardian(…).evidence(…)`. Only for a child by the birth date recorded
-  (`409 privacy.not_a_child` otherwise). The history records the `party`, relation and name.
+  `SubjectConsent::by_guardian(…).evidence(…)`. Only for a child by the birth date recorded, or an adult with a legal
+  representative recorded (below; `409 privacy.not_a_child` otherwise). The history records the `party`, relation and name.
 - Every consent response shows `requires`: `subject` (an adult), `guardian` (a child under the age of own consent) or
   `guardian_and_subject`. A consent counts (`has_consent`, `has_subject_consent`, `effective`) only when every consent
   required is given to a notice version still in force.
@@ -111,8 +115,22 @@ consent as well. Both thresholds are rules with an effective date: see `children
   representative exercises the child's rights): `guardian` on every way to make a request, else
   `409 privacy.guardian_required` — except `withdraw_consent`, `restrict` and `object`, which only stop processing
   and are accepted from the child too. `guardian` for an adult: `409 privacy.not_a_child`.
-- Not covered: adults who lost or have limited legal capacity also need their legal representative (Article 24).
-  Their status is decided by a court, so no age rule can capture it.
+
+### Adults with a legal representative
+
+An adult who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts, acts
+through their legal representative (Law 91/2025, Article 24, clauses 2–3; Civil Code 2015, Articles 22–24, 136). A
+court decides that status, so no age rule captures it: staff record it.
+
+- `PUT /subjects/{id}/representative` `{"basis": "<court decision number and date>"}` (`privacy.consents.record`, MCP
+  `set_subject_representative`); `{"basis": null}` clears it. The subject shows `representative_basis`.
+- While recorded the person is treated as a child under the age of own consent (for a child by birth date too):
+  `requires` is `guardian`, only the representative's consent (`guardian` with any relation — `parent`, `guardian`,
+  `court_appointed` — and `evidence`) counts, and requests need `guardian` (same exceptions as above). Cleared, it is
+  the reverse: the person's own consent counts and `guardian` is refused (`409 privacy.not_a_child`).
+- Each change (set, cleared, or a new basis) withdraws the answers held (a history row and a
+  `privacy.consent_recorded` withdrawal, channel `voided`): they were given under the former status, so ask the party
+  now required again. Record only the decision's reference in `basis`, never a diagnosis. The basis is in the person's data export.
 
 ## Data subject requests
 
@@ -209,8 +227,12 @@ The server sets:
   affected (Decree 356/2025, Article 29).
 
 Record notifications with `POST /breaches/{id}/notifications` (`authority` with its reference, or `subjects` with
-`individual` / `public`); never dated before detection, never overwritten. A breach closes only once the required
-notifications are recorded. Breach records survive tenant deletion (Article 29: five years after the incident is
+`individual` / `public`); never dated before detection, never overwritten. A public notice is for when not everyone
+can be reached in time, and each person must still be notified as soon as possible (Decree 356/2025, Article 29,
+clause 3): record that with a later `individual` notification (`subjects_individually_notified_at`); the first notice
+(`subjects_notified_at`, `subjects_notice_method`) stays. A breach closes only once the required notifications are
+recorded, including that follow-up after a public notice — also when the subjects were notified publicly without
+being required to. Breach records survive tenant deletion (Article 29: five years after the incident is
 resolved).
 
 ## Dossiers

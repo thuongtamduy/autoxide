@@ -233,6 +233,7 @@ async fn module_tat_van_xoa_du_lieu_khi_xoa_tai_khoan() {
                 updated_at: at,
                 sent_at: Some(at),
                 user_id: Some(user),
+                message_id: None,
             };
             transaction.insert(message).exec().await.unwrap();
             let bounce = MailBounce {

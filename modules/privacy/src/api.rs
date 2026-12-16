@@ -23,11 +23,18 @@
 //! [`SubjectConsents`] records and answers their consent by [`Subject`] (an email address, a phone number, a person
 //! record of another module, or a user), and issues the token of a withdrawal link to put in the mails sent to them.
 //!
+//! Before asking for consent, show the person the notice in use ([`SubjectConsents::current_notice`], or without
+//! sign-in `GET /api/v1/privacy/notices/{key}`) and record its version with their answer.
+//!
 //! A child's consent counts only with the consent of a parent or guardian, and also their own from the age the law
 //! sets (both thresholds are data with effective dates, `GET /api/v1/privacy/rules`): record the person's birth date
 //! (`PUT /api/v1/privacy/subjects/{id}/birth-date`) when they may be a child. With no birth date the person counts as
 //! an adult: checking a person's age before processing their data is the tenant's duty (Decree 330/2026/ND-CP Article
 //! 60), the module only applies the birth date it is given.
+//!
+//! An adult with a legal representative recorded (`PUT /api/v1/privacy/subjects/{id}/representative`: lacking, or with
+//! limited, legal capacity) counts like a young child: only the representative's consent counts. Recording, clearing
+//! or changing it withdraws every answer held (a [`CONSENT_RECORDED`] withdrawal, channel `voided`): ask again.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
@@ -169,6 +176,18 @@ impl Guardian {
     }
 }
 
+/// The notice in use of a purpose: what a person reads before consenting (Law 91/2025/QH15 Article 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CurrentNotice {
+    /// The version to name in [`SubjectConsent::new`].
+    pub version: i32,
+    /// The text to show.
+    pub text: String,
+    /// Sensitive personal data is processed; the person must be told.
+    pub sensitive: bool,
+}
+
 /// One consent or withdrawal to record for a [`Subject`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -231,13 +250,23 @@ pub trait SubjectConsents: Send + Sync {
 
     /// Whether the consent of `subject` to the purpose with key `purpose` counts NOW — the rule of
     /// [`Consents::has_consent`], plus, for a child (by the birth date recorded), the consent of a parent or guardian,
-    /// and also the child's own from the age the law sets. A subject never registered has no consent: `false`.
+    /// and also the child's own from the age the law sets; for a person with a legal representative recorded, only the
+    /// representative's. A subject never registered has no consent: `false`.
     async fn has_subject_consent(
         &self,
         tenant: &TenantContext,
         subject: &Subject,
         purpose: &str,
     ) -> Result<bool, Error>;
+
+    /// The notice in use of the purpose with key `purpose`, to show the person before recording their consent.
+    /// `privacy.purpose_not_found` when the purpose does not exist, is turned off, or its notice cannot take consent yet
+    /// (published by a merged tenant, or the key changed since it was published).
+    async fn current_notice(
+        &self,
+        tenant: &TenantContext,
+        purpose: &str,
+    ) -> Result<CurrentNotice, Error>;
 
     /// Records a consent or withdrawal of `subject` (registering it the first time), on behalf of the calling module:
     /// for example a newsletter form after the address was confirmed. A withdrawal, by anyone, ends both the person's

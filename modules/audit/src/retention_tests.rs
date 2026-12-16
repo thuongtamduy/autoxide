@@ -94,8 +94,26 @@ async fn sql(database: &Database, statement: &str) {
     tx.commit().await.unwrap();
 }
 
+/// Mức sàn theo luật là dữ liệu có ngày hiệu lực: mọi dòng có ngày hợp lệ, xếp theo ngày; NĐ 333/2026 (12 tháng) áp từ
+/// 19/08/2026; trước dòng sớm nhất vẫn dùng dòng sớm nhất (không bao giờ hạ sàn).
+#[test]
+fn san_luat_theo_ngay_hieu_luc() {
+    let dates: Vec<Date> = LEGAL_FLOORS
+        .iter()
+        .map(|floor| Date::new(floor.from.0, floor.from.1, floor.from.2).unwrap())
+        .collect();
+    assert!(dates.windows(2).all(|pair| pair[0] < pair[1]), "{dates:?}");
+    let day = |y, m, d| Date::new(y, m, d).unwrap();
+    assert_eq!(minimum_months(day(2026, 8, 19)), 12);
+    assert!(legal_floor(day(2026, 8, 19)).basis.contains("333/2026"));
+    assert_eq!(minimum_months(day(2020, 1, 1)), LEGAL_FLOORS[0].months);
+    assert_eq!(MINIMUM_MONTHS, minimum_months(Date::today_utc()));
+}
+
 #[test]
 fn thoi_han_luu_mac_dinh_va_san_12_thang() {
+    let floor = legal_floor(Date::today_utc());
+    let parse_months = |raw: &str| parse_months(raw, floor);
     assert_eq!(parse_months("12"), Ok(12));
     assert_eq!(parse_months(" 120 "), Ok(120));
     let below = parse_months("11").unwrap_err();

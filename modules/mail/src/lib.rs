@@ -24,6 +24,8 @@ mod tools;
 mod transport;
 
 #[cfg(test)]
+mod attribution_tests;
+#[cfg(test)]
 mod bounce_tests;
 #[cfg(test)]
 mod copies_tests;
@@ -127,7 +129,12 @@ impl Module for MailModule {
                 std::time::Duration::from_secs(24 * 3600),
             ),
         ])
-        .cross_tenant([bounces::SWEEP_RETENTION, messages::SWEEP_RETENTION, BENCH_SEED])
+        .cross_tenant([
+            bounces::SWEEP_RETENTION,
+            messages::SWEEP_RETENTION,
+            BENCH_SEED,
+            bounces::feedback::FEEDBACK_ROUTING,
+        ])
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,
@@ -226,6 +233,8 @@ impl Module for MailModule {
             retention_days: config.bounce_retention_days,
             outbox: context.kernel()?,
             messages: Some(messages.clone()),
+            directory: Some(Arc::new(context.kernel()?)),
+            entitlements: Some(context.kernel()?),
         });
         context.job(JobRegistration::new(
             bounces::CLEANUP,

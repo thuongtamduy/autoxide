@@ -154,6 +154,10 @@ impl AuditService {
             .filter(visible)
             .page(AuditEntry::ID, page)
             .await?;
+        // Câu điền trường từ `before` / `after`: che dữ liệu cá nhân đúng như phần đọc chi tiết audit (`shown_all`)
+        // TRƯỚC khi dựng câu, kẻo câu lộ email / điện thoại mà danh sách audit đã che.
+        let Page { data, pagination } = rows;
+        let rows = Page { data: self.shown_all(tenant, principal, data).await?, pagination };
         let ids: Vec<uuid::Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();
         let names = self.actor_names(tenant, &ids).await?;
         Ok(rows.map(|row| {
@@ -189,7 +193,8 @@ impl AuditService {
                 }
             }
         }
-        sentence
+        // Chỗ trống không điền được (trường đã che, hay payload không có): dấu "—", không để lộ tên trường của mẫu.
+        blank_placeholders(&sentence)
     }
 
     /// Tên hiển thị của những người `ids`, theo lô (một lần tra cho cả trang). Chương trình không
@@ -601,7 +606,31 @@ impl AuditService {
 
 /// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách và
 /// ID của lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
-fn access_only(details: Option<&str>) -> Option<String> {
+/// Thay mọi chỗ trống `{tên}` (chữ, số, `_`) còn lại trong câu bằng "—".
+fn blank_placeholders(sentence: &str) -> String {
+    let mut out = String::with_capacity(sentence.len());
+    let mut rest = sentence;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        let tail = &rest[start + 1..];
+        match tail.find('}') {
+            Some(end)
+                if end > 0 && tail[..end].chars().all(|c| c.is_alphanumeric() || c == '_') =>
+            {
+                out.push('—');
+                rest = &tail[end + 1..];
+            }
+            _ => {
+                out.push('{');
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(crate) fn access_only(details: Option<&str>) -> Option<String> {
     let access = serde_json::from_str::<serde_json::Value>(details?).ok()?.get("access")?.clone();
     // Chỉ đúng dạng bộ ghi thêm (`{"kind": <đường vào khách>, "id": …}`): trường `access` của chính payload
     // một module (có thể mang dữ liệu cá nhân) không lọt qua.

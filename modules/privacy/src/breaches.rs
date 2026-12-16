@@ -126,6 +126,7 @@ impl PrivacyService {
             subjects_due_at: None,
             subjects_notified_at: None,
             subjects_notice_method: None,
+            subjects_individually_notified_at: None,
             remind_at: None,
             rule_version: rules.effective_from.clone(),
             created_by: Some(principal.user_id()),
@@ -252,10 +253,11 @@ impl PrivacyService {
             after.remind_at = keep_due(after.remind_at, first, at).or(first);
         }
         if after.status == CLOSED {
-            if !pending(&after).is_empty() {
+            if !pending(&after).is_empty() || awaiting_individual(&after) {
                 return Err(Error::conflict(
                     "privacy.breach_notification_pending",
-                    "Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified.",
+                    "Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, \
+                     and after a public notice, before each subject is notified too.",
                 )
                 .with_param("id", id));
             }
@@ -271,7 +273,7 @@ impl PrivacyService {
     }
 
     /// Ghi đã báo cơ quan chuyên trách (`authority`, kèm số tiếp nhận nếu có) hay chủ thể (`subjects`, từng người hay
-    /// công khai). Cần `privacy.breaches.manage` ở nút gốc.
+    /// công khai; sau công khai thì thêm một lần từng người). Cần `privacy.breaches.manage` ở nút gốc.
     pub(crate) async fn record_notification(
         &self,
         tenant: &TenantContext,
@@ -310,12 +312,14 @@ impl PrivacyService {
                 "must not be before `detected_at`",
             )]));
         }
-        let already = if input.target == "authority" {
-            before.authority_notified_at
-        } else {
-            before.subjects_notified_at
+        // Báo chủ thể: lần đầu (đúng hạn) từng người hay công khai; sau công khai vẫn phải gửi từng người (Nghị định
+        // 356/2025 Điều 29 khoản 3) — lần đó ghi riêng, không ghi đè lần công khai.
+        let already = match (input.target.as_str(), input.method.as_deref()) {
+            ("authority", _) => before.authority_notified_at.is_some(),
+            (_, Some("individual")) => before.subjects_individually_notified_at.is_some(),
+            _ => before.subjects_notified_at.is_some(),
         };
-        if already.is_some() {
+        if already {
             return Err(Error::conflict(
                 "privacy.breach_already_notified",
                 "The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten.",
@@ -323,13 +327,27 @@ impl PrivacyService {
             .with_param("target", &input.target)
             .with_param("id", id));
         }
+        if input.target != "authority"
+            && before.subjects_notified_at.is_some_and(|public| notified_at < public)
+        {
+            return Err(Error::validation(vec![FieldError::new(
+                "notified_at",
+                "range",
+                "must not be before the public notice to the subjects",
+            )]));
+        }
         let mut after = before.clone();
         if input.target == "authority" {
             after.authority_notified_at = Some(notified_at);
             after.authority_reference = reference.or(after.authority_reference);
         } else {
-            after.subjects_notified_at = Some(notified_at);
-            after.subjects_notice_method = input.method;
+            if after.subjects_notified_at.is_none() {
+                after.subjects_notified_at = Some(notified_at);
+                after.subjects_notice_method.clone_from(&input.method);
+            }
+            if input.method.as_deref() == Some("individual") {
+                after.subjects_individually_notified_at = Some(notified_at);
+            }
         }
         after.updated_at = at;
         let rules = self.rules.at(after.detected_at);
@@ -366,6 +384,7 @@ impl PrivacyService {
             .set(Breach::SUBJECTS_DUE_AT, after.subjects_due_at)
             .set(Breach::SUBJECTS_NOTIFIED_AT, after.subjects_notified_at)
             .set(Breach::SUBJECTS_NOTICE_METHOD, after.subjects_notice_method.clone())
+            .set(Breach::SUBJECTS_INDIVIDUALLY_NOTIFIED_AT, after.subjects_individually_notified_at)
             .set(Breach::REMIND_AT, after.remind_at)
             .set(Breach::UPDATED_AT, after.updated_at)
             .set(Breach::CLOSED_AT, after.closed_at)
@@ -404,6 +423,13 @@ pub(crate) fn pending(breach: &Breach) -> Vec<Timestamp> {
         deadlines.push(due);
     }
     deadlines
+}
+
+/// Đã báo chủ thể công khai mà chưa gửi từng người (Nghị định 356/2025 Điều 29 khoản 3 điểm b: gửi ngay khi điều kiện
+/// kỹ thuật cho phép). Không có hạn cố định nên không nhắc theo hạn; chỉ chặn đóng sự cố.
+pub(crate) fn awaiting_individual(breach: &Breach) -> bool {
+    breach.subjects_notice_method.as_deref() == Some("public")
+        && breach.subjects_individually_notified_at.is_none()
 }
 
 fn counts(problems: &mut Vec<FieldError>, subjects: Option<i64>, records: Option<i64>) {

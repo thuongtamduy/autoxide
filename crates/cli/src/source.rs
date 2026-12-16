@@ -56,6 +56,47 @@ impl Source {
     }
 }
 
+/// File `.rs` git theo dõi hay mới thêm (chưa bị `.gitignore` loại), tính từ `root`; bỏ `target/`. Luật đọc cả repo
+/// core (`cargo xtask check`) dùng; module ngoài repo đọc `src/` của chính nó qua `boundaries::rust_files`.
+pub fn git_rust_files(root: &std::path::Path) -> Result<Vec<String>, String> {
+    let output = std::process::Command::new("git")
+        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.rs"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("cannot run git: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("git ls-files: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .split('\0')
+        .filter(|file| !file.is_empty() && !file.starts_with("target/"))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Mọi file `.rs` dưới `src/` của `package`, kèm nội dung; đường dẫn tính từ gốc `workspace` (`modules/x/src/a.rs`).
+/// Luật dạng văn bản của module ngoài repo (`cargo autoxide check`) đọc qua đây, vì thư mục tạm của nó không phải
+/// kho git nên không có `git_rust_files`.
+pub fn package_sources(
+    workspace: &crate::workspace::Workspace,
+    package: &crate::workspace::Package,
+) -> Result<Vec<(String, String)>, String> {
+    let crate_dir = workspace.root.join(&package.dir);
+    let mut files = Vec::new();
+    for file in crate::boundaries::rust_files(&crate_dir.join("src"))? {
+        let text = std::fs::read_to_string(crate_dir.join(&file))
+            .map_err(|error| format!("{}/{file}: {error}", package.dir))?;
+        files.push((format!("{}/{file}", package.dir), text));
+    }
+    Ok(files)
+}
+
+/// File của công cụ phát triển (`xtask/`, `crates/cli/`): luật dạng văn bản chỉ NÓI VỀ các mẫu mã trong câu báo và
+/// test của chúng, không chạy chúng, nên bỏ qua khi quét cả repo core.
+pub fn is_tooling(file: &str) -> bool {
+    file.starts_with("xtask/") || file.starts_with("crates/cli/")
+}
+
 /// Token của mã đã che: định danh, `::`, hay một ký tự khác; kèm vị trí byte.
 pub fn tokens(code: &str) -> Vec<(&str, usize)> {
     let bytes = code.as_bytes();

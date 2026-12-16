@@ -8,7 +8,7 @@ use autoxide_kernel::http::{Path, Query, Schema, State, ValidJson, Validate, end
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{ConsentRecordResponse, ConsentStateResponse, NoticeResponse, PurposeResponse};
@@ -153,6 +153,50 @@ pub(super) async fn list_purposes(
 ) -> Result<Page<PurposeResponse>, Error> {
     let page = service.list_purposes(&tenant, &PageRequest::try_from(query)?).await?;
     Ok(page.map(PurposeResponse::from))
+}
+
+/// The notice of a purpose, to read before consenting.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct PublicNoticeResponse {
+    /// Key of the purpose.
+    #[schema(example = "marketing.email")]
+    pub purpose: String,
+    /// The version to name when consenting (`notice_version`).
+    pub version: i32,
+    /// The text to show: the data processed, the purpose, who controls the data, the person's rights.
+    pub text: String,
+    /// Sensitive personal data is processed.
+    pub sensitive: bool,
+}
+
+/// Read the notice of a purpose without signing in.
+///
+/// What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
+/// its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+#[endpoint(
+    get,
+    path = "/notices/{key}",
+    public,
+    params(("key" = String, Path, description = "Key of the purpose.")),
+    responses(
+        (status = 200, description = "The notice in use.", body = Data<PublicNoticeResponse>),
+        (status = 404, description = "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by a merged tenant, or the key changed since); code `privacy.purpose_not_found`.", body = Problem),
+    )
+)]
+pub(super) async fn get_public_notice(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    Path(key): Path<String>,
+) -> Result<Data<PublicNoticeResponse>, Error> {
+    let notice = service.notice_in_use(&tenant, &key).await?;
+    Ok(Data {
+        data: PublicNoticeResponse {
+            purpose: key,
+            version: notice.version,
+            text: notice.text,
+            sensitive: notice.sensitive,
+        },
+    })
 }
 
 /// Declare a processing purpose.

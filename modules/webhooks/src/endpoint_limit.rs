@@ -101,6 +101,8 @@ pub(crate) struct EndpointCounter;
 #[autoxide_kernel::async_trait]
 impl UsageCounter for EndpointCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        Ok(tenant.db().read().find::<EndpointRow>().count().await?)
+        // `read_latest`, không `read`: số này được GHI vào sổ của gói. Bản sao đọc trễ (chưa thấy endpoint vừa tạo)
+        // đếm thiếu thì sổ bị hạ dưới số endpoint thật và khách tạo được quá trần.
+        Ok(tenant.db().read_latest().find::<EndpointRow>().count().await?)
     }
 }
