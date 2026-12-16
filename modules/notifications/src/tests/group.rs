@@ -331,7 +331,7 @@ async fn quyen_gui_nhom_theo_don_vi() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
         let (status, answer) = call(&fx.app, "POST", "/messages/group", "branch", Some(body(fx.units.a, "a"))).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
-        // Chỉ trả số người, không ID nào.
+        // Không số người, không ID nào.
         assert_eq!(answer["data"], json!({"queued": true}), "{answer}");
         assert!(!answer.to_string().contains(&Uuid::from_u128(10).to_string()));
         // Quyền ở gốc: được kèm nhánh dưới.
