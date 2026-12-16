@@ -182,6 +182,10 @@ impl WebPushSender for BrokenWebPush {
         subscription: &autoxide_kernel::unstable::push::WebPushSubscription,
         content: &autoxide_kernel::unstable::push::PushContent,
     ) -> Result<autoxide_kernel::unstable::push::PushDelivery, Error> {
+        // Endpoint `…/rejected`: dịch vụ đẩy từ chối hẳn (lỗi vĩnh viễn).
+        if subscription.endpoint.ends_with("/rejected") {
+            return Err(Error::validation(Vec::new()));
+        }
         if self.broken.lock().unwrap().contains(&subscription.endpoint) {
             // Lỗi tạm thời (503) có sẵn của kernel: không thêm mã lỗi chỉ có trong test.
             return Err(autoxide_kernel::unstable::push::web_push_disabled());

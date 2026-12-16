@@ -125,6 +125,13 @@ impl NotificationsService {
             tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the recipient's consent does not count");
             return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoConsent)).await;
         }
+        // Email theo tài khoản: địa chỉ chụp lúc xếp hàng có thể đã không còn dùng được (tin chờ giờ yên lặng / mail tổng
+        // hợp, tin hỏng được gửi lại, tin ghi trước luật "chỉ email đã xác minh", tài khoản đổi email hay bị khoá):
+        // hỏi lại `auth` ngay trước khi gửi.
+        if channel == Channel::Email && !self.account_address_usable(tenant, &row).await? {
+            tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the account's email is not usable");
+            return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoAddress)).await;
+        }
         // Email gửi tay: nội dung đã chụp lúc nhận yêu cầu, không dựng lại từ mẫu (`crate::manual_email`).
         let result = if channel == Channel::Email && row.mail_extras.is_some() {
             self.send_manual_email(tenant, &row).await
@@ -165,6 +172,22 @@ impl NotificationsService {
                 Err(error)
             }
         }
+    }
+
+    /// Địa chỉ của tin gửi theo tài khoản (`user_id`) còn là email đã xác minh của tài khoản đang hoạt động đó. Tin
+    /// tới địa chỉ thô (không `user_id`) và máy chủ không có `auth` thì không có gì để hỏi lại: `true`.
+    async fn account_address_usable(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+    ) -> Result<bool, Error> {
+        let (Some(user), Some(address), Some(users)) = (row.user_id, &row.address, &self.users)
+        else {
+            return Ok(true);
+        };
+        Ok(users.find(tenant, user).await?.is_some_and(|found| {
+            found.is_active() && found.email_verified_at.is_some() && found.email == *address
+        }))
     }
 
     /// Tiêu đề, chữ thuần (kèm link) và HTML (trong khung thương hiệu của khách) của email từ nội dung đã dựng.
@@ -341,6 +364,26 @@ impl NotificationsService {
         }
     }
 
+    /// Đặt số lần lỗi liên tiếp của token thiết bị `id`; `used`: ghi cả lần dùng gần nhất (vừa gửi được).
+    async fn set_device_failures(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        failures: i32,
+        used: bool,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let mut update = transaction
+            .update::<DeviceRow>()
+            .set(DeviceRow::FAILURES, failures)
+            .filter(DeviceRow::ID.eq(id));
+        if used {
+            update = update.set(DeviceRow::LAST_USED_AT, Some(now()));
+        }
+        update.exec().await?;
+        transaction.commit().await
+    }
+
     /// Ghi lần dùng gần nhất của đăng ký web push `id`.
     async fn touch_push_subscription(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
@@ -393,44 +436,28 @@ impl NotificationsService {
             };
             let token = String::from_utf8_lossy(&token).into_owned();
             let device = DeviceToken::new(item.platform.clone(), token, item.app_id.clone());
-            match sender.send(tenant.id(), &device, &content).await {
+            // Ghi sổ (lần dùng, đếm lỗi, gỡ token) chỉ log khi hỏng, không `?`: job lỗi sau khi đã có thiết bị nhận thì
+            // chạy lại và các thiết bị đó nhận lần hai. Gỡ hỏng thì lần gửi sau gặp lại và gỡ.
+            let kept = match sender.send(tenant.id(), &device, &content).await {
                 Ok(PushDelivery::Sent { provider_reference }) => {
                     reference.get_or_insert(provider_reference);
-                    let transaction = tenant.db().begin_write().await?;
-                    transaction
-                        .update::<DeviceRow>()
-                        .set(DeviceRow::LAST_USED_AT, Some(now()))
-                        .set(DeviceRow::FAILURES, 0)
-                        .filter(DeviceRow::ID.eq(item.id))
-                        .exec()
-                        .await?;
-                    transaction.commit().await?;
+                    self.set_device_failures(tenant, item.id, 0, true).await
                 }
                 // Nhà cung cấp báo token hết hiệu lực (gỡ app, token đổi): xoá.
-                Ok(PushDelivery::Gone) => {
-                    self.remove_device_token(
-                        tenant,
-                        Actor::system(),
-                        item.id,
-                        item.user_id,
-                        "gone",
-                    )
-                    .await?;
-                }
+                Ok(PushDelivery::Gone) => self
+                    .remove_device_token(tenant, Actor::system(), item.id, item.user_id, "gone")
+                    .await
+                    .map(|_| ()),
                 // Token bị nhà cung cấp từ chối (sai dạng, sai app): xoá, không thử lại.
                 Err(error) if is_permanent(&error) => {
                     tracing::info!(device_id = %item.id, error_code = error.code(), "mobile push token rejected; removed");
-                    self.remove_device_token(
-                        tenant,
-                        Actor::system(),
-                        item.id,
-                        item.user_id,
-                        "invalid",
-                    )
-                    .await?;
+                    self.remove_device_token(tenant, Actor::system(), item.id, item.user_id, "invalid")
+                        .await
+                        .map(|_| ())
                 }
                 // Lỗi tạm thời: đếm; quá giới hạn liên tiếp thì coi token là hỏng và xoá.
                 Err(error) => {
+                    transient.get_or_insert(error);
                     if item.failures + 1 >= MAX_DEVICE_FAILURES {
                         self.remove_device_token(
                             tenant,
@@ -439,19 +466,15 @@ impl NotificationsService {
                             item.user_id,
                             "failing",
                         )
-                        .await?;
+                        .await
+                        .map(|_| ())
                     } else {
-                        let transaction = tenant.db().begin_write().await?;
-                        transaction
-                            .update::<DeviceRow>()
-                            .set(DeviceRow::FAILURES, item.failures + 1)
-                            .filter(DeviceRow::ID.eq(item.id))
-                            .exec()
-                            .await?;
-                        transaction.commit().await?;
+                        self.set_device_failures(tenant, item.id, item.failures + 1, false).await
                     }
-                    transient.get_or_insert(error);
                 }
+            };
+            if let Err(error) = kept {
+                tracing::warn!(device_id = %item.id, %error, "mobile push device bookkeeping not recorded");
             }
         }
         match (reference, transient) {
