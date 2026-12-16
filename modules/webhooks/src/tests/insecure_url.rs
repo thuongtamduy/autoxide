@@ -84,6 +84,17 @@ async fn tat_allow_http_thi_endpoint_http_cu_khong_duoc_gui() {
         assert_eq!(answer.json()["errors"][0]["field"], "url", "{}", answer.text());
         drain(&strict).await;
         assert_eq!(receiver.requests.lock().unwrap().len(), 0);
+
+        // Đổi sang `https://` cùng lúc bật lại: được.
+        let answer = strict
+            .request(Method::PATCH, &format!("/api/v1/webhooks/{id}"))
+            .token("admin")
+            .json(json!({"disabled": false, "url": "https://example.com/hook"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert_eq!(answer.json()["data"]["paused_reason"], Value::Null, "{}", answer.text());
     })
     .await
     .unwrap();

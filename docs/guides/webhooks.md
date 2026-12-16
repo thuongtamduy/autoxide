@@ -12,7 +12,10 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **Create:** `POST /api/v1/webhooks` answers the `secret` (`whsec_…`) **once**. Only `https://` URLs to public
   addresses are accepted. For a local trial, set both `AUTOXIDE_WEBHOOKS_ALLOW_HTTP=true` (accepts `http://`) and
   `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true` (accepts loopback / private addresses such as
-  `http://127.0.0.1:9000/hook`); keep both off in production. Optional `headers` (≤ 10, stored encrypted, only
+  `http://127.0.0.1:9000/hook`); keep both off in production. Turning `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` off later also
+  stops sending to `http://` endpoints saved before: the next delivery to one fails at once (no retries) and the
+  server turns the endpoint off (`paused_reason: insecure_url`, event `webhooks.endpoint_paused`); it can be turned on
+  again only with an `https://` `url`. Optional `headers` (≤ 10, stored encrypted, only
   `header_names` shown; `PATCH` replaces them all, `{}` removes); server headers (`webhook-*`, `content-type`,
   `user-agent`, `traceparent`, `autoxide-*`…) cannot be overridden.
 - **Endpoint cap:** a plan can set the limit `webhooks.endpoints` (see [plans.md](plans.md); 50 is a sensible level) for

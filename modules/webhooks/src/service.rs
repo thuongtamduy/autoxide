@@ -392,11 +392,6 @@ impl WebhookService {
             .ok_or_else(|| endpoint_not_found(id))?;
         visible(&transaction, tenant, principal, row.org_id, || endpoint_not_found(id)).await?;
         let before = Endpoint::from_row(row)?;
-        // Bật lại mà giữ địa chỉ cũ: địa chỉ đó phải còn hợp lệ với cấu hình HIỆN TẠI (vd `http://` lưu khi máy chủ còn
-        // cho phép, máy chủ đã tạm dừng endpoint vì `insecure_url`) — không thì bật lên chỉ để bị tạm dừng lại.
-        if changes.disabled == Some(false) && before.disabled_at.is_some() && url.is_none() {
-            self.check_url(&before.url).map_err(|problem| Error::validation(vec![problem]))?;
-        }
         // Đổi nơi nhận, đổi event hay bật lại là trao lại luồng event cho địa chỉ đó: người làm phải tự xem được mọi
         // event endpoint nhận (như lúc tạo) và nhận trách nhiệm (endpoint nhánh: thành chủ; cả khách: credential của
         // họ). Chỉ đổi mô tả hay tắt thì không trao gì: chỉ cần quản lý được endpoint ở nút của nó, chủ giữ nguyên.
@@ -416,6 +411,12 @@ impl WebhookService {
                     scope::target(tenant, before.org_id),
                 )
                 .await?;
+        }
+        // Bật lại mà giữ địa chỉ cũ: địa chỉ đó phải còn hợp lệ với cấu hình HIỆN TẠI (vd `http://` lưu khi máy chủ còn
+        // cho phép, máy chủ đã tạm dừng endpoint vì `insecure_url`) — không thì bật lên chỉ để bị tạm dừng lại. Kiểm
+        // sau kiểm quyền: người không quản lý được endpoint nhận 403, không phải 422.
+        if changes.disabled == Some(false) && before.disabled_at.is_some() && url.is_none() {
+            self.check_url(&before.url).map_err(|problem| Error::validation(vec![problem]))?;
         }
         let now = now();
         let mut update = transaction

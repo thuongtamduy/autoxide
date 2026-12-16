@@ -231,6 +231,21 @@ impl JobHandler for Sender {
             return Ok(());
         }
 
+        // `http://` lưu khi máy chủ còn cho phép, rồi cấu hình tắt: không gửi bản rõ qua mạng. Không lành khi thử lại
+        // (chỉ đổi URL hay cấu hình mới hết) nên endpoint tạm dừng (`insecure_url`: người quản trị thấy lý do trên
+        // endpoint, các event sau thành `skipped`) rồi lần gửi hỏng hẳn ngay, không thử lại. Tạm dừng TRƯỚC khi ghi
+        // `failed`: tạm dừng lỗi thì job thử lại khi lần gửi còn `pending`, không bỏ sót việc tắt endpoint. Kiểm trước
+        // luật mạng riêng: địa chỉ `http://` trong mạng riêng cũng báo lý do này.
+        let secure = reqwest::Url::parse(&target.url).is_ok_and(|url| url.scheme() == "https");
+        if !self.allow_http && !secure {
+            let endpoint = Endpoint::from_row(target)?;
+            crate::health::pause(&self.outbox, tenant, &endpoint, crate::health::INSECURE_URL)
+                .await?;
+            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(INSECURE_URL)).await?;
+            metrics::counter!("webhooks_insecure_url_total").increment(1);
+            return Ok(());
+        }
+
         // Địa chỉ là IP thì không qua bộ phân giải: kiểm ở đây (cấu hình có thể đã đổi từ
         // lúc tạo webhook). Không lành lại khi thử lại nên thôi luôn.
         let public =
@@ -238,19 +253,6 @@ impl JobHandler for Sender {
         if !self.allow_private_networks && !public {
             let problem = format!("the address {}", crate::network::PRIVATE_ADDRESS);
             return self.refused(tenant, &row, &Endpoint::from_row(target)?, &problem).await;
-        }
-
-        // `http://` lưu khi máy chủ còn cho phép, rồi cấu hình tắt: không gửi bản rõ qua mạng. Không lành khi thử lại
-        // (chỉ đổi URL hay cấu hình mới hết) nên lần gửi hỏng hẳn ngay và endpoint tạm dừng (`insecure_url`): người
-        // quản trị thấy lý do trên endpoint, các event sau không xếp thêm lần gửi hỏng.
-        let secure = reqwest::Url::parse(&target.url).is_ok_and(|url| url.scheme() == "https");
-        if !self.allow_http && !secure {
-            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(INSECURE_URL)).await?;
-            metrics::counter!("webhooks_insecure_url_total").increment(1);
-            let endpoint = Endpoint::from_row(target)?;
-            crate::health::pause(&self.outbox, tenant, &endpoint, crate::health::INSECURE_URL)
-                .await?;
-            return Ok(());
         }
 
         // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
@@ -327,7 +329,7 @@ impl JobHandler for Sender {
 
 /// Lý do ghi vào lịch sử gửi khi địa chỉ là `http://` mà máy chủ không còn cho phép (endpoint tạm dừng, `insecure_url`).
 pub(crate) const INSECURE_URL: &str = "not sent: the URL starts with `http://` and the server no longer allows it \
-     (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off); the endpoint was turned off (`insecure_url`). Change the URL to \
+     (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off), so the server turns the endpoint off (`insecure_url`). Change the URL to \
      `https://`, turn the endpoint on, then send what was missed with `POST /api/v1/webhooks/{id}/recover`";
 
 /// Lý do ghi vào lịch sử gửi khi job bỏ cuộc vì lỗi nội bộ (chi tiết ở log của máy chủ).

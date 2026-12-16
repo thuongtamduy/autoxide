@@ -511,7 +511,7 @@ async fn endpoint_detail(
         (status = 401, description = "Not signed in, or the sign-in is not recent (changing `url` or `events`, or turning the endpoint on): code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
-        (status = 422, description = "A value is invalid — e.g. the address is not `https://` or an event name is unknown, or you turn the endpoint on while its stored address is no longer allowed (`http://` once the server stops allowing it: send a new `url` with it); `errors` lists every problem.", body = Problem),
+        (status = 422, description = "A value is invalid — e.g. the address is not `https://` or an event name is unknown, or you turn the endpoint on while its stored address is no longer allowed by the server settings (e.g. `http://` once `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off, or a private address): send a new `url` with it; `errors` lists every problem.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]

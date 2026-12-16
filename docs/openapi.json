@@ -86706,7 +86706,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown, or you turn the endpoint on while its stored address is no longer allowed (`http://` once the server stops allowing it: send a new `url` with it); `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown, or you turn the endpoint on while its stored address is no longer allowed by the server settings (e.g. `http://` once `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off, or a private address): send a new `url` with it; `errors` lists every problem."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
