@@ -164,6 +164,14 @@ impl PrivacyService {
             Err(_) => None,
         };
         let transaction = tenant.db().begin_write().await?;
+        // Khoá chia sẻ dòng chủ thể: lệnh xoá chủ thể (khoá ghi) đang chạy xong trước; chủ thể vừa bị xoá thì như không
+        // khớp — không gắn email thô vào một chủ thể đã xoá (lệnh xoá dọn các lần xin đã gắn).
+        let found = match found {
+            Some(subject) => crate::subjects::subject_for_share(&transaction, subject.subject_id)
+                .await?
+                .filter(|subject| subject.erased_at.is_none()),
+            None => None,
+        };
         let Some(subject) = found else {
             transaction.delete::<RequestLink>().filter(RequestLink::ID.eq(ask.id)).exec().await?;
             return transaction.commit().await;

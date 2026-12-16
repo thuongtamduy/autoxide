@@ -1900,8 +1900,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   của Điều 4 khoản 1 Luật), khoản 2–3 (phản hồi 02 ngày làm việc, cung cấp đầy đủ thông tin về thủ tục). Văn bản sửa
   đổi: trang văn bản của NĐ 356 trên chinhphu.vn không liệt kê văn bản sửa đổi / thay thế; NĐ 392/2026/NĐ-CP (như mục
   "Căn cứ và phạm vi") không sửa Điều 5; tìm văn bản mới hơn không thấy.
-  Giới hạn: thư mang token nằm trong cột `params` của tin `notifications` (không trả qua API, xoá theo hạn lưu của
-  `notifications`); chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
+  Giới hạn: thư mang token và địa chỉ nằm ở chỗ cần để giao: cột `params` của tin `notifications` (không trả qua API,
+  xoá theo hạn lưu của `notifications`) và payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
+  hạn 30 ngày của token); xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
   của chủ thể, kể cả yêu cầu nhân sự ghi thay; quá 3 lần xin / ngày cho một email thì khoá email đó 24 giờ — người lạ
   xin 4 lần mỗi ngày là chặn được việc tự xin của chủ thể (người đó vẫn liên hệ nhân sự), và lần xin bị khoá trả nhanh
   hơn (chỉ lộ "email này vừa bị xin nhiều", không lộ có trong sổ); khách đặt / bỏ trang

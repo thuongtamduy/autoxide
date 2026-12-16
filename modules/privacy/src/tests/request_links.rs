@@ -92,7 +92,9 @@ async fn xem_trang_thai_yeu_cau_bang_token() {
             json!({"user_id": id, "kind": "delete", "channel": "paper", "details": "Paper form."});
         let (status, paper) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{paper}");
-        rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "access"}))).await;
+        let (status, _) =
+            rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "access"}))).await;
+        assert_eq!(status, StatusCode::CREATED);
         // Nhân sự từ chối yêu cầu giấy: có ngày xong.
         let paper_id = paper["data"]["id"].as_str().unwrap();
         let close = json!({"outcome": "rejected", "resolution": "Not enough to identify you."});
@@ -237,6 +239,8 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
             "{jobs:?}"
         );
 
+        let names = texts(&app, "SELECT name FROM privacy_events").await;
+        assert!(!names.iter().any(|name| name == "privacy.request_link_requested"), "{names:?}");
         run_jobs(&app).await;
         // Không khớp (lạ, đã xoá): dòng xoá ngay; khớp: gắn chủ thể.
         let found = asks(&app).await;
@@ -273,6 +277,7 @@ async fn xin_link_bang_email_khong_do_duoc_ai_co_trong_so() {
         let (status, _) = rest(&app, "DELETE", &format!("/subjects/{id}"), "dpo", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert!(links.request_link_mail(&tenant, link_id).await.unwrap().is_none());
+        assert!(asks(&app).await.is_empty(), "xoá chủ thể xoá cả email thô của lần xin");
     })
     .await
     .unwrap();
@@ -291,9 +296,13 @@ async fn email_tho_bi_xoa_sau_mot_ngay() {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].locale, "vi");
         let link_id = found[0].id;
-        // Chạy job gửi thẳng (job nhắc hạn chưa chạy lượt nào), hai lần như khi giao lại: một event.
+        // Chạy job gửi thẳng (job nhắc hạn chưa chạy lượt nào), sáu lần cùng lúc rồi thêm một lần, như khi job bị giao
+        // lại cho nhiều worker: đúng một event.
         let job = crate::request_links::RequestLinkJob { link_id };
-        service.send_request_link(&tenant, &job).await.unwrap();
+        let runs = (0..6).map(|_| service.send_request_link(&tenant, &job));
+        for result in futures_util::future::join_all(runs).await {
+            result.unwrap();
+        }
         service.send_request_link(&tenant, &job).await.unwrap();
         let asked = texts(&app, "SELECT name FROM privacy_events").await;
         assert_eq!(

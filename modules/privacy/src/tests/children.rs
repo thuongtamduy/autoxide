@@ -219,7 +219,9 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
         let adult =
             consents.subject_id(&tenant, &Subject::Contact(Uuid::from_u128(0x16b))).await.unwrap();
         let body = json!({"birth_date": sixteen_days_ago(20)});
-        rest(&app, "PUT", &format!("/subjects/{adult}/birth-date"), "dpo", Some(body)).await;
+        let (status, _) =
+            rest(&app, "PUT", &format!("/subjects/{adult}/birth-date"), "dpo", Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
         let (status, problem) = record(&adult, 10, Some(&guardian)).await;
         assert_eq!(
             (status, problem["code"].as_str()),
@@ -247,7 +249,9 @@ async fn yeu_cau_ghi_lui_tinh_tuoi_theo_ngay_nhan() {
                 .await
                 .unwrap();
             let body = json!({"birth_date": born.to_string()});
-            rest(&app, "PUT", &format!("/subjects/{id}/birth-date"), "dpo", Some(body)).await;
+            let (status, _) =
+                rest(&app, "PUT", &format!("/subjects/{id}/birth-date"), "dpo", Some(body)).await;
+            assert_eq!(status, StatusCode::OK);
             let (_, problem) = record(&id, 5, guardian_sent.then_some(&guardian)).await;
             assert_eq!(problem["code"].as_str(), Some(expected), "{born} {problem}");
         }
