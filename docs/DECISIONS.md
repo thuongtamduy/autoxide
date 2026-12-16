@@ -936,6 +936,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   MFA tắt lại `requires_mfa` của role `admin` bằng `testing::admin_without_mfa` (cấu hình khách tự chọn được); test
   e2e của binary, hướng dẫn trong `docs/guides` bật TOTP qua REST như người thật (`e2e::usable::kit::admin_sign_in`,
   runner tính `$(oathtool --totp -b "$TOTP_SECRET")`).
+  Giới hạn: quản trị viên chưa bật MFA mà lộ mật khẩu thì kẻ có mật khẩu tự bật TOTP của chúng rồi có toàn quyền — cái
+  giá của "không khoá chết khách mới". Bật MFA ngay khi tạo quản trị viên (`autoxide demo` bật sẵn); nghi bị lộ thì
+  `autoxide user reset-mfa` và đổi mật khẩu.
 - **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
   `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên rồi bật TOTP bằng secret đó
   (`AccountRecovery::turn_on_totp`, việc của người vận hành — không có biến cấu hình, chỉ demo đặt

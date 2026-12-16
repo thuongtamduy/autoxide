@@ -17,7 +17,7 @@ impl MfaService {
         user_id: Uuid,
         secret: &str,
     ) -> Result<(), Error> {
-        let parsed = Secret::try_from_base32(&secret.trim().to_uppercase())
+        let parsed = Secret::try_from_base32(secret.trim().to_uppercase())
             .ok()
             .filter(|parsed| parsed.as_bytes().len() >= MIN_SECRET_BYTES)
             .ok_or_else(|| {
