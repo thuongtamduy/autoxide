@@ -1,5 +1,5 @@
 //! REST công khai của `/api/v1/address` (không cần đăng nhập): `ETag` = phiên bản bộ dữ liệu,
-//! `Cache-Control: public, max-age=86400` (lớp chung của kernel trả 304 khi `If-None-Match` khớp).
+//! `Cache-Control: public, max-age=86400` (cắt ở nửa đêm giờ Việt Nam khi `as_of` mặc định) (lớp chung của kernel trả 304 khi `If-None-Match` khớp).
 
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
+use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::PublicCache;
 use serde::{Deserialize, Serialize};
 
@@ -29,17 +30,36 @@ pub(crate) fn routes(service: Arc<AddressService>) -> Routes {
     .with_state(service)
 }
 
-/// Dữ liệu công khai giữ trong cache một ngày.
+/// Dữ liệu công khai giữ trong cache tối đa một ngày.
 const CACHE_SECONDS: u32 = 86_400;
 
-// Thêm `ETag` (phiên bản bộ dữ liệu của `country`) và `Cache-Control` cho dữ liệu công khai.
-async fn cached<T>(
+// `Cache-Control` của dữ liệu công khai. `as_of` mặc định (hôm nay) đổi nghĩa lúc 00:00 giờ Việt Nam, nên cache không
+// được giữ qua mốc đó: không thì ngày một bộ mới có hiệu lực, client vẫn dùng bản cũ mà không hỏi lại máy chủ.
+fn max_age(as_of_given: bool, now: Timestamp) -> u32 {
+    if as_of_given {
+        return CACHE_SECONDS;
+    }
+    let local = crate::service::seconds_into_vietnam_day(now);
+    // Sàn một phút để request sát nửa đêm không nhận `max-age=0`; đổi lại có thể giữ dữ liệu của hôm qua tối đa một
+    // phút sau nửa đêm (chấp nhận).
+    u32::try_from(86_400 - local).map_or(CACHE_SECONDS, |left| left.clamp(60, CACHE_SECONDS))
+}
+
+// Phiên bản bộ dữ liệu của `country` đang hiệu lực ngày `as_of`, cho `ETag`. Đọc TRƯỚC dữ liệu: bộ đính chính nhập
+// giữa hai lần đọc thì client nhận dữ liệu mới kèm `ETag` cũ (lần sau gặp 200), không bao giờ dữ liệu cũ kèm `ETag` mới
+// (sẽ nhận 304 mãi).
+async fn version(
     service: &AddressService,
     country: &str,
-    body: T,
-) -> Result<PublicCache<T>, Error> {
-    let version = service.version(&service.country(country)?).await?;
-    Ok(PublicCache::new(body, CACHE_SECONDS).with_etag(version))
+    as_of: &str,
+) -> Result<Option<String>, Error> {
+    service.version(&service.country(country)?, as_of).await
+}
+
+// Chốt `as_of` (mặc định hôm nay theo giờ Việt Nam) một lần cho cả truy vấn lẫn `ETag`: tính hai lần thì request
+// qua nửa đêm có thể trả dữ liệu của hôm qua kèm `ETag` của hôm nay.
+fn resolve(raw: Option<&str>, now: Timestamp) -> Result<String, Error> {
+    crate::service::as_of_date_at(raw, now)
 }
 
 fn default_country() -> String {
@@ -61,7 +81,9 @@ pub(crate) struct ListQuery {
 /// List the provinces.
 ///
 /// No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged
-/// with `limit` / `cursor`. Cached for a day; the `ETag` changes when a new list is imported.
+/// with `limit` / `cursor`. Cached for a day (until midnight in Vietnam when `as_of` is omitted); the `ETag` is the
+/// version of the list in force on `as_of` combined with the latest imported list, so it changes when a new list is
+/// imported and again when a list takes effect.
 #[endpoint(
     get,
     path = "/provinces",
@@ -80,8 +102,11 @@ async fn list_provinces(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<PublicCache<Page<AdministrativeUnit>>, Error> {
     let page = PageRequest::try_from(page)?;
-    let units = service.provinces(&query.country, query.as_of.as_deref(), &page).await?;
-    cached(&service, &query.country, units).await
+    let now = Timestamp::now();
+    let as_of = resolve(query.as_of.as_deref(), now)?;
+    let etag = version(&service, &query.country, &as_of).await?;
+    let units = service.provinces(&query.country, Some(&as_of), &page).await?;
+    Ok(PublicCache::new(units, max_age(query.as_of.is_some(), now)).with_etag(etag))
 }
 
 /// List the communes, wards and special zones of a province.
@@ -108,8 +133,11 @@ async fn list_communes(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<PublicCache<Page<AdministrativeUnit>>, Error> {
     let page = PageRequest::try_from(page)?;
-    let units = service.communes(&query.country, &code, query.as_of.as_deref(), &page).await?;
-    cached(&service, &query.country, units).await
+    let now = Timestamp::now();
+    let as_of = resolve(query.as_of.as_deref(), now)?;
+    let etag = version(&service, &query.country, &as_of).await?;
+    let units = service.communes(&query.country, &code, Some(&as_of), &page).await?;
+    Ok(PublicCache::new(units, max_age(query.as_of.is_some(), now)).with_etag(etag))
 }
 
 #[derive(Debug, Deserialize, Validate, Params)]
@@ -210,8 +238,12 @@ async fn get_unit(
     Path(code): Path<String>,
     Query(query): Query<UnitQuery>,
 ) -> Result<PublicCache<Data<AdministrativeUnitDetail>>, Error> {
-    let (unit, parent) = service.get(&query.country, &code, query.as_of.as_deref()).await?;
-    cached(&service, &query.country, Data { data: AdministrativeUnitDetail { unit, parent } }).await
+    let now = Timestamp::now();
+    let as_of = resolve(query.as_of.as_deref(), now)?;
+    let etag = version(&service, &query.country, &as_of).await?;
+    let (unit, parent) = service.get(&query.country, &code, Some(&as_of)).await?;
+    let body = Data { data: AdministrativeUnitDetail { unit, parent } };
+    Ok(PublicCache::new(body, max_age(query.as_of.is_some(), now)).with_etag(etag))
 }
 
 #[derive(Debug, Deserialize, Params)]
