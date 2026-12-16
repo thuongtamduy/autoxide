@@ -1816,7 +1816,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không phải nghĩa vụ riêng của một điều luật.
   Giới hạn: quản trị viên tạo bằng `autoxide user create` / lúc khởi động chưa xác minh email thì chỉ nhận tin bảo mật
   trong ứng dụng tới khi xác minh; gửi tay theo `user_id` trả `skipped: no_address` nên người gửi đoán được tài khoản
-  đó chưa có email dùng được.
+  đó chưa có email dùng được. Tin đang chờ mà tài khoản đã đổi sang email mới thì bỏ, không chuyển sang địa chỉ mới.
+  `Users::find` của `auth` đọc `read()` (bản sao có thể trễ): ngay sau khi đổi email, thư có thể còn tới địa chỉ cũ
+  (đã xác minh của chính tài khoản) — muốn kín cần `auth` công bố hàm đọc bản vừa commit.
 - **Web push mỗi trình duyệt tối đa một lần mỗi tin:** lỗi của một trình duyệt không cắt lượt gửi; tin chỉ thử lại khi
   chưa trình duyệt nào nhận; dịch vụ báo mất (404 / 410) thì gỡ đăng ký. Đẩy di động cùng luật; ghi sổ (lần dùng, đếm
   lỗi, gỡ token) sau khi gửi hỏng chỉ log, không làm job chạy lại.

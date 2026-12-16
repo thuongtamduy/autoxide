@@ -13,16 +13,30 @@ async fn subscribe(fx: &Fixture, endpoint: &str) -> String {
     created["data"]["id"].as_str().unwrap().to_owned()
 }
 
-/// Số job `notifications.deliver` chưa xong.
+/// Số job `notifications.deliver` đang chờ chạy (chưa xong, chưa vào dead-letter).
 async fn pending_deliveries(fx: &Fixture) -> usize {
     use autoxide_kernel::unstable::db::SqlQueries as _;
+    // Cột `kind` lấy hai lần chỉ để đọc thành tuple; cần số dòng.
     let rows: Vec<(String, String)> = all_tenants(fx.app.database())
         .read()
-        .sql("SELECT kind, kind AS again FROM notifications_jobs WHERE kind = 'notifications.deliver' AND completed_at IS NULL")
+        .sql("SELECT kind, kind AS again FROM notifications_jobs WHERE kind = 'notifications.deliver' AND completed_at IS NULL AND failed_at IS NULL")
         .all()
         .await
         .unwrap();
     rows.len()
+}
+
+/// Cho mọi job `notifications.deliver` đã xong chạy lại thật (như worker chạy trùng / job bị xếp lại).
+async fn rerun_deliveries(fx: &Fixture) {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+    transaction
+        .sql("UPDATE notifications_jobs SET completed_at = NULL, claimed_by = NULL, claimed_until = NULL, run_at = :now WHERE kind = 'notifications.deliver'")
+        .bind("now", Timestamp::now())
+        .execute()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
 }
 
 /// Endpoint của các đăng ký còn lại.
@@ -64,8 +78,15 @@ async fn mot_trinh_duyet_loi_khong_lam_hong_cac_trinh_duyet_khac() {
         assert_eq!(received(&fx, third), 1);
         assert_eq!(received(&fx, broken), 0);
         assert_eq!(statuses(&fx.app, "wp-1").await["web_push"].0, "sent");
-        // Không còn job gửi nào chờ: không lượt chạy lại nào gửi lần hai.
+        // Không còn job gửi nào chờ; chạy lại thật job đã xong của tin: không trình duyệt nào nhận lần hai.
         assert_eq!(pending_deliveries(&fx).await, 0);
+        rerun_deliveries(&fx).await;
+        assert_eq!(pending_deliveries(&fx).await, 1, "job web push của tin được xếp lại");
+        run_jobs(&fx.app).await;
+        assert_eq!(pending_deliveries(&fx).await, 0);
+        assert_eq!(received(&fx, first), 1);
+        assert_eq!(received(&fx, third), 1);
+        assert_eq!(received(&fx, broken), 0);
         // Lỗi tạm thời không gỡ đăng ký.
         assert_eq!(endpoints(&fx).await.len(), 3);
 
