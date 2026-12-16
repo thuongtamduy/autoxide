@@ -79,7 +79,12 @@ impl NotificationsService {
         if kind.is_server_only() {
             return Err(crate::registry::server_only_refused());
         }
-        self.notify(tenant, notification).await
+        // Gửi mọi quản trị viên: kết quả luôn rỗng. Số tin / số kênh bị bỏ của từng quản trị viên cho người chỉ có
+        // `notifications.send` đếm được khách có bao nhiêu quản trị viên (và ID tin dẫn tới họ); người có
+        // `notifications.messages.read` vẫn tìm tin qua nhật ký gửi (lọc `kind`, khoá `~admins:<khoá>`).
+        let group = notification.recipient == Recipient::TenantAdmins;
+        let outcome = self.notify(tenant, notification).await?;
+        Ok(if group { Outcome::default() } else { outcome })
     }
 
     pub(crate) async fn list_messages(

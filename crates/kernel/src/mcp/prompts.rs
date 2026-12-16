@@ -147,16 +147,23 @@ impl Prompt {
         self.tools.iter().map(Tool::name).collect()
     }
 
-    /// Permissions of every tool the prompt leads to (each tool: its permissions joined by ` or `).
+    /// Permissions of every tool the prompt leads to (each tool: its permissions joined by ` or `, then the ones
+    /// it also requires joined by ` and `).
     pub fn tool_permissions(&self) -> Vec<String> {
         self.tools
             .iter()
-            .filter(|tool| tool.permissions().next().is_some())
+            .filter(|tool| tool.permissions().next().is_some() || !tool.also_required().is_empty())
             .map(|tool| {
-                tool.permissions()
-                    .map(|permission| permission.name())
-                    .collect::<Vec<_>>()
-                    .join(" or ")
+                let any =
+                    tool.permissions().map(|permission| permission.name()).collect::<Vec<_>>();
+                let mut parts = Vec::new();
+                if !any.is_empty() {
+                    parts.push(any.join(" or "));
+                }
+                parts.extend(
+                    tool.also_required().iter().map(|permission| permission.name().to_owned()),
+                );
+                parts.join(" and ")
             })
             .collect()
     }

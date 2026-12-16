@@ -13,7 +13,7 @@
 //! (sai): kiểm quyền phải đi trước kiểm tham số trang.
 
 use autoxide_auth::api::{Accounts, NewAccount};
-use autoxide_kernel::access::Risk;
+use autoxide_kernel::access::{Permission, Risk};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -348,22 +348,27 @@ async fn moi_endpoint_khong_cong_khai_tra_401_va_403() {
         ];
         for tool in app.modules().tools().unwrap() {
             let permissions: Vec<_> = tool.permissions().collect();
-            if permissions.is_empty() && !tool.is_for_any_signed_in() {
+            // Permission cần thêm (`also_requires`): người gọi cần MỌI cái, ngoài một trong `permissions`.
+            let also = tool.also_required();
+            if permissions.is_empty() && also.is_empty() && !tool.is_for_any_signed_in() {
                 failures.push(format!(
                     "tool {}: requires no permission; add `.requires(…)` or `.for_any_signed_in()`",
                     tool.name()
                 ));
             }
-            let viewable = permissions.iter().any(|permission| matches!(permission.risk(), Risk::Read | Risk::SensitiveData));
+            let read_level = |permission: &Permission| matches!(permission.risk(), Risk::Read | Risk::SensitiveData);
+            // Gọi được chỉ bằng permission mức xem: một trong `permissions` (nếu có) và mọi permission cần thêm.
+            let viewable = (permissions.is_empty() || permissions.iter().any(read_level))
+                && also.iter().all(read_level);
             if tool.is_read_only()
-                && !permissions.is_empty()
+                && !(permissions.is_empty() && also.is_empty())
                 && !viewable
                 && !READ_ONLY_EXCEPTIONS.contains(&tool.name())
             {
                 failures.push(format!(
                     "tool {}: read-only but no read-level permission lets you call it ({})",
                     tool.name(),
-                    permissions.iter().map(|permission| permission.name()).collect::<Vec<_>>().join(", ")
+                    permissions.iter().chain(also).map(|permission| permission.name()).collect::<Vec<_>>().join(", ")
                 ));
             }
         }

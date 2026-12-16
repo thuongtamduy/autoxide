@@ -4579,6 +4579,10 @@ type ModuleSchedule {
 An MCP tool.
 """
 type ModuleTool {
+	"""
+	The caller needs every one of these as well (on top of one of `permissions`).
+	"""
+	also_requires: [String]
 	deprecation: ModuleToolDeprecation
 	description: String
 	"""
@@ -7964,8 +7968,8 @@ type Mutation {
 	
 	Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
 	root). The people are looked up and sent to in the background, page by page; each one gets the message on the
-	kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
-	number of people is returned. Service accounts are never included.
+	kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the
+	people nor their number are returned. Service accounts are never included.
 	
 	REST: `POST /api/v1/notifications/messages/group`. Permission: `notifications.send_group`.
 	"""
@@ -7981,7 +7985,9 @@ type Mutation {
 	Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
 	`user_id` or `tenant_admins` does not). Channels without
 	preference, address or provider are skipped and listed in `skipped`. Delivery runs in
-	the background; follow it with `GET /messages/{id}`.
+	the background; follow it with `GET /messages/{id}`. For `tenant_admins` both lists are always empty (they would
+	tell how many admins there are); with `notifications.messages.read`, find those messages with
+	`GET /messages?kind=…` (their `dedupe_key` is `~admins:<your key>`).
 	
 	REST: `POST /api/v1/notifications/messages`. Permission: `notifications.send`.
 	"""
@@ -9764,7 +9770,9 @@ input NotificationEmailRequestInput {
 }
 
 """
-A queued group notification.
+A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+the send log by `kind`.
 """
 type NotificationGroupQueued {
 	"""
@@ -9772,10 +9780,6 @@ type NotificationGroupQueued {
 	queued.
 	"""
 	queued: Boolean
-	"""
-	How many people were in the group when the send was queued (the people themselves are never listed).
-	"""
-	recipients: Int64
 }
 
 """
@@ -10194,7 +10198,8 @@ input NotificationRecipientInput {
 	"""
 	phone: String
 	"""
-	`true`: every active admin of the tenant.
+	`true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+	there are, or who they are.
 	"""
 	tenant_admins: Boolean
 	"""

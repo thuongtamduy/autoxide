@@ -6139,8 +6139,8 @@ class Operations:
 
         Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's
         root). The people are looked up and sent to in the background, page by page; each one gets the message on the
-        kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the
-        number of people is returned. Service accounts are never included.
+        kind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the
+        people nor their number are returned. Service accounts are never included.
         """
         return cast(
             'NotificationGroupQueued',
@@ -6158,7 +6158,9 @@ class Operations:
         Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
         `user_id` or `tenant_admins` does not). Channels without
         preference, address or provider are skipped and listed in `skipped`. Delivery runs in
-        the background; follow it with `GET /messages/{id}`.
+        the background; follow it with `GET /messages/{id}`. For `tenant_admins` both lists are always empty (they would
+        tell how many admins there are); with `notifications.messages.read`, find those messages with
+        `GET /messages?kind=…` (their `dedupe_key` is `~admins:<your key>`).
         """
         return cast(
             'NotificationOutcome',

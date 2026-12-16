@@ -52,7 +52,8 @@ pub(crate) struct RecipientRequest {
     pub email: Option<String>,
     /// A phone number, e.g. `+84912345678`.
     pub phone: Option<String>,
-    /// `true`: every active admin of the tenant.
+    /// `true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+    /// there are, or who they are.
     #[serde(default)]
     pub tenant_admins: bool,
 }
@@ -123,7 +124,9 @@ pub(crate) struct SendRequest {
 /// Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a
 /// `user_id` or `tenant_admins` does not). Channels without
 /// preference, address or provider are skipped and listed in `skipped`. Delivery runs in
-/// the background; follow it with `GET /messages/{id}`.
+/// the background; follow it with `GET /messages/{id}`. For `tenant_admins` both lists are always empty (they would
+/// tell how many admins there are); with `notifications.messages.read`, find those messages with
+/// `GET /messages?kind=…` (their `dedupe_key` is `~admins:<your key>`).
 #[endpoint(
     post,
     path = "/messages",
@@ -131,7 +134,7 @@ pub(crate) struct SendRequest {
     operation_id = "send_notification",
     request_body = SendRequest,
     responses(
-        (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
+        (status = 200, description = "What was queued and what was skipped; always empty for `tenant_admins`.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a raw `email` or `phone` recipient; code `permission_denied`.", body = Problem),
         (status = 422, description = "Unknown kind (`notifications.kind_unknown`), unknown user (`notifications.recipient_unknown`), a kind the server sends by itself (`automatic` on `kind`), or an invalid value (every problem in `errors`; a `dedupe_key` starting with `~` is `reserved`).", body = Problem),

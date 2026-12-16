@@ -106,7 +106,7 @@ impl Modules {
                         }
                     }
                 }
-                for permission in tool.permissions() {
+                for permission in tool.permissions().chain(tool.also_required().iter().copied()) {
                     if !self.permissions.contains(permission.name()) {
                         problems.push(format!(
                             "tool `{}` requires permission `{}`, which no module declares",

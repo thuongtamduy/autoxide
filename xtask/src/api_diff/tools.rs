@@ -64,7 +64,13 @@ pub fn diff_tools(old: &Value, new: &Value, today: Date) -> Report {
                 "clients may now ask the user before calling it",
             );
         }
-        if old_tool.get("permissions") != new_tool.get("permissions") {
+        // `also_requires` (permission cần thêm, chỉ ghi khi có) đổi cũng là đổi quyền: thiếu và rỗng là như nhau.
+        let also =
+            |tool: &Value| tool.get("also_requires").filter(|value| !value.is_null()).cloned();
+        let empty = Some(Value::Array(Vec::new()));
+        let (old_also, new_also) =
+            (also(old_tool).or_else(|| empty.clone()), also(new_tool).or_else(|| empty.clone()));
+        if old_tool.get("permissions") != new_tool.get("permissions") || old_also != new_also {
             report.push(
                 Level::Warning,
                 "tool.permissions_changed",

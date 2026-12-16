@@ -72,6 +72,7 @@ mod job_unique;
 mod kernel_tools;
 mod manifest;
 mod mcp;
+mod mcp_permissions;
 mod mcp_quota;
 mod mcp_resources;
 mod mcp_tasks;

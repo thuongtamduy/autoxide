@@ -7457,21 +7457,14 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "A queued group notification.",
+            "description": "A queued group notification. Neither the people nor their number are returned (the group counts grants inherited\nfrom units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in\nthe send log by `kind`.",
             "properties": {
               "queued": {
                 "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
                 "type": "boolean"
-              },
-              "recipients": {
-                "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
-              "recipients",
               "queued"
             ],
             "type": "object"
@@ -16097,6 +16090,14 @@
       "ModuleTool": {
         "description": "An MCP tool.",
         "properties": {
+          "also_requires": {
+            "description": "The caller needs every one of these as well (on top of one of `permissions`).",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
           "deprecation": {
             "oneOf": [
               {
@@ -16139,6 +16140,7 @@
           "name",
           "description",
           "permissions",
+          "also_requires",
           "read_only",
           "destructive"
         ],
@@ -17012,21 +17014,14 @@
         "type": "object"
       },
       "NotificationGroupQueued": {
-        "description": "A queued group notification.",
+        "description": "A queued group notification. Neither the people nor their number are returned (the group counts grants inherited\nfrom units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in\nthe send log by `kind`.",
         "properties": {
           "queued": {
             "description": "`false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was\nqueued.",
             "type": "boolean"
-          },
-          "recipients": {
-            "description": "How many people were in the group when the send was queued (the people themselves are never listed).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
-          "recipients",
           "queued"
         ],
         "type": "object"
@@ -17644,7 +17639,7 @@
             "x-autoxide-untrusted": true
           },
           "tenant_admins": {
-            "description": "`true`: every active admin of the tenant.",
+            "description": "`true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins\nthere are, or who they are.",
             "type": "boolean"
           },
           "user_id": {
@@ -73279,7 +73274,7 @@
         ]
       },
       "post": {
-        "description": "Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a\n`user_id` or `tenant_admins` does not). Channels without\npreference, address or provider are skipped and listed in `skipped`. Delivery runs in\nthe background; follow it with `GET /messages/{id}`.",
+        "description": "Requires `notifications.send`; a raw `email` or `phone` recipient also needs `notifications.send_external` (a\n`user_id` or `tenant_admins` does not). Channels without\npreference, address or provider are skipped and listed in `skipped`. Delivery runs in\nthe background; follow it with `GET /messages/{id}`. For `tenant_admins` both lists are always empty (they would\ntell how many admins there are); with `notifications.messages.read`, find those messages with\n`GET /messages?kind=…` (their `dedupe_key` is `~admins:<your key>`).",
         "operationId": "notifications_send_notification",
         "parameters": [
           {
@@ -73327,7 +73322,7 @@
                 }
               }
             },
-            "description": "What was queued and what was skipped."
+            "description": "What was queued and what was skipped; always empty for `tenant_admins`."
           },
           "401": {
             "content": {
@@ -73522,7 +73517,7 @@
     },
     "/api/v1/notifications/messages/group": {
       "post": {
-        "description": "Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's\nroot). The people are looked up and sent to in the background, page by page; each one gets the message on the\nkind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Only the\nnumber of people is returned. Service accounts are never included.",
+        "description": "Requires `notifications.send`, and `notifications.send_group` at the unit (with `include_below`, at the tenant's\nroot). The people are looked up and sent to in the background, page by page; each one gets the message on the\nkind's channels under their own preferences, quiet hours and consent, as if sent to their `user_id`. Neither the\npeople nor their number are returned. Service accounts are never included.",
         "operationId": "notifications_send_group_notification",
         "parameters": [
           {
@@ -73570,7 +73565,7 @@
                 }
               }
             },
-            "description": "Queued; `recipients` is the size of the group now."
+            "description": "Queued, or already queued before (`queued: false`)."
           },
           "401": {
             "content": {

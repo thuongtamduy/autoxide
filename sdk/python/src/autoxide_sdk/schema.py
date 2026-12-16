@@ -2150,7 +2150,9 @@ class Data_NotificationDeviceToken(TypedDict):
 class Data_NotificationGroupQueued(TypedDict):
     """Envelope of a single result."""
 
-    #: A queued group notification.
+    #: A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+    #: from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+    #: the send log by `kind`.
     data: NotificationGroupQueued
 
 
@@ -4523,6 +4525,9 @@ class ModuleSchedule(TypedDict):
 class ModuleTool(TypedDict):
     """An MCP tool."""
 
+    #: The caller needs every one of these as well (on top of one of `permissions`).
+    also_requires: list[str]
+
     deprecation: NotRequired[ModuleToolDeprecation | None]
 
     description: str
@@ -4911,14 +4916,14 @@ class NotificationEmailRequest(TypedDict):
 
 
 class NotificationGroupQueued(TypedDict):
-    """A queued group notification."""
+    """A queued group notification. Neither the people nor their number are returned (the group counts grants inherited
+    from units above, which may be outside the caller's scope); with `notifications.messages.read`, find the messages in
+    the send log by `kind`.
+    """
 
     #: `false`: a send of this kind with this `dedupe_key` to this same group was queued before, so nothing new was
     #: queued.
     queued: bool
-
-    #: How many people were in the group when the send was queued (the people themselves are never listed).
-    recipients: int
 
 
 class NotificationGroupRequest(TypedDict):
@@ -5197,7 +5202,8 @@ class NotificationRecipient(TypedDict):
     #: A phone number, e.g. `+84912345678`.
     phone: NotRequired[str | None]
 
-    #: `true`: every active admin of the tenant.
+    #: `true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+    #: there are, or who they are.
     tenant_admins: NotRequired[bool]
 
     #: A user of the tenant (email from the account, in-app, push).

@@ -673,9 +673,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `xtask/stable-surface.txt`): tool trả câu chữ theo ngôn ngữ người gọi như REST cùng việc.
 - **Gate `mcp-parity`** (`xtask/src/mcp_parity.rs`, đọc `docs/openapi.json` và `docs/mcp-tools.json`): mỗi operation REST
   (không công khai, không phải SCIM của IdP) có tool cùng việc, và tool với operation nhận ĐÚNG cùng tập permission
-  (`x-permissions` và `Tool::requires` + `or_requires` — gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"). "Cùng việc" theo tên (`<module>_<tên>` ↔
+  (`x-permissions` và `Tool::requires` + `or_requires` — `or_requires` gọi được nhiều lần, mỗi lần một permission thay thế — đều nghĩa "bất kỳ một"; `also_requires` không thuộc tập này). "Cùng việc" theo tên (`<module>_<tên>` ↔
   `<module>.<tên>`) hay cặp khai tay ở `xtask/mcp-parity-pairs.txt` khi tên khác nhau. Ngoại lệ ở
   `xtask/mcp-parity-allow.txt` (`rest-only`, `permission`), chỉ giảm. Tool được hẹp hơn REST, không bao giờ rộng hơn.
+- **Tool cần nhiều permission cùng lúc khai `Tool::also_requires`:** người gọi cần một permission "bất kỳ một"
+  (`requires` / `or_requires`) VÀ mọi permission `also_requires`; áp cả `tools/list` (`Tool::allows`) lẫn lúc gọi
+  (`Tool::authorize`, từng cái qua `Principal::require` như service REST, kể cả xác nhận lại). Tách khỏi tập "bất kỳ
+  một" để `mcp-parity` vẫn so tập đó với `x-permissions`; `docs/mcp-tools.json` ghi trường `also_requires` (chỉ khi có),
+  mô tả tool trong `tools/list` thêm "Also requires …", danh mục module trả `also_requires`. Gọi `requires` hai lần với
+  hai permission khác nhau là lỗi khai (lần hai từng âm thầm thay lần một: `send_group_notification` thực chất chỉ cần
+  `notifications.send_group`) — module không khởi động được. Vì: service kiểm cả hai, nhưng tool vẫn hiện với người
+  thiếu một permission (vd `retry_message` cần `send` và `messages.read`), mời một lời gọi chắc chắn hỏng.
 
 ### Duyệt lệnh rủi ro khi agent gọi
 - **Lệnh rủi ro mang `x-approval: "agent"`:** mọi `DELETE`, lệnh có đuôi là động từ chạm tiền / không hoàn tác (`RISKY`
@@ -1736,8 +1744,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giữa các người nhận / cách chọn người nhận thì kết quả lộ tin của người khác — dò được ai là quản trị viên
   (`tenant_admins` khoá `K` rồi `user_id = X` khoá `K:X`) hay ai đã nhận một khoá. Kết quả một yêu cầu chỉ phụ thuộc tin
   trước đó của chính (loại, người nhận / `tenant_admins`, khoá); gọi lại y hệt vẫn không gửi trùng.
-  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần; gửi
-  lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
+  Gửi tay `tenant_admins` (REST, MCP) trả kết quả rỗng: số tin / kênh bị bỏ theo từng quản trị viên cho người chỉ có
+  `notifications.send` đếm được khách có bao nhiêu quản trị viên; người có `notifications.messages.read` tìm tin qua
+  nhật ký gửi (lọc `kind`, khoá `~admins:<khoá>`). `Notifier::notify` của module khác vẫn trả đủ (bên gọi là code tin
+  cậy, cần biết đã gửi được chưa). Gửi theo nhóm (`/messages/group`) cũng không trả số người (mục gửi theo nhóm). Giới hạn: phản hồi `POST /messages` có `Idempotency-Key` lưu
+  trước bản này vẫn được phát lại nguyên (có `message_ids`) tới khi khoá hết hạn giữ; thời gian trả lời tăng theo số
+  quản trị viên (ghi tin từng người trong lượt gọi) — đo được về lý thuyết, chấp nhận.
+  Giới hạn: tin ghi trước `m0006` có `recipient_key` rỗng, yêu cầu gọi lại qua lần nâng cấp có thể gửi thêm một lần —
+  kể cả tin sự cố tự động gửi quản trị viên (`webhooks.endpoint_paused`, `files.file_infected`,
+  `mail.address_suppressed` giao lại sau nâng cấp); gửi lại tới địa chỉ thô sau hạn lưu cũng gửi thêm một lần.
 - **Báo sự cố tới quản trị khách** (`webhooks.endpoint_paused`, `files.file_infected`, `mail.address_suppressed` →
   `TenantAdmins`), vì không ai khác thấy chúng. File nhiễm là `security` (không tắt được); webhook tắt và địa chỉ bị chặn là
   `transactional`. Gom bằng `dedupe_key` theo sự cố và khoảng thời gian tính từ `occurred_at` của event (không phải lúc
@@ -1755,8 +1770,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tra bằng `unstable::access::PermissionHolders`, `Manifest::optional` — không phụ thuộc `auth`): người gọi cần
   `notifications.send` và `notifications.send_group` (theo nút) **tại đơn vị nhắm tới**; tính cả nhánh dưới
   (`include_below`) thì phải giữ nó ở gốc khách (`require_at_root`) — vì nhánh dưới có thể ngoài phạm vi người gọi và
-  kernel chưa có cách hỏi "quyền này phủ cả cây con không". Permission riêng vì số người nhận lộ "bao nhiêu người có
-  quyền gì ở đâu"; REST / MCP / GraphQL chỉ trả số, không bao giờ trả danh sách. Lúc nhận yêu cầu chỉ kiểm (permission
+  kernel chưa có cách hỏi "quyền này phủ cả cây con không". REST / MCP / GraphQL chỉ trả `queued`, không danh sách
+  hay số người (chủ dự án, 16/12/2026); lỗi vượt trần chỉ nêu trần. Giới hạn: 422 vượt trần vẫn cho biết nhóm có hơn
+  `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` người (một ngưỡng do máy chủ đặt, không dò dần được); phản hồi có
+  `Idempotency-Key` lưu trước bản này vẫn phát lại `recipients` tới khi khoá hết hạn giữ. Vì: nhóm mặc định tính cả người thừa kế quyền từ đơn vị cha / gốc — ngoài
+  phạm vi người gửi chỉ giữ `send_group` ở đơn vị con (gửi permission chỉ quản trị viên có tại đơn vị con thì số người
+  ≈ số quản trị viên cả khách); đếm riêng phần trong phạm vi thì phức tạp, nên không trả số. Người có
+  `notifications.messages.read` tìm tin qua nhật ký gửi (lọc `kind`). Lúc nhận yêu cầu chỉ kiểm (permission
   có trong danh mục, một câu đếm `total`) rồi xếp job; job mở từng trang 50 người theo user id, phần đọc của từng người
   như gửi cho một người (tuỳ chọn, giờ yên lặng, đồng ý, giới hạn mỗi giờ), rồi ghi cả trang cùng job trang kế trong
   một transaction. Chống trùng: mỗi lần gửi có mã = băm (SHA-256, 32 hex) của loại + khoá + bộ chọn nhóm (permission hay
