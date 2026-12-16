@@ -287,7 +287,7 @@ async fn thanh_vien_o_goc_cau_con_tuong_quan_va_cursor_hai_chieu() {
     use autoxide_kernel::config::DatabaseBackend;
     use autoxide_kernel::pagination::Page;
     TestDatabase::run(async |test| {
-        let (app, services) = crate::http::test_support::app(test).await;
+        let (app, _services) = crate::http::test_support::app(test).await;
         let tenant = app.default_tenant();
         let root = root_of(tenant.id());
         let plain = make_role(&tenant, role(&[("notes.read", "unit")])).await;

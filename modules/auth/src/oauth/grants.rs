@@ -191,7 +191,10 @@ pub(crate) async fn revoke_in(
     id: Uuid,
     reason: &'static str,
 ) -> Result<bool, Error> {
-    let revoked = revoke_one(transaction, tenant, outbox, actor, id, reason).await?;
+    // Thu hồi vì chính refresh token bị dùng lại: thư cảnh báo đã đi kèm lần này, không giữ dấu vết (của grant và grant
+    // con) để cảnh báo lần hai cho cùng sự cố.
+    let traces = reason != "refresh_reused";
+    let revoked = revoke_one(transaction, tenant, outbox, actor, id, reason, traces).await?;
     // Grant con (đổi token, RFC 8693) chết theo cha. Chỉ một tầng: grant con không đổi tiếp được.
     // Đọc trên kết nối của transaction: thấy cả grant con vừa commit bởi một lần
     // đổi token đồng thời (lần đổi giữ dòng cha bằng câu `UPDATE` trước khi ghi con).
@@ -205,7 +208,7 @@ pub(crate) async fn revoke_in(
         .map(|row| row.id)
         .collect();
     for child in children {
-        revoke_one(transaction, tenant, outbox, actor, child, "parent_revoked").await?;
+        revoke_one(transaction, tenant, outbox, actor, child, "parent_revoked", traces).await?;
     }
     Ok(revoked)
 }
@@ -234,8 +237,8 @@ pub(crate) async fn revoke_user_grants_in(
     Ok(())
 }
 
-/// Thu hồi đúng một grant (không xét con): đánh dấu, giữ dấu vết refresh token, xoá token, ghi event (một lần). `true`
-/// khi câu này thu hồi.
+/// Thu hồi đúng một grant (không xét con): đánh dấu, giữ dấu vết refresh token (`traces`), xoá token, ghi event (một
+/// lần). `true` khi câu này thu hồi.
 async fn revoke_one(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -243,6 +246,7 @@ async fn revoke_one(
     actor: Actor,
     id: Uuid,
     reason: &'static str,
+    traces: bool,
 ) -> Result<bool, Error> {
     let now = Timestamp::now();
     let updated = transaction
@@ -252,8 +256,7 @@ async fn revoke_one(
         .filter(GrantRow::REVOKED_AT.is_null())
         .exec()
         .await?;
-    // Thu hồi vì chính refresh token bị dùng lại: thư cảnh báo đã đi kèm lần này, không giữ dấu vết để cảnh báo lần hai.
-    if reason != "refresh_reused" {
+    if traces {
         keep_refresh_traces(transaction, tenant, id, now).await?;
     }
     transaction.delete::<TokenRow>().filter(TokenRow::GRANT_ID.eq(id)).exec().await?;
@@ -273,12 +276,17 @@ async fn keep_refresh_traces(
     id: Uuid,
     now: Timestamp,
 ) -> Result<(), Error> {
+    // Đọc bằng một câu `UPDATE … RETURNING` không đổi gì (`kind = kind`) thay vì `SELECT`: câu ghi khoá dòng token, nên
+    // một lần xoay vòng đồng thời (đánh dấu `used_at` trong transaction riêng) hoặc commit trước — Postgres đọc lại bản
+    // vừa commit — hoặc chờ tới khi lần thu hồi xong; dấu vết không bao giờ ghi "chưa dùng" cho token vừa được dùng.
+    // SQLite chỉ có một người ghi, không có kẽ hở này.
     let traces: Vec<RevokedTokenRow> = transaction
-        .find::<TokenRow>()
+        .update::<TokenRow>()
+        .set_expr(TokenRow::KIND, TokenRow::KIND.expr())
         .filter(TokenRow::GRANT_ID.eq(id))
         .filter(TokenRow::KIND.eq(super::tokens::REFRESH.to_owned()))
         .filter(TokenRow::EXPIRES_AT.gt(now))
-        .all()
+        .returning()
         .await?
         .into_iter()
         .map(|row| RevokedTokenRow {

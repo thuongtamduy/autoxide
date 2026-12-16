@@ -2,6 +2,7 @@
 //! cảnh báo; token ĐÃ XOAY VÒNG thì cảnh báo như ca dùng lại (`already_revoked`), một lần mỗi grant, kể cả khi gửi đồng
 //! thời; khách khác không thấy dấu vết. Dấu vết chỉ là băm, job dọn xoá khi hết hạn. Cả SQLite và Postgres.
 
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::job::{JobContext, JobHandler as _};
 use autoxide_kernel::time::{Duration, Timestamp};
 
@@ -9,7 +10,7 @@ use super::refresh_reuse_alert::{connected, refreshing, reuse_payloads, settle, 
 use super::*;
 use crate::oauth::entity::RevokedTokenRow;
 
-const SUBJECT: &str = "An app you disconnected tried to use your account again";
+const SUBJECT: &str = "An app whose access was revoked tried to use your account again";
 
 /// Một client đã làm mới một lần: trả `client_id`, refresh token đã xoay vòng (đã dùng) và refresh token mới nhất.
 async fn rotated(app: &TestApp, session: &str) -> (String, String, String) {
@@ -154,8 +155,8 @@ async fn gui_lai_dong_thoi_sau_khi_thu_hoi_mot_event() {
     .unwrap();
 }
 
-/// Token đã xoay vòng của khách mặc định, đổi ID khách thành khách khác: không khớp dấu vết nào, không event ở khách
-/// nào; dấu vết ở khách gốc còn nguyên (gửi đúng token thì vẫn cảnh báo).
+/// Dấu vết là của từng khách: bản chép CÙNG băm, cùng grant ở khách khác không làm token của khách mặc định khớp (và
+/// lần cảnh báo ở khách mặc định không xoá dấu vết của khách khác); token đổi ID khách thì không khớp gì.
 #[tokio::test]
 async fn dau_vet_khong_lo_sang_khach_khac() {
     TestDatabase::run(async |test| {
@@ -164,7 +165,19 @@ async fn dau_vet_khong_lo_sang_khach_khac() {
         let other = app.tenant("other").await.unwrap();
         let (client_id, used, _) = rotated(&app, &session).await;
         revoke_own(&app, &session).await;
+        let kept = traces(&services.tenant).await;
+        assert_eq!(kept.len(), 2);
+        // Chép y nguyên dấu vết sang khách khác.
+        let write = other.db().begin_write().await.unwrap();
+        let copies = kept.iter().map(|trace| RevokedTokenRow {
+            tenant_id: TenantKey::new(other.id()),
+            id: uuid::Uuid::now_v7(),
+            ..trace.clone()
+        });
+        write.insert_many(copies).exec().await.unwrap();
+        write.commit().await.unwrap();
 
+        // Token đổi ID khách: không khớp dấu vết nào ở khách nào.
         let prefix = crate::oauth::tokens::REFRESH_PREFIX;
         let forged =
             format!("{prefix}{}{}", other.id().as_uuid().simple(), &used[prefix.len() + 32..]);
@@ -173,13 +186,20 @@ async fn dau_vet_khong_lo_sang_khach_khac() {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(reuse_payloads(&other).await.is_empty());
         assert!(reuse_payloads(&services.tenant).await.is_empty());
-        assert!(traces(&other).await.is_empty());
-        assert_eq!(traces(&services.tenant).await.len(), 2);
 
+        // Token thật: cảnh báo ở khách mặc định, chỉ xoá dấu vết của khách đó.
         let (status, _) = form(&app, "/oauth/token", &refreshing(&used, &client_id)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(reuse_payloads(&services.tenant).await.len(), 1);
         assert!(reuse_payloads(&other).await.is_empty());
+        assert!(traces(&services.tenant).await.is_empty());
+        assert_eq!(traces(&other).await.len(), 2);
+
+        // Khách mặc định không còn dấu vết; bản ở khách khác không làm token khớp.
+        let (status, _) = form(&app, "/oauth/token", &refreshing(&used, &client_id)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(reuse_payloads(&services.tenant).await.len(), 1);
+        assert_eq!(traces(&other).await.len(), 2);
     })
     .await
     .unwrap();

@@ -845,7 +845,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từng phiên không làm ngập hộp thư); token của phiên đã kết thúc một khoá riêng, cùng nhịp. Giờ tính từ thư gần nhất,
   không theo khung giờ đồng hồ (hai event vài giây hai bên mốc xx:00 từng ra hai thư): `Throttle::take` của kernel trên
   `auth_throttle`, một câu "thêm hay cộng" nên event giao đồng thời chỉ một lượt nhận suất; gửi lỗi thì `clear` để lần
-  giao lại gửi được. Thư không mang token,
+  giao lại gửi được. Giới hạn: tiến trình chết giữa lúc lấy suất và lúc gửi thì lần giao lại không có suất, thư đó mất
+  (tối đa một giờ không có thư loại đó cho người đó). Thư không mang token,
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
@@ -1213,7 +1214,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Gửi lại SAU khi grant đã bị thu hồi (người dùng, quản trị, khoá / "đăng xuất khắp nơi", mã dùng lại): thu hồi chép
   dấu vết refresh token còn hạn vào `auth_oauth_revoked_tokens` (m0010: băm, `grant_id`, `used`, `expires_at` = hạn của
   token; job `auth.cleanup` xoá khi hết hạn; không giữ khi thu hồi vì chính refresh token dùng lại — thư đã đi kèm).
-  Token đã dùng gửi lại → cùng event, `after.already_revoked = true`, thư riêng ("ứng dụng bạn đã ngắt kết nối"); token
+  Token đã dùng gửi lại → cùng event, `after.already_revoked = true`, thư riêng ("ứng dụng đã bị thu hồi quyền"); token
   mới nhất (client hợp lệ chưa biết bị thu hồi) → không. Một cảnh báo mỗi grant: lượt có câu `DELETE` dấu vết xoá được
   dòng mới ghi event. Thu hồi commit ngay trước câu thu hồi của lượt gửi lại (`revoke_in` trả `false`) cũng đi đường này.
   Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây).

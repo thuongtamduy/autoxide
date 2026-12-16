@@ -176,7 +176,7 @@ const OAUTH_REFRESH_TOKEN_REUSED: MailTemplate = MailTemplate::new(
 
 const OAUTH_REVOKED_TOKEN_REUSED: MailTemplate = MailTemplate::new(
     "auth.mail.security_oauth_revoked_token_reused",
-    "An app you disconnected tried to use your account again",
+    "An app whose access was revoked tried to use your account again",
     concat!(
         "At {at} UTC a sign-in token of the app \"{client}\", whose access to your account {email} had already \
          been revoked, was sent again. That token had already been used before the access was revoked, so it may \
