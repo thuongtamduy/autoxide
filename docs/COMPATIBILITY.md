@@ -336,8 +336,9 @@ configuration (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::loa
 (`cargo check --lib`), so using such an item fails even if a workspace turns the feature on for tests.
 
 Sweeping every tenant has one way: `sweep_all_tenants(&REASON)?` on `ControlPlane`, `JobContext` or `UpgradeContext`
-(or `TenantDirectory::sweep_database_of` / `every_database`), with a reason the module declares; the kernel's own
-sweeps name a `kernel.<reason>` too. Every reason, the kernel's included, is listed in `xtask/cross-tenant-baseline.txt`,
+(or `TenantDirectory::sweep_database_of` / `every_database` / `every_tenant`), with a reason the module declares;
+every kernel handle across tenants names a `kernel.<reason>` too (the kernel's raw-connection clean-ups are covered by
+the `tenant-scope` rule instead). Every reason, the kernel's included, is listed in `xtask/cross-tenant-baseline.txt`,
 and `cargo xtask check` (rule `cross-tenant`) refuses an undeclared one and the removed free-text form.
 
 **Known limits** (all in the unstable tier): `unstable::tenancy::DatabaseRegistry` and

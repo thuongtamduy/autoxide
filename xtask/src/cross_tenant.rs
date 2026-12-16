@@ -80,7 +80,8 @@ fn old_path(file: &str, text: &str) -> Vec<Violation> {
             "all_tenants" if at(-1) == Some(".") && at(1) == Some("(") => {
                 let open = tokens.get(index + 1).map_or(0, |(_, at)| *at);
                 let close = tokens.get(index + 2).map_or(open, |(_, at)| *at);
-                at(2) != Some(")") || !source.raw[open + 1..close].trim().is_empty()
+                // Comment giữa hai ngoặc cũng bị che (không có `"`); còn lại dấu `"` là đối số chuỗi.
+                at(2) != Some(")") || source.raw[open + 1..close].contains('"')
             }
             _ => false,
         };
@@ -204,6 +205,7 @@ mod tests {
                     fn f(database: &Database) {\n    autoxide_testkit::all_tenants(database).read();\n    \
                     all_tenants(database);\n}\n\
                     fn g(job: &JobContext) {\n    job.sweep_all_tenants(&REASON);\n}\n\
+                    fn h(sweep: &DatabaseSweep) {\n    sweep.all_tenants(/* no reason */).read();\n}\n\
                     // plane.all_tenants(\"trong comment\")\n";
         let locations: Vec<String> =
             old_path("modules/x/src/a.rs", text).into_iter().map(|v| v.location).collect();

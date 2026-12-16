@@ -1073,7 +1073,7 @@ fn tier_query(cursor: String) -> autoxide_kernel::pagination::NaturalOrderPageQu
 }
 
 /// Snapshot thấy database đúng như lúc đọc lần đầu, kể cả khi có ghi sau đó; `write_with_retry` của handle khách ghi
-/// qua transaction tự mở; `ControlPlane::all_tenants_in` đọc mọi khách của một database khác (ở đây cùng database).
+/// qua transaction tự mở; `ControlPlane::sweep_all_tenants` đọc mọi khách của database (lý do khai).
 #[tokio::test]
 async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
     TestDatabase::run(async |test| {

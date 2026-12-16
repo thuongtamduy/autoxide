@@ -54,7 +54,7 @@ const EXPORT_ROWS: super::CrossTenant = super::CrossTenant::new(
 );
 /// Why the daily cleanup of exports reads and updates the exports of every tenant.
 const CLEAN_EXPORT_ROWS: super::CrossTenant = super::CrossTenant::new(
-    "kernel.clean_exports",
+    "kernel.export_cleanup",
     "Fail exports left unfinished, delete the files of exports past their retention and find orphan export files, \
      for every tenant.",
 );

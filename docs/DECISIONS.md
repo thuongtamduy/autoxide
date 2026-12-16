@@ -1296,13 +1296,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `internal_error`, đếm `kernel_cross_tenant_access_total`. Hàm chỉ trả ID khách không cần lý do.
   **Quét mọi khách chỉ một đường** (16/12/2026): `sweep_all_tenants(&CrossTenant)` trên `ControlPlane`, `JobContext`,
   `UpgradeContext` (hay `TenantDirectory`); đường lý do chuỗi tự do (`all_tenants("lý do")`, `all_tenants_in`) đã gỡ,
-  `Throttle::purge` không còn nhận `Database` thô. Kernel cũng khai hằng `kernel.<lý do>` cho mỗi lần quét của nó (handle
-  kernel nhận mọi lý do, nên tên là chỗ giữ trật tự). Mọi khoá — module và kernel — nằm trong
-  `xtask/cross-tenant-baseline.txt`; gate `cross-tenant` chặn khoá lạ, khoá kernel không mang `kernel.`, và cách gọi cũ.
-  Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`), sổ khách `DatabaseRegistry::all_tenants()`
-  (trả danh sách khách, không mở handle), `autoxide_testkit::all_tenants(&db)` (chỉ test).
-  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable` vì `files` (mở khách theo ID ở job dọn, quét) và test của
-  `audit`, `mail` còn dùng; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
+  `Throttle::purge` không còn nhận `Database` thô. Mọi handle `AllTenants` của kernel cũng mang hằng `kernel.<lý do>`
+  (handle kernel nhận mọi lý do, nên tên là chỗ giữ trật tự); chỗ kernel dọn bằng kết nối thô nằm dưới gate
+  `tenant-scope`. Mọi khoá — module và kernel — nằm trong `xtask/cross-tenant-baseline.txt`; gate `cross-tenant` chặn
+  khoá lạ, khoá kernel không mang `kernel.`, và cách gọi cũ. `DatabaseRegistry::all_tenants()` (danh sách `TenantContext`
+  mở được `db()` mọi khách, không lý do) thành `pub(crate)`; binary dùng `host::tenancy::all_tenants`, module dùng
+  `TenantDirectory::every_tenant(&REASON)`. Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`),
+  `autoxide_testkit::all_tenants(&db)` (chỉ test).
+  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: `files` còn mở khách theo ID bằng `DatabaseRegistry::tenant`
+  ở job dọn lượt tải lên (không qua `TenantDirectory::open_other_tenant`), test của `audit`, `mail` dựng
+  `DatabaseRegistry::single`, và `crates/app` (`keys`, `upgrade`, `rollback`, `backup`), `host::tenancy`,
+  `Modules::tenancy()` cần kiểu này; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một schema, một `Migrator` cho mọi database**; bảng control plane chỉ có dữ liệu ở database điều khiển.
 - **ID cố định** (ngoại lệ có chủ đích của UUIDv7): `DEFAULT_TENANT` (cũng là khách nền tảng), `MAIN_PLACEMENT`,
   `NO_TENANT` cho job cả database (không `NULL` vì unique coi `NULL` khác nhau).

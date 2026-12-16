@@ -528,8 +528,9 @@ pub struct AllTenants<'a> {
 
 impl<'a> AllTenants<'a> {
     // Mọi đường mở handle quét mọi khách đi qua đây: đếm theo module (số đo) và ghi lý do (log debug). Lý do là một
-    // `CrossTenant` có tên (của module khai trong manifest, hay hằng của kernel), không phải chuỗi tự do: mỗi lần quét
-    // mọi khách — cả bên trong kernel — mang một khoá rà được (`xtask/cross-tenant-baseline.txt`).
+    // `CrossTenant` có tên (của module khai trong manifest, hay hằng của kernel), không phải chuỗi tự do: mọi handle
+    // `AllTenants` — cả của kernel — mang một khoá rà được (`xtask/cross-tenant-baseline.txt`). Chỗ kernel dọn bằng kết
+    // nối thô không qua đây; chúng nằm dưới gate `tenant-scope`.
     pub(crate) fn counted(
         database: &'a Database,
         module: &str,
