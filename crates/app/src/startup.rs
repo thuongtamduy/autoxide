@@ -18,7 +18,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use autoxide_auth::api::{Accounts, NewAccount, TenantAdmins};
+use autoxide_auth::api::{AccountRecovery, Accounts, NewAccount, TenantAdmins};
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::PlacementMigrationQueue;
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
@@ -137,6 +137,9 @@ pub struct AdminBootstrap {
     pub password: PasswordSource,
     /// Nơi ghi mật khẩu tự sinh (`AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT`).
     pub password_out: PathBuf,
+    /// Secret TOTP (base32) bật sẵn cho quản trị viên vừa tạo: role `admin` đòi MFA. Không có biến cấu hình — chỉ
+    /// `autoxide demo` đặt (secret nằm trong file trạng thái của demo và in ra banner); `None`: người đó tự bật.
+    pub totp_secret: Option<String>,
 }
 
 /// Mật khẩu của quản trị viên đầu tiên lấy từ đâu.
@@ -204,6 +207,7 @@ impl StartupConfig {
                 email,
                 password: password.unwrap_or(PasswordSource::Generate),
                 password_out,
+                totp_secret: None,
             }),
             (None, Some(_)) => {
                 return reader.reject(
@@ -396,6 +400,15 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
         );
     } else {
         tracing::info!(user_id = %user.id, "created the first administrator");
+    }
+    if let Some(secret) = &admin.totp_secret {
+        let recovery = runtime.modules.api::<dyn AccountRecovery>().ok_or_else(missing)?;
+        recovery.turn_on_totp(&tenant, &admin.email, secret).await.map_err(|error| {
+            format!(
+                "cannot turn on two-step sign-in for the first administrator: {}",
+                describe(&error)
+            )
+        })?;
     }
     Ok(())
 }

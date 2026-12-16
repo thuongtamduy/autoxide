@@ -932,9 +932,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   MFA tắt lại `requires_mfa` của role `admin` bằng `testing::admin_without_mfa` (cấu hình khách tự chọn được); test
   e2e của binary, hướng dẫn trong `docs/guides` bật TOTP qua REST như người thật (`e2e::usable::kit::admin_sign_in`,
   runner tính `$(oathtool --totp -b "$TOTP_SECRET")`).
-- **`autoxide demo` không bật sẵn MFA cho quản trị viên:** demo chỉ là `serve` với cấu hình điền sẵn, không có đường
-  khởi động thứ hai; bật sẵn cần một cấu hình chứa secret TOTP ở dạng chữ trơn (kém an toàn) và một đường tạo TOTP ngoài
-  API. Banner in cách bật (`POST /me/mfa/totp`, `GETTING-STARTED.md`); bật một lần, dữ liệu demo giữ giữa các lần chạy.
+- **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
+  `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên rồi bật TOTP bằng secret đó
+  (`AccountRecovery::turn_on_totp`, việc của người vận hành — không có biến cấu hình, chỉ demo đặt
+  `AdminBootstrap::totp_secret`), banner in secret, URI `otpauth://` và lệnh `oathtool --totp -b <secret>`: người thử
+  nhập mã là vào được. Thư mục demo cũ (file trạng thái ba dòng) đã có quản trị viên: banner in cách tự bật.
 - **`auth.require_mfa`** (cài đặt khách của kernel, đổi cần step-up): `true` thì mọi nhân sự là tài khoản người coi như
   mọi role đều `requires_mfa` — cùng luật ở mọi chỗ (dựng quyền, uỷ quyền / hỗ trợ theo cài đặt của khách nhà / nền
   tảng, người giữ quyền, `passkey_required`, cờ `mfa_required`). Người dùng cuối và tài khoản dịch vụ không bị (không bật

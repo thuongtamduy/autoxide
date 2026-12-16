@@ -48,6 +48,17 @@ impl AccountRecovery for OperatorRecovery {
         let removed = self.passkeys.remove_all_for(tenant, Actor::system(), user.id).await?;
         Ok((user, removed))
     }
+
+    async fn turn_on_totp(
+        &self,
+        tenant: &TenantContext,
+        email: &str,
+        secret: &str,
+    ) -> Result<User, Error> {
+        let user = self.account(tenant, email).await?;
+        self.mfa.turn_on_with_secret(tenant, Actor::system(), user.id, secret).await?;
+        Ok(user)
+    }
 }
 
 #[cfg(test)]
@@ -117,6 +128,48 @@ mod tests {
             let missing =
                 recovery.remove_passkeys(&services.tenant, "ghost@example.com").await.unwrap_err();
             assert_eq!(missing.code(), "auth.account_not_found");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Người vận hành bật TOTP bằng secret họ trao (vd quản trị viên của `autoxide demo`): đăng nhập bằng mật khẩu
+    /// rồi hỏi mã, mã từ secret đó mở phiên. Secret hỏng hay ngắn, tài khoản đã bật: từ chối.
+    #[tokio::test]
+    async fn nguoi_van_hanh_bat_totp_bang_secret_trao_lai() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = services.tenant.clone();
+            let pass = "correct horse battery staple";
+            let account = NewAccount::new("boss@example.com", "Boss")
+                .password(Some(pass.to_owned()))
+                .admin(true);
+            let boss = Accounts::create(services.users.as_ref(), &tenant, account).await.unwrap();
+            let recovery = OperatorRecovery {
+                users: services.users.clone(),
+                mfa: services.mfa.clone(),
+                passkeys: services.passkeys.clone(),
+            };
+            let short = recovery.turn_on_totp(&tenant, "boss@example.com", "JBSWY3DP").await;
+            assert_eq!(short.unwrap_err().code(), "validation_failed");
+            let bad = recovery.turn_on_totp(&tenant, "boss@example.com", "not base32!!").await;
+            assert_eq!(bad.unwrap_err().code(), "validation_failed");
+            let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+            let user = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await.unwrap();
+            assert_eq!(user.id, boss.id);
+            assert!(services.mfa.status(&tenant, boss.id).await.unwrap().totp_enabled);
+            let again = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await;
+            assert_eq!(again.unwrap_err().code(), "auth.mfa_already_enabled");
+
+            let outcome = services.sessions.login(&tenant, "boss@example.com", pass, None).await;
+            let crate::session::LoginOutcome::MfaRequired { mfa_token, .. } = outcome.unwrap()
+            else {
+                panic!("expected an MFA challenge");
+            };
+            let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+            let code = crate::mfa::service::tests::code_at(secret, now);
+            let signed_in = services.sessions.complete_mfa(Some(&tenant), &mfa_token, &code, None);
+            assert!(signed_in.await.is_ok());
         })
         .await
         .unwrap();

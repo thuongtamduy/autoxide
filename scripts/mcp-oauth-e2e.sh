@@ -54,6 +54,7 @@ run() {
   local registration
   for registration in dynamic metadata-document; do
     if ! AUTOXIDE_URL="$BASE" ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD="$PASSWORD" REGISTRATION="$registration" \
+      ADMIN_TOTP_FILE="$WORK/admin-totp-$label" \
       timeout 300 node "$REPO/scripts/mcp-oauth/client.mjs"; then
       echo "mcp-oauth: lỗi ($label, $registration); log máy chủ:" >&2
       tail -40 "$WORK/serve.log" >&2

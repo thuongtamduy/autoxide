@@ -82,9 +82,10 @@ pub struct Services {
 
 pub async fn services(test: &TestDatabase) -> Services {
     let database = database(test).await;
-    // Test dựng bằng đồ này không xét MFA của quản trị viên: role `admin` của khách mặc định (m0011 bật `requires_mfa`)
-    // trở về như trước, để quản trị viên đăng nhập bằng mật khẩu (xem `admin_without_mfa`). Hành vi mặc định kiểm ở
-    // `admin_mfa_tests`, trên database chỉ chạy migration.
+    // CỐ Ý TẮT MFA BẮT BUỘC của role `admin` ở khách mặc định (m0011 bật `requires_mfa`), để test cũ không xét MFA vẫn
+    // cho quản trị viên đăng nhập bằng mật khẩu nhiều lần (mã TOTP không dùng lại được trong 30 giây) — điều phối chấp
+    // nhận 16/12/2026. Test xét quyền admin / MFA KHÔNG dựa vào khách mặc định của đồ này: `admin_mfa_tests` dùng khách
+    // mới (role `admin` gieo đòi MFA) và database chỉ chạy migration; `holders_tests::mfa_policy` tự dựng role.
     admin_without_mfa(&TenantContext::default_on(database.clone())).await;
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
     let tenants = autoxide_testkit::tenant_directory(&database, &manifest());

@@ -155,10 +155,36 @@ json() { python3 -c "import sys,json; print(json.load(sys.stdin)$1)"; }
 # Mọi POST đã đăng nhập cần `Idempotency-Key`; khoá mới cho mỗi lần gọi.
 new_key() { cat /proc/sys/kernel/random/uuid; }
 post() { curl -sf "$BASE$1" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(new_key)" -H 'content-type: application/json' -d "$2"; }
+# Mã TOTP (RFC 6238: SHA-1, 6 chữ số, 30 giây) của secret base32 $1 ở bước hiện tại + $2, chỉ thư viện chuẩn của Python.
+totp_code() {
+  python3 -c 'import base64,hmac,struct,sys,time
+s=sys.argv[1]; key=base64.b32decode(s+"="*(-len(s)%8))
+mac=hmac.new(key,struct.pack(">Q",int(time.time())//30+int(sys.argv[2])),"sha1").digest()
+o=mac[-1]&15; print("%06d"%((struct.unpack(">I",mac[o:o+4])[0]&0x7fffffff)%1000000))' "$1" "$2"
+}
+# Đăng nhập quản trị viên $2 ở khách $1 như người thật (role `admin` đòi MFA); in trường $3 của phiên (`access_token`,
+# `refresh_token`). Chưa bật MFA: bật TOTP qua REST (mã của bước trước, để lần đăng nhập sau trong cùng 30 giây vẫn có
+# mã mới), giữ secret trong thư mục làm việc. Đã bật: `/login` (202, `mfa_token`) rồi `/login/mfa`.
+admin_sign_in() {
+  local slug="$1" email="$2" field="$3" answer token secret file="$WORK/totp-$2"
+  answer="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' -H "autoxide-tenant: $slug" \
+    -d "{\"email\":\"$email\",\"password\":\"$PASSWORD\"}")"
+  if echo "$answer" | grep -q '"mfa_token"'; then
+    answer="$(curl -sf "$BASE/api/v1/auth/login/mfa" -H 'content-type: application/json' -H "autoxide-tenant: $slug" \
+      -d "{\"mfa_token\":\"$(echo "$answer" | json '["data"]["mfa_token"]')\",\"code\":\"$(totp_code "$(cat "$file")" 0)\"}")"
+  else
+    token="$(echo "$answer" | json '["data"]["access_token"]')"
+    secret="$(curl -sf "$BASE/api/v1/auth/me/mfa/totp" -H "authorization: Bearer $token" -H "idempotency-key: $(new_key)" \
+      -H 'content-type: application/json' -d "{\"current_password\":\"$PASSWORD\"}" | json '["data"]["secret"]')"
+    curl -sf "$BASE/api/v1/auth/me/mfa/totp/confirm" -H "authorization: Bearer $token" -H "idempotency-key: $(new_key)" \
+      -H 'content-type: application/json' -d "{\"code\":\"$(totp_code "$secret" -1)\"}" >/dev/null
+    printf '%s' "$secret" >"$file"
+  fi
+  echo "$answer" | json "[\"data\"][\"$field\"]"
+}
 
 # Chế độ multi: trước khi đăng nhập, request chọn khách bằng header (khách nền tảng tên `default`).
-TOKEN="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' -H 'autoxide-tenant: default' \
-  -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" | json '["data"]["access_token"]')"
+TOKEN="$(admin_sign_in default admin@example.com access_token)"
 API_KEY="$(post /api/v1/auth/api-keys "{\"name\":\"loadtest\",\"permissions\":[\"auth.users.read\"],\"current_password\":\"$PASSWORD\"}" \
   | json '["data"]["key"]')"
 # Dữ liệu cho list: 120 người dùng (mỗi người tạo một event → audit log có dữ liệu).
@@ -216,8 +242,7 @@ fi
 if [ "${LOADTEST_ONLY:-}" = queries ]; then
   [[ "$DATABASE_URL" == postgres* ]] || { echo "loadtest: LOADTEST_ONLY=queries needs PostgreSQL" >&2; exit 1; }
   psql "$DATABASE_URL" -qc 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements' >/dev/null
-  REFRESH="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' -H 'autoxide-tenant: default' \
-    -d "{\"email\":\"admin@example.com\",\"password\":\"$PASSWORD\"}" | json '["data"]["refresh_token"]')"
+  REFRESH="$(admin_sign_in default admin@example.com refresh_token)"
   kill "$SERVER" && wait "$SERVER" 2>/dev/null || true
   AUTOXIDE_PROCESS_ROLE=api "$BINARY" serve >serve.log 2>&1 &
   SERVER=$!
@@ -535,9 +560,7 @@ if [ "$TENANCY" = multi ]; then
   for slug in $slugs; do
     kind="chung"; [ "$slug" = d1 ] && kind="riêng"
     # Đăng nhập chọn khách bằng header; request sau đó lấy khách từ chính token.
-    tenant_token="$(curl -sf "$BASE/api/v1/auth/login" -H 'content-type: application/json' \
-      -H "autoxide-tenant: $slug" \
-      -d "{\"email\":\"admin@$slug.example\",\"password\":\"$PASSWORD\"}" | json '["data"]["access_token"]')"
+    tenant_token="$(admin_sign_in "$slug" "admin@$slug.example" access_token)"
     for i in $(seq 1 20); do
       curl -sf "$BASE/api/v1/auth/users" -H "authorization: Bearer $tenant_token" \
         -H 'content-type: application/json' -d "{\"email\":\"user$i@$slug.example\",\"name\":\"User $i\"}" >/dev/null

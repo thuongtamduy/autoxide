@@ -12,9 +12,11 @@
 //  5. The person revokes the approval: the next call fails.
 //
 // Environment: AUTOXIDE_URL (server root, = AUTOXIDE_HTTP_PUBLIC_URL), ADMIN_EMAIL, ADMIN_PASSWORD,
-// REGISTRATION = `dynamic` | `metadata-document`.
+// ADMIN_TOTP_FILE (secret of the admin's two-step sign-in, written by the first run), REGISTRATION = `dynamic` | `metadata-document`.
 
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -25,6 +27,9 @@ const BASE = requireEnv('AUTOXIDE_URL').replace(/\/$/, '');
 const ADMIN_EMAIL = requireEnv('ADMIN_EMAIL');
 const ADMIN_PASSWORD = requireEnv('ADMIN_PASSWORD');
 const REGISTRATION = process.env.REGISTRATION ?? 'dynamic';
+// The built-in `admin` role requires two-step sign-in: the first run turns TOTP on and keeps the secret here, later
+// runs sign in with a code from it.
+const ADMIN_TOTP_FILE = requireEnv('ADMIN_TOTP_FILE');
 // A loopback redirect: the server accepts any port for 127.0.0.1 (RFC 8252). Nothing listens there; the script reads
 // the address the consent API answers instead of following it.
 const REDIRECT = 'http://127.0.0.1:53682/callback';
@@ -111,6 +116,51 @@ async function api(method, path, { token, body } = {}) {
   return json;
 }
 
+/** The RFC 6238 code (SHA-1, 6 digits, 30 s) of a base32 `secret` at 30-second step `step`, as an authenticator app. */
+function totpCode(secret, step) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const char of secret.replace(/=+$/, '').toUpperCase()) bits += alphabet.indexOf(char).toString(2).padStart(5, '0');
+  const key = Buffer.from(bits.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+const currentStep = () => Math.floor(Date.now() / 30_000);
+
+/**
+ * Signs the administrator in, as a person would. Without two-step sign-in yet (first run): password, then turn TOTP on
+ * (`POST /me/mfa/totp` and `/confirm`, code of the previous step so a later sign-in in the same 30 s is accepted) and
+ * keep the secret. Otherwise: password (202, `mfa_token`), then `POST /login/mfa` with the current code.
+ */
+async function signInAdmin() {
+  const signIn = await api('POST', '/api/v1/auth/login', {
+    body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+  });
+  if (!signIn.data.mfa_token) {
+    const session = signIn.data.access_token;
+    const setup = await api('POST', '/api/v1/auth/me/mfa/totp', {
+      token: session,
+      body: { current_password: ADMIN_PASSWORD },
+    });
+    const secret = setup.data.secret;
+    await api('POST', '/api/v1/auth/me/mfa/totp/confirm', {
+      token: session,
+      body: { code: totpCode(secret, currentStep() - 1) },
+    });
+    fs.writeFileSync(ADMIN_TOTP_FILE, secret, { mode: 0o600 });
+    return session;
+  }
+  const secret = fs.readFileSync(ADMIN_TOTP_FILE, 'utf8').trim();
+  const finished = await api('POST', '/api/v1/auth/login/mfa', {
+    body: { mfa_token: signIn.data.mfa_token, code: totpCode(secret, currentStep()) },
+  });
+  return finished.data.access_token;
+}
+
 /** Serves the client metadata document on 127.0.0.1 (the server fetches it; private addresses allowed in this check). */
 async function serveMetadataDocument() {
   const server = http.createServer();
@@ -180,10 +230,7 @@ async function main() {
     const consent = new URL(redirect.headers.get('location'));
     const request = consent.searchParams.get('request');
     assert.ok(request, `no request token in ${consent}`);
-    const signIn = await api('POST', '/api/v1/auth/login', {
-      body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
-    });
-    const session = signIn.data.access_token;
+    const session = await signInAdmin();
     const shown = await api('GET', `/api/v1/auth/oauth/requests/${request}`, { token: session });
     assert.equal(shown.data.redirect_host, '127.0.0.1');
     assert.equal(shown.data.localhost_redirect, true);
