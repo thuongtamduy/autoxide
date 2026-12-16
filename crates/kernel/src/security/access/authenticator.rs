@@ -9,6 +9,10 @@ use crate::tenancy::{TenantContext, TenantHint};
 /// Authenticates a request: reads the value of the `Authorization` header and returns the calling party. A
 /// module publishes this trait at startup (`context.provide::<dyn Authenticator>(…)`); the kernel attaches it
 /// to every request.
+///
+/// Work that runs later as a person (a bulk import, a mail sent on their behalf) asks it again through
+/// [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck). A server where no module publishes it refuses that
+/// work (`access_revoked`): nothing could check that the person may still act.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
 #[async_trait::async_trait]

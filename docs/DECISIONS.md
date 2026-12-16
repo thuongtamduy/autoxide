@@ -937,6 +937,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Role, permission, phạm vi
 
+- **Việc chạy nền thay người dùng kiểm lại người đó trước khi ghi** (`PrincipalSnapshot::recheck`, kernel
+  `security/access/recheck.rs`): bản chụp thu hẹp theo quyền HIỆN TẠI (`Authenticator::acting_principal_of`, key /
+  OAuth qua `credential_active`), giữ key, rào, chỉ-đọc của bản chụp. Hỏng thì 403 `access_revoked` (tài khoản xoá /
+  khoá, credential thu hồi, bản chụp khách khác hay người vào từ khách khác) hoặc `permission_revoked` (thiếu permission
+  việc cần). Nhập hàng loạt gọi lúc tạo lượt và trước MỖI lô; thư gửi thay (`Mail::on_behalf_of`) lúc xếp hàng và lúc
+  gửi. Việc mới chạy thay người dùng đi qua hàm này, không tự viết lại.
+  Vì: gỡ role, thu hồi key, xoá tài khoản giữa chừng phải dừng lượt nhập hàng vạn dòng, không ghi tiếp tới hết file.
+  Giới hạn: không có module nào công bố `dyn Authenticator` (máy chủ ghép bằng `autoxide::Autoxide` không có `auth`) thì
+  ĐÓNG — mọi lượt nhập và thư có đính kèm gửi thay bị từ chối `access_revoked`; không có bộ xác thực thì cũng không
+  request nào đăng nhập được, nên chỉ ảnh hưởng test tự dựng (`TestAppBuilder::publish_users`). Người vào từ khách khác
+  (uỷ quyền, hỗ trợ) không nhập hàng loạt được: job không có request để kiểm lại lối vào.
+
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
   ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài.
 - **Không ký tự đại diện, không role kế thừa** trong permission / role.
@@ -1524,9 +1536,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
   `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
 - **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
-  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi lấy quyền HIỆN TẠI (`Authenticator::
-  acting_principal_of`, key thu hồi qua `credential_active`) giới hạn bởi bản chụp (`bounded_by`), như webhooks: thu hồi
-  quyền, xoá file, file nhiễm virus khi thư còn trong hàng → thư `failed`, `failure` = `mail.attachment_unavailable`, không
+  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi kiểm lại người gửi bằng
+  `PrincipalSnapshot::recheck` (mục "Việc chạy nền thay người dùng…"): tài khoản xoá / khoá, key thu hồi → thư `failed`,
+  `failure` = `access_revoked`; thu hồi quyền xem file, xoá file, file nhiễm virus → `mail.attachment_unavailable`; không
   thử lại; chưa quét xong / kho lưu lỗi → thử lại. Không xem được = `mail.attachment_not_found` như không tồn tại. Giới
   hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
   khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,

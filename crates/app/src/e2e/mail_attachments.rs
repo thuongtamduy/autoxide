@@ -259,7 +259,32 @@ async fn key_thu_hoi_giua_chung_thi_thu_that_bai() {
         drain(&app).await;
         let rows = log(&app).await;
         assert_eq!(rows[0]["status"], "failed", "{rows:?}");
-        assert_eq!(rows[0]["failure"], "mail.attachment_unavailable");
+        // Mã riêng của cơ chế kiểm lại chung (`PrincipalSnapshot::recheck`), không lẫn với file hỏng.
+        assert_eq!(rows[0]["failure"], "access_revoked");
+        assert!(dirs.written().is_empty(), "thư không được gửi");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản người gửi bị xoá (hay khoá) khi thư còn trong hàng đợi: thư thất bại `access_revoked`, không gửi.
+#[tokio::test]
+async fn xoa_tai_khoan_giua_chung_thi_thu_that_bai() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs, &[]).await;
+        let tenant = app.default_tenant();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        let file = upload(&app, "ada", "a.txt", b"first file").await;
+        mailer
+            .send(&tenant, Mail::new("bob@example.com", "A", "x").attach(file).on_behalf_of(&ada()))
+            .await
+            .unwrap();
+        app.users().remove("ada");
+        drain(&app).await;
+        let rows = log(&app).await;
+        assert_eq!(rows[0]["status"], "failed", "{rows:?}");
+        assert_eq!(rows[0]["failure"], "access_revoked");
         assert!(dirs.written().is_empty(), "thư không được gửi");
     })
     .await

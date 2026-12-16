@@ -1,4 +1,5 @@
 {
+  "access_revoked": "Người mà việc này chạy thay không còn hành động được nữa: tài khoản đã bị xoá hay khoá, hoặc API key / quyền OAuth dùng để bắt đầu việc đã bị thu hồi. Hãy bắt đầu lại bằng người còn quyền.",
   "antispam.challenge_failed": "Lời giải đề chống bot sai hoặc đã hết hạn. Hãy tải lại form rồi thử lại.",
   "antispam.challenge_required": "Form này cần lời giải của đề chống bot. Hãy tải lại form.",
   "antispam.rate_limited": "Gửi quá nhiều lần. Hãy chờ {seconds} giây rồi thử lại.",
@@ -239,6 +240,7 @@
   "range_not_satisfiable": "Đoạn byte xin đọc nằm ngoài nội dung ({size} byte).",
   "mfa_enrollment_required": "Việc này cần permission `{permission}`, đến từ một role bắt buộc xác thực hai bước. Hãy bật xác thực hai bước cho tài khoản (ứng dụng authenticator, hay thêm passkey), rồi thử lại.",
   "permission_denied": "Việc này cần permission `{permission}` (nêu nhiều permission thì có một trong số đó là đủ). Hãy nhờ quản trị viên cấp cho bạn một role có permission đó.",
+  "permission_revoked": "Người mà việc này chạy thay không còn permission `{permission}` mà việc cần. Hãy cấp lại, hoặc bắt đầu lại bằng người có permission đó.",
   "plan_code_taken": "Đã có gói khác mang mã `{code}`; hãy chọn mã khác.",
   "plan_in_use": "Còn khách đang dùng gói `{code}`; hãy chuyển họ sang gói khác trước khi xoá gói này.",
   "plan_not_found": "Không có gói `{plan}`.",

@@ -25,6 +25,8 @@ use axum::http::request::Parts;
 use uuid::Uuid;
 
 mod any_of;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod recheck;
 mod snapshot;
 pub use snapshot::PrincipalSnapshot;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
