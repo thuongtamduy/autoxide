@@ -7,6 +7,8 @@
 #                                                      SQLite, then PostgreSQL (the user must be
 #                                                      allowed to CREATE DATABASE)
 #
+# REQUIRE_AUTOXIDE_CHECK=1 makes a missing `cargo autoxide` command an error instead of a skipped step (CI sets it).
+#
 # In a repository of your own, keep a script like this one and run it in CI.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -25,6 +27,10 @@ cargo fmt --check -p acme-bookmarks -p acme-hello -p acme-server
 echo "== rules of the core"
 if command -v cargo-autoxide >/dev/null 2>&1; then
   cargo autoxide check
+elif [ -n "${REQUIRE_AUTOXIDE_CHECK:-}" ]; then
+  # CI sets this variable (.github/workflows/ci.yml): it installs the command first and must not skip the rules.
+  echo "error: \`cargo autoxide\` is not installed, so the rules of the core cannot run" >&2
+  exit 1
 else
   echo "skipped: install the \`cargo autoxide\` command to run them (README.md, \"Next\")"
 fi

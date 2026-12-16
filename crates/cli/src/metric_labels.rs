@@ -9,6 +9,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::boundaries::Violation;
+use crate::source::{is_tooling, package_sources};
+use crate::workspace::Workspace;
 
 /// Khoá nhãn bị cấm.
 const FORBIDDEN: &[&str] = &["tenant", "tenant_id", "org_id", "user_id"];
@@ -17,14 +19,25 @@ const MACROS: &[&str] = &["counter!(", "gauge!(", "histogram!("];
 
 pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
-    for file in crate::lengths::rust_files(root)? {
-        if file.starts_with("xtask/") {
+    for file in crate::source::git_rust_files(root)? {
+        if is_tooling(&file) {
             continue;
         }
         let Ok(text) = fs::read_to_string(root.join(&file)) else {
             continue;
         };
         violations.extend(check_text(&file, &text));
+    }
+    Ok(violations)
+}
+
+/// Cùng luật cho module ngoài repo (`cargo autoxide check`): mọi file dưới `src/` của các crate trong `workspace`.
+pub fn check_workspace(workspace: &Workspace) -> Result<Vec<Violation>, String> {
+    let mut violations = Vec::new();
+    for package in &workspace.packages {
+        for (file, text) in package_sources(workspace, package)? {
+            violations.extend(check_text(&file, &text));
+        }
     }
     Ok(violations)
 }

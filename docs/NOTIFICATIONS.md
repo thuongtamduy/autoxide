@@ -63,7 +63,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 
 | Channel | Provider (kernel trait) | Address |
 |---|---|---|
-| `email` | `Mailer` (module `mail`) | the account's email, or the email given |
+| `email` | `Mailer` (module `mail`) | the account's email once verified (unverified: `no_address`, security kinds too; checked again right before sending), or the email given. An admin must verify their email to get notifications by email |
 | `sms` | `SmsSender` | the phone number given |
 | `web_push` | `WebPushSender` | browsers registered with `POST /me/push-subscriptions` (key: `GET /public/web-push-key`) |
 | `mobile_push` | `MobilePushSender` | FCM / APNs tokens registered with `POST /me/device-tokens` (`platform`, `token`, `app_id`) |
@@ -73,7 +73,11 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
   are not in the core; tests use fakes). **No provider → channel off**: its message is `skipped` with
   `channel_disabled`, not an error, never retried; other channels go as usual.
 - Push secrets (browser `auth` key, device tokens) are stored encrypted; tokens are never returned. A subscription or
-  token the push service reports gone (or rejects) is removed at once; a device token failing 10 times in a row too.
+  token the push service reports gone is removed at once; a device token the provider rejects, or failing 10 times in a
+  row, too.
+- Push goes to each registered browser / device once per message. One that fails does not stop the others; the message
+  is retried only while no browser / device got it, so a retry never repeats it on one that did (one that failed while
+  others got it misses that message).
 - When `auth` locks an account out because someone else may have held it (`auth.access_revoked`, reason
   `locked_out`, e.g. the mailbox owner takes back an account a stranger signed up first) its browser subscriptions and
   device tokens are removed, and its preferences and delivery settings go back to the defaults; with reason

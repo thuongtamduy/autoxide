@@ -67,36 +67,62 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
             });
         }
         for (file, text) in module_files(workspace, package)? {
-            if is_test_file(&file) {
-                continue;
-            }
-            let migration = is_migration_file(&file);
-            for (index, line) in code_lines(&text) {
-                let location = format!("{}/{file}:{}", package.dir, index + 1);
-                if !migration && line.contains(".sql(") {
-                    violations.push(Violation {
-                        rule: "raw-sql",
-                        location: location.clone(),
-                        message: "hand-written SQL: express it with the `db` query builder; if it is measured to \
-                                  be slow, record the reason (skill `record-decision`) and add a tenant-isolation \
-                                  test"
-                            .to_owned(),
-                    });
-                }
-                for _ in 0..line.matches(".database()").count() {
-                    violations.push(Violation {
-                        rule: "raw-database",
-                        location: location.clone(),
-                        message: "the raw database (`TenantContext::database()`) skips the tenant filter: query \
-                                  through `tenant.db()` (control-plane tables: `context.kernel::<ControlPlane>()`)"
-                            .to_owned(),
-                    });
-                }
-            }
+            violations.extend(hand_written(&package.dir, &file, &text, false));
         }
     }
     Ok(violations)
 }
+
+/// `raw-sql` và `raw-database` của một file (bỏ file test). `exempt_with_reason`: dòng `.sql(` có chú thích
+/// `// raw-sql: <lý do>` (cùng dòng hay khối comment liền trên) thì không báo — chỗ của module ngoài repo, nơi không có
+/// danh sách chỗ cũ ([`BASELINE`]) và `docs/DECISIONS.md` của core để ghi lý do. Repo core đi theo baseline nên không
+/// dùng chú thích này.
+fn hand_written(
+    package_dir: &str,
+    file: &str,
+    text: &str,
+    exempt_with_reason: bool,
+) -> Vec<Violation> {
+    let mut violations = Vec::new();
+    if is_test_file(file) {
+        return violations;
+    }
+    let source = exempt_with_reason.then(|| crate::source::Source::new(text));
+    let migration = is_migration_file(file);
+    for (index, line) in code_lines(text) {
+        let location = format!("{package_dir}/{file}:{}", index + 1);
+        let reasoned =
+            source.as_ref().is_some_and(|source| source.has_marker(index + 1, RAW_SQL_MARKER));
+        if !migration && !reasoned && line.contains(".sql(") {
+            violations.push(Violation {
+                rule: "raw-sql",
+                location: location.clone(),
+                message: if exempt_with_reason {
+                    "hand-written SQL: express it with the `db` query builder; if it is measured to be \
+                     slow, write `// raw-sql: <reason>` on this line or right above it and add a \
+                     tenant-isolation test"
+                } else {
+                    "hand-written SQL: express it with the `db` query builder; if it is measured to be \
+                     slow, record the reason (skill `record-decision`) and add a tenant-isolation test"
+                }
+                .to_owned(),
+            });
+        }
+        for _ in 0..line.matches(".database()").count() {
+            violations.push(Violation {
+                rule: "raw-database",
+                location: location.clone(),
+                message: "the raw database (`TenantContext::database()`) skips the tenant filter: query \
+                          through `tenant.db()` (control-plane tables: `context.kernel::<ControlPlane>()`)"
+                    .to_owned(),
+            });
+        }
+    }
+    violations
+}
+
+/// Chú thích miễn trừ `raw-sql` của module ngoài repo: `// raw-sql: <lý do đã đo>`.
+pub const RAW_SQL_MARKER: &str = "raw-sql:";
 
 /// Luật không có danh sách chỗ cũ, cho module đã chuyển và cho mọi crate:
 ///
@@ -132,47 +158,75 @@ pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
         }
     }
     for package in workspace.packages.iter().filter(|package| package.role == Role::Module) {
-        let converted = !package
-            .deps
-            .iter()
-            .any(|dep| dep.kind != DepKind::Dev && libraries.contains(&dep.name.as_str()));
-        let files = module_files(workspace, package)?;
-        if converted {
-            for (file, text) in &files {
-                for (index, word) in banned_words(text) {
-                    violations.push(Violation {
-                        rule: "wrapped-paths",
-                        location: format!("{}/{file}:{}", package.dir, index + 1),
-                        message: format!(
-                            "`{word}` reaches the database library past the `db` layer (no tenant filter): query \
-                             through `autoxide_kernel::db`; a migration records its steps in a `Plan` (data steps \
-                             as `DataStep`)"
-                        ),
-                    });
-                }
-            }
-        }
-        let mut derived = Vec::new();
-        let mut registered = Vec::new();
-        for (file, text) in files.iter().filter(|(file, _)| !is_test_file(file)) {
-            let syntax = syn::parse_file(text)
-                .map_err(|error| format!("{}/{file}: {error}", package.dir))?;
-            collect_records(&syntax.items, &module_path(file), file, &mut derived);
-            registered
-                .extend(registered_paths(&quote::ToTokens::to_token_stream(&syntax).to_string()));
-        }
-        for (path, file) in &derived {
-            if !is_registered(path, &registered, &derived) {
-                let name = path.join("::");
+        violations.extend(check_module_paths(workspace, package, &libraries)?);
+    }
+    Ok(violations)
+}
+
+/// `wrapped-paths` và `record-registered` của MỘT module (xem [`check_strict`]); `libraries` là [`wrapped_libraries`].
+fn check_module_paths(
+    workspace: &Workspace,
+    package: &crate::workspace::Package,
+    libraries: &[&str],
+) -> Result<Vec<Violation>, String> {
+    let mut violations = Vec::new();
+    let converted = !package
+        .deps
+        .iter()
+        .any(|dep| dep.kind != DepKind::Dev && libraries.contains(&dep.name.as_str()));
+    let files = module_files(workspace, package)?;
+    if converted {
+        for (file, text) in &files {
+            for (index, word) in banned_words(text) {
                 violations.push(Violation {
-                    rule: "record-registered",
-                    location: format!("{}/{file}", package.dir),
+                    rule: "wrapped-paths",
+                    location: format!("{}/{file}:{}", package.dir, index + 1),
                     message: format!(
-                        "record `{name}` is not declared in `Manifest::records()`: add \
-                         `RecordInfo::of::<{name}>()` so the startup check compares it with the table"
+                        "`{word}` reaches the database library past the `db` layer (no tenant filter): query \
+                         through `autoxide_kernel::db`; a migration records its steps in a `Plan` (data steps \
+                         as `DataStep`)"
                     ),
                 });
             }
+        }
+    }
+    let mut derived = Vec::new();
+    let mut registered = Vec::new();
+    for (file, text) in files.iter().filter(|(file, _)| !is_test_file(file)) {
+        let syntax =
+            syn::parse_file(text).map_err(|error| format!("{}/{file}: {error}", package.dir))?;
+        collect_records(&syntax.items, &module_path(file), file, &mut derived);
+        registered.extend(registered_paths(&quote::ToTokens::to_token_stream(&syntax).to_string()));
+    }
+    for (path, file) in &derived {
+        if !is_registered(path, &registered, &derived) {
+            let name = path.join("::");
+            violations.push(Violation {
+                rule: "record-registered",
+                location: format!("{}/{file}", package.dir),
+                message: format!(
+                    "record `{name}` is not declared in `Manifest::records()`: add \
+                     `RecordInfo::of::<{name}>()` so the startup check compares it with the table"
+                ),
+            });
+        }
+    }
+
+    Ok(violations)
+}
+
+/// Luật của module ngoài repo (`cargo autoxide check`): `wrapped-paths` và `record-registered` (như
+/// [`check_strict`], chỉ phần của module), `raw-database` (kernel cấm `TenantContext::database()` vì bỏ qua lọc khách)
+/// và `raw-sql` — repo core ghi chỗ SQL viết tay đã đo là chậm vào [`BASELINE`] và `docs/DECISIONS.md`, module ngoài
+/// repo ghi lý do ngay tại chỗ bằng `// raw-sql: <lý do>` ([`RAW_SQL_MARKER`]). Phụ thuộc thư viện bị bọc do
+/// `boundaries::check_external_dependencies` báo.
+pub fn check_external(workspace: &Workspace) -> Result<Vec<Violation>, String> {
+    let libraries = wrapped_libraries();
+    let mut violations = Vec::new();
+    for package in workspace.packages.iter().filter(|package| package.role == Role::Module) {
+        violations.extend(check_module_paths(workspace, package, &libraries)?);
+        for (file, text) in module_files(workspace, package)? {
+            violations.extend(hand_written(&package.dir, &file, &text, true));
         }
     }
     Ok(violations)
