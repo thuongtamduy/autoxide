@@ -38,6 +38,7 @@ kernel.relocation
 kernel.request_log_retention
 mail.bench_seed
 mail.bounces_retention
+mail.feedback_routing
 mail.messages_retention
 notes.purge_trash
 notifications.bench_seed

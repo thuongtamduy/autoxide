@@ -11173,6 +11173,14 @@
                       "null"
                     ]
                   },
+                  "subjects_individually_notified_at": {
+                    "description": "When the subjects were notified one by one (after a public notice, or as the notice itself).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "subjects_notified_at": {
                     "format": "date-time",
                     "type": [
@@ -11232,6 +11240,14 @@
                     "x-autoxide-untrusted": true
                   },
                   "subjects_due_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "subjects_individually_notified_at": {
+                    "description": "When the subjects were notified one by one (after a public notice, or as the notice itself).",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -11327,6 +11343,14 @@
                       "null"
                     ]
                   },
+                  "subjects_individually_notified_at": {
+                    "description": "When the subjects were notified one by one (after a public notice, or as the notice itself).",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "subjects_notified_at": {
                     "format": "date-time",
                     "type": [
@@ -11386,6 +11410,14 @@
                     "x-autoxide-untrusted": true
                   },
                   "subjects_due_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "subjects_individually_notified_at": {
+                    "description": "When the subjects were notified one by one (after a public notice, or as the notice itself).",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -13294,6 +13326,10 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "representative_recorded": {
+                "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
+                "type": "boolean"
+              },
               "subject_id": {
                 "format": "uuid",
                 "type": "string"
@@ -13302,7 +13338,8 @@
             "required": [
               "subject_id",
               "kind",
-              "birth_date_recorded"
+              "birth_date_recorded",
+              "representative_recorded"
             ],
             "type": "object"
           }
@@ -13347,6 +13384,10 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "representative_recorded": {
+                    "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
+                    "type": "boolean"
+                  },
                   "subject_id": {
                     "format": "uuid",
                     "type": "string"
@@ -13355,7 +13396,8 @@
                 "required": [
                   "subject_id",
                   "kind",
-                  "birth_date_recorded"
+                  "birth_date_recorded",
+                  "representative_recorded"
                 ],
                 "type": "object"
               },
@@ -13379,6 +13421,10 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "representative_recorded": {
+                    "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
+                    "type": "boolean"
+                  },
                   "subject_id": {
                     "format": "uuid",
                     "type": "string"
@@ -13387,7 +13433,8 @@
                 "required": [
                   "subject_id",
                   "kind",
-                  "birth_date_recorded"
+                  "birth_date_recorded",
+                  "representative_recorded"
                 ],
                 "type": "object"
               }
@@ -13435,6 +13482,10 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "representative_recorded": {
+                    "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
+                    "type": "boolean"
+                  },
                   "subject_id": {
                     "format": "uuid",
                     "type": "string"
@@ -13443,7 +13494,8 @@
                 "required": [
                   "subject_id",
                   "kind",
-                  "birth_date_recorded"
+                  "birth_date_recorded",
+                  "representative_recorded"
                 ],
                 "type": "object"
               },
@@ -13467,6 +13519,10 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "representative_recorded": {
+                    "description": "A legal representative is recorded for this adult (consent and requests then go through them).",
+                    "type": "boolean"
+                  },
                   "subject_id": {
                     "format": "uuid",
                     "type": "string"
@@ -13475,7 +13531,8 @@
                 "required": [
                   "subject_id",
                   "kind",
-                  "birth_date_recorded"
+                  "birth_date_recorded",
+                  "representative_recorded"
                 ],
                 "type": "object"
               }

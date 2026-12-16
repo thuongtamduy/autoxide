@@ -246,3 +246,105 @@ async fn khong_sua_lan_bao_da_ghi() {
     .await
     .unwrap();
 }
+
+/// Nghị định 356/2025 Điều 29 khoản 3: không báo kịp từng người thì báo công khai, rồi gửi từng người ngay khi có thể —
+/// báo công khai chưa xong nghĩa vụ: chưa đóng được tới khi ghi lần báo từng người.
+#[tokio::test]
+async fn bao_cong_khai_roi_bao_tung_nguoi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (_, created) = rest(&app, "POST", "/breaches", "dpo", Some(breach(true))).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/breaches/{id}/notifications");
+        let (status, _) =
+            rest(&app, "POST", &uri, "dpo", Some(json!({"target": "authority"}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let public = json!({"target": "subjects", "method": "public"});
+        let (status, notified) = rest(&app, "POST", &uri, "dpo", Some(public.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{notified}");
+        assert_eq!(notified["data"]["subjects_notice_method"], "public");
+        assert!(notified["data"]["subjects_individually_notified_at"].is_null());
+
+        let close = json!({"status": "closed"});
+        let (status, problem) =
+            rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(close.clone())).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.breach_notification_pending"))
+        );
+        // Báo công khai lần nữa: đã ghi rồi.
+        let (status, problem) = rest(&app, "POST", &uri, "dpo", Some(public)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.breach_already_notified"))
+        );
+
+        let individual = json!({"target": "subjects", "method": "individual"});
+        let (status, notified) = rest(&app, "POST", &uri, "dpo", Some(individual.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{notified}");
+        // Lần báo công khai (đúng hạn) vẫn giữ; lần báo từng người ghi riêng.
+        assert_eq!(notified["data"]["subjects_notice_method"], "public");
+        assert!(notified["data"]["subjects_notified_at"].is_string());
+        assert!(notified["data"]["subjects_individually_notified_at"].is_string());
+        let (status, problem) = rest(&app, "POST", &uri, "dpo", Some(individual)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.breach_already_notified"))
+        );
+
+        let (status, closed) =
+            rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(close)).await;
+        assert_eq!(status, StatusCode::OK, "{closed}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Báo từng người ngay từ đầu: không cần thêm gì; báo công khai sau đó không còn ý nghĩa và bị từ chối.
+#[tokio::test]
+async fn bao_tung_nguoi_truoc_thi_khong_bao_cong_khai_nua() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (_, created) = rest(&app, "POST", "/breaches", "dpo", Some(breach(true))).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/breaches/{id}/notifications");
+        let individual = json!({"target": "subjects", "method": "individual"});
+        let (status, notified) = rest(&app, "POST", &uri, "dpo", Some(individual)).await;
+        assert_eq!(status, StatusCode::OK, "{notified}");
+        assert_eq!(
+            notified["data"]["subjects_notified_at"],
+            notified["data"]["subjects_individually_notified_at"]
+        );
+        let public = json!({"target": "subjects", "method": "public"});
+        let (status, problem) = rest(&app, "POST", &uri, "dpo", Some(public)).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::CONFLICT, Some("privacy.breach_already_notified"))
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lần ghi "đã báo từng người" cùng lúc sau lần báo công khai: một lần được nhận, lần kia 409 — không ghi đè.
+#[tokio::test]
+async fn bao_tung_nguoi_dong_thoi_chi_ghi_mot_lan() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (_, created) = rest(&app, "POST", "/breaches", "dpo", Some(breach(true))).await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/breaches/{id}/notifications");
+        let public = json!({"target": "subjects", "method": "public"});
+        assert_eq!(rest(&app, "POST", &uri, "dpo", Some(public)).await.0, StatusCode::OK);
+        let individual = json!({"target": "subjects", "method": "individual"});
+        let (a, b) = tokio::join!(
+            rest(&app, "POST", &uri, "dpo", Some(individual.clone())),
+            rest(&app, "POST", &uri, "dpo", Some(individual)),
+        );
+        let mut statuses = [a.0, b.0];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT], "{} {}", a.1, b.1);
+    })
+    .await
+    .unwrap();
+}

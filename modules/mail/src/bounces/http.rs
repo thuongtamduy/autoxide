@@ -334,6 +334,13 @@ pub(crate) struct FeedbackRequest {
     /// The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.
     #[validate(length(max = 100))]
     pub(crate) code: Option<String>,
+    /// The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
+    /// the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
+    /// tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
+    /// this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
+    /// delivered to `email`.
+    #[validate(length(max = 300))]
+    pub(crate) message_id: Option<String>,
 }
 
 impl From<FeedbackRequest> for Feedback {
@@ -342,11 +349,14 @@ impl From<FeedbackRequest> for Feedback {
             FeedbackKindInput::HardBounce => FeedbackKind::HardBounce,
             FeedbackKindInput::Complaint => FeedbackKind::Complaint,
         };
-        let feedback = Feedback::new(request.email, kind);
-        match request.code {
-            Some(code) => feedback.code(code),
-            None => feedback,
+        let mut feedback = Feedback::new(request.email, kind);
+        if let Some(code) = request.code {
+            feedback = feedback.code(code);
         }
+        if let Some(message_id) = request.message_id {
+            feedback = feedback.message_id(message_id);
+        }
+        feedback
     }
 }
 
@@ -370,7 +380,9 @@ impl From<FeedbackOutcome> for FeedbackResponse {
 /// neutral shape. A connector inside the server calls the `MailFeedback` trait instead. A
 /// `hard_bounce` counts like a hard bounce seen while sending (suppressed after
 /// `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the
-/// address at once. Sending the same report again is safe.
+/// address at once. Sending the same report again is safe. With `message_id`, the report reaches exactly that
+/// mail of this tenant; a mail of another tenant is never touched (a connector of the server's own SMTP server, shared
+/// by every tenant, uses the `MailFeedback::record_for_message` trait method inside the server instead).
 #[endpoint(
     post,
     path = "/feedback",
@@ -381,7 +393,8 @@ impl From<FeedbackOutcome> for FeedbackResponse {
         (status = 200, description = "Recorded.", body = Data<FeedbackResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `mail.feedback.write`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "`email` is not a mail address, or `kind` is unknown; see `errors`.", body = Problem),
+        (status = 404, description = "`message_id` names another tenant or is not of the form this server writes; code `mail.message_not_found`. Nothing was recorded.", body = Problem),
+        (status = 422, description = "`email` is not a mail address, `message_id` is not a `Message-ID`, or `kind` is unknown; see `errors`.", body = Problem),
     )
 )]
 async fn record_mail_feedback(

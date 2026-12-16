@@ -196,6 +196,9 @@ pub(crate) struct Breach {
     pub subjects_notified_at: Option<Timestamp>,
     /// `individual` (gửi từng người) hay `public` (thông báo công khai khi không gửi kịp).
     pub subjects_notice_method: Option<String>,
+    /// Lúc đã báo từng người: cùng `subjects_notified_at` khi báo từng người ngay; sau đó khi lần đầu là công khai
+    /// (Nghị định 356/2025 Điều 29 khoản 3 — còn trống thì chưa đóng được sự cố).
+    pub subjects_individually_notified_at: Option<Timestamp>,
     pub remind_at: Option<Timestamp>,
     pub rule_version: String,
     pub created_by: Option<Uuid>,
@@ -285,6 +288,9 @@ pub(crate) struct Subject {
     /// Ngày sinh, khi khách cần biết người đó có là trẻ em không (Luật 91/2025 Điều 24). `None`: chưa ghi — tính như
     /// người thành niên.
     pub birth_date: Option<Date>,
+    /// Căn cứ người thành niên này có người đại diện theo pháp luật (vd. số quyết định của Toà án). `Some`: đồng ý và
+    /// yêu cầu như trẻ em dưới tuổi tự đồng ý — chỉ người đại diện (Luật 91/2025 Điều 24 khoản 2, 3).
+    pub representative_basis: Option<String>,
     /// Đã xoá (`DELETE /privacy/subjects/{id}`): mã băm và ngày sinh đã bỏ, dòng giữ lại để không ai ghi đồng ý cho ID
     /// này nữa và để biết loại của nó.
     pub erased_at: Option<Timestamp>,

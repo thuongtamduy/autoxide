@@ -25,6 +25,7 @@ mod migration;
 mod permissions;
 mod processors;
 mod range;
+mod retention;
 mod scan;
 mod service;
 mod share;
@@ -131,6 +132,7 @@ impl Module for FilesModule {
                 .ephemeral(&["files_uploads", "files_upload_parts"]),
         )
         .permissions(permissions::all())
+        .retention(retention::policies(self.config.as_ref()))
         .events(events::all())
         .body_limits([BodyLimit::put(uploads::http::PART_PATH, part)])
         .translation("vi", include_str!("../locales/vi.json"))
@@ -328,6 +330,9 @@ mod list_tests;
 
 #[cfg(test)]
 mod migration_tests;
+
+#[cfg(test)]
+mod retention_tests;
 
 #[cfg(test)]
 mod tests;
