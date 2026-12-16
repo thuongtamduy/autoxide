@@ -89,3 +89,70 @@ tests:
       - eval_time: 15m
         alertname: AutoxideReadReplicaDown
         exp_alerts: []
+
+  # Máy chủ không trả lời scrape 3 phút liền: bắn.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="autoxide",instance="a"}'
+        values: "1 1 0x10"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AutoxideDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: autoxide
+              instance: a
+            exp_annotations:
+              summary: "Autoxide on a does not answer the metrics scrape."
+              action: "Check that the process runs and answers /health/live on that instance (restart it if not), and that Prometheus can reach its metrics address; see docs/RUNBOOK.md, Server down or no worker."
+
+  # Máy chủ sống: không bắn.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="autoxide",instance="a"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AutoxideDown
+        exp_alerts: []
+
+  # Không tiến trình nào xuất gauge tồn đọng (chỉ có tiến trình `api`, hay worker đã chết): series không tồn tại, luật bắn.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="autoxide",instance="a"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AutoxideNoWorker
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "No process exports the job backlog gauges: no worker runs jobs and events (mail, webhooks, notifications wait)."
+              action: "Start a process with AUTOXIDE_PROCESS_ROLE=all or worker (and AUTOXIDE_HTTP_METRICS on, scraped by Prometheus); if every server is down AutoxideDown fires too; see docs/RUNBOOK.md, Server down or no worker."
+
+  # Có worker (gauge có series): không bắn.
+  - interval: 1m
+    input_series:
+      - series: 'jobs_pending{job="autoxide",instance="w",database="main",module="mail"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AutoxideNoWorker
+        exp_alerts: []
+
+  # Worker chết giữa chừng (series biến mất sau phút 5): bắn sau 5 phút `for`.
+  - interval: 1m
+    input_series:
+      - series: 'jobs_pending{job="autoxide",instance="w",database="main",module="mail"}'
+        values: "0x5 _x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AutoxideNoWorker
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "No process exports the job backlog gauges: no worker runs jobs and events (mail, webhooks, notifications wait)."
+              action: "Start a process with AUTOXIDE_PROCESS_ROLE=all or worker (and AUTOXIDE_HTTP_METRICS on, scraped by Prometheus); if every server is down AutoxideDown fires too; see docs/RUNBOOK.md, Server down or no worker."
