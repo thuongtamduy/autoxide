@@ -275,7 +275,13 @@ impl NotificationsService {
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;
         let sealer = secret.sealer().await?;
+        // Mỗi trình duyệt gửi một lần trong một lượt; lỗi của một trình duyệt không cắt ngang lượt (không `?` sau
+        // khi đã gửi được cho ai): nếu job lỗi giữa chừng rồi chạy lại, những trình duyệt đã nhận sẽ nhận lần hai.
+        // Job chỉ được thử lại khi CHƯA trình duyệt nào nhận, nên lần thử lại không gửi trùng. Trình duyệt lỗi tạm
+        // thời trong khi trình duyệt khác đã nhận thì lỡ tin này (như kênh đẩy di động).
         let mut reference = None;
+        let mut transient = None;
+        let mut permanent = None;
         for item in subscriptions {
             // Một dòng không mở được (sửa tay, chép từ khách khác) chỉ bỏ qua thiết bị đó, không chặn cả lượt gửi.
             let auth = match sealer.open(
@@ -292,34 +298,59 @@ impl NotificationsService {
             };
             let auth = String::from_utf8_lossy(&auth).into_owned();
             let target = WebPushSubscription::new(item.endpoint.clone(), item.p256dh.clone(), auth);
-            match sender.send(tenant.id(), &target, &content).await? {
-                PushDelivery::Sent { provider_reference } => {
+            match sender.send(tenant.id(), &target, &content).await {
+                Ok(PushDelivery::Sent { provider_reference }) => {
                     reference.get_or_insert(provider_reference);
-                    let transaction = tenant.db().begin_write().await?;
-                    transaction
-                        .update::<PushSubscription>()
-                        .set(PushSubscription::LAST_USED_AT, Some(now()))
-                        .filter(PushSubscription::ID.eq(item.id))
-                        .exec()
-                        .await?;
-                    transaction.commit().await?;
+                    // Chỉ là sổ sách: lỗi ở đây không được làm job chạy lại (gửi trùng cho trình duyệt vừa nhận).
+                    if let Err(error) = self.touch_push_subscription(tenant, item.id).await {
+                        tracing::warn!(subscription_id = %item.id, %error, "push subscription last use not recorded");
+                    }
                 }
-                PushDelivery::Gone => {
-                    self.remove_push_subscription(
-                        tenant,
-                        Actor::system(),
-                        item.id,
-                        item.user_id,
-                        "gone",
-                    )
-                    .await?;
+                // Dịch vụ đẩy báo mất (404 / 410): gỡ đăng ký. Gỡ hỏng thì lần gửi sau gặp lại và gỡ.
+                Ok(PushDelivery::Gone) => {
+                    if let Err(error) = self
+                        .remove_push_subscription(
+                            tenant,
+                            Actor::system(),
+                            item.id,
+                            item.user_id,
+                            "gone",
+                        )
+                        .await
+                    {
+                        tracing::warn!(subscription_id = %item.id, %error, "gone push subscription not removed");
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(subscription_id = %item.id, error_code = error.code(), "web push to one browser failed");
+                    if is_permanent(&error) {
+                        permanent.get_or_insert(error);
+                    } else {
+                        transient.get_or_insert(error);
+                    }
                 }
             }
         }
-        Ok(match reference {
-            Some(reference) => Sent::Done(Some(reference)),
-            None => Sent::Skipped(SkipReason::NoAddress),
-        })
+        match (reference, transient, permanent) {
+            (Some(reference), _, _) => Ok(Sent::Done(Some(reference))),
+            // Chưa trình duyệt nào nhận, có lỗi tạm thời: job queue thử lại (không ai nhận trùng).
+            (None, Some(error), _) => Err(error),
+            // Chỉ lỗi vĩnh viễn: tin `failed`, không thử lại.
+            (None, None, Some(error)) => Err(error),
+            (None, None, None) => Ok(Sent::Skipped(SkipReason::NoAddress)),
+        }
+    }
+
+    /// Ghi lần dùng gần nhất của đăng ký web push `id`.
+    async fn touch_push_subscription(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<PushSubscription>()
+            .set(PushSubscription::LAST_USED_AT, Some(now()))
+            .filter(PushSubscription::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.commit().await
     }
 
     async fn send_mobile_push(

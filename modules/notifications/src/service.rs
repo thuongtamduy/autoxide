@@ -367,8 +367,15 @@ impl NotificationsService {
                     Some(users) => {
                         let user = users.find(tenant, *id).await?.ok_or_else(recipient_unknown)?;
                         // Tài khoản chỉ có số điện thoại (`auth`) có email rỗng: không có hộp mail.
-                        let email = (user.is_active() && !user.email.is_empty())
-                            .then(|| user.email.clone());
+                        // Email chưa xác minh cũng coi như không có: địa chỉ có thể là của người khác (gõ nhầm,
+                        // mạo danh lúc đăng ký) — không gửi gì tới đó, kể cả tin bảo mật. Thư phải tới được địa
+                        // chỉ chưa xác minh (xác minh email, đặt lại mật khẩu, link đăng nhập) do `auth` tự gửi
+                        // qua `mail`, không qua đây; link yêu cầu của `privacy` gửi tới địa chỉ thô
+                        // (`Recipient::Email`), không theo tài khoản.
+                        let email = (user.is_active()
+                            && !user.email.is_empty()
+                            && user.email_verified_at.is_some())
+                        .then(|| user.email.clone());
                         (email, user.locale.clone(), user.time_zone.clone())
                     }
                     None => (None, None, None),

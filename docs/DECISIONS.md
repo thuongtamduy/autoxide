@@ -1804,6 +1804,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
+- **Email theo tài khoản chỉ tới địa chỉ đã xác minh:** người nhận `Recipient::User` có `email_verified_at` rỗng (đọc
+  qua `autoxide_auth::api::Users`) thì kênh email bỏ với `no_address`, mọi nhóm tin kể cả bảo mật; kênh khác vẫn gửi.
+  Vì: địa chỉ chưa xác minh có thể là của người khác (gõ nhầm, mạo danh lúc đăng ký) — gửi tới đó là lộ dữ liệu cá nhân.
+  Thư buộc tới địa chỉ chưa xác minh (xác minh email, đặt lại mật khẩu, link đăng nhập, lời mời) do `auth` gửi thẳng
+  qua `mail`; link yêu cầu của `privacy` đi theo địa chỉ thô (`Recipient::Email`), không theo tài khoản.
+- **Đẩy (web / di động) mỗi thiết bị tối đa một lần mỗi tin:** lỗi của một thiết bị không cắt lượt gửi; tin chỉ thử
+  lại khi chưa thiết bị nào nhận; dịch vụ báo mất (404 / 410) thì gỡ đăng ký.
+  Vì: không cần bảng ghi nhận theo thiết bị mà vẫn không gửi trùng khi thử lại.
+  Giới hạn: thiết bị lỗi tạm trong lúc thiết bị khác đã nhận thì lỡ tin đó; job chết giữa lượt (sau khi đã gửi) thì
+  lần chạy lại có thể gửi trùng — `PushContent::reference` (ID tin) để bộ nối chống trùng phía nhà cung cấp.
 
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa

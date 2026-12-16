@@ -1,0 +1,102 @@
+//! Web push tới nhiều trình duyệt của một người, cả SQLite và Postgres: mỗi trình duyệt nhận một tin đúng một lần;
+//! một trình duyệt lỗi không làm hỏng các trình duyệt còn lại, chạy lại job không gửi trùng; dịch vụ đẩy báo mất
+//! (404 / 410) thì gỡ đăng ký đó.
+
+use super::*;
+
+async fn subscribe(fx: &Fixture, endpoint: &str) -> String {
+    let body =
+        json!({"endpoint": endpoint, "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
+    let (status, created) =
+        call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    created["data"]["id"].as_str().unwrap().to_owned()
+}
+
+/// Endpoint của các đăng ký còn lại.
+async fn endpoints(fx: &Fixture) -> Vec<String> {
+    all_tenants(fx.app.database())
+        .read()
+        .find::<crate::entity::PushSubscription>()
+        .all()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| row.endpoint)
+        .collect()
+}
+
+/// Số lần mỗi endpoint đã nhận tin có `reference` (ID của tin).
+fn received(fx: &Fixture, endpoint: &str) -> usize {
+    fx.web_push.sent.lock().unwrap().iter().filter(|(to, _)| to == endpoint).count()
+}
+
+#[tokio::test]
+async fn mot_trinh_duyet_loi_khong_lam_hong_cac_trinh_duyet_khac() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let [first, broken, third] =
+            ["https://push.example/a", "https://push.example/b", "https://push.example/c"];
+        for endpoint in [first, broken, third] {
+            subscribe(&fx, endpoint).await;
+        }
+        fx.push_broken.lock().unwrap().insert(broken.to_owned());
+
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PUSHED, "wp-1")).await.unwrap();
+        // Chạy job nhiều lượt, ép mọi lượt thử lại tới hạn: không trình duyệt nào nhận hai lần.
+        for _ in 0..3 {
+            run_jobs(&fx.app).await;
+            super::schedule::make_due(&fx.app, "notifications.deliver").await;
+        }
+        assert_eq!(received(&fx, first), 1);
+        assert_eq!(received(&fx, third), 1);
+        assert_eq!(received(&fx, broken), 0);
+        assert_eq!(statuses(&fx.app, "wp-1").await["web_push"].0, "sent");
+        // Lỗi tạm thời không gỡ đăng ký.
+        assert_eq!(endpoints(&fx).await.len(), 3);
+
+        // Dịch vụ đẩy báo mất một trình duyệt (410): gỡ nó; hai trình duyệt kia vẫn nhận, mỗi cái một lần.
+        fx.push_broken.lock().unwrap().clear();
+        fx.web_push.mark_gone(third);
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PUSHED, "wp-2")).await.unwrap();
+        run_jobs(&fx.app).await;
+        run_jobs(&fx.app).await;
+        assert_eq!(received(&fx, first), 2);
+        assert_eq!(received(&fx, broken), 1);
+        assert_eq!(received(&fx, third), 1);
+        let mut left = endpoints(&fx).await;
+        left.sort();
+        assert_eq!(left, [first, broken]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi trình duyệt lỗi tạm thời: chưa ai nhận nên job thử lại; lần sau mỗi trình duyệt nhận đúng một lần.
+#[tokio::test]
+async fn moi_trinh_duyet_loi_tam_thi_thu_lai_khong_trung() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let [first, second] = ["https://push.example/x", "https://push.example/y"];
+        for endpoint in [first, second] {
+            subscribe(&fx, endpoint).await;
+        }
+        fx.push_broken.lock().unwrap().insert(first.to_owned());
+        fx.push_broken.lock().unwrap().insert(second.to_owned());
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PUSHED, "wp-3")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.web_push.count(), 0);
+        assert_eq!(statuses(&fx.app, "wp-3").await["web_push"].0, "queued");
+
+        fx.push_broken.lock().unwrap().clear();
+        super::schedule::make_due(&fx.app, "notifications.deliver").await;
+        run_jobs(&fx.app).await;
+        super::schedule::make_due(&fx.app, "notifications.deliver").await;
+        run_jobs(&fx.app).await;
+        assert_eq!(statuses(&fx.app, "wp-3").await["web_push"].0, "sent");
+        assert_eq!(received(&fx, first), 1);
+        assert_eq!(received(&fx, second), 1);
+    })
+    .await
+    .unwrap();
+}
