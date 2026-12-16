@@ -272,6 +272,12 @@ impl Banner {
                 "  No administrator is created (AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL is empty).\n\n",
             ),
         }
+        if self.admin.is_some() {
+            // Role `admin` đòi MFA: demo không bật sẵn (không có đường khởi động riêng cho demo), in cách bật.
+            text.push_str("  Two-step sign-in is required for the administrator: sign in, then turn it on with\n");
+            text.push_str("  POST /api/v1/auth/me/mfa/totp and an authenticator app (docs/GETTING-STARTED.md,\n");
+            text.push_str("  \"Your first requests\"). Until then requests that need a permission answer 403.\n\n");
+        }
         if self.external_services {
             text.push_str(
                 "WARNING: --keep-external-services is on: mail, file storage and telemetry\n",
@@ -459,6 +465,7 @@ mod tests {
         let text = banner(Some(("a@b.c".into(), Some("pw".into()))), false);
         assert!(text.contains("http://127.0.0.1:8080/api/docs"), "{text}");
         assert!(text.contains("Password        pw"), "{text}");
+        assert!(text.contains("Two-step sign-in is required"), "{text}");
         assert!(text.contains("SQLite file data/autoxide.sqlite"), "{text}");
     }
 

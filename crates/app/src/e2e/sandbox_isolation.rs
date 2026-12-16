@@ -81,10 +81,7 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
         .and_where(sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("email")).eq(email))
         .to_owned();
     write.execute(&verified).await.unwrap();
-    let body = json!({"email": email, "password": PASSWORD});
-    let (status, answer) = call(app, Method::POST, "/auth/login", "", "shop", Some(body)).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    answer["data"]["access_token"].as_str().unwrap().to_owned()
+    super::usable::kit::admin_login_in(app, "shop", email, PASSWORD).await
 }
 
 async fn settle(app: &TestApp) {

@@ -7,7 +7,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::config::ConfigSource;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tower::ServiceExt as _;
 
 use crate::runtime::{self, Migrations, Runtime};
@@ -42,24 +42,38 @@ pub(crate) async fn start(database_url: &str, storage: &[(&'static str, String)]
     runtime::start(settings, Migrations::RequireApplied).await.unwrap()
 }
 
-/// Quản trị viên mới và access token của họ.
+/// Quản trị viên mới và access token của họ (đã bật TOTP như người thật: role `admin` đòi MFA).
 pub(crate) async fn admin_token(runtime: &Runtime, email: &str) -> String {
+    admin_session(runtime, email).await.0
+}
+
+/// Như [`admin_token`], kèm secret TOTP của quản trị viên (đăng nhập lại: `kit::totp_sign_in`).
+pub(crate) async fn admin_session(runtime: &Runtime, email: &str) -> (String, String) {
     let accounts = runtime.modules.api::<dyn Accounts>().unwrap();
-    let password = "correct horse battery staple";
     let account = NewAccount::new(email.to_owned(), "Admin".to_owned())
-        .password(Some(password.to_owned()))
+        .password(Some(ADMIN_PASSWORD.to_owned()))
         .admin(true);
     accounts.create(&TenantContext::default_on(runtime.database.clone()), account).await.unwrap();
-    let login = json!({"email": email, "password": password}).to_string();
-    let (_, _, body) = call(
-        runtime,
-        "POST",
-        "/api/v1/auth/login",
-        &[("content-type", "application/json")],
-        login.into_bytes(),
-    )
-    .await;
-    body["data"]["access_token"].as_str().unwrap().to_owned()
+    super::usable::kit::admin_sign_in(runtime_post(runtime), email, ADMIN_PASSWORD).await
+}
+
+/// Mật khẩu của quản trị viên [`admin_token`] tạo.
+pub(crate) const ADMIN_PASSWORD: &str = "correct horse battery staple";
+
+/// `POST` JSON tới `runtime`, kèm access token nếu có: (mã trạng thái, thân) — cho các luồng đăng nhập của `kit`.
+pub(crate) fn runtime_post(
+    runtime: &Runtime,
+) -> impl AsyncFn(&str, Option<&str>, Value) -> (u16, Value) + '_ {
+    async move |path: &str, token: Option<&str>, body: Value| {
+        let bearer = token.map(|token| format!("Bearer {token}"));
+        let mut headers = vec![("content-type", "application/json")];
+        if let Some(bearer) = &bearer {
+            headers.push(("authorization", bearer.as_str()));
+        }
+        let (status, _, answer) =
+            call(runtime, "POST", path, &headers, body.to_string().into_bytes()).await;
+        (status.as_u16(), answer)
+    }
 }
 
 pub(crate) async fn call(

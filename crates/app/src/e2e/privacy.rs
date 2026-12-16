@@ -22,8 +22,6 @@ use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::usable::kit::login;
-
 async fn app(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
@@ -87,7 +85,9 @@ async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
         let keeper =
             NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
         accounts.create(&platform, keeper).await.unwrap();
-        let token = login(&app, "leaving@example.com", password).await;
+        let slug = platform.slug().to_owned();
+        let token =
+            super::usable::kit::admin_login_in(&app, &slug, "leaving@example.com", password).await;
         let body = json!({"title": "Diary", "body": "Private thoughts"});
         let (status, created) = call(&app, Method::POST, "/notes", &token, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");

@@ -72,6 +72,8 @@ reqwest.workspace = true
 sea-orm.workspace = true
 hmac.workspace = true
 sha2.workspace = true
+# Mã TOTP trong test: quản trị viên thật phải bật MFA (role `admin` đòi MFA).
+totp-rs.workspace = true
 tower.workspace = true
 
 [lints]

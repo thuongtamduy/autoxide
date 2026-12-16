@@ -23,7 +23,9 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
 
 1. Load the user's role permissions (one query).
 2. Drop grants of a membership whose **conditions** fail, of a role that `requires_mfa` when the account has no MFA,
-   and of an *eligible* role not activated.
+   and of an *eligible* role not activated. The built-in `admin` role requires MFA by default; the tenant setting
+   `auth.require_mfa` = `true` treats every role of a staff account as `requires_mfa` (end users and service accounts
+   excepted).
 3. Subtract role **denies** (beat every allow, `admin` included). Entering another tenant (delegation, support grant),
    a person keeps the denies of every role they hold at home.
 4. API key: intersect with the key's permissions; apply its unit fence, record fence and IP list.

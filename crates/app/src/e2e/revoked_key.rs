@@ -27,13 +27,9 @@ async fn app_with_revoked_key(test: &TestDatabase, settings: &[(&str, &str)]) ->
         .create(&TenantContext::default_on(app.database().clone()), account)
         .await
         .unwrap();
-    let login = app
-        .post("/api/v1/auth/login")
-        .json(json!({"email": "root@example.com", "password": PASSWORD}))
-        .send()
-        .await
-        .unwrap();
-    let session = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+    let slug = app.default_tenant().slug().to_owned();
+    let session =
+        super::usable::kit::admin_login_in(&app, &slug, "root@example.com", PASSWORD).await;
     let created = app
         .post("/api/v1/auth/api-keys")
         .token(&session)

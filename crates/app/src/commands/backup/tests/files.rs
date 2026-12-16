@@ -1,6 +1,6 @@
 //! `autoxide backup` / `restore` với file người dùng tải lên qua REST (module `files`), trên cả SQLite và Postgres.
 use super::*;
-use crate::e2e::serve::{admin_token, call, png, raw, start};
+use crate::e2e::serve::{ADMIN_PASSWORD, admin_session, call, png, raw, runtime_post, start};
 use axum::http::StatusCode;
 
 /// Bản backup mang theo cả dòng `files_file` lẫn nội dung trong kho; sau restore, chương trình trên bản mới trả đúng
@@ -12,7 +12,7 @@ async fn backup_mang_theo_file_da_tai_len() {
         let files_a = scratch.0.join("files-a");
         let storage = [("AUTOXIDE_FILES_DIR", files_a.display().to_string())];
         let runtime = start(test.url(), &storage).await;
-        let token = admin_token(&runtime, "root@example.com").await;
+        let (token, secret) = admin_session(&runtime, "root@example.com").await;
         let auth = format!("Bearer {token}");
         let image = png(7, 5);
         let (status, uploaded) =
@@ -33,18 +33,18 @@ async fn backup_mang_theo_file_da_tai_len() {
         let runtime = runtime::start(settings(&restored, &files_b), Migrations::RequireApplied)
             .await
             .unwrap();
-        let password = "correct horse battery staple";
-        let login = serde_json::json!({"email": "root@example.com", "password": password});
-        let (status, _, signed_in) = call(
-            &runtime,
-            "POST",
-            "/api/v1/auth/login",
-            &[("content-type", "application/json")],
-            login.to_string().into_bytes(),
+        // Bản khôi phục giữ TOTP của quản trị viên; mã lần đăng nhập trước đã dùng nên lấy bước kế tiếp.
+        let later = crate::e2e::usable::kit::unix_now() + 30;
+        let post = runtime_post(&runtime);
+        let token = crate::e2e::usable::kit::totp_sign_in(
+            post,
+            "root@example.com",
+            ADMIN_PASSWORD,
+            &secret,
+            later,
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{signed_in}");
-        let auth = format!("Bearer {}", signed_in["data"]["access_token"].as_str().unwrap());
+        let auth = format!("Bearer {token}");
         let headers = [("authorization", auth.as_str())];
         let (status, _, file) =
             call(&runtime, "GET", &format!("/api/v1/files/{id}"), &headers, Vec::new()).await;

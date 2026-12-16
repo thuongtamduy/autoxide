@@ -252,18 +252,96 @@ pub(crate) async fn real_admin(app: &TestApp) -> String {
     let account = NewAccount::new(ADMIN_EMAIL.to_owned(), "Admin".to_owned())
         .password(Some(ADMIN_PASSWORD.to_owned()))
         .admin(true);
-    app.api::<dyn Accounts>()
-        .unwrap()
-        .create(&TenantContext::default_on(app.database().clone()), account)
-        .await
-        .unwrap();
-    login(app, ADMIN_EMAIL, ADMIN_PASSWORD).await
+    let tenant = TenantContext::default_on(app.database().clone());
+    app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap();
+    admin_login_in(app, tenant.slug(), ADMIN_EMAIL, ADMIN_PASSWORD).await
 }
 
-/// Đăng nhập bằng mật khẩu vào khách mặc định; trả access token.
-pub(crate) async fn login(app: &TestApp, email: &str, password: &str) -> String {
-    let tenant = app.default_tenant();
-    login_in(app, tenant.slug(), email, password).await
+/// Mã TOTP của `secret` (base32) tại thời điểm `unix` — như ứng dụng authenticator.
+pub(crate) fn totp_code(secret: &str, unix: u64) -> String {
+    use totp_rs::{Builder, Secret};
+    let bytes = Secret::try_from_base32(secret).unwrap().as_bytes().to_vec();
+    Builder::new().with_secret(bytes).build().unwrap().generate(unix).to_string()
+}
+
+pub(crate) fn unix_now() -> u64 {
+    u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap()
+}
+
+/// Quản trị viên vừa tạo (role `admin` đòi MFA) của khách `slug`, qua [`admin_sign_in`]; trả access token.
+pub(crate) async fn admin_login_in(
+    app: &TestApp,
+    slug: &str,
+    email: &str,
+    password: &str,
+) -> String {
+    let post = async |path: &str, token: Option<&str>, body: serde_json::Value| {
+        let mut request = app.post(path).header("autoxide-tenant", slug).json(body);
+        if let Some(token) = token {
+            request = request.token(token);
+        }
+        let answer = request.send().await.unwrap();
+        (answer.status_code().as_u16(), answer.json())
+    };
+    admin_sign_in(post, email, password).await.0
+}
+
+/// Quản trị viên vừa tạo làm như người thật: đăng nhập bằng mật khẩu, bật TOTP (`POST /me/mfa/totp` rồi `/confirm`),
+/// đăng nhập lại qua `POST /login/mfa`. `post(đường dẫn, access token, thân)` gửi một `POST` (trả mã trạng thái và thân
+/// JSON) — cùng một luồng cho `TestApp` lẫn máy chủ dựng bằng `runtime::start`. Trả access token của phiên đã qua MFA
+/// và secret TOTP (cho lần đăng nhập sau: [`totp_sign_in`]).
+// Mã xác nhận lấy ở bước 30 giây TRƯỚC (máy chủ nhận lệch một bước), mã đăng nhập ở bước hiện tại: mã đã dùng không
+// dùng lại được, nên hai mã phải khác bước.
+pub(crate) async fn admin_sign_in(
+    post: impl AsyncFn(&str, Option<&str>, serde_json::Value) -> (u16, serde_json::Value),
+    email: &str,
+    password: &str,
+) -> (String, String) {
+    let secret = turn_on_totp(&post, email, password).await;
+    let token = totp_sign_in(post, email, password, &secret, unix_now()).await;
+    (token, secret)
+}
+
+/// Đăng nhập `email` bằng mật khẩu (tài khoản chưa có MFA) rồi bật TOTP; trả secret. Mã xác nhận ở bước 30 giây trước:
+/// lần đăng nhập ngay sau đó dùng được mã của bước hiện tại.
+pub(crate) async fn turn_on_totp(
+    post: &impl AsyncFn(&str, Option<&str>, serde_json::Value) -> (u16, serde_json::Value),
+    email: &str,
+    password: &str,
+) -> String {
+    let body = serde_json::json!({"email": email, "password": password});
+    let (status, signed_in) = post("/api/v1/auth/login", None, body).await;
+    assert_eq!(status, 200, "login {email}: {signed_in}");
+    let token = signed_in["data"]["access_token"].as_str().unwrap().to_owned();
+    let body = serde_json::json!({"current_password": password});
+    let (status, setup) = post("/api/v1/auth/me/mfa/totp", Some(&token), body).await;
+    assert_eq!(status, 200, "turn on TOTP for {email}: {setup}");
+    let secret = setup["data"]["secret"].as_str().unwrap().to_owned();
+    let body = serde_json::json!({"code": totp_code(&secret, unix_now() - 30)});
+    let (status, on) = post("/api/v1/auth/me/mfa/totp/confirm", Some(&token), body).await;
+    assert_eq!(status, 200, "confirm TOTP for {email}: {on}");
+    secret
+}
+
+/// Đăng nhập tài khoản đã bật TOTP: `POST /login` (202, `mfa_token`) rồi `POST /login/mfa` với mã ở thời điểm `unix`
+/// (lần đăng nhập sau trong cùng 30 giây: `unix_now() + 30`, máy chủ nhận lệch một bước). Trả access token.
+pub(crate) async fn totp_sign_in(
+    post: impl AsyncFn(&str, Option<&str>, serde_json::Value) -> (u16, serde_json::Value),
+    email: &str,
+    password: &str,
+    secret: &str,
+    unix: u64,
+) -> String {
+    let body = serde_json::json!({"email": email, "password": password});
+    let (status, challenge) = post("/api/v1/auth/login", None, body).await;
+    assert_eq!(status, 202, "login {email}: {challenge}");
+    let body = serde_json::json!({
+        "mfa_token": challenge["data"]["mfa_token"],
+        "code": totp_code(secret, unix),
+    });
+    let (status, signed_in) = post("/api/v1/auth/login/mfa", None, body).await;
+    assert_eq!(status, 200, "login {email} with TOTP: {signed_in}");
+    signed_in["data"]["access_token"].as_str().unwrap().to_owned()
 }
 
 /// Đăng nhập bằng mật khẩu vào khách `slug`, nói rõ khách bằng header `Autoxide-Tenant` như client
@@ -293,7 +371,7 @@ pub(crate) async fn owner_of(app: &TestApp, slug: &str) -> String {
         .password(Some(ADMIN_PASSWORD.to_owned()))
         .admin(true);
     app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap();
-    login_in(app, slug, &email, ADMIN_PASSWORD).await
+    admin_login_in(app, slug, &email, ADMIN_PASSWORD).await
 }
 
 /// Nội dung mọi thư đã gửi tới `to` (cũ trước), đọc từ thư mục thư.

@@ -76,10 +76,7 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
         .and_where(sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("email")).eq(EMAIL))
         .to_owned();
     shop.database().write().execute(&verified).await.unwrap();
-    let body = json!({"email": EMAIL, "password": PASSWORD});
-    let (status, answer) = call(app, Method::POST, "/auth/login", "", "shop", Some(body)).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    answer["data"]["access_token"].as_str().unwrap().to_owned()
+    super::usable::kit::admin_login_in(app, "shop", EMAIL, PASSWORD).await
 }
 
 /// Chạy job và dispatcher tới khi hết việc (event → lần giao → job gửi → máy nhận).

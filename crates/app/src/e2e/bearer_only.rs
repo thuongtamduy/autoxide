@@ -55,13 +55,9 @@ async fn thao_tac_chi_bearer_tu_choi_api_key() {
             .create(&TenantContext::default_on(app.database().clone()), account)
             .await
             .unwrap();
-        let login = app
-            .post("/api/v1/auth/login")
-            .json(json!({"email": "root@example.com", "password": PASSWORD}))
-            .send()
-            .await
-            .unwrap();
-        let session = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+        let slug = app.default_tenant().slug().to_owned();
+        let session =
+            super::usable::kit::admin_login_in(&app, &slug, "root@example.com", PASSWORD).await;
         // Key mang mọi permission mà một operation chỉ-bearer nêu (một key giữ tối đa 200, không đủ chỗ cho mọi
         // permission): permission không phải lý do bị từ chối.
         let mut permissions = std::collections::BTreeSet::new();

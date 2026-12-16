@@ -228,3 +228,39 @@ async fn migration_bat_mfa_cho_admin_cua_khach_co_san() {
     .await
     .unwrap();
 }
+
+/// API key của quản trị viên không dùng được permission khi tài khoản không còn MFA (role `admin` đòi MFA): 403
+/// `mfa_enrollment_required`, như phiên đăng nhập.
+#[tokio::test]
+async fn api_key_cua_admin_khong_mfa_bi_giu() {
+    TestDatabase::run(async |test| {
+        let (app, services) = tenant_app(test).await;
+        let acme = app.tenant(TENANT).await.unwrap();
+        let boss = person(&services, &acme, "boss@example.com").await;
+        crate::testing::grant_admin(&acme, boss).await;
+        let boss_bearer = bearer(&login(&app, "boss@example.com").await);
+        turn_on_totp(&app, &boss_bearer).await;
+        let body =
+            json!({"name": "ci", "current_password": PASSWORD, "permissions": ["auth.users.read"]});
+        let (status, made) = call(&app, "POST", "/api-keys", Some(&boss_bearer), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let key = format!("Bearer {}", made["data"]["key"].as_str().unwrap());
+        let (status, listed) = call(&app, "GET", "/users", Some(&key), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+
+        // MFA bị gỡ (vd quản trị viên khác xoá): key giữ lại nhưng permission chờ MFA.
+        let transaction = acme.db().begin_write().await.unwrap();
+        transaction
+            .delete::<crate::mfa::entity::TotpRow>()
+            .filter(crate::mfa::entity::TotpRow::USER_ID.eq(boss))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let (status, refused) = call(&app, "GET", "/users", Some(&key), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "mfa_enrollment_required", "{refused}");
+    })
+    .await
+    .unwrap();
+}

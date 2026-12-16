@@ -31,6 +31,11 @@ async fn account(app: &TestApp, email: &str, admin: bool) -> String {
         .create(&TenantContext::default_on(app.database().clone()), account)
         .await
         .unwrap();
+    if admin {
+        // Role `admin` đòi MFA: bật TOTP như người thật.
+        let slug = app.default_tenant().slug().to_owned();
+        return super::usable::kit::admin_login_in(app, &slug, email, PASSWORD).await;
+    }
     let login = app
         .post("/api/v1/auth/login")
         .json(json!({"email": email, "password": PASSWORD}))

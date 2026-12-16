@@ -251,7 +251,9 @@ async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu
         let keeper =
             NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
         accounts.create(&tenant, keeper).await.unwrap();
-        let token = super::usable::kit::login(&app, "owner@example.com", password).await;
+        let slug = tenant.slug().to_owned();
+        let token =
+            super::usable::kit::admin_login_in(&app, &slug, "owner@example.com", password).await;
 
         let records = app.api::<dyn Records>().unwrap();
         let attachments = app.api::<dyn Attachments>().unwrap();

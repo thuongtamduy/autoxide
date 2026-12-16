@@ -44,6 +44,16 @@ Then open `http://127.0.0.1:8080/api/docs` (API reference) and sign in with the 
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.access_token)
 
+# The built-in admin role requires two-step sign-in: until it is on, `GET $API/api/v1/auth/me` shows
+# "mfa_required": true and every other request answers 403 mfa_enrollment_required. Turn it on once:
+curl -sS $API/api/v1/auth/me/mfa/totp -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"current_password":"<printed password>"}'
+# Add `data.secret` (or `data.otpauth_url` as a QR code) to an authenticator app, then send its current code:
+curl -sS $API/api/v1/auth/me/mfa/totp/confirm -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code":"<6 digits from the app>"}'
+# Keep the recovery codes it answers. From now on sign-in takes two steps: POST /api/v1/auth/login answers 202 with
+# `mfa_token`, then POST /api/v1/auth/login/mfa {"mfa_token", "code"} (see guides/authentication.md).
+
 curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "name": "uploader",
   "description": "Uploads files",

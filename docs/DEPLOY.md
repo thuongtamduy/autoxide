@@ -72,8 +72,10 @@ The image is distroless (no shell, no `curl`) and runs as user `10001`. `autoxid
 docker compose run --rm app user create --email you@example.com --name "Your Name" --admin
 ```
 
-The password is printed once. Sign in with `POST /api/v1/auth/login`; the API is described at
-`/api/v1/openapi.json`.
+The password is printed once. Sign in with `POST /api/v1/auth/login`, then turn on two-step sign-in: the built-in
+`admin` role gives no permission until the account has an authenticator app or a passkey (403
+`mfa_enrollment_required`). Steps: [GETTING-STARTED.md](GETTING-STARTED.md#your-first-requests). The API is described
+at `/api/v1/openapi.json`.
 
 `compose.yml` also loads the reference data (administrative units of Vietnam) on every start through
 `AUTOXIDE_STARTUP_TASKS=address.import`. If you changed that variable, load it by hand:
@@ -226,7 +228,8 @@ sudo -u autoxide autoxide migrate up
 sudo -u autoxide autoxide user create --email you@example.com --name "Your Name" --admin
 ```
 
-With `AUTOXIDE_TENANCY_MODE=multi`, `--tenant <slug>` acts on another tenant. Locked out:
+Then sign in and turn on two-step sign-in, as in [GETTING-STARTED.md](GETTING-STARTED.md#your-first-requests): the
+`admin` role needs it. With `AUTOXIDE_TENANCY_MODE=multi`, `--tenant <slug>` acts on another tenant. Locked out:
 [RUNBOOK.md](RUNBOOK.md#the-last-administrator-is-gone).
 
 ### 3b. Try it by hand

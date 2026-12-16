@@ -32,6 +32,14 @@ line names a value the later steps use: copy that field from the response (or `j
 ```bash
 curl -sS "$API/api/v1/auth/login" -H "Autoxide-Tenant: shop" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+```
+
+<!-- example: sign-in-code -->
+```bash
+curl -sS "$API/api/v1/auth/login/mfa" -H "Autoxide-Tenant: shop" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 ```
 
