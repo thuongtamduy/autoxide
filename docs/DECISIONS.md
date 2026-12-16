@@ -1541,6 +1541,42 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tài khoản hay địa chỉ đang xác minh: thư đặt lại mật khẩu, xác minh; thư `notifications` gửi theo `user_id`); dòng nhật ký và bản ghi bounce của người nhận `to` gắn
   với tài khoản, vào bản xuất dữ liệu cá nhân và bị xoá khi xoá tài khoản (`privacy::USER_DELETED`); `cc` / `bcc` không bao
   giờ gắn. Payload event không mang email thô.
+- **Mật khẩu SMTP chỉ đi qua kết nối bắt buộc mã hoá:** URL có mật khẩu phải là `smtps://` hay `smtp://…?tls=required`;
+  `smtp://` trần và `?tls=opportunistic` bị từ chối — `AUTOXIDE_MAIL_SMTP_URL` lúc khởi động, `mail.connection.smtp.url`
+  lúc khách lưu và lúc kết nối (giá trị lưu từ trước). Vì: `lettre` gửi `AUTH` cả khi kết nối không mã hoá, còn
+  `opportunistic` để kẻ đứng giữa xoá dòng `STARTTLS` là mật khẩu lại đi trần. Không có cửa thoát: máy chủ nội bộ / Mailpit
+  không cần đăng nhập thì dùng URL không mật khẩu.
+- **Phản hồi dội / khiếu nại gán theo `Message-ID`:** `Message-ID` của thư là `<token@tên miền gửi>`, token dựng như token
+  trong link (`link_token`: khách mặc định chỉ UUID thư, khách khác `t<ID khách>.<UUID thư>`); `mail_messages.message_id`
+  (`m0005_message_id`) giữ UUID đó trên mọi bản to / cc / bcc. Phản hồi nêu `message_id` chỉ áp khi khách trong token là
+  khách được ghi VÀ khách đó có bản của thư tới đúng địa chỉ được báo (`message_id` + mã băm người nhận); không thì không
+  áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Bộ nối SMTP chung (không
+  biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
+  (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
+  cần cấu hình hộp thư dội riêng như VERP. Giới hạn: token là định danh, không phải chữ ký — người nhận thấy `Message-ID`
+  của thư mình nhận và địa chỉ `to` / `cc` nên giả được phản hồi cho thư đó (trong cùng khách); bộ nối phải tự kiểm nguồn
+  (chữ ký webhook). Bộ nối chạy NGOÀI server chỉ có REST theo khách (API key của từng khách), không có đường REST xuyên
+  khách. Thư gửi trước bản này (không có `message_id`) chỉ gán theo địa chỉ như cũ.
+- **Căn cứ chống thư rác** (do AI rà 16/12/2026): Nghị định 91/2020/NĐ-CP ngày 14/8/2020 về chống tin nhắn rác, thư điện
+  tử rác, cuộc gọi rác, hiệu lực 01/10/2020 (Điều 35 khoản 1); chưa thấy văn bản đã ban hành sửa các điều về thư điện tử.
+  - Thư của core là thư giao dịch / hệ thống (xác minh, đặt lại mật khẩu, thông báo dịch vụ), không phải "thư điện tử
+    quảng cáo" (Điều 3 khoản 1: thư nhằm giới thiệu sản phẩm, hàng hoá, dịch vụ tới công chúng) — suy từ định nghĩa, luật
+    không có điều loại trừ riêng cho thư giao dịch. Core không gửi quảng cáo (mục `notifications`); thư giao dịch chèn quảng
+    cáo thì coi là thư quảng cáo.
+  - Module gửi quảng cáo (repo riêng) tự chịu: đồng ý trước (Điều 11 khoản 2, 4) và lưu đăng ký / từ chối ít nhất 01 năm
+    (Điều 11 khoản 7); nhãn `[QC]` / `[AD]` đầu tiêu đề (Điều 18), thông tin người quảng cáo (Điều 19), chức năng từ chối
+    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13
+    khoản 5; không giới hạn giờ gửi với thư điện tử, khoản 6). Core cho đặt header `List-Unsubscribe*` và có sổ chặn theo
+    khách.
+  - Từ chối có hiệu lực ngay (Điều 13 khoản 4, Điều 20 khoản 3): khiếu nại và chặn tay chặn địa chỉ ngay, kiểm cả lúc xếp
+    hàng và lúc gửi; giữ tới khi gỡ hay chủ dữ liệu xin xoá (không dọn theo hạn).
+  - Hạn mức gửi theo khách (`AUTOXIDE_MAIL_TENANT_PER_*`) là chống lạm dụng / uy tín gửi, không phải giới hạn 03 thư / 24
+    giờ của Điều 13 (giới hạn đó theo người nhận, thuộc module quảng cáo).
+  - Nguồn đã đọc: toàn văn NĐ 91/2020 (bản PDF văn bản gốc, qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf —
+    bản sao, chưa mở được vbpl.vn / Công báo để đối chiếu trạng thái); dự thảo nghị định thay thế của Bộ Công an công bố
+    09/2026 (bocongan.gov.vn, dự kiến hiệu lực 01/01/2027, bỏ NĐ 91/2020; giữ 03 thư / 24 giờ, nhãn `[QC]`, từ chối ngay;
+    thêm thu đồng ý theo Luật 91/2025/QH15) — chưa ban hành theo thông cáo văn bản tháng 10/2026 của Bộ Tư pháp
+    (datafiles.chinhphu.vn). Rà lại trước 01/01/2027.
 
 ### files
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /

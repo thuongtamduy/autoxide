@@ -206,6 +206,8 @@ pub(crate) struct Bounces {
     pub outbox: Outbox,
     /// Nhật ký thư: phản hồi của nhà cung cấp đổi trạng thái thư đã gửi (`None`: test chỉ dùng sổ dội).
     pub messages: Option<Arc<crate::messages::MessageLog>>,
+    /// Sổ khách của kernel: phản hồi của SMTP chung tìm khách theo `Message-ID` (`None`: test chỉ dùng sổ dội).
+    pub directory: Option<Arc<autoxide_kernel::unstable::tenancy::TenantDirectory>>,
 }
 
 /// Bây giờ (kernel cắt tới micro giây để hai database trả cùng giá trị).

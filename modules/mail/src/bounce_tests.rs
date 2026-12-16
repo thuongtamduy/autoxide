@@ -21,6 +21,7 @@ fn bounces(limit: u32) -> Bounces {
             [crate::bounces::ADDRESS_SUPPRESSED, crate::bounces::SUPPRESSION_RELEASED],
         ),
         messages: None,
+        directory: None,
     }
 }
 

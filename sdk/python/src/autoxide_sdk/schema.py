@@ -3281,6 +3281,11 @@ class FeedbackRequest(TypedDict):
 
     kind: FeedbackKindInput
 
+    #: The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
+    #: the bounce message gives it. Set: the report applies only when this tenant sent that mail to `email` (else
+    #: `404 mail.message_not_found`, nothing recorded). Unset: the most recent mail delivered to `email`.
+    message_id: NotRequired[str | None]
+
 
 class FeedbackResponse(TypedDict):
     """What recording a report did."""
