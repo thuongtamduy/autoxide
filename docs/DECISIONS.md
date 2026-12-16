@@ -1006,16 +1006,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`organizations` chỉ có nút và nhóm nút, không có người). Thêm hàm vào trait có sẵn thay vì trait mới: module dùng đã
   khai `optional::<dyn PermissionHolders>`, không phải khai thêm. `members` không có cài mặc định trên trait: mặc định "không hỗ trợ" để bên cung cấp quên
   cài vẫn biên dịch, lỗi chỉ lộ lúc chạy; 0.x không giữ tương thích nên bên cài ngoài repo thêm hàm là đủ. Truy vấn: kiểm nút (closure) rồi một câu trang trên
-  `auth_user` theo id, lọc bằng câu con membership TƯƠNG QUAN (`Col::exists_in` của kernel: `EXISTS … user_id =
-  auth_user.id`, không `IN`), chặn thêm `user_id` theo cursor trong câu con; cả nhánh dùng câu con closure không kèm
-  `OR` chính nút (nút đã có dòng closure của chính nó) để Postgres giữ index. Index: `auth_user_role_org_user_idx` (auth
-  m0009) cho nút ít membership, `(tenant_id, user_id, …)` cho tra từng dòng của trang.
-  Vì (đo bằng `auth.bench_seed`, mọi tài khoản ở gốc, quét hết theo trang 50, máy cloud 4 CPU, 16/12/2026): với `IN`,
-  SQLite dựng lại cả kết quả câu con mỗi trang (`LIST SUBQUERY`), Postgres ghép merge quét membership từ đầu — 30k:
-  SQLite 7,2–7,9 s (12–13 ms/trang), Postgres sau `ANALYZE` 2,2–2,7 s; 100k: SQLite 83 s (40 ms/trang, tăng bậc hai),
-  Postgres 1,9–8,7 s tuỳ plan. Sau đổi: 30k SQLite 0,76 s / Postgres 0,40–0,43 s; 100k SQLite 2,5–2,6 s (1,3 ms/trang)
-  / Postgres 1,3–1,4 s (0,6–0,7 ms/trang). Trang đầu kèm `total` vẫn đếm cả danh sách (100k: 170 ms / 29 ms).
-  `exists_in` chỉ dùng cho trang keyset lọc bằng câu con khớp nhiều dòng; `in_sub` khác giữ nguyên (chưa đo thấy chậm).
+  `auth_user` theo id, lọc bằng câu con membership: `IN` cho nút thường (đọc tập khớp theo
+  `auth_user_role_org_user_idx`, auth m0009), `EXISTS` tương quan (`Col::exists_in` của kernel, tra từng tài khoản của
+  trang qua index `(tenant_id, user_id, …)`) ở gốc và ở nút có ≥ 1000 membership còn lại sau cursor (một câu dò tối đa
+  1000 dòng index); câu con chặn thêm `user_id` theo cursor. Cả nhánh dùng câu con closure không kèm `OR` chính nút
+  (nút đã có dòng closure của chính nó) để Postgres giữ index.
+  Vì (đo bằng `auth.bench_seed`, mọi tài khoản ở gốc, quét hết theo trang 50, máy cloud 4 CPU, 16/12/2026): chỉ `IN`
+  thì SQLite dựng lại cả tập câu con mỗi trang (`LIST SUBQUERY`, quét hết thành bậc hai), Postgres ghép merge quét
+  membership từ đầu — 30k: SQLite 7,2–7,9 s, Postgres sau `ANALYZE` 2,2–2,7 s; 100k: SQLite 83 s (40 ms/trang),
+  Postgres 1,9–8,7 s. Chỉ `EXISTS` thì nút 5 người trong khách 100k chậm (mỗi trang đi qua gần cả khách; kiểm độc lập
+  đo SQLite 25 ms so với 0,04 ms của `IN`). Cách hiện tại: 30k SQLite 1,0–1,1 s / Postgres 0,66–0,69 s; 100k SQLite
+  3,4 s (1,6 ms/trang) / Postgres 1,8–2,2 s (0,8–1,0 ms/trang); nút 5 người trong khách 100k: SQLite 0,5–0,75 ms,
+  Postgres 1,6–2,2 ms một trang. Lượt quét hết bằng `EXISTS` đi qua mỗi tài khoản một lần (tuyến tính).
+  Giới hạn: gốc ít thành viên trong khách lớn (mọi người xếp ở nút con) vẫn `EXISTS`: trang đầu đi qua gần cả khách
+  (tuyến tính, một lần); nút đông thêm câu dò mỗi trang (~2 ms ở 1000 dòng).
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1218,6 +1222,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mới nhất (client hợp lệ chưa biết bị thu hồi) → không. Một cảnh báo mỗi grant: lượt có câu `DELETE` dấu vết xoá được
   dòng mới ghi event. Thu hồi commit ngay trước câu thu hồi của lượt gửi lại (`revoke_in` trả `false`) cũng đi đường này.
   Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây).
+  Thu hồi đúng lúc client đang làm mới: dấu vết đọc bằng `UPDATE … RETURNING` (khoá dòng token) nên không ghi "chưa
+  dùng" cho token vừa xoay vòng; token đã đánh dấu dùng mà client không nhận được cặp mới (grant bị thu hồi trước khi
+  cấp) được ghi lại "chưa dùng". Thư "đã thu hồi" có khoá giới hạn riêng (không đốt suất của thư dùng lại thật).
   Giới hạn: token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của một grant không
   ra thư mới; gửi lại token đã dùng của grant đã thu hồi trước khi có m0010 cũng không (không có dấu vết).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới

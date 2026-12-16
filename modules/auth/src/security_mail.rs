@@ -334,17 +334,19 @@ impl SecurityMail {
                 // Client đăng ký động không có địa chỉ web (`client_host` rỗng): ghi `-`.
                 let host = one_line(&payload["after"]["client_host"]);
                 params.push(("host", if host.is_empty() { "-".to_owned() } else { host }));
-                // Tối đa một thư mỗi người mỗi giờ (như refresh token của phiên), chung cho hai mẫu: kẻ cầm token của
-                // nhiều grant phát lại từng cái không làm ngập hộp thư.
+                // Tối đa một thư mỗi mẫu mỗi người mỗi giờ (như refresh token của phiên): kẻ cầm token của nhiều grant
+                // phát lại từng cái không làm ngập hộp thư.
                 let user = subject_user(event);
-                limit = user.map(|user| limit_key("oauth_refresh_token_reused", user));
                 // Grant đã bị thu hồi từ trước (người dùng, quản trị…) và token đã xoay vòng của nó bị gửi lại: lần này
-                // không thu hồi gì, thư nói đúng như vậy.
-                let template = if payload["after"]["already_revoked"].as_bool() == Some(true) {
-                    OAUTH_REVOKED_TOKEN_REUSED
-                } else {
-                    OAUTH_REFRESH_TOKEN_REUSED
-                };
+                // không thu hồi gì, thư nói đúng như vậy. Mỗi mẫu một khoá: kẻ cầm token cũ của grant đã thu hồi không
+                // "đốt" được suất của thư dùng lại thật (grant còn sống bị thu hồi ngay).
+                let (kind, template) =
+                    if payload["after"]["already_revoked"].as_bool() == Some(true) {
+                        ("oauth_revoked_token_reused", OAUTH_REVOKED_TOKEN_REUSED)
+                    } else {
+                        ("oauth_refresh_token_reused", OAUTH_REFRESH_TOKEN_REUSED)
+                    };
+                limit = user.map(|user| limit_key(kind, user));
                 (user, template, default_dedupe)
             }
             _ => return Ok(None),

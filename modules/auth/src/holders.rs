@@ -45,14 +45,18 @@ impl PermissionHolders for Holders {
     }
 }
 
+/// Nút không phải gốc có từ chừng này membership khớp trở lên: câu trang dùng `EXISTS` tương quan thay vì `IN` (số đo ở
+/// `docs/DECISIONS.md`).
+const MANY: u64 = 1000;
+
 /// Một trang thành viên của `query.unit` (hợp đồng ở `MemberQuery` của kernel): tài khoản có ít nhất một membership
 /// (dòng `auth_user_role`, role nào cũng được, kể cả role chờ MFA / đủ điều kiện chưa kích hoạt) ở chính nút — hay ở
 /// một nút trong nhánh khi `below`. Thành viên là "được xếp vào nút", không phải "có quyền gì ở nút": quyền kế thừa từ
 /// nút cha không làm ai thành thành viên.
 ///
-/// Hai câu: kiểm nút thuộc khách (bảng closure), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con tương
-/// quan `EXISTS (SELECT … FROM auth_user_role WHERE tenant_id = … AND user_id = auth_user.id AND org_id …)`; thêm câu
-/// đếm khi bên gọi xin `total`. Số đo (30k / 100k tài khoản ở gốc, hai database): `docs/DECISIONS.md`.
+/// Hai hay ba câu: kiểm nút thuộc khách (bảng closure), dò cỡ tập membership của nút không phải gốc (tối đa [`MANY`]
+/// dòng), rồi MỘT câu trang trên `auth_user` theo id, lọc bằng câu con membership — `IN` khi tập nhỏ, `EXISTS` tương
+/// quan ở gốc và khi tập lớn; thêm câu đếm khi bên gọi xin `total`. Số đo (nút nhỏ, 30k / 100k tài khoản ở gốc, hai database): `docs/DECISIONS.md`.
 pub(crate) async fn members(
     tenant: &TenantContext,
     query: &MemberQuery,
@@ -96,16 +100,36 @@ pub(crate) async fn members(
             Order::Desc => UserRoleRow::USER_ID.lt(cursor),
         });
     }
+    // `IN` hay `EXISTS` tương quan:
+    // - `IN` đọc tập membership khớp rồi tra từng tài khoản: rẻ khi tập nhỏ, nhưng SQLite dựng lại cả tập cho MỖI trang
+    //   (quét hết một tập lớn theo trang thành bậc hai).
+    // - `EXISTS` đi qua tài khoản của khách theo id từ cursor, tra membership của từng người qua index
+    //   `(tenant_id, user_id, …)`: cả lượt quét hết mọi trang chỉ đi qua mỗi tài khoản một lần, nhưng một nút ít người
+    //   thì một trang đã phải đi qua gần cả khách.
+    // Gốc (gần như mọi tài khoản là thành viên) luôn `EXISTS`; nút khác dò cỡ tập còn lại (tối đa `MANY` dòng, chỉ đọc
+    // index) — chỉ nút đông mới `EXISTS`.
+    let many = unit == root
+        || read
+            .find::<UserRoleRow>()
+            .filter(at.clone())
+            .limit(MANY)
+            .select((UserRoleRow::USER_ID,))
+            .all()
+            .await?
+            .len() as u64
+            >= MANY;
     let memberships = read.sub(UserRoleRow::USER_ID).filter(at);
+    let member = if many {
+        UserRow::ID.exists_in(memberships, UserRoleRow::USER_ID)
+    } else {
+        UserRow::ID.in_sub(memberships)
+    };
     let mut find = read
         .find::<UserRow>()
         .filter(UserRow::DISABLED_AT.is_null())
         // Như `realm_of`: giá trị khác `end_user` là nhân sự.
         .filter(UserRow::REALM.ne("end_user".to_owned()))
-        // `EXISTS` tương quan, không `IN`: ở gốc câu con khớp gần như mọi tài khoản, và SQLite dựng lại cả kết quả của
-        // `IN` cho mỗi trang (trang càng sau càng chậm); `EXISTS` chỉ tra từng dòng của trang qua index
-        // `(tenant_id, user_id, …)`.
-        .filter(UserRow::ID.exists_in(memberships, UserRoleRow::USER_ID));
+        .filter(member);
     if !query.service_accounts {
         find = find.filter(UserRow::KIND.ne(SERVICE.to_owned()));
     }

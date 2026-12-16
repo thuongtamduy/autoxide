@@ -147,7 +147,7 @@ fn member_permission(tenant_id: TenantKey, role_id: Uuid) -> RolePermissionRow {
 }
 
 /// Dòng `auth_user` của người dùng giả thứ `index`, tạo rải trong hai năm trước `now`.
-fn user(
+pub(crate) fn user(
     tenant_id: TenantKey,
     index: u64,
     hash: &str,

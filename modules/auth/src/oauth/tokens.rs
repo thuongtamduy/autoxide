@@ -208,7 +208,7 @@ impl OAuthService {
             ));
         }
         narrower_scope(form.scope.as_deref(), &grant)?;
-        self.issue(&tenant, &grant, now).await
+        self.issue(&tenant, &grant, now, None).await
     }
 
     async fn refresh(&self, form: TokenForm) -> Result<TokenResponse, OAuthError> {
@@ -279,7 +279,7 @@ impl OAuthService {
             return Err(invalid());
         }
         transaction.commit().await?;
-        self.issue(&tenant, &grant, now).await
+        self.issue(&tenant, &grant, now, Some(hash)).await
     }
 
     /// Grant còn hiệu lực (chưa thu hồi, chưa hết hạn).
@@ -298,11 +298,13 @@ impl OAuthService {
     }
 
     /// Cấp một cặp access + refresh token mới cho `grant`.
+    /// `rotated`: băm của refresh token vừa đánh dấu đã dùng để đổi lấy cặp này (đường làm mới).
     async fn issue(
         &self,
         tenant: &TenantContext,
         grant: &GrantRow,
         now: Timestamp,
+        rotated: Option<String>,
     ) -> Result<TokenResponse, OAuthError> {
         self.ensure_user_alive(tenant, grant.user_id).await?;
         let tenant_hex = tenant.id().as_uuid().simple().to_string();
@@ -316,6 +318,18 @@ impl OAuthService {
         // token vừa ghi. Không bao giờ còn token sống của một grant đã thu hồi, và client không nhận token chết.
         let held = hold_grant(&transaction, grant.id, now).await?;
         if !held {
+            // Grant bị thu hồi sau khi refresh token gửi tới đã bị đánh dấu đã dùng, trước khi cặp mới được cấp: client
+            // không nhận gì, nên token đó vẫn là token mới nhất của nó — dấu vết ghi lại "chưa dùng", client gửi lại
+            // (thử lại) không bị coi là kẻ trộm.
+            if let Some(hash) = rotated {
+                transaction
+                    .update::<RevokedTokenRow>()
+                    .set(RevokedTokenRow::USED, false)
+                    .filter(RevokedTokenRow::TOKEN_HASH.eq(hash))
+                    .exec()
+                    .await?;
+                transaction.commit().await?;
+            }
             return Err(OAuthError::invalid_grant(
                 "The approval was revoked or has expired; ask the person to connect again.",
             ));

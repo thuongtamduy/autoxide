@@ -124,3 +124,30 @@ async fn gui_loi_thi_lan_giao_lai_van_gui_duoc() {
     .await
     .unwrap();
 }
+
+/// Hết một giờ kể từ thư gần nhất thì thư mới gửi được (dựng bằng cách lùi mốc bắt đầu cửa sổ trong `auth_throttle`).
+#[tokio::test]
+async fn qua_mot_gio_tu_thu_gan_nhat_gui_lai_duoc() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let (_app, services) = app(test).await;
+        let user = ada(&services).await;
+        let mail = handler(&services, services.mails.clone());
+        services.mails.clear();
+        mail.handle(&reused(&services, user, Timestamp::now())).await.unwrap();
+        mail.handle(&reused(&services, user, Timestamp::now())).await.unwrap();
+        one(&take(&services), REUSED);
+        let write = services.tenant.db().begin_write().await.unwrap();
+        write
+            .sql("UPDATE auth_throttle SET window_started_at = :at WHERE tenant_id = :tenant")
+            .bind("at", Timestamp::now() - Duration::from_secs(3601))
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        mail.handle(&reused(&services, user, Timestamp::now())).await.unwrap();
+        one(&take(&services), REUSED);
+    })
+    .await
+    .unwrap();
+}

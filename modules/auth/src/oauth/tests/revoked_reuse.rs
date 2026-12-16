@@ -284,3 +284,51 @@ async fn thu_hoi_dung_luc_gui_lai_van_canh_bao() {
     .await
     .unwrap();
 }
+
+/// Người dùng thu hồi trong lúc client đang làm mới (đồng thời, nhiều lượt): dấu vết của refresh token gửi tới ghi "đã
+/// dùng" đúng khi client nhận được cặp mới — client không nhận gì thì gửi lại token đó không bị cảnh báo; nhận được thì
+/// token cũ là đã xoay vòng và token mới cũng có dấu vết.
+#[tokio::test]
+async fn thu_hoi_dong_thoi_voi_lam_moi_dau_vet_khop_ket_qua() {
+    TestDatabase::run(async |test| {
+        let (app, session, services) = oauth_services(test, |builder| builder).await;
+        for _ in 0..4 {
+            let (client_id, tokens) = connected(&app, &session).await;
+            let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+            let (status, _, grants) =
+                call(&app, "GET", "/me/oauth-grants", Some(&session), None).await;
+            assert_eq!(status, StatusCode::OK);
+            let grant = grants["data"][0]["id"].as_str().unwrap().to_owned();
+            let path = format!("/me/oauth-grants/{grant}");
+            let pairs = refreshing(&refresh, &client_id);
+            let ((status, renewed), (revoked, _, _)) = tokio::join!(
+                form(&app, "/oauth/token", &pairs),
+                call(&app, "DELETE", &path, Some(&session), None),
+            );
+            assert_eq!(revoked, StatusCode::OK);
+            let grant: uuid::Uuid = grant.parse().unwrap();
+            let kept: Vec<RevokedTokenRow> = traces(&services.tenant)
+                .await
+                .into_iter()
+                .filter(|trace| trace.grant_id == grant)
+                .collect();
+            let old = crate::oauth::token_digest(&refresh);
+            let old_trace = kept.iter().find(|trace| trace.token_hash == old).unwrap();
+            if status == StatusCode::OK {
+                assert!(old_trace.used, "client nhận cặp mới: token cũ đã xoay vòng");
+                let newest = crate::oauth::token_digest(renewed["refresh_token"].as_str().unwrap());
+                assert!(kept.iter().any(|trace| trace.token_hash == newest && !trace.used));
+            } else {
+                assert!(!old_trace.used, "client không nhận gì: token vẫn là mới nhất ({renewed})");
+                assert_eq!(kept.len(), 1);
+                // Client thử lại: không cảnh báo.
+                let before = reuse_payloads(&services.tenant).await.len();
+                assert_eq!(form(&app, "/oauth/token", &pairs).await.0, StatusCode::BAD_REQUEST);
+                assert_eq!(reuse_payloads(&services.tenant).await.len(), before);
+            }
+        }
+        assert!(reuse_payloads(&services.tenant).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
