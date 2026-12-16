@@ -58,7 +58,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "cross-tenant",
-        "Add the key of the new `CrossTenant` reason as one line of xtask/cross-tenant-baseline.txt (and have the change reviewed independently: it widens what the module reaches), or remove the line of a reason no module declares any more.",
+        "Add the key of the new `CrossTenant` reason as one line of xtask/cross-tenant-baseline.txt (and have the change reviewed independently: it widens what the module reaches), or remove the line of a reason no module declares any more. A kernel reason is named `kernel.<reason>`. Sweeping every tenant under a free-text reason (`.all_tenants(\"…\")`, `all_tenants_in`) is gone: declare a `CrossTenant` in `Manifest::cross_tenant` and call `sweep_all_tenants(&REASON)?`.",
     ),
     (
         "dependency",

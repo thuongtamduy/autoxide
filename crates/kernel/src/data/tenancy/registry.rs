@@ -279,7 +279,9 @@ impl DatabaseRegistry {
     /// Every tenant that still has data (in single-tenant mode: the default tenant), for commands that walk
     /// every tenant (e.g. rebuilding the search index). A tenant that cannot be opened (a broken placement…)
     /// is skipped, with a log entry.
-    pub async fn all_tenants(&self) -> Result<Vec<TenantContext>, Error> {
+    // `pub(crate)`: danh sách này mở được `tenant.db()` của mọi khách mà không cần lý do. Module đi qua
+    // `TenantDirectory::every_tenant(&REASON)` (lý do khai, có đếm); binary đi qua `host::tenancy::all_tenants`.
+    pub(crate) async fn all_tenants(&self) -> Result<Vec<TenantContext>, Error> {
         if self.0.mode == TenancyMode::Single {
             return Ok(vec![self.default_tenant()]);
         }

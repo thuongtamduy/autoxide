@@ -156,7 +156,10 @@ impl SharedCounter {
         let database = self.registry.default_tenant().database().clone();
         tokio::spawn(async move {
             let before = Timestamp::now() - SignedDuration::from_mins(10);
-            if let Err(error) = throttle.purge(&database, before).await {
+            // Kết nối ghi thô của kernel (như `throttle::purge_all`): mỗi lô tự commit, không giữ khoá ghi suốt lượt dọn.
+            // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
+            if let Err(error) = throttle.purge(&crate::db::Raw::of(database.write()), before).await
+            {
                 tracing::warn!(error = %error, limit = prefix, "purging old rate limit counters failed");
             }
         });

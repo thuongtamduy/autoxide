@@ -13,6 +13,14 @@ use crate::entity::{AttemptRow, DeliveryRow, EndpointRow};
 use crate::service::first_id_at;
 use crate::service::now;
 
+/// Lịch dọn (mỗi database một job mỗi ngày) xoá dữ liệu quá hạn giữ của mọi khách trên database đó.
+pub(crate) const CLEANUP_REASON: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "webhooks.cleanup",
+        "The daily cleanup (one job per database) deletes the webhook deliveries, attempts, delivery bodies and \
+         overlapping old secrets past their retention, for every tenant on that database.",
+    );
+
 /// Số dòng xoá mỗi transaction của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
 
@@ -27,7 +35,7 @@ pub(crate) struct Cleanup {
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let all = job.all_tenants("webhook deliveries past retention, every tenant");
+        let all = job.sweep_all_tenants(&CLEANUP_REASON)?;
         // Lần thử trước: theo index `attempted_at`, không để việc xoá lần gửi phải kéo theo nhiều dòng.
         let before = now() - Duration::from_hours(24 * self.keep_attempts_days);
         let mut attempts = 0;

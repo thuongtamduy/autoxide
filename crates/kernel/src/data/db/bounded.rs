@@ -275,7 +275,11 @@ mod tests {
             database.observe_statements(Arc::new(move |sql: &str| {
                 log.lock().unwrap().push(sql.to_owned());
             }));
-            let every = crate::db::AllTenants::counted(&database, "kernel", "test");
+            let every = crate::db::AllTenants::counted(
+                &database,
+                "kernel",
+                &crate::tenancy::CrossTenant::new("kernel.test", "Test."),
+            );
             let rows = every
                 .read()
                 .sql("SELECT CAST(41 + 1 AS BIGINT) AS answer")
