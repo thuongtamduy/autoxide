@@ -13367,7 +13367,7 @@
             "$ref": "#/components/schemas/FeedbackKindInput"
           },
           "message_id": {
-            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies only when this tenant sent that mail to `email` (else\n`404 mail.message_not_found`, nothing recorded). Unset: the most recent mail delivered to `email`.",
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail\ndelivered to `email`.",
             "type": [
               "string",
               "null"
@@ -70303,7 +70303,7 @@
                 }
               }
             },
-            "description": "`message_id` names no mail of this tenant to `email`; code `mail.message_not_found`. Nothing was recorded."
+            "description": "`message_id` names another tenant or is not of the form this server writes; code `mail.message_not_found`. Nothing was recorded."
           },
           "422": {
             "content": {
@@ -70313,7 +70313,7 @@
                 }
               }
             },
-            "description": "`email` is not a mail address, or `kind` is unknown; see `errors`."
+            "description": "`email` is not a mail address, `message_id` is not a `Message-ID`, or `kind` is unknown; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

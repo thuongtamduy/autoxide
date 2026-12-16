@@ -75,8 +75,9 @@ pub struct FeedbackOutcome {
 pub trait MailFeedback: Send + Sync {
     /// Records `feedback` for `tenant`. Errors with `validation_failed` (field `email`) when the address is
     /// malformed, with `validation_failed` (field `message_id`) when [`Feedback::message_id`] is not a `Message-ID`,
-    /// and with `mail.message_not_found` when it names a mail of another tenant or not sent by this server: nothing
-    /// is recorded then. A mail of `tenant` no longer in the log is recorded by address, like a report without
+    /// and with `mail.message_not_found` when it names another tenant or is not of the form this server writes: nothing
+    /// is recorded then. When it names `tenant` but no mail of `tenant` to `email` delivered under it is in the log
+    /// (deleted after its retention, or sent to another address), the report is recorded by address, like one without
     /// `message_id`.
     async fn record(
         &self,

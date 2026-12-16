@@ -402,8 +402,9 @@ impl MessageLog {
         Ok(message.user_id)
     }
 
-    /// Bản của thư `message_id` (phần UUID của `Message-ID`) gửi tới địa chỉ có mã băm `hash`, ở khách `tenant`: ID
-    /// dòng. Đọc `read_latest()` (dẫn tới một lần ghi vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy.
+    /// Bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) của thư `message_id` (phần UUID của `Message-ID`) tới địa
+    /// chỉ có mã băm `hash`, ở khách `tenant`: ID dòng. Bản chưa gửi (`queued`, `skipped`…) không nhận phản hồi. Đọc
+    /// `read_latest()` (dẫn tới một lần ghi vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy.
     pub(crate) async fn find_copy(
         &self,
         tenant: &TenantContext,
@@ -416,6 +417,9 @@ impl MessageLog {
             .find::<Row>()
             .filter(Row::MESSAGE_ID.eq(Some(message_id)))
             .filter(Row::RECIPIENT_HASH.eq(hash.to_owned()))
+            .filter(Row::STATUS.is_in(
+                [Status::Sent, Status::Bounced, Status::Complained].map(|s| s.as_str().to_owned()),
+            ))
             .order_desc(Row::ID)
             .limit(1)
             .all()

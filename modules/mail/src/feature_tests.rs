@@ -290,6 +290,7 @@ fn service() -> std::sync::Arc<crate::bounces::Bounces> {
         ),
         messages: None,
         directory: None,
+        entitlements: None,
     })
 }
 

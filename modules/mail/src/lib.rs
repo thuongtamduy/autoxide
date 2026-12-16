@@ -234,6 +234,7 @@ impl Module for MailModule {
             outbox: context.kernel()?,
             messages: Some(messages.clone()),
             directory: Some(Arc::new(context.kernel()?)),
+            entitlements: Some(context.kernel()?),
         });
         context.job(JobRegistration::new(
             bounces::CLEANUP,

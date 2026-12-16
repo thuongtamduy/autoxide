@@ -22,6 +22,7 @@ fn bounces(limit: u32) -> Bounces {
         ),
         messages: None,
         directory: None,
+        entitlements: None,
     }
 }
 

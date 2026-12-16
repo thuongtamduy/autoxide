@@ -228,7 +228,6 @@ async fn phan_hoi_qua_smtp_chung_gan_dung_khach_va_thu() {
 #[tokio::test]
 async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
     use crate::messages::entity::MailMessage as Row;
-    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let outbox = Outbox::new();
         let app = app(test, &outbox).await;
@@ -267,6 +266,112 @@ async fn khach_mac_dinh_va_thu_da_don_khoi_nhat_ky() {
             let answer = post(bad).await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.text());
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Gói giả: `locked` → khách chỉ đọc.
+#[derive(Default)]
+struct Plan {
+    locked: std::sync::atomic::AtomicBool,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
+    async fn snapshot(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+    ) -> Result<
+        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
+        autoxide_kernel::error::Error,
+    > {
+        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
+        }
+        Ok(std::sync::Arc::new(plan))
+    }
+
+    async fn reserve(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+
+    async fn release(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+
+    async fn record_usage(
+        &self,
+        _: autoxide_kernel::tenancy::TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn khach_chi_doc_khong_nhan_phan_hoi_qua_smtp_chung() {
+    use std::sync::atomic::Ordering;
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let plan = std::sync::Arc::new(Plan::default());
+        let provider: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
+            plan.clone();
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_MAIL_FILE_DIR", outbox.0.to_str().unwrap())
+            .setting("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "0")
+            .setting("AUTOXIDE_MAIL_TENANT_PER_HOUR", "0")
+            .tenant("a")
+            .user_in("a", "connector-a", 1, READ)
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(provider)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let a = app.tenant("a").await.unwrap();
+        let feedback = app.api::<dyn MailFeedback>().unwrap();
+        let sent = send(&app, &outbox, &a, "ada@example.com").await;
+        let report =
+            || Feedback::new("ada@example.com", FeedbackKind::Complaint).message_id(sent.clone());
+        // Chỉ đọc: không ghi, như không gán được.
+        plan.locked.store(true, Ordering::SeqCst);
+        assert_eq!(feedback.record_for_message(report()).await.unwrap(), None);
+        assert_eq!(
+            seen(&app, "connector-a", "ada@example.com").await,
+            (vec!["sent".to_owned()], false)
+        );
+        // Ghi được lại: phản hồi gán đúng thư.
+        plan.locked.store(false, Ordering::SeqCst);
+        assert!(
+            feedback.record_for_message(report()).await.unwrap().expect("attributed").suppressed
+        );
+        // Hoa / thường của token không đổi kết quả.
+        let upper = sent.to_ascii_uppercase();
+        let report = Feedback::new("ada@example.com", FeedbackKind::Complaint).message_id(upper);
+        assert!(feedback.record_for_message(report).await.unwrap().is_some());
     })
     .await
     .unwrap();

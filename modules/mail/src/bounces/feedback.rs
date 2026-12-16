@@ -37,12 +37,13 @@ pub(crate) const FEEDBACK_ROUTING: CrossTenant = CrossTenant::new(
      named in that mail's Message-ID, and only when that tenant sent that mail to the reported address.",
 );
 
-/// Phần trước `@` của `Message-ID` (`<token@tên miền>`, ngoặc nhọn không bắt buộc); `None`: không phải dạng đó.
-fn local_part(raw: &str) -> Option<&str> {
+/// Phần trước `@` của `Message-ID` (`<token@tên miền>`, ngoặc nhọn không bắt buộc), chữ thường (token máy chủ dựng chỉ
+/// có hex thường; nhà cung cấp đổi hoa / thường thì vẫn khớp); `None`: không phải dạng đó.
+fn local_part(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let raw = raw.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')).unwrap_or(raw);
     let (local, domain) = raw.rsplit_once('@')?;
-    (!local.is_empty() && !domain.is_empty()).then_some(local)
+    (!local.is_empty() && !domain.is_empty()).then(|| local.to_ascii_lowercase())
 }
 
 fn no_message(raw: &str) -> Error {
@@ -84,7 +85,7 @@ impl Bounces {
             None => None,
             Some(raw) => {
                 let Some(local) = local_part(raw) else { return Err(bad_message_id()) };
-                let message = autoxide_kernel::unstable::tenancy::split_link_token(local)
+                let message = autoxide_kernel::unstable::tenancy::split_link_token(&local)
                     .and_then(|(_, part)| {
                         let id = Uuid::try_parse(part).ok()?;
                         (link_token(tenant, part) == local).then_some(id)
@@ -114,13 +115,25 @@ impl Bounces {
         let Some(local) = local_part(raw) else { return Ok(None) };
         // Không có khách của request: token nêu khách nào thì mở khách đó (khách không tồn tại, tạm khoá → `None`).
         let Some((tenant, part)) =
-            directory.resolve_link_token(&FEEDBACK_ROUTING, None, local).await?
+            directory.resolve_link_token(&FEEDBACK_ROUTING, None, &local).await?
         else {
             return Ok(None);
         };
-        // Không gọi `ensure_writable_from_token`: khách chỉ đọc (theo gói) vẫn ghi sổ dội — chặn địa chỉ đã dội / khiếu nại
-        // bảo vệ người nhận và uy tín gửi của máy chủ chung, không phải dữ liệu nghiệp vụ của khách. Dòng nhật ký đã dọn
-        // (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
+        // Khách chỉ đọc (trạng thái hay gói): mọi lần ghi bị chặn, kể cả sổ dội — như không gán được. Khách lấy từ token
+        // nên không qua bước kiểm của request.
+        if let Some(entitlements) = &self.entitlements
+            && let Err(error) = autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
+                &tenant,
+                entitlements,
+            )
+            .await
+        {
+            if error.code() == "tenant_read_only" {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+        // Dòng nhật ký đã dọn (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
         let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
         let Some(copy) = self.copy_of(&tenant, message, &address).await? else {
             return Ok(None);
