@@ -554,10 +554,83 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
   PostgreSQL. `acme config`, `acme doctor`, `acme openapi`, `acme mcp-manifest` as for the official binary.
 - **Build time**: the first `./check.sh` compiles the core twice (tests and server) — about 10–15 minutes on 4 cores,
   `target/` about 4 GB; later builds take seconds. Keep `target/` (CI caches it with `Swatinem/rust-cache`).
-- **Checks**: `cargo autoxide check [<dir>]` runs the source rules and builds each module alone (rule
-  `compile-alone`); `./check.sh` runs it with format, lints and tests on SQLite, and on PostgreSQL when
-  `POSTGRES_URL` is set. Install the command from the tag you build on.
+- **Checks**: `cargo autoxide check [<dir>]` runs the source rules ([which ones](#rules-cargo-autoxide-check-runs))
+  and builds each module alone (rule `compile-alone`); `./check.sh` runs it with format, lints and tests on SQLite,
+  and on PostgreSQL when `POSTGRES_URL` is set. Install the command from the tag you build on. The generated CI
+  installs it and sets `REQUIRE_AUTOXIDE_CHECK=1`, so a CI run without the rules fails instead of skipping them.
+- **Deploying**: [below](#deploying-a-server-with-your-module).
 - **Upgrading**: [Moving your module to a newer Autoxide](guides/upgrading-modules.md).
+
+### Rules `cargo autoxide check` runs
+
+`cargo autoxide check` and `cargo xtask check` share one implementation (the `autoxide-cli` library), so a rule that
+applies to a module has one copy. The rules read the source of the module crate (not the whole core repository), so
+they run in your repository with no checkout of the core.
+
+| Runs in `cargo autoxide check` | What it stops |
+| --- | --- |
+| `module-surface`, `api-self-contained`, `module-routes`, `handler-database` | More than `pub mod api;` and `pub fn module()` public; `api` reaching into the crate; a route without OpenAPI; a handler or tool touching the database |
+| `module-name` | A table prefix (from the crate name or `[package.metadata.autoxide] module`) different from `Manifest::new("…")` |
+| `entity-tenant`, `tenant-scope`, `tenant-context`, `raw-database`, `raw-sql` | A customer table without `tenant_id`; a query not filtered by tenant; `TenantContext::database()`; hand-written SQL without `// raw-sql: <measured reason>` on the line or right above it (migrations excluded) |
+| `wrapped-libraries`, `wrapped-paths`, `raw-statement`, `record-registered`, `migration-legacy` | `sea-orm`, `sqlx`, `axum`… declared or called past the kernel layer; the removed migration API; a `#[derive(Record)]` missing from `Manifest::records()` |
+| `dependency`, `host-tier`, `private-paths`, `unstable-feature` | A dependency a module must not have; kernel features meant for the test kit or the server; `autoxide_kernel::__private`; `autoxide_kernel::unstable` used without the `unstable` feature |
+| `i18n`, `i18n-field`, `error-code-prefix` | An error `code` without the module prefix or without its `locales/vi.json` text |
+| `permission-prefix`, `mcp-principal`, `permission-first`, `scoped-check` | A permission not named `<module>.<action>`; a scoped tool that does not pass the principal to the service; a list handler that reads the page parameters before checking the permission; a unit-level permission checked only as "held somewhere" |
+| `env-access`, `lint-allow`, `metric-labels`, `address-key`, `file-length` | `std::env::var`; `#[allow(…)]` of a workspace lint; a metric labelled by tenant or person; a throttle key built from a raw IP address; a `.rs` file over 1200 lines |
+| `compile-alone`, `cargo-lock` | A module that does not build on its own (feature leaks from the test kit or server); a `Cargo.lock` that does not fit your workspace |
+
+Rules that do **not** apply to a module in its own repository:
+
+| Rule | Why it does not apply |
+| --- | --- |
+| `layout`, `license`, `lints`, `test-binary`, `module-import` | Conventions of the core workspace (crate folders, shared license and lints, one test program) or knowledge of the other modules. Your copy of the example already carries the lints; `module-import` is replaced by the compiler, which refuses the private parts of another module |
+| `unwrap` / `expect` / `panic!` / `unsafe` | Enforced by the lints, not by a text rule: the example's `[workspace.lints]` denies `clippy::unwrap_used`, `expect_used`, `panic` and forbids `unsafe`, and `check.sh` runs `cargo clippy -- -D warnings` |
+| Table ownership, foreign keys, indexes, tenant leaks | Read from the database, so the test kit checks them (`schema_ownership_violations`, `schema_tenancy_violations`, `leak_check`): keep those tests |
+| Route prefix | Structural: `StartContext::routes` mounts every route of the module under `/api/v1/<module>`, so there is no way to register one outside it |
+| `testing-feature` | Covered by `host-tier` for a module outside the repository |
+| `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-*`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
+| `migration-safety` | Compares migrations with the list of released migrations of the core (`crates/app/migration-releases.json`) |
+| `doc-language`, `docs-*`, `doc-links`, `conflict-markers`, `changelog-fragment` | Language and documentation policy of the core repository |
+| `publish-ready`, `toolchain`, `osv-ignores`, `single-copy`, `generated-file`, `rust-free-paths`, `rust-readers`, `site-links`, `deploy-metrics` | Release, supply-chain and generated files of the core repository |
+
+## Deploying a server with your module
+
+The server of your repository (`server/`, binary `acme`) is the official Autoxide program plus your modules, so it is
+deployed like the official one ([DEPLOY.md](DEPLOY.md), [OPERATIONS.md](OPERATIONS.md)) with your binary and image
+name. What differs:
+
+1. **Build** (needs a C compiler; SQLite is bundled): `cargo build --release --locked -p acme-server` makes
+   `target/release/acme`. `--locked` needs the `Cargo.lock` you committed. Keep `.cargo/config.toml` (SQLite
+   `QPSG`; `acme doctor` warns without it). `[profile.release]` of the example turns on `overflow-checks`, which the
+   core's own binary also uses: an `i64` overflow becomes a logged panic instead of wrong data.
+2. **Image**: `cargo autoxide new` writes a `Dockerfile` and `.dockerignore`. `docker build -t acme .` builds the
+   binary in the pinned Rust image and copies it to a distroless image that runs as user `10001` with no shell;
+   data lives in the volume `/var/lib/acme/data`. It is the Dockerfile of the core without the build cache layer and
+   the licence report; keep the `rust-toolchain.toml` version and the `FROM rust:` tag the same.
+
+   ```bash
+   docker build -t acme .
+   docker run --rm -v acme-data:/var/lib/acme/data acme migrate up
+   docker run -d --name acme --restart unless-stopped --env-file acme.env \
+     -v acme-data:/var/lib/acme/data -p 127.0.0.1:8080:8080 acme
+   ```
+
+3. **Settings** are the environment variables of the core, listed by `acme config` (`acme config --env-example`
+   writes them with their defaults), plus the ones your modules declare. Set at least `DATABASE_URL`
+   (`postgres://…` for PostgreSQL; the default is the SQLite file `data/autoxide.sqlite`),
+   `AUTOXIDE_HTTP_PUBLIC_URL`, `AUTOXIDE_SECRET_KEY` and `AUTOXIDE_AUTH_TOKEN_SECRET`
+   ([Secrets](DEPLOY.md#secrets): keep them out of git; `<NAME>_FILE` reads one from a file). The image already sets
+   `AUTOXIDE_HTTP_ADDRESS=0.0.0.0:8080` and `AUTOXIDE_LOG_FORMAT=json`. `acme doctor` says what is wrong.
+4. **Migrations**: the tables of your module migrate with the ones of the core, by the same command. `acme serve` does
+   not migrate on its own (error `kernel.migrations_pending`): run `acme migrate up` before it, once per
+   deployment; on a single server `AUTOXIDE_MIGRATE_ON_START=true` does it at start, and
+   `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` / `…_PASSWORD` create the first administrator. To move to a new tag of the core,
+   change the three `autoxide*` lines of `Cargo.toml`, rebuild the image, and run `acme upgrade` (it backs up, migrates
+   and checks) with the new binary before the new servers start
+   ([Upgrading](guides/upgrading-modules.md)).
+5. **Everything else** is the same as for the official binary: reverse proxy and TLS (DEPLOY.md A.4), backups
+   (`acme backup`, `acme restore`), health (`acme healthcheck`, `/health/ready`), metrics and tenants. Read `acme`
+   where those pages say `autoxide`, and `/var/lib/acme` for `/var/lib/autoxide`.
 
 ## Stability of the module contract
 

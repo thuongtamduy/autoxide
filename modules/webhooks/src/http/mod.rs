@@ -83,7 +83,9 @@ pub(crate) struct EndpointResponse {
     disabled_at: Option<Timestamp>,
     /// Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then
     /// send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
-    /// for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+    /// for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
+    /// `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
+    /// is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
     /// (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     /// the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     /// the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -509,7 +511,7 @@ async fn endpoint_detail(
         (status = 401, description = "Not signed in, or the sign-in is not recent (changing `url` or `events`, or turning the endpoint on): code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
-        (status = 422, description = "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem.", body = Problem),
+        (status = 422, description = "A value is invalid — e.g. the address is not `https://` or an event name is unknown, or you turn the endpoint on while its stored address is no longer allowed by the server settings (e.g. `http://` once `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off, or a private address): send a new `url` with it; `errors` lists every problem.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]

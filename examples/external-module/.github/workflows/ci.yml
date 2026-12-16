@@ -27,6 +27,8 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
+      # `check.sh` fails instead of skipping `cargo autoxide check` when the command is missing.
+      REQUIRE_AUTOXIDE_CHECK: "1"
       # A database that exists for this job only: the password protects nothing.
       POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
@@ -34,4 +36,7 @@ jobs:
       # Installs the toolchain named in rust-toolchain.toml.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The rules of the core (`cargo autoxide check`), from the tag your `Cargo.toml` builds on: `check.sh` runs
+      # them and fails when the command is missing. Change the tag together with the three `autoxide*` lines.
+      - run: cargo install --locked --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
       - run: ./check.sh

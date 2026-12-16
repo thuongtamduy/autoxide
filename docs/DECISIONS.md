@@ -1816,6 +1816,29 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
+- **Email theo tài khoản chỉ tới địa chỉ đã xác minh:** người nhận `Recipient::User` có `email_verified_at` rỗng (đọc
+  qua `autoxide_auth::api::Users`) thì kênh email bỏ với `no_address`, mọi nhóm tin kể cả bảo mật; kênh khác vẫn gửi.
+  Job gửi hỏi lại ngay trước khi gửi (tài khoản còn hoạt động, đã xác minh, email vẫn là địa chỉ đã chụp): che tin chờ
+  giờ yên lặng / mail tổng hợp, tin gửi lại, tin ghi trước luật này, tài khoản đổi email trong lúc tin chờ.
+  Vì: địa chỉ chưa xác minh có thể là của người khác (gõ nhầm, mạo danh lúc đăng ký) — gửi tới đó là lộ dữ liệu cá nhân.
+  Thư buộc tới địa chỉ chưa xác minh (xác minh email, đặt lại mật khẩu, link đăng nhập, lời mời) do `auth` gửi thẳng
+  qua `mail`; link yêu cầu của `privacy` đi theo địa chỉ thô (`Recipient::Email`), không theo tài khoản.
+  Căn cứ (do AI rà 16/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân): Luật 91/2025/QH15 và
+  NĐ 356/2025/NĐ-CP đòi bên xử lý bảo vệ dữ liệu cá nhân khỏi bị lộ cho người không có quyền; đây là biện pháp kỹ thuật,
+  không phải nghĩa vụ riêng của một điều luật.
+  Giới hạn: quản trị viên tạo bằng `autoxide user create` / lúc khởi động chưa xác minh email thì chỉ nhận tin bảo mật
+  trong ứng dụng tới khi xác minh; gửi tay theo `user_id` trả `skipped: no_address` nên người gửi đoán được tài khoản
+  đó chưa có email dùng được. Tin đang chờ mà tài khoản đã đổi sang email mới thì bỏ, không chuyển sang địa chỉ mới.
+  `Users::find` của `auth` đọc `read()` (bản sao có thể trễ): ngay sau khi đổi email, thư có thể còn tới địa chỉ cũ
+  (đã xác minh của chính tài khoản) — muốn kín cần `auth` công bố hàm đọc bản vừa commit.
+- **Web push mỗi trình duyệt tối đa một lần mỗi tin:** lỗi của một trình duyệt không cắt lượt gửi; tin chỉ thử lại khi
+  chưa trình duyệt nào nhận; dịch vụ báo mất (404 / 410) thì gỡ đăng ký. Đẩy di động cùng luật; ghi sổ (lần dùng, đếm
+  lỗi, gỡ token) sau khi gửi hỏng chỉ log, không làm job chạy lại.
+  Vì: không cần bảng ghi nhận theo thiết bị mà vẫn không gửi trùng khi thử lại.
+  Giới hạn: thiết bị lỗi tạm trong lúc thiết bị khác đã nhận thì lỡ tin đó; job chết giữa lượt hay ghi kết quả tin
+  hỏng sau khi đã gửi thì lần chạy lại có thể gửi trùng — `PushContent::reference` (ID tin) để bộ nối chống trùng phía
+  nhà cung cấp. Muốn kín hẳn cần bảng ghi nhận theo thiết bị (chưa làm: chủ dự án chưa chốt giữ web push trong core).
+  Web push bị từ chối hẳn (lỗi `Validation`) không gỡ đăng ký (chỉ đẩy di động gỡ).
 
 ### address
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
