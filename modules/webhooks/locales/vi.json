@@ -34,7 +34,7 @@
   "text:Settings": "Cài đặt",
   "text:Something happened.": "Có việc xảy ra.",
   "text:Something only readers see.": "Việc chỉ người được đọc mới thấy.",
-  "text:The server turned a webhook endpoint off (`after.paused_reason`): every delivery to it failed for days, or the person who answers for a unit's endpoint can no longer receive its events; a person with `webhooks.manage` turns it on again.": "Máy chủ tắt một endpoint webhook (`after.paused_reason`): mọi lần gửi tới nó hỏng suốt nhiều ngày, hoặc người chịu trách nhiệm cho endpoint của một nút không còn được nhận event của nó; người có `webhooks.manage` bật lại.",
+  "text:The server turned a webhook endpoint off (`after.paused_reason`): every delivery to it failed for days, its `http://` address is no longer allowed, or the person who answers for a unit's endpoint can no longer receive its events; a person with `webhooks.manage` turns it on again.": "Máy chủ tắt một endpoint webhook (`after.paused_reason`): mọi lần gửi tới nó hỏng suốt nhiều ngày, địa chỉ `http://` của nó không còn được phép, hoặc người chịu trách nhiệm cho endpoint của một nút không còn được nhận event của nó; người có `webhooks.manage` bật lại.",
   "text:Webhooks": "Webhook",
   "webhooks.delivery_in_progress": "Lần gửi `{id}` vẫn đang gửi hay chờ thử lại; đợi tới khi nó thành công hay thất bại.",
   "webhooks.delivery_skipped": "Lần gửi `{id}` bị bỏ qua khi endpoint đang tắt; gửi lại các lần bị bỏ qua bằng `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`.",
