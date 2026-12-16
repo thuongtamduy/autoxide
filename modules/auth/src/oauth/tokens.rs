@@ -274,6 +274,10 @@ impl OAuthService {
                 metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
                 reuse_detected(&transaction, &tenant, &self.outbox, grant.id, Reused::Refresh)
                     .await?;
+            } else {
+                // Grant vừa bị thu hồi: nếu token này đã được một lượt khác dùng trước lúc thu hồi (dấu vết "đã dùng"),
+                // lượt này là lần dùng thứ hai — cảnh báo như gửi lại sau khi thu hồi.
+                revoked_reuse(&transaction, &tenant, &self.outbox, hash.clone()).await?;
             }
             transaction.commit().await?;
             return Err(invalid());
@@ -634,6 +638,8 @@ async fn revoked_reuse(
     let Some(trace) = trace.filter(|trace| trace.used) else {
         return Ok(());
     };
+    // Đếm ở đây (không trong `claim_revoked`): đường dùng lại khi grant còn sống đã đếm trước khi gọi.
+    metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
     claim_revoked(transaction, tenant, outbox, trace.grant_id).await
 }
 
@@ -654,7 +660,6 @@ async fn claim_revoked(
     if claimed == 0 {
         return Ok(());
     }
-    metrics::counter!("auth_oauth_refresh_reused_total").increment(1);
     let grant = transaction.find::<GrantRow>().filter(GrantRow::ID.eq(grant_id)).one().await?;
     if let Some(grant) = grant {
         tracing::warn!(

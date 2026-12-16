@@ -1019,7 +1019,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   3,4 s (1,6 ms/trang) / Postgres 1,8–2,2 s (0,8–1,0 ms/trang); nút 5 người trong khách 100k: SQLite 0,5–0,75 ms,
   Postgres 1,6–2,2 ms một trang. Lượt quét hết bằng `EXISTS` đi qua mỗi tài khoản một lần (tuyến tính).
   Giới hạn: gốc ít thành viên trong khách lớn (mọi người xếp ở nút con) vẫn `EXISTS`: trang đầu đi qua gần cả khách
-  (tuyến tính, một lần); nút đông thêm câu dò mỗi trang (~2 ms ở 1000 dòng).
+  (tuyến tính, một lần); nút đông thêm câu dò mỗi trang (~2 ms ở 1000 dòng). Câu dò đếm cả membership của tài khoản
+  đã khoá / người dùng cuối / tài khoản dịch vụ: nút nhiều dòng như vậy mà ít người hoạt động cũng đi `EXISTS`.
 - **Quy ước permission danh sách quản trị:** `<module>.<việc>.read` (vd `auth.users.read`) riêng cho danh sách / xem của
   quản trị; `manage` không đủ để đọc (người chỉ có `manage` bị 403) ở users, end-users, roles, memberships. Chỗ module
   nhận cả hai (`require_any(read, manage)`: OAuth grants, SCIM, delegations, passkeys, guardrails) thì nêu ở tài liệu
@@ -1226,7 +1227,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dùng" cho token vừa xoay vòng; token đã đánh dấu dùng mà client không nhận được cặp mới (grant bị thu hồi trước khi
   cấp) được ghi lại "chưa dùng". Thư "đã thu hồi" có khoá giới hạn riêng (không đốt suất của thư dùng lại thật).
   Giới hạn: token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của một grant không
-  ra thư mới; gửi lại token đã dùng của grant đã thu hồi trước khi có m0010 cũng không (không có dấu vết).
+  ra thư mới; gửi lại token đã dùng của grant đã thu hồi trước khi có m0010 cũng không (không có dấu vết). Client thật
+  mất câu trả lời của một lần làm mới đã cấp xong, rồi người dùng thu hồi và client thử lại token cũ: thư "đã thu hồi"
+  báo nhầm (cùng bản chất chính sách không ân hạn). Grant con (đổi token) giữ dấu vết riêng: một sự cố có thể ra hai
+  event (thư vẫn một mỗi giờ).
 - **`/authorize` không chuyển hướng khi lỗi:** mọi lỗi tham số trả 400 tại chỗ, chỉ quyết định của người dùng mới
   chuyển hướng (kèm `state`, `iss`).
   Vì: client tự đăng ký (CIMD / DCR) tự chọn `redirect_uri`; chuyển hướng lỗi về đó biến máy chủ thành bộ chuyển hướng

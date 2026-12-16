@@ -313,7 +313,7 @@ async fn thanh_vien_tap_nho_va_lon_cursor_hai_chieu_goc_luon_exists() {
         let values = Values { tenant: tenant.id().as_uuid(), role: plain, orgs: vec![] };
         for large in [false, true] {
             if large {
-                // 1000 tài khoản đã khoá (không bao giờ được liệt kê), mỗi người một membership ở gốc.
+                // 1000 tài khoản đã khoá (không bao giờ được liệt kê), mỗi người một membership ở nút.
                 let key = TenantKey::new(tenant.id());
                 let mut random = autoxide_testkit::bench_seed::Pseudo::new(7);
                 let now = Timestamp::now();

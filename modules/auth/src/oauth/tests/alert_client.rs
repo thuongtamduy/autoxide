@@ -114,7 +114,10 @@ async fn client_cimd_thu_neu_dung_host_va_ten_doc_van_an_toan() {
 async fn client_dang_ky_dong_ten_doc_thu_mot_dong_khong_thanh_link() {
     TestDatabase::run(async |test| {
         let (app, session, services) = oauth_services(test, |builder| builder).await;
-        let registration = json!({"redirect_uris": [REDIRECT], "client_name": evil_name()});
+        // Tên ngắn (dưới 60 ký tự): link, ký tự điều khiển, đảo chiều chữ, `@` không được nhờ cắt ngắn mà biến mất.
+        let short = "Hi\u{7}\u{202E} https://e.vil/x WWW.e.vil a@e.vil\nok";
+        assert!(short.chars().count() < 60);
+        let registration = json!({"redirect_uris": [REDIRECT], "client_name": short});
         let (status, client) = register(&app, registration).await;
         assert_eq!(status, StatusCode::CREATED, "{client}");
         let client_id = client["client_id"].as_str().unwrap().to_owned();
@@ -122,8 +125,9 @@ async fn client_dang_ky_dong_ten_doc_thu_mot_dong_khong_thanh_link() {
         assert!(mail.text.contains("identifies itself with: -."), "{}", mail.text);
         let name = client_in(&mail.text);
         assert_defanged(name);
-        // Câu lừa đảo không thành đoạn riêng: không có dòng nào bắt đầu bằng chữ của client.
-        assert!(!mail.text.lines().any(|line| line.starts_with("Your account is locked")));
+        assert!(!name.contains("e.vil"), "{name}");
+        assert!(name.contains("e[.]vil") && name.contains("[at]"), "{name}");
+        assert!(name.ends_with("ok"), "giữ cả phần sau xuống dòng, trên cùng dòng: {name}");
     })
     .await
     .unwrap();
