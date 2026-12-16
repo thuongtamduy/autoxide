@@ -75,13 +75,26 @@ async fn co_nguoi_dai_dien_thi_chi_dong_y_cua_nguoi_dai_dien_tinh() {
             rest(&app, "POST", "/requests", "dpo", Some(by_guardian.clone())).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
 
-        // Gỡ cờ: ngược lại — đồng ý của chính người đó tính, của người đại diện thì không.
+        // Bản xuất dữ liệu của người dùng có căn cứ đã ghi.
+        let exported = crate::subjects::export_user(&tenant, ada).await.unwrap();
+        assert_eq!(
+            exported["representative_basis"],
+            "Decision 15/2026/QD-TA of the People's Court of District 1"
+        );
+
+        // Gỡ cờ: ngược lại — đồng ý của người đại diện thôi tính; đồng ý người đó đưa ra lúc còn cờ cũng không tự có
+        // hiệu lực: phải đồng ý lại.
         let (status, subject) = rest(&app, "PUT", &uri, "dpo", Some(json!({"basis": null}))).await;
         assert_eq!(status, StatusCode::OK, "{subject}");
         assert_eq!(subject["data"]["requires"], "subject");
         assert!(subject["data"]["representative_basis"].is_null());
-        assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         assert!(!consents.has_consent(&tenant, ada, "photos").await.unwrap());
+        let grant = json!({"granted": true, "notice_version": 1, "channel": "web"});
+        let (_, state) =
+            rest(&app, "PUT", &format!("/me/consents/{own_purpose}"), "ada", Some(grant)).await;
+        assert_eq!(state["data"]["effective"], true, "{state}");
+        assert!(consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         let (status, problem) = rest(
             &app,
             "PUT",
@@ -101,6 +114,13 @@ async fn co_nguoi_dai_dien_thi_chi_dong_y_cua_nguoi_dai_dien_tinh() {
         );
         let (status, created) = rest(&app, "POST", "/requests", "dpo", Some(request)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
+
+        // Đặt cờ lại (người đại diện khác): đồng ý của người đại diện cũ không sống lại, của chính người đó thôi tính.
+        let basis = json!({"basis": "Decision 2/2027/QD-TA"});
+        let (status, _) = rest(&app, "PUT", &uri, "dpo", Some(basis)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
+        assert!(!consents.has_consent(&tenant, ada, "photos").await.unwrap());
     })
     .await
     .unwrap();

@@ -162,8 +162,9 @@ impl PrivacyService {
     }
 
     /// Thông báo đang dùng của mục đích khoá `key`, cho người sắp đồng ý — kể cả người không đăng nhập (Luật 91/2025
-    /// Điều 9 khoản 2: thông báo trước khi xử lý). Mục đích không có hay đã tắt: `privacy.purpose_not_found`, như nhau
-    /// (không cho biết khoá nào từng có).
+    /// Điều 9 khoản 2: thông báo trước khi xử lý). `privacy.purpose_not_found`, như nhau (không cho biết khoá nào từng
+    /// có), khi không có, đã tắt, hay thông báo chưa dùng để đồng ý được (`consent::check_grantable`): do khách đã gộp
+    /// đăng (nêu bên kiểm soát khác) hay khoá đã đổi sau khi đăng.
     pub(crate) async fn notice_in_use(
         &self,
         tenant: &TenantContext,
@@ -176,6 +177,10 @@ impl PrivacyService {
             .filter(Purpose::ACTIVE.eq(true))
             .one()
             .await?
+            .filter(|purpose| {
+                purpose.controller_id == purpose.tenant_id.as_uuid()
+                    && purpose.consent_from_version <= purpose.version
+            })
             .ok_or_else(|| purpose_key_not_found(key))?;
         read.find::<Notice>()
             .filter(Notice::PURPOSE_ID.eq(purpose.id))

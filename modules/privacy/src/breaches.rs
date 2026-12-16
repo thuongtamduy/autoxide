@@ -319,6 +319,14 @@ impl PrivacyService {
             (_, Some("individual")) => before.subjects_individually_notified_at.is_some(),
             _ => before.subjects_notified_at.is_some(),
         };
+        if already {
+            return Err(Error::conflict(
+                "privacy.breach_already_notified",
+                "The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten.",
+            )
+            .with_param("target", &input.target)
+            .with_param("id", id));
+        }
         if input.target != "authority"
             && before.subjects_notified_at.is_some_and(|public| notified_at < public)
         {
@@ -327,14 +335,6 @@ impl PrivacyService {
                 "range",
                 "must not be before the public notice to the subjects",
             )]));
-        }
-        if already {
-            return Err(Error::conflict(
-                "privacy.breach_already_notified",
-                "The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten.",
-            )
-            .with_param("target", &input.target)
-            .with_param("id", id));
         }
         let mut after = before.clone();
         if input.target == "authority" {

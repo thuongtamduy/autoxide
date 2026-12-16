@@ -324,7 +324,8 @@ impl PrivacyService {
     /// Ghi (hay gỡ, `None`) căn cứ người thành niên `id` có người đại diện theo pháp luật (vd. số quyết định của Toà án
     /// về mất / hạn chế năng lực hành vi dân sự, khó khăn trong nhận thức, làm chủ hành vi; 1 tới 500 ký tự): từ đó chỉ
     /// đồng ý của người đại diện tính và yêu cầu phải do người đại diện gửi thay, như trẻ em dưới tuổi tự đồng ý. Gỡ thì
-    /// ngược lại. Cần `privacy.consents.record` ở nút gốc.
+    /// ngược lại. Mỗi lần đổi, câu trả lời đang giữ thôi tính (phải hỏi lại). Với trẻ em theo ngày sinh, cờ thay luật
+    /// theo tuổi (chỉ người đại diện). Cần `privacy.consents.record` ở nút gốc.
     pub(crate) async fn set_representative(
         &self,
         tenant: &TenantContext,
@@ -341,6 +342,19 @@ impl PrivacyService {
         let mut after = before.clone();
         after.representative_basis = basis;
         after.updated_at = now();
+        // Đổi cờ (đặt, gỡ, hay đổi căn cứ — người đại diện khác): câu trả lời đang giữ được đưa ra dưới tình trạng cũ
+        // (của người đó khi chưa / không có năng lực, hay của người đại diện cũ) — không để chúng tự có hiệu lực lại
+        // khi cờ đổi lần sau: đặt cả hai về `false`, hỏi lại bên được đòi. Sổ đồng ý giữ nguyên làm bằng chứng. Khoá
+        // ghi dòng chủ thể ở trên: lần ghi đồng ý đang chạy (khoá chia sẻ) xong trước, lần sau thấy cờ mới.
+        if after.representative_basis != before.representative_basis {
+            transaction
+                .update::<ConsentState>()
+                .set(ConsentState::GRANTED, false)
+                .set(ConsentState::GUARDIAN_GRANTED, false)
+                .filter(ConsentState::USER_ID.eq(id))
+                .exec()
+                .await?;
+        }
         transaction
             .update::<Subject>()
             .set(Subject::REPRESENTATIVE_BASIS, after.representative_basis.clone())
@@ -440,6 +454,27 @@ async fn live_for_update(transaction: &TenantTx, id: Uuid) -> Result<Subject, Er
         .await?
         .filter(|subject| subject.erased_at.is_none())
         .ok_or_else(|| subject_not_found(id))
+}
+
+/// Phần chủ thể của bản xuất dữ liệu của người dùng: ngày sinh và căn cứ người đại diện đã ghi; `null` khi chưa ghi gì.
+pub(crate) async fn export_user(
+    tenant: &TenantContext,
+    user_id: Uuid,
+) -> Result<serde_json::Value, Error> {
+    let subject = tenant
+        .db()
+        .read()
+        .find::<Subject>()
+        .filter(Subject::SUBJECT_ID.eq(user_id))
+        .filter(Subject::KIND.eq(USER.to_owned()))
+        .one()
+        .await?;
+    Ok(subject.map_or(serde_json::Value::Null, |subject| {
+        serde_json::json!({
+            "birth_date": subject.birth_date.map(|date| date.to_string()),
+            "representative_basis": subject.representative_basis,
+        })
+    }))
 }
 
 /// Tài khoản bị xoá: bỏ dòng chủ thể `user` của họ (ngày sinh). Không event: việc xoá tài khoản đã có event.

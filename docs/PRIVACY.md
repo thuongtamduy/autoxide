@@ -16,7 +16,8 @@ texts. A request or breach keeps the version in force on the day it was received
    know the new content (Article 9, clause 2). `reconsent: false` is for wording fixes only, refused when the version
    adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.
 2. Anyone can read the notice in use without signing in: `GET /notices/{key}` (the tenant of the request) returns only
-   `purpose`, `version`, `text` and `sensitive`; a purpose that is off or unknown is `404 privacy.purpose_not_found`.
+   `purpose`, `version`, `text` and `sensitive`; a purpose that is off, unknown, or whose notice cannot take consent
+   (published by a merged tenant, or its key changed since) is `404 privacy.purpose_not_found`.
    Other modules read it with `SubjectConsents::current_notice` before recording a consent with its version.
 3. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
    Consent must name the version in use (else `409 privacy.notice_outdated`); withdrawing always works. Silence is never
@@ -123,10 +124,12 @@ court decides that status, so no age rule captures it: staff record it.
 
 - `PUT /subjects/{id}/representative` `{"basis": "<court decision number and date>"}` (`privacy.consents.record`, MCP
   `set_subject_representative`); `{"basis": null}` clears it. The subject shows `representative_basis`.
-- While recorded the person is treated as a child under the age of own consent: `requires` is `guardian`, only the
-  representative's consent (`guardian` with `relation: "court_appointed"` or `"guardian"`, with `evidence`) counts,
-  and requests need `guardian` (same exceptions as above). Cleared, it is the reverse: the person's own consent counts
-  and `guardian` is refused (`409 privacy.not_a_child`).
+- While recorded the person is treated as a child under the age of own consent (for a child by birth date too):
+  `requires` is `guardian`, only the representative's consent (`guardian` with any relation — `parent`, `guardian`,
+  `court_appointed` — and `evidence`) counts, and requests need `guardian` (same exceptions as above). Cleared, it is
+  the reverse: the person's own consent counts and `guardian` is refused (`409 privacy.not_a_child`).
+- Each change (set, cleared, or a new basis) ends the answers held: they were given under the former status, so ask
+  the party now required again. The history keeps them. The basis is in the person's data export.
 
 ## Data subject requests
 
@@ -227,7 +230,8 @@ Record notifications with `POST /breaches/{id}/notifications` (`authority` with 
 can be reached in time, and each person must still be notified as soon as possible (Decree 356/2025, Article 29,
 clause 3): record that with a later `individual` notification (`subjects_individually_notified_at`); the first notice
 (`subjects_notified_at`, `subjects_notice_method`) stays. A breach closes only once the required notifications are
-recorded, including that follow-up after a public notice. Breach records survive tenant deletion (Article 29: five years after the incident is
+recorded, including that follow-up after a public notice — also when the subjects were notified publicly without
+being required to. Breach records survive tenant deletion (Article 29: five years after the incident is
 resolved).
 
 ## Dossiers

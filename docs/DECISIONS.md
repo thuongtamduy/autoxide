@@ -1995,14 +1995,18 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   (`privacy_subject.representative_basis`, 1–500 ký tự, vd. số quyết định của Toà án; `PUT /privacy/subjects/{id}/
   representative`, tool `set_subject_representative`), gỡ bằng `null`. Có căn cứ thì `requires = guardian` như trẻ dưới
   tuổi tự đồng ý (chỉ đồng ý của người đại diện tính; yêu cầu phải nêu `guardian`, trừ loại chỉ làm dừng xử lý); gỡ thì
-  ngược lại. Không chia mất / hạn chế năng lực: cả hai đều qua người đại diện, hướng an toàn cho chủ thể.
+  ngược lại. Mỗi lần đổi cờ (đặt, gỡ, đổi căn cứ) đặt mọi câu trả lời đang giữ về `false` (sổ đồng ý giữ nguyên):
+  chúng đưa ra dưới tình trạng cũ, không được tự có hiệu lực lại. Không chia mất / hạn chế năng lực: cả hai đều qua
+  người đại diện, hướng an toàn cho chủ thể. Căn cứ ghi vào bản xuất dữ liệu của người dùng.
   Vì: tình trạng do Toà án tuyên, không suy được từ tuổi; một cờ kèm căn cứ là đơn giản nhất mà đủ chứng cứ.
   Căn cứ (do AI rà 16/12/2026, như mục trẻ em): Luật 91/2025/QH15 Điều 24 khoản 2, 3; Bộ luật Dân sự 2015 Điều 22–24,
   136 (văn bản hợp nhất trên vbpl.vn).
   Giới hạn: người hạn chế năng lực hành vi theo BLDS Điều 24 vẫn tự làm giao dịch nhỏ hằng ngày — module không phân
-  biệt; người đại diện tự xưng ở đường link không được máy xác minh (như với trẻ em).
+  biệt; người đại diện tự xưng ở đường link không được máy xác minh (như với trẻ em); cờ không có lịch sử — yêu cầu
+  ghi lùi ngày nhận áp cờ hiện tại; cùng `privacy.consents.record` đặt cờ và ghi đồng ý thay (như ghi ngày sinh).
 - **Thông báo đọc được không cần đăng nhập**: `GET /privacy/notices/{key}` công khai (khách của request) chỉ trả
-  `purpose`, `version`, `text`, `sensitive`; mục đích tắt hay không có cùng `404 privacy.purpose_not_found`; module khác
+  `purpose`, `version`, `text`, `sensitive`; mục đích tắt, không có, hay thông báo chưa đồng ý được (khách đã gộp
+  đăng, khoá đổi sau khi đăng) cùng `404 privacy.purpose_not_found`; module khác
   đọc qua `SubjectConsents::current_notice`. Danh sách mục đích / lịch sử thông báo vẫn đòi đăng nhập.
   Căn cứ (do AI rà 16/12/2026): Luật 91/2025/QH15 Điều 9 khoản 2 (thông báo cho chủ thể trước khi xử lý) — người không
   có tài khoản phải đọc được điều họ đồng ý.

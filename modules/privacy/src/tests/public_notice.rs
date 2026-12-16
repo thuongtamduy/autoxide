@@ -64,6 +64,18 @@ async fn doc_thong_bao_khong_can_dang_nhap() {
         assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("privacy.purpose_not_found")));
         let error = consents.current_notice(&tenant, "newsletter").await.unwrap_err();
         assert_eq!(error.code(), "privacy.purpose_not_found");
+        // Đổi khoá rồi bật lại: thông báo đang dùng nói về khoá cũ, chưa đồng ý được — 404 tới khi đăng bản mới.
+        let renamed = json!({"key": "offers"});
+        let (status, _) = rest(&app, "PATCH", &format!("/purposes/{id}"), "dpo", Some(renamed)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = rest(&app, "PATCH", &format!("/purposes/{id}"), "dpo", Some(json!({"active": true}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(read(&app, None, "offers").await.0, StatusCode::NOT_FOUND);
+        let notice = json!({"text": "We send offers. Controller: Example Co."});
+        let (status, _) = rest(&app, "POST", &format!("/purposes/{id}/notices"), "dpo", Some(notice)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let (status, body) = read(&app, None, "offers").await;
+        assert_eq!((status, body["data"]["version"].as_i64()), (StatusCode::OK, Some(3)), "{body}");
     })
     .await
     .unwrap();

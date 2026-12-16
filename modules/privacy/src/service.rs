@@ -227,6 +227,7 @@ async fn export_part(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Err
     let mut part = BTreeMap::new();
     part.insert("consents", consents);
     part.insert("requests", requests);
+    part.insert("subject", crate::subjects::export_user(tenant, user_id).await?);
     serde_json::to_value(part).map_err(Error::internal)
 }
 
