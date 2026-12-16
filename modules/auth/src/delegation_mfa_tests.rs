@@ -1,5 +1,5 @@
 //! Khách con bật `auth.require_mfa` (khách cha không bật): người của khách cha chưa có MFA không dùng được uỷ quyền ở
-//! khách con — cài đặt của khách đích áp cả cho người vào từ ngoài. Cả hai database.
+//! khách con — cài đặt của khách đích áp cả cho người vào từ ngoài; bật MFA xong thì dùng được. Cả hai database.
 
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
@@ -34,6 +34,12 @@ async fn khach_con_bat_mfa_cho_moi_nhan_su_ap_ca_nguoi_vao_bang_uy_quyen() {
         let (status, _) =
             call(&chain, "GET", "/end-users", &chain.agent, Some("parent"), None).await;
         assert_eq!(status, StatusCode::OK);
+
+        // Đối chứng: người đó bật MFA thì vào khách con được — lần từ chối trên là do MFA.
+        crate::support_tests::turn_on_totp(&chain.app, "parent", &chain.agent).await;
+        let (status, listed) =
+            call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
     })
     .await
     .unwrap();

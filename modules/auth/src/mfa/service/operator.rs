@@ -8,8 +8,9 @@ const MIN_SECRET_BYTES: usize = 16;
 impl MfaService {
     /// Bật TOTP (đã xác nhận) cho người dùng `user_id` bằng `secret` (base32) người vận hành đưa — không qua bước
     /// xác nhận bằng mã vì người vận hành giữ secret và trao cho chủ tài khoản. Không sinh recovery code (chủ tài khoản
-    /// sinh sau, `POST /me/mfa/recovery-codes`). Mọi phiên đang mở của người đó kết thúc, như `confirm_totp`. Lỗi: secret không đọc được hay ngắn hơn 128 bit (`validation_failed`
-    /// ô `secret`), tài khoản đã bật TOTP (`auth.mfa_already_enabled`).
+    /// sinh sau, `POST /me/mfa/recovery-codes`). Mọi phiên đang mở của người đó kết thúc, như `confirm_totp`. Lỗi:
+    /// secret không đọc được hay ngắn hơn 128 bit (`validation_failed` ô `secret`), tài khoản đã bật TOTP
+    /// (`auth.mfa_already_enabled`).
     pub(crate) async fn turn_on_with_secret(
         &self,
         tenant: &TenantContext,

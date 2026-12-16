@@ -161,6 +161,8 @@ mod tests {
             let user = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await.unwrap();
             let ended = services.sessions.refresh(Some(&tenant), &open.refresh_token).await;
             assert!(ended.is_err(), "the session opened before is ended");
+            let code = ended.unwrap_err().code().to_owned();
+            assert!(code.starts_with("auth."), "{code}");
             assert_eq!(user.id, boss.id);
             assert!(services.mfa.status(&tenant, boss.id).await.unwrap().totp_enabled);
             let again = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await;

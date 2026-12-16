@@ -508,6 +508,23 @@ impl SupportService {
         let Some(grant) = grants.into_iter().find(|grant| policy.admits(grant)) else {
             return Ok(None);
         };
+        // Role đòi MFA mà nhân sự chưa bật MFA: không vào được bằng lần cấp này, như role đó không
+        // có hiệu lực ở khách nền tảng (rà soát bảo mật 2026-11).
+        // `auth.require_mfa` của khách nền tảng HAY của khách được hỗ trợ: khách đã bắt mọi nhân sự có MFA thì nhân sự
+        // nền tảng vào hỗ trợ cũng phải có MFA.
+        let all_staff = self.mfa_policy.all_staff(&platform).await?
+            || self.mfa_policy.all_staff(target).await?;
+        let blocked = crate::role::roles_blocked_by_mfa(
+            &platform,
+            principal.user_id(),
+            &[grant.role_id],
+            all_staff,
+        )
+        .await?;
+        if !blocked.is_empty() {
+            return Ok(None);
+        }
+        // Kiểm TRƯỚC khi đánh dấu lần dùng đầu: bị từ chối thì khách không nhận tin "hỗ trợ đã bắt đầu".
         if grant.first_used_at.is_none() {
             let transaction = platform.db().begin_write().await?;
             let claimed = transaction
@@ -528,22 +545,6 @@ impl SupportService {
         let access = AccessPath::Support(grant.id);
         let granted = crate::role::role_grants(&platform, &[grant.role_id]).await?;
         let Some((all, rules)) = granted.get(&grant.role_id) else { return Ok(None) };
-        // Role đòi MFA mà nhân sự chưa bật MFA: không vào được bằng lần cấp này, như role đó không
-        // có hiệu lực ở khách nền tảng (rà soát bảo mật 2026-11).
-        // `auth.require_mfa` của khách nền tảng HAY của khách được hỗ trợ: khách đã bắt mọi nhân sự có MFA thì nhân sự
-        // nền tảng vào hỗ trợ cũng phải có MFA.
-        let all_staff = self.mfa_policy.all_staff(&platform).await?
-            || self.mfa_policy.all_staff(target).await?;
-        let blocked = crate::role::roles_blocked_by_mfa(
-            &platform,
-            principal.user_id(),
-            &[grant.role_id],
-            all_staff,
-        )
-        .await?;
-        if !blocked.is_empty() {
-            return Ok(None);
-        }
         let entered = if *all {
             Principal::with_all_permissions(principal.user_id())
         } else {
