@@ -34,6 +34,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="access_revoked"></a>`access_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, the API key or OAuth grant it was started with was revoked, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
 | <a id="antispam.challenge_failed"></a>`antispam.challenge_failed` | [400](#status-400) | The challenge solution is wrong or expired. Reload the form and try again. |
 | <a id="antispam.challenge_required"></a>`antispam.challenge_required` | [400](#status-400) | This form needs the solution of its challenge. Reload the form. |
 | <a id="antispam.rate_limited"></a>`antispam.rate_limited` | [429](#status-429) | Too many submissions. Wait {seconds} seconds, then try again. |
@@ -174,6 +175,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="org_root_immutable"></a>`org_root_immutable` | [409](#status-409) | The root unit of a tenant cannot be moved, suspended or archived. |
 | <a id="payload_too_large"></a>`payload_too_large` | [413](#status-413) | The request body is larger than this endpoint accepts ({limit} bytes).<br>{detail} |
 | <a id="permission_denied"></a>`permission_denied` | [403](#status-403) | This action needs the permission `{permission}`. Ask an administrator for a role that has it.<br>This action needs one of the permissions `{permission}`. Ask an administrator for a role that has one of them. |
+| <a id="permission_revoked"></a>`permission_revoked` | [403](#status-403) | The person this work runs for no longer has permission `{permission}`, which it needs. Grant it again, or start the work as someone who has it. |
 | <a id="plan_code_taken"></a>`plan_code_taken` | [409](#status-409) | Another plan already has the code `{code}`; pick another. |
 | <a id="plan_in_use"></a>`plan_in_use` | [409](#status-409) | Tenants are on the plan `{code}`; put them on another plan before deleting it. |
 | <a id="plan_not_found"></a>`plan_not_found` | [404](#status-404) | There is no plan `{plan}`. |

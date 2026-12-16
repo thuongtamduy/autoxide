@@ -11,8 +11,11 @@ use crate::tenancy::{TenantContext, TenantHint};
 /// to every request.
 ///
 /// Work that runs later as a person (a bulk import, a mail sent on their behalf) asks it again through
-/// [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck). A server where no module publishes it refuses that
-/// work (`access_revoked`): nothing could check that the person may still act.
+/// [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck), through
+/// [`acting_principal_of`](Self::acting_principal_of) and [`credential_active`](Self::credential_active): an
+/// authenticator that keeps the defaults of those two refuses that work (`access_revoked`), and one that issues
+/// revocable credentials must answer `credential_active`, or a revoked key keeps such work running. A server where no
+/// module publishes this trait refuses that work too: nothing could check that the person may still act.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
 #[async_trait::async_trait]

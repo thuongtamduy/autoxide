@@ -254,3 +254,29 @@ async fn khong_thu_hoi_thi_nhap_het() {
     .await
     .unwrap();
 }
+
+/// Không module nào công bố bộ xác thực cho module (máy chủ không có module tài khoản): job không kiểm lại được người
+/// nhập, nên lượt nhập bị từ chối ngay lúc tạo, trước khi nhận file.
+#[tokio::test]
+async fn khong_co_bo_xac_thuc_thi_tu_choi_luc_tao() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module(Lab(Arc::default()))
+            .user("ada", ADA, &["lab.write"])
+            .build()
+            .await
+            .unwrap();
+        let answer = app
+            .request(Method::POST, &format!("{BASE}?importer=lab.items"))
+            .token("ada")
+            .header("content-type", "text/csv")
+            .bytes("name\nx\n")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "access_revoked");
+    })
+    .await
+    .unwrap();
+}

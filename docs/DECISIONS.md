@@ -947,7 +947,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không có module nào công bố `dyn Authenticator` (máy chủ ghép bằng `autoxide::Autoxide` không có `auth`) thì
   ĐÓNG — mọi lượt nhập và thư có đính kèm gửi thay bị từ chối `access_revoked`; không có bộ xác thực thì cũng không
   request nào đăng nhập được, nên chỉ ảnh hưởng test tự dựng (`TestAppBuilder::publish_users`). Người vào từ khách khác
-  (uỷ quyền, hỗ trợ) không nhập hàng loạt được: job không có request để kiểm lại lối vào.
+  (uỷ quyền, hỗ trợ) không nhập hàng loạt được: job không có request để kiểm lại lối vào. Bộ xác thực ngoài giữ mặc
+  định `acting_principal_of` (`None`) thì cũng bị từ chối; phát key thu hồi được mà không cài `credential_active` thì key
+  thu hồi không dừng việc. Không thấy phiên đăng nhập: đăng xuất không dừng việc đã chạy. Ngoài khung giờ của membership
+  hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc thu hồi vẫn được ghi.
 
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
   ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài.

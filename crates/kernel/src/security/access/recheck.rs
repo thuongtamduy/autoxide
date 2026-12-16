@@ -15,8 +15,9 @@ pub const PERMISSION_REVOKED: &str = "permission_revoked";
 fn access_revoked() -> Error {
     Error::forbidden(
         "access_revoked",
-        "The person this work runs for can no longer act: their account was deleted or locked, or the API key or \
-         OAuth grant it was started with was revoked. Start it again as someone who may.",
+        "The person this work runs for can no longer act: their account was deleted or locked, the API key or OAuth \
+         grant it was started with was revoked, they entered from another tenant, or the server's account module \
+         cannot check them again. Start it again as someone who may.",
     )
 }
 
@@ -42,7 +43,9 @@ impl PrincipalSnapshot {
     /// [`PERMISSION_REVOKED`] when the result lacks one of `needs`. Any other error comes from the authenticator
     /// (e.g. its database) and is worth retrying.
     ///
-    /// Call it before the work starts and again between its batches.
+    /// Call it before the work starts and again between its batches. It does not see the sign-in session: signing
+    /// out does not stop work already started. A membership whose hours do not hold now, or a plan that no longer
+    /// allows API keys, also fails it (the work does not wait for them).
     #[autoxide_macros::unstable_pub]
     pub async fn recheck(
         &self,
@@ -75,7 +78,8 @@ impl PrincipalSnapshot {
         };
         // Thu hẹp BẢN CHỤP theo quyền hiện tại (không phải ngược lại): giữ nguyên key, rào, chỉ-đọc… của bản chụp, chỉ
         // cắt grant. Quyền bị cấm thêm bằng role đã vắng trong grant hiện tại nên cũng bị cắt.
-        let narrowed = snapshot.bounded_by(tenant, &current, catalog).await?;
+        let mut narrowed = snapshot.bounded_by(tenant, &current, catalog).await?;
+        narrowed.narrow_sharing_to(&current);
         if let Some(missing) = needs.iter().find(|permission| !narrowed.has(permission)) {
             return Err(permission_revoked(missing));
         }
@@ -161,6 +165,37 @@ mod tests {
         let foreign = Principal::new(user, ["lab.write".to_owned()]).in_tenant(other).snapshot();
         let error = foreign.recheck(&tenant, Some(&fake), &catalog, &[]).await.unwrap_err();
         assert_eq!(error.code(), ACCESS_REVOKED);
+
+        // Người vào từ khách khác (nhân viên nền tảng, uỷ quyền, hỗ trợ): job không kiểm lại được lối vào, đóng.
+        let home = crate::tenancy::TenantId::from_uuid(Uuid::from_u128(0xcafe));
+        let entered = [
+            Principal::new(user, ["lab.write".to_owned()]).in_tenant(home).operating(tenant.id()),
+            Principal::new(user, ["lab.write".to_owned()])
+                .with_access(crate::access::AccessPath::Delegation(Uuid::from_u128(1))),
+            Principal::new(user, ["lab.write".to_owned()])
+                .with_access(crate::access::AccessPath::Support(Uuid::from_u128(2))),
+        ];
+        for principal in entered {
+            let error = principal
+                .snapshot()
+                .recheck(&tenant, Some(&fake), &catalog, &[])
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), ACCESS_REVOKED, "{principal:?}");
+        }
+
+        // Role bị gỡ khỏi người đó: chia sẻ cho role đó không còn tới job.
+        let (sales, ops) = (Uuid::from_u128(0x5a), Uuid::from_u128(0x0b));
+        *fake.people.lock().unwrap() = vec![
+            Principal::new(user, ["lab.write".to_owned(), "lab.read".to_owned()]).with_roles([ops]),
+        ];
+        let with_roles = Principal::new(user, ["lab.write".to_owned()])
+            .with_roles([sales, ops])
+            .snapshot();
+        let ok = with_roles.recheck(&tenant, Some(&fake), &catalog, &[]).await.unwrap();
+        assert_eq!(ok.roles(), [ops]);
+        *fake.people.lock().unwrap() =
+            vec![Principal::new(user, ["lab.write".to_owned(), "lab.read".to_owned()])];
 
         // Không có bộ xác thực: đóng.
         let error = snapshot.recheck(&tenant, None, &catalog, &[]).await.unwrap_err();

@@ -327,7 +327,7 @@ impl<'a> Run<'a> {
             .await?;
         transaction.commit().await?;
         let Some(row) = started.into_iter().next() else { return Ok(None) };
-        // Quyền thật được kiểm lại ở đầu `go` (trước mọi lô); tới đó chỉ là bản chụp.
+        // Quyền thật được kiểm lại trước mỗi lô trong `go`; tới đó chỉ là bản chụp.
         let context =
             ImportContext::new(tenant.clone(), payload.principal.restore(), id, row.dry_run);
         let progress = Progress::of(&row);
@@ -401,7 +401,6 @@ impl<'a> Run<'a> {
 
     async fn go(&mut self) -> Result<(), Stop> {
         self.plan_allows().await?;
-        self.recheck().await?;
         if self.row.total_rows.is_none() {
             self.count().await?;
         }
@@ -424,7 +423,8 @@ impl<'a> Run<'a> {
                 break;
             }
             self.plan_allows().await?;
-            // Lượt lớn chạy lâu: quyền bị thu hồi giữa chừng phải dừng lượt trước lô kế tiếp, không ghi tiếp tới hết file.
+            // Kiểm lại trước MỖI lô, kể cả lô đầu (đầu job): quyền bị thu hồi giữa chừng dừng lượt trước lô kế tiếp,
+            // không ghi tiếp tới hết file.
             self.recheck().await?;
             let entries = self.check(&columns, batch).await?;
             self.settle(&entries).await?;
