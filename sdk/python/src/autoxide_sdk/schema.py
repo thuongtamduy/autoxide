@@ -4523,6 +4523,9 @@ class ModuleSchedule(TypedDict):
 class ModuleTool(TypedDict):
     """An MCP tool."""
 
+    #: The caller needs every one of these as well (on top of one of `permissions`).
+    also_requires: list[str]
+
     deprecation: NotRequired[ModuleToolDeprecation | None]
 
     description: str
@@ -5197,7 +5200,8 @@ class NotificationRecipient(TypedDict):
     #: A phone number, e.g. `+84912345678`.
     phone: NotRequired[str | None]
 
-    #: `true`: every active admin of the tenant.
+    #: `true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+    #: there are, or who they are.
     tenant_admins: NotRequired[bool]
 
     #: A user of the tenant (email from the account, in-app, push).

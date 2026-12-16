@@ -5837,6 +5837,8 @@ export type ModuleSchedule = {
 
 /** An MCP tool. */
 export type ModuleTool = {
+  /** The caller needs every one of these as well (on top of one of `permissions`). */
+  also_requires: string[];
   deprecation?: ModuleToolDeprecation | null;
   description: string;
   /** The tool deletes or overwrites data that cannot be recovered. */
@@ -6372,7 +6374,10 @@ export type NotificationRecipient = {
   email?: string | null;
   /** A phone number, e.g. `+84912345678`. */
   phone?: string | null;
-  /** `true`: every active admin of the tenant. */
+  /**
+   * `true`: every active admin of the tenant. The answer is then always empty: it never tells how many admins
+   * there are, or who they are.
+   */
   tenant_admins?: boolean;
   /** A user of the tenant (email from the account, in-app, push). */
   user_id?: string | null;
