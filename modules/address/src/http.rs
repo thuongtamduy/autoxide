@@ -32,14 +32,22 @@ pub(crate) fn routes(service: Arc<AddressService>) -> Routes {
 /// Dữ liệu công khai giữ trong cache một ngày.
 const CACHE_SECONDS: u32 = 86_400;
 
-// Thêm `ETag` (phiên bản bộ dữ liệu của `country`) và `Cache-Control` cho dữ liệu công khai.
+// Thêm `ETag` (phiên bản bộ dữ liệu của `country` đang hiệu lực ngày `as_of`) và `Cache-Control` cho dữ liệu công khai.
+// `as_of` đã được handler chốt một lần (xem `resolve`) để dữ liệu và `ETag` luôn cùng một ngày.
 async fn cached<T>(
     service: &AddressService,
     country: &str,
+    as_of: &str,
     body: T,
 ) -> Result<PublicCache<T>, Error> {
-    let version = service.version(&service.country(country)?).await?;
+    let version = service.version(&service.country(country)?, as_of).await?;
     Ok(PublicCache::new(body, CACHE_SECONDS).with_etag(version))
+}
+
+// Chốt `as_of` (mặc định hôm nay theo giờ Việt Nam) một lần cho cả truy vấn lẫn `ETag`: tính hai lần thì request
+// qua nửa đêm có thể trả dữ liệu của hôm qua kèm `ETag` của hôm nay.
+fn resolve(raw: Option<&str>) -> Result<String, Error> {
+    crate::service::as_of_date(raw)
 }
 
 fn default_country() -> String {
@@ -61,7 +69,7 @@ pub(crate) struct ListQuery {
 /// List the provinces.
 ///
 /// No sign-in needed. In code order (the order of the official list) unless `order=desc`; paged
-/// with `limit` / `cursor`. Cached for a day; the `ETag` changes when a new list is imported.
+/// with `limit` / `cursor`. Cached for a day; the `ETag` is the version of the list in force on `as_of`, so it changes when a new list is imported and again when a list takes effect.
 #[endpoint(
     get,
     path = "/provinces",
@@ -80,8 +88,9 @@ async fn list_provinces(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<PublicCache<Page<AdministrativeUnit>>, Error> {
     let page = PageRequest::try_from(page)?;
-    let units = service.provinces(&query.country, query.as_of.as_deref(), &page).await?;
-    cached(&service, &query.country, units).await
+    let as_of = resolve(query.as_of.as_deref())?;
+    let units = service.provinces(&query.country, Some(&as_of), &page).await?;
+    cached(&service, &query.country, &as_of, units).await
 }
 
 /// List the communes, wards and special zones of a province.
@@ -108,8 +117,9 @@ async fn list_communes(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<PublicCache<Page<AdministrativeUnit>>, Error> {
     let page = PageRequest::try_from(page)?;
-    let units = service.communes(&query.country, &code, query.as_of.as_deref(), &page).await?;
-    cached(&service, &query.country, units).await
+    let as_of = resolve(query.as_of.as_deref())?;
+    let units = service.communes(&query.country, &code, Some(&as_of), &page).await?;
+    cached(&service, &query.country, &as_of, units).await
 }
 
 #[derive(Debug, Deserialize, Validate, Params)]
@@ -210,8 +220,10 @@ async fn get_unit(
     Path(code): Path<String>,
     Query(query): Query<UnitQuery>,
 ) -> Result<PublicCache<Data<AdministrativeUnitDetail>>, Error> {
-    let (unit, parent) = service.get(&query.country, &code, query.as_of.as_deref()).await?;
-    cached(&service, &query.country, Data { data: AdministrativeUnitDetail { unit, parent } }).await
+    let as_of = resolve(query.as_of.as_deref())?;
+    let (unit, parent) = service.get(&query.country, &code, Some(&as_of)).await?;
+    let body = Data { data: AdministrativeUnitDetail { unit, parent } };
+    cached(&service, &query.country, &as_of, body).await
 }
 
 #[derive(Debug, Deserialize, Params)]

@@ -188,6 +188,42 @@ async fn etag_tra_304() {
     .unwrap();
 }
 
+/// `ETag` theo bộ đang hiệu lực: bộ có hiệu lực tương lai đã nhập sẵn thì dữ liệu và `ETag` chưa đổi; qua ngày hiệu lực
+/// thì cả hai đổi cùng lúc, `If-None-Match` cũ không còn trả 304. Đồng hồ của kernel không điều khiển được, nên mốc
+/// hiệu lực được duyệt bằng `as_of` (cùng đường tính với "hôm nay" — handler chốt `as_of` một lần cho cả hai).
+#[tokio::test]
+async fn etag_doi_khi_toi_ngay_hieu_luc() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        import(&service, SECOND, "2026-01-01").await;
+        let uri = |day: &str| format!("/api/v1/address/provinces?as_of={day}");
+        let before = app.get(&uri("2025-12-31")).send().await.unwrap();
+        let etag = before.header("etag").to_owned();
+        // Cùng ngày hỏi lại: 304.
+        let same = app.get(&uri("2025-12-31")).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(same.status_code(), StatusCode::NOT_MODIFIED);
+        // Ngày hiệu lực của bộ sau: ETag khác, `If-None-Match` cũ nhận 200.
+        let after =
+            app.get(&uri("2026-01-01")).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(after.status_code(), StatusCode::OK);
+        assert_ne!(after.header("etag"), etag);
+        // Bộ tương lai chưa tính: hai ngày trước hiệu lực cùng một ETag.
+        assert_eq!(
+            service.version("VN", "2025-12-31").await.unwrap(),
+            service.version("VN", "2025-07-01").await.unwrap()
+        );
+        assert_ne!(
+            service.version("VN", "2025-12-31").await.unwrap(),
+            service.version("VN", "2026-01-01").await.unwrap()
+        );
+        // Chưa có bộ nào hiệu lực: không ETag.
+        assert_eq!(service.version("VN", "2025-06-30").await.unwrap(), None);
+    })
+    .await
+    .unwrap();
+}
+
 /// Bộ đóng gói mới nhất (hiệu lực 20/9/2026): đủ 34 tỉnh / thành (25 tỉnh, 9 thành phố trực thuộc trung ương)
 /// và 3.321 đơn vị cấp xã (2.599 xã, 709 phường, 13 đặc khu); nhập được, xã nào cũng thuộc một tỉnh có thật.
 #[tokio::test]

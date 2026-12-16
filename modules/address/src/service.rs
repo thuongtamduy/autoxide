@@ -39,10 +39,24 @@ impl AddressService {
             .await
     }
 
-    /// Phiên bản dữ liệu của `country` cho `ETag`: đổi mỗi lần nhập bộ mới.
-    pub(crate) async fn version(&self, country: &str) -> Result<Option<String>, Error> {
+    /// Phiên bản dữ liệu của `country` cho `ETag`, theo bộ đang hiệu lực ngày `as_of`: ngày hiệu lực muộn nhất
+    /// không quá `as_of`; cùng ngày (bộ đính chính) thì bộ nhập sau. Bộ có hiệu lực trong tương lai không tính:
+    /// dữ liệu trả về chưa đổi nên `ETag` cũng chưa đổi; tới ngày hiệu lực thì dữ liệu và `ETag` đổi cùng lúc
+    /// (client giữ `ETag` cũ nhận 200 thay vì 304).
+    pub(crate) async fn version(
+        &self,
+        country: &str,
+        as_of: &str,
+    ) -> Result<Option<String>, Error> {
         Ok(self
-            .latest(country)
+            .control
+            .read()
+            .find::<Dataset>()
+            .filter(Dataset::COUNTRY.eq(country.to_owned()))
+            .filter(Dataset::EFFECTIVE_FROM.lte(as_of.to_owned()))
+            .order_desc(Dataset::EFFECTIVE_FROM)
+            .order_desc(Dataset::IMPORTED_AT)
+            .one()
             .await?
             .map(|row| format!("\"{}\"", &row.sha256[..16.min(row.sha256.len())])))
     }

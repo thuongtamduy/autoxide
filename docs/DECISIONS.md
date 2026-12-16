@@ -1543,6 +1543,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giờ gắn. Payload event không mang email thô.
 
 ### files
+- **Hạn lưu khai ở `Manifest::retention`** (`modules/files/src/retention.rs`), chỉ khai điều job đang làm: file giữ tới khi
+  xoá (thùng rác `AUTOXIDE_TRASH_RETENTION_DAYS`, job dọn nội dung mồ côi hằng ngày); lượt tải lên = hạn lượt
+  (`AUTOXIDE_FILES_UPLOAD_HOURS`, làm tròn lên ngày) + 7 ngày giữ dòng đã kết thúc, tính từ lúc kết thúc; link chia sẻ giữ
+  tới khi file bị xoá hẳn hay người tạo bị xoá (dòng chỉ có băm, ID người tạo, số lượt tải). Dòng link hết hạn chưa có job
+  dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
   R2 bằng `rusty-s3` + `reqwest`; test S3 trên `moto`.
 - **Một đường tải lên cho ổ đĩa, S3, R2** (chủ dự án, 10/12/2026): file không đi trong thân request của API thường;
@@ -1806,6 +1811,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
 
 ### address
+- **`ETag` theo bộ đang hiệu lực** tại ngày `as_of` (mặc định hôm nay giờ VN), không theo bộ nhập mới nhất: bộ nhập
+  trước ngày hiệu lực chưa đổi dữ liệu nên chưa đổi `ETag`; tới ngày hiệu lực cả hai đổi cùng lúc. Handler chốt `as_of` một lần
+  cho cả truy vấn lẫn `ETag`. `Cache-Control: max-age` một ngày vẫn có thể giữ bản cũ tới hết ngày: chấp nhận.
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
