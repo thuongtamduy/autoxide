@@ -35,8 +35,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
-/// Điền `name_folded` (từ `name`) cho mọi người dùng có sẵn của mọi khách, từng lô theo `id` (khoá chính): bảng lớn
-/// không bị một câu `UPDATE` giữ lâu.
+/// Điền `name_folded` (từ `name`) cho mọi người dùng có sẵn của mọi khách (cột tính trong Rust nên không viết được bằng một câu
+/// `UPDATE`), đọc từng lô theo `id` để không nạp cả bảng vào bộ nhớ. Cả migration chạy trong một transaction: bảng
+/// bị khoá ghi tới khi xong, mỗi dòng một câu `UPDATE` — chấp nhận ở 0.x (bảng người dùng nhỏ so với bảng nghiệp vụ).
 struct FillNameFolded;
 
 #[autoxide_kernel::async_trait]

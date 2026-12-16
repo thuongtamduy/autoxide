@@ -34,8 +34,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
-/// Điền `title_folded` (từ `title`) cho mọi ghi chú có sẵn của mọi khách, từng lô theo `id`: bảng lớn không bị một câu
-/// `UPDATE` giữ lâu.
+/// Điền `title_folded` (từ `title`) cho mọi ghi chú có sẵn của mọi khách (cột tính trong Rust nên không viết được bằng một câu
+/// `UPDATE`), đọc từng lô theo `id` để không nạp cả bảng vào bộ nhớ. Cả migration chạy trong một transaction: bảng
+/// bị khoá ghi tới khi xong, mỗi dòng một câu `UPDATE` — chấp nhận ở 0.x (bảng ghi chú nhỏ so với bảng nghiệp vụ).
 struct FillTitleFolded;
 
 #[autoxide_kernel::async_trait]

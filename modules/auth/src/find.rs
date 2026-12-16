@@ -47,8 +47,13 @@ impl FinderSource for Users {
             let page = PageRequest::first(u32::from(limit), Order::Desc);
             USER_SEARCH.page(staff, Some(query), &page).await?.data
         } else {
+            // Chữ tìm chỉ có dấu ghép thì rỗng sau `fold`: không tìm (chuỗi rỗng khớp mọi dòng).
+            let folded = crate::user::name_folded(query);
+            if folded.is_empty() {
+                return Ok(Vec::new());
+            }
             staff
-                .filter(UserRow::NAME_FOLDED.contains_verbatim(&crate::user::name_folded(query)))
+                .filter(UserRow::NAME_FOLDED.contains_verbatim(&folded))
                 .order_desc(UserRow::ID)
                 .limit(u64::from(limit))
                 .all()

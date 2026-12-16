@@ -190,7 +190,8 @@ async fn trang_hai_nhanh_theo_cot_sap_khong_lap_khong_sot() {
 }
 
 /// `q` với chữ tiếng Việt: không phân biệt hoa thường và dấu, cùng kết quả trên SQLite và Postgres (trước đây SQLite
-/// dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu đãi`).
+/// dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu đãi`). Ghi chú có từ trước `m0003_title_search` được bước dữ liệu
+/// của nó điền `title_folded`.
 #[tokio::test]
 async fn tim_kiem_chu_co_dau_cung_ket_qua_hai_database() {
     TestDatabase::run(async |test| {
@@ -198,6 +199,19 @@ async fn tim_kiem_chu_co_dau_cung_ket_qua_hai_database() {
         for title in ["Ưu đãi tháng 12", "Đã giao hàng", "Sale"] {
             create(&app, title).await;
         }
+        // Như dữ liệu trước migration: cột trống; lùi `m0003_title_search` rồi chạy lại, bước dữ liệu điền lại.
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write.sql("UPDATE notes_note SET title_folded = ''").execute().await.unwrap();
+        write.commit().await.unwrap();
+        let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
+            autoxide_kernel::migration::ModuleMigrations::new("notes", crate::migration::all()),
+        ])
+        .unwrap();
+        let all = crate::migration::all();
+        let at = all.iter().position(|step| step.name() == "m0003_title_search").unwrap();
+        let steps = u32::try_from(all.len() - at).unwrap();
+        migrator.down(app.database(), "notes", steps).await.unwrap();
+        migrator.up(app.database()).await.unwrap();
         // `q` trong URL phải mã hoá phần trăm từng byte UTF-8.
         let found = async |q: &str| -> Vec<String> {
             let encoded: String = q.bytes().map(|byte| format!("%{byte:02X}")).collect();
@@ -214,6 +228,8 @@ async fn tim_kiem_chu_co_dau_cung_ket_qua_hai_database() {
             assert_eq!(found(q).await, ["Đã giao hàng", "Ưu đãi tháng 12"], "q = {q}");
         }
         assert!(found("ưu đã giao").await.is_empty());
+        // Chỉ có dấu ghép: sau `fold` rỗng, như `q` trống (không lọc).
+        assert_eq!(found("\u{301}").await.len(), 3);
     })
     .await
     .unwrap();

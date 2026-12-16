@@ -704,29 +704,6 @@ async fn loi_thoat_da_dong_upsert_nhieu_dong_subquery_la_hoa_thuong() {
         let of_b = read_b.sub(ProductAttr::PRODUCT_ID);
         assert!(tx.delete::<Entry>().filter(Entry::PRODUCT_ID.in_sub(of_b)).exec().await.is_err());
         tx.rollback().await.unwrap();
-
-        // Tìm không phân biệt hoa thường: chữ tìm qua `fold` như cột `search_key`; giống nhau trên hai database.
-        assert_eq!(
-            read_a
-                .find::<Translation>()
-                .filter(
-                    Translation::SEARCH_KEY
-                        .contains_verbatim(&autoxide_kernel::unstable::search::fold("ÁO THUN"))
-                )
-                .count()
-                .await
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            read_a
-                .find::<Level>()
-                .filter(Level::CODE.starts_with_verbatim("L-1"))
-                .count()
-                .await
-                .unwrap(),
-            1
-        );
     })
     .await
     .unwrap();

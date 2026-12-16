@@ -75,9 +75,11 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
 }
 
 /// Tìm xuyên phân hệ theo tên (thiếu `auth.read_personal`) không phân biệt hoa thường và dấu với chữ tiếng Việt, cùng
-/// kết quả trên SQLite và Postgres (trước đây SQLite dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu Đãi`).
+/// kết quả trên SQLite và Postgres (trước đây SQLite dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu Đãi`). Người dùng
+/// có từ trước `m0012_user_name_search` được bước dữ liệu của nó điền `name_folded`.
 #[tokio::test]
 async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
     use autoxide_kernel::unstable::find::FinderSource as _;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
@@ -97,6 +99,19 @@ async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
             .create(tenant, Actor::system(), new("uu@example.com", "Khác"))
             .await
             .unwrap();
+        // Như dữ liệu trước migration: cột trống; lùi `m0012_user_name_search` rồi chạy lại, bước dữ liệu điền lại.
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        write.sql("UPDATE auth_user SET name_folded = ''").execute().await.unwrap();
+        write.commit().await.unwrap();
+        let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
+            autoxide_kernel::migration::ModuleMigrations::new("auth", crate::migration::all()),
+        ])
+        .unwrap();
+        let all = crate::migration::all();
+        let at = all.iter().position(|step| step.name() == "m0012_user_name_search").unwrap();
+        let steps = u32::try_from(all.len() - at).unwrap();
+        migrator.down(&services.database, "auth", steps).await.unwrap();
+        migrator.up(&services.database).await.unwrap();
         let reader = Principal::new(ada.id, ["auth.users.read".to_owned()]).in_tenant(tenant.id());
         let target = autoxide_kernel::access::OrgTarget::unowned(
             autoxide_kernel::tenancy::root_of(tenant.id()),
@@ -109,6 +124,9 @@ async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
         }
         let found = crate::find::Users.find(tenant, &reader, target, "%", 10).await.unwrap();
         assert!(found.is_empty(), "`%` is an ordinary character");
+        // Chỉ có dấu ghép: rỗng sau `fold`, không tìm (không trả mọi người dùng).
+        let found = crate::find::Users.find(tenant, &reader, target, "\u{301}", 10).await.unwrap();
+        assert!(found.is_empty(), "only combining marks");
     })
     .await
     .unwrap();
