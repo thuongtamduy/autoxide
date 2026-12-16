@@ -203,6 +203,7 @@ impl PrivacyService {
             lookup_hash: hash,
             contact_id: if identifier.kind == CONTACT { identifier.id } else { None },
             birth_date: None,
+            representative_basis: None,
             erased_at: None,
             created_at: at,
             updated_at: at,
@@ -320,6 +321,41 @@ impl PrivacyService {
         Ok(after)
     }
 
+    /// Ghi (hay gỡ, `None`) căn cứ người thành niên `id` có người đại diện theo pháp luật (vd. số quyết định của Toà án
+    /// về mất / hạn chế năng lực hành vi dân sự, khó khăn trong nhận thức, làm chủ hành vi; 1 tới 500 ký tự): từ đó chỉ
+    /// đồng ý của người đại diện tính và yêu cầu phải do người đại diện gửi thay, như trẻ em dưới tuổi tự đồng ý. Gỡ thì
+    /// ngược lại. Cần `privacy.consents.record` ở nút gốc.
+    pub(crate) async fn set_representative(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        basis: Option<String>,
+    ) -> Result<Subject, Error> {
+        staff(principal, &CONSENTS_RECORD)?;
+        let mut problems = Vec::new();
+        let basis = basis.map(|value| crate::service::text(&mut problems, "basis", &value, 1, 500));
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        let before = live_for_update(&transaction, id).await?;
+        let mut after = before.clone();
+        after.representative_basis = basis;
+        after.updated_at = now();
+        transaction
+            .update::<Subject>()
+            .set(Subject::REPRESENTATIVE_BASIS, after.representative_basis.clone())
+            .set(Subject::UPDATED_AT, after.updated_at)
+            .filter(Subject::ID.eq(before.id))
+            .exec()
+            .await?;
+        let change = Change::updated(SubjectSnapshot::from(&before), SubjectSnapshot::from(&after));
+        let event = events::SubjectUpdated(change);
+        let name = events::subject_subject(id);
+        self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
+        transaction.commit().await?;
+        Ok(after)
+    }
+
     /// Bản xuất dữ liệu module giữ về chủ thể không tài khoản `id`: chủ thể (loại, ngày sinh) và toàn bộ sổ đồng ý, cũ
     /// trước. Không có email / số điện thoại (module không giữ bản thô). Người dùng thì xuất theo đường của tài khoản.
     /// Cần `privacy.requests.export` ở nút gốc.
@@ -375,6 +411,7 @@ impl PrivacyService {
             // Không còn là mã băm nào (giữ chỉ mục duy nhất): giá trị cũ không tra ra dòng này nữa.
             .set(Subject::LOOKUP_HASH, format!("erased:{}", subject.id.simple()))
             .set(Subject::BIRTH_DATE, None::<Date>)
+            .set(Subject::REPRESENTATIVE_BASIS, None::<String>)
             .set(Subject::ERASED_AT, Some(at))
             .set(Subject::UPDATED_AT, at)
             .filter(Subject::ID.eq(subject.id))

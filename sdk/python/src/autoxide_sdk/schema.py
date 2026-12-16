@@ -691,7 +691,8 @@ class BreachNotificationRequest(TypedDict):
     """A notification that was sent."""
 
     #: For `subjects` (required): `individual` (sent to each person) or `public` (published, when not everyone
-    #: could be reached in time).
+    #: could be reached in time). After `public`, record `individual` too once each person is notified: the breach
+    #: cannot be closed before.
     method: NotRequired[str | None]
 
     #: When it was sent; default now.
@@ -800,7 +801,11 @@ class BreachResponse(TypedDict):
     #: Deadline to notify the subjects, when the law requires it.
     subjects_due_at: NotRequired[str | None]
 
-    #: `individual` or `public`.
+    #: When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.
+    subjects_individually_notified_at: NotRequired[str | None]
+
+    #: How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as
+    #: possible and record it (`method: individual`) before closing.
     subjects_notice_method: NotRequired[str | None]
 
     subjects_notified_at: NotRequired[str | None]
@@ -2309,6 +2314,13 @@ class Data_ProviderResponse(TypedDict):
 
     #: A sign-in provider of the tenant, as administrators see it. The client secret is never shown.
     data: ProviderResponse
+
+
+class Data_PublicNoticeResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The notice of a purpose, to read before consenting.
+    data: PublicNoticeResponse
 
 
 class Data_PurposeResponse(TypedDict):
@@ -6433,6 +6445,22 @@ class ProviderResponse(TypedDict):
     updated_at: str
 
 
+class PublicNoticeResponse(TypedDict):
+    """The notice of a purpose, to read before consenting."""
+
+    #: Key of the purpose.
+    purpose: str
+
+    #: Sensitive personal data is processed.
+    sensitive: bool
+
+    #: The text to show: the data processed, the purpose, who controls the data, the person's rights.
+    text: str
+
+    #: The version to name when consenting (`notice_version`).
+    version: int
+
+
 class PublicProviderResponse(TypedDict):
     """A sign-in provider people of this tenant can use."""
 
@@ -6860,6 +6888,14 @@ class Reminders(TypedDict):
     breach_hours_before: int
 
     request_hours_before: int
+
+
+class RepresentativeRequest(TypedDict):
+    """Why an adult has a legal representative."""
+
+    #: The ground, 1 to 500 characters: e.g. the number and date of the court decision declaring the person without, or
+    #: with limited, legal capacity, or with difficulty understanding or controlling their acts. `null` clears it.
+    basis: NotRequired[str | None]
 
 
 class RequestLinkBody(TypedDict):
@@ -7838,8 +7874,12 @@ class SubjectResponse(TypedDict):
     #: `user`, `email`, `phone` or `contact`.
     kind: str
 
-    #: Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
-    #: `GET /api/v1/privacy/rules`, `children`).
+    #: Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the
+    #: representative's consent then counts, and they make requests on the person's behalf.
+    representative_basis: NotRequired[str | None]
+
+    #: Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or
+    #: `guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).
     requires: str
 
     updated_at: str

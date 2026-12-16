@@ -280,18 +280,13 @@ impl PrivacyService {
         if subject.as_ref().is_some_and(|subject| subject.erased_at.is_some()) {
             return Err(crate::subjects::subject_not_found(subject_id));
         }
-        let requires = self.requires(subject.as_ref().and_then(|subject| subject.birth_date));
+        let requires = self.requires(subject.as_ref());
         if input.granted {
             check_grantable(&purpose, &input, tenant)?;
-            // Đồng ý thay chỉ có nghĩa với trẻ em (theo ngày sinh đã ghi): với người thành niên nó không phải ý chí của
-            // chủ thể, và không được gỡ một lần phản đối của họ.
+            // Đồng ý thay chỉ có nghĩa với trẻ em (theo ngày sinh đã ghi) hay người có người đại diện đã ghi: với người
+            // thành niên khác nó không phải ý chí của chủ thể, và không được gỡ một lần phản đối của họ.
             if matches!(input.party, Party::Guardian(_)) && requires == Requires::Subject {
-                return Err(Error::conflict(
-                    "privacy.not_a_child",
-                    "Data subject `{id}` is not a child by the birth date recorded: a parent or guardian cannot act for \
-                     them. Record the birth date first (`PUT /api/v1/privacy/subjects/{id}/birth-date`).",
-                )
-                .with_param("id", subject_id));
+                return Err(crate::intake::not_a_child(subject_id));
             }
         }
         let at = now();

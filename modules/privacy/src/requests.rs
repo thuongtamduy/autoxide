@@ -188,8 +188,7 @@ impl PrivacyService {
             }
         }
         // Tuổi lúc NHẬN yêu cầu (nhân sự được ghi lùi ngày nhận): người đại diện là người đại diện khi đó.
-        let birth_date = subject.and_then(|subject| subject.birth_date);
-        let requires = crate::children::requires_at(&self.rules, birth_date, received_at);
+        let requires = crate::children::requires_for(&self.rules, subject.as_ref(), received_at);
         check_representative(requires, &input.kind, input.guardian.is_some(), user_id)?;
         // Mục đích nêu trong yêu cầu phải có thật.
         if let Some(purpose) = input.purpose_id {

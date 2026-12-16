@@ -556,7 +556,8 @@ export type BounceStatsResponse = {
 export type BreachNotificationRequest = {
   /**
    * For `subjects` (required): `individual` (sent to each person) or `public` (published, when not everyone
-   * could be reached in time).
+   * could be reached in time). After `public`, record `individual` too once each person is notified: the breach
+   * cannot be closed before.
    */
   method?: string | null;
   /** When it was sent; default now. */
@@ -628,7 +629,12 @@ export type BreachResponse = {
   subjects_affected?: number | null;
   /** Deadline to notify the subjects, when the law requires it. */
   subjects_due_at?: string | null;
-  /** `individual` or `public`. */
+  /** When the subjects were notified one by one: the first notice itself, or the follow-up of a public one. */
+  subjects_individually_notified_at?: string | null;
+  /**
+   * How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as
+   * possible and record it (`method: individual`) before closing.
+   */
   subjects_notice_method?: string | null;
   subjects_notified_at?: string | null;
   title: string;
@@ -1713,7 +1719,12 @@ export type Data_BreachResponse = {
     subjects_affected?: number | null;
     /** Deadline to notify the subjects, when the law requires it. */
     subjects_due_at?: string | null;
-    /** `individual` or `public`. */
+    /** When the subjects were notified one by one: the first notice itself, or the follow-up of a public one. */
+    subjects_individually_notified_at?: string | null;
+    /**
+     * How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as
+     * possible and record it (`method: individual`) before closing.
+     */
     subjects_notice_method?: string | null;
     subjects_notified_at?: string | null;
     title: string;
@@ -3149,6 +3160,21 @@ export type Data_ProviderResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_PublicNoticeResponse = {
+  /** The notice of a purpose, to read before consenting. */
+  data: {
+    /** Key of the purpose. */
+    purpose: string;
+    /** Sensitive personal data is processed. */
+    sensitive: boolean;
+    /** The text to show: the data processed, the purpose, who controls the data, the person's rights. */
+    text: string;
+    /** The version to name when consenting (`notice_version`). */
+    version: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_PurposeResponse = {
   /** A purpose personal data is processed for, with the notice in use. */
   data: {
@@ -3597,8 +3623,13 @@ export type Data_SubjectResponse = {
     /** `user`, `email`, `phone` or `contact`. */
     kind: string;
     /**
-     * Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
-     * `GET /api/v1/privacy/rules`, `children`).
+     * Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the
+     * representative's consent then counts, and they make requests on the person's behalf.
+     */
+    representative_basis?: string | null;
+    /**
+     * Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or
+     * `guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).
      */
     requires: string;
     updated_at: string;
@@ -7065,7 +7096,12 @@ export type Page_BreachResponse = {
     subjects_affected?: number | null;
     /** Deadline to notify the subjects, when the law requires it. */
     subjects_due_at?: string | null;
-    /** `individual` or `public`. */
+    /** When the subjects were notified one by one: the first notice itself, or the follow-up of a public one. */
+    subjects_individually_notified_at?: string | null;
+    /**
+     * How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as
+     * possible and record it (`method: individual`) before closing.
+     */
     subjects_notice_method?: string | null;
     subjects_notified_at?: string | null;
     title: string;
@@ -9526,6 +9562,18 @@ export type ProviderResponse = {
   updated_at: string;
 };
 
+/** The notice of a purpose, to read before consenting. */
+export type PublicNoticeResponse = {
+  /** Key of the purpose. */
+  purpose: string;
+  /** Sensitive personal data is processed. */
+  sensitive: boolean;
+  /** The text to show: the data processed, the purpose, who controls the data, the person's rights. */
+  text: string;
+  /** The version to name when consenting (`notice_version`). */
+  version: number;
+};
+
 /** A sign-in provider people of this tenant can use. */
 export type PublicProviderResponse = {
   id: string;
@@ -9895,6 +9943,15 @@ export type RelocationWarning = {
 export type Reminders = {
   breach_hours_before: number;
   request_hours_before: number;
+};
+
+/** Why an adult has a legal representative. */
+export type RepresentativeRequest = {
+  /**
+   * The ground, 1 to 500 characters: e.g. the number and date of the court decision declaring the person without, or
+   * with limited, legal capacity, or with difficulty understanding or controlling their acts. `null` clears it.
+   */
+  basis?: string | null;
 };
 
 /** An email address to send a request link to. */
@@ -10717,8 +10774,13 @@ export type SubjectResponse = {
   /** `user`, `email`, `phone` or `contact`. */
   kind: string;
   /**
-   * Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
-   * `GET /api/v1/privacy/rules`, `children`).
+   * Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the
+   * representative's consent then counts, and they make requests on the person's behalf.
+   */
+  representative_basis?: string | null;
+  /**
+   * Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or
+   * `guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).
    */
   requires: string;
   updated_at: string;
@@ -17717,6 +17779,19 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/notices/{key}": {
+    /** Read the notice of a purpose without signing in. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { key: string }; };
+      responses: {
+        200: Data_PublicNoticeResponse;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/purposes": {
     /** List the purposes personal data is processed for. */
     get: {
@@ -18111,6 +18186,22 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/subjects/{id}/representative": {
+    /** Record or clear that an adult data subject has a legal representative. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: RepresentativeRequest;
+      responses: {
+        200: Data_SubjectResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

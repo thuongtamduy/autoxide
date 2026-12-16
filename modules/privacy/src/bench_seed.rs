@@ -508,6 +508,7 @@ async fn write_breaches(
             subjects_due_at: None,
             subjects_notified_at: special.then(|| detected + Duration::from_hours(36)),
             subjects_notice_method: special.then(|| "individual".to_owned()),
+            subjects_individually_notified_at: special.then(|| detected + Duration::from_hours(36)),
             remind_at: None,
             rule_version: rules.at(detected).effective_from.clone(),
             created_by: Some(staff),

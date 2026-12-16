@@ -35778,8 +35778,15 @@
                 "description": "`user`, `email`, `phone` or `contact`.",
                 "type": "string"
               },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "requires": {
-                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
                 "example": "subject",
                 "type": "string"
               },
@@ -36329,8 +36336,16 @@
                   "null"
                 ]
               },
+              "subjects_individually_notified_at": {
+                "description": "When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "subjects_notice_method": {
-                "description": "`individual` or `public`.",
+                "description": "How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as\npossible and record it (`method: individual`) before closing.",
                 "type": [
                   "string",
                   "null"
@@ -37252,8 +37267,15 @@
                 "description": "`user`, `email`, `phone` or `contact`.",
                 "type": "string"
               },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "requires": {
-                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
                 "example": "subject",
                 "type": "string"
               },
@@ -37792,8 +37814,16 @@
                   "null"
                 ]
               },
+              "subjects_individually_notified_at": {
+                "description": "When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "subjects_notice_method": {
-                "description": "`individual` or `public`.",
+                "description": "How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as\npossible and record it (`method: individual`) before closing.",
                 "type": [
                   "string",
                   "null"
@@ -40991,8 +41021,16 @@
                   "null"
                 ]
               },
+              "subjects_individually_notified_at": {
+                "description": "When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "subjects_notice_method": {
-                "description": "`individual` or `public`.",
+                "description": "How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as\npossible and record it (`method: individual`) before closing.",
                 "type": [
                   "string",
                   "null"
@@ -41056,7 +41094,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Record that the authority or the subjects were notified of a breach.",
+      "description": "Record that the authority or the subjects were notified of a breach; a public notice to the subjects is followed by an individual one before closing.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification to record.",
@@ -41068,7 +41106,7 @@
             "type": "string"
           },
           "method": {
-            "description": "For `subjects` (required): `individual` or `public`.",
+            "description": "For `subjects` (required): `individual` or `public`; after `public`, record `individual` too once each person\nis notified.",
             "type": [
               "string",
               "null"
@@ -41211,8 +41249,16 @@
                   "null"
                 ]
               },
+              "subjects_individually_notified_at": {
+                "description": "When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "subjects_notice_method": {
-                "description": "`individual` or `public`.",
+                "description": "How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as\npossible and record it (`method: individual`) before closing.",
                 "type": [
                   "string",
                   "null"
@@ -42035,8 +42081,15 @@
                 "description": "`user`, `email`, `phone` or `contact`.",
                 "type": "string"
               },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "requires": {
-                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
                 "example": "subject",
                 "type": "string"
               },
@@ -42522,8 +42575,15 @@
                 "description": "`user`, `email`, `phone` or `contact`.",
                 "type": "string"
               },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "requires": {
-                "description": "Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see\n`GET /api/v1/privacy/rules`, `children`).",
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
                 "example": "subject",
                 "type": "string"
               },
@@ -42552,6 +42612,114 @@
       ],
       "stability": "official",
       "title": "Set subject birth date"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record or clear that an adult data subject has a legal representative (lacks, or has limited, legal capacity): only the representative's consent then counts, and they make requests for the person.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Why an adult data subject has a legal representative.",
+        "maxProperties": 1000,
+        "properties": {
+          "basis": {
+            "description": "The ground, 1 to 500 characters (e.g. the number and date of a court decision); `null` clears it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the subject.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.set_subject_representative",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.consents.record"
+      ],
+      "stability": "official",
+      "title": "Set subject representative"
     },
     {
       "annotations": {
@@ -43017,8 +43185,16 @@
                   "null"
                 ]
               },
+              "subjects_individually_notified_at": {
+                "description": "When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "subjects_notice_method": {
-                "description": "`individual` or `public`.",
+                "description": "How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as\npossible and record it (`method: individual`) before closing.",
                 "type": [
                   "string",
                   "null"
