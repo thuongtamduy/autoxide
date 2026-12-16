@@ -86,7 +86,9 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subjects::erase_subject,
         subjects::withdraw_consent_by_link,
         subject_requests::get_subject_request_token,
-        subject_requests::submit_subject_request
+        subject_requests::submit_subject_request,
+        subject_requests::get_subject_request_status,
+        subject_requests::request_subject_request_link
     ]
     .with_state(service)
 }

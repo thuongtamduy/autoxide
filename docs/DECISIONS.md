@@ -1892,10 +1892,40 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 3–4 đọc bản quét) Điều 5 khoản 1 (bên kiểm
   soát xây dựng quy trình, thủ tục, biểu mẫu để chủ thể thực hiện quyền), khoản 2–4 (thời hạn, không đổi — bảng
   `rules/vn.json`); tìm văn bản sửa Điều 5 sau NĐ 392/2026: không thấy; Bộ luật Dân sự 2015 Điều 136 (như mục trẻ em).
-  Giới hạn: không có trang tự phục vụ "nhập email để nhận link" — cần gửi thư, `privacy` không phụ thuộc `mail`; khách
-  tự gửi link (hay module gửi thư dùng `request_token`). Người cầm token không xem được trạng thái yêu cầu (nhân sự trả
-  lời qua địa chỉ đã nhận link). Không xác minh người tự xưng là cha mẹ ở đường link — nhân sự xác minh trước khi
-  thực hiện, như mọi yêu cầu.
+  Giới hạn: ở đường link, người xưng là cha mẹ không được máy xác minh; nhân viên xác minh trước khi thực hiện.
+- **Người không có tài khoản tự theo dõi và tự xin link.** Xem trạng thái: dùng lại chính token yêu cầu (không token
+  riêng — một link vừa gửi yêu cầu vừa xem, không thêm khoá hay bảng; đọc được thì cũng đã gửi yêu cầu được), `POST
+  /privacy/subject-requests/status` công khai (token trong thân, không trên URL), `Page` mọi yêu cầu của chủ thể đó chỉ
+  gồm loại, trạng thái, ngày nhận, hai hạn luật định, ngày đóng — không nội dung tự do, không người gửi thay; token sai /
+  khách khác / chủ thể chưa có, đã xoá, là người dùng: cùng lỗi `privacy.invalid_request_token`. Xin link: `POST
+  /privacy/subject-requests/links` `{email}` luôn `202` rỗng; request chỉ kiểm dạng email, đếm theo địa chỉ mạng (10 /
+  giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
+  `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
+  — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
+  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai) và ghi event
+  `privacy.request_link_requested` (chỉ `link_id`, `subject_id`) cùng transaction. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
+  sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
+  `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
+  `notifications`.
+  Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
+  ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
+  Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
+  (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
+  Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện
+  thuận lợi, không gây khó khăn, cản trở), khoản 5 (kịp thời thực hiện trong thời hạn), Điều 3 khoản 2, 3 (đúng mục đích;
+  lưu trong thời gian phù hợp mục đích — cơ sở giữ email thô một ngày); NĐ 356/2025/NĐ-CP bản ký số gốc
+  (datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 3–4 bản quét, ban hành 31/12/2025, hiệu lực
+  01/01/2026) Điều 5 khoản 1 (quy trình, thủ tục, biểu mẫu rõ ràng; bảo đảm chủ thể được biết về thủ tục thực hiện quyền
+  của Điều 4 khoản 1 Luật), khoản 2–3 (phản hồi 02 ngày làm việc, cung cấp đầy đủ thông tin về thủ tục). Văn bản sửa
+  đổi: trang văn bản của NĐ 356 trên chinhphu.vn không liệt kê văn bản sửa đổi / thay thế; NĐ 392/2026/NĐ-CP (như mục
+  "Căn cứ và phạm vi") không sửa Điều 5; tìm văn bản mới hơn không thấy.
+  Giới hạn: thư mang token và địa chỉ nằm ở chỗ cần để giao: cột `params` của tin `notifications` (không trả qua API,
+  xoá theo hạn lưu của `notifications`) và payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
+  hạn 30 ngày của token); xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
+  của chủ thể, kể cả yêu cầu nhân sự ghi thay; quá 3 lần xin / ngày cho một email thì khoá email đó 24 giờ — người lạ
+  xin 4 lần mỗi ngày là chặn được việc tự xin của chủ thể (người đó vẫn liên hệ nhân sự), và lần xin bị khoá trả nhanh
+  hơn (chỉ lộ "email này vừa bị xin nhiều", không lộ có trong sổ); khách đặt / bỏ trang
+  `privacy.link.subject_request` đúng lúc event được giao lại thì có thể gửi hai thư (chống trùng theo loại tin).
 - **Trẻ em: đồng ý của cha mẹ / người giám hộ.** Ghi ngày sinh của chủ thể (`privacy_subject.birth_date`; chưa ghi =
   thành niên); ngưỡng tuổi là dữ liệu có ngày hiệu lực (`rules/vn.json`, mục `children`: dưới 16 là trẻ em; từ đủ 7
   cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan

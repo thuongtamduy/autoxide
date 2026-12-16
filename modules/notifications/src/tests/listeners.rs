@@ -2,7 +2,8 @@
 //! khoản đã xoá thì bỏ qua; hạn yêu cầu chủ thể dữ liệu / báo vi phạm → người giữ `privacy.requests.manage` /
 //! `privacy.breaches.manage` ở gốc của đúng khách nhận (người giữ quyền giả là `FakeHolders`), không ai giữ hay không có
 //! bên tra người giữ quyền thì quản trị viên nhận (không sang khách khác); nhân sự xin vào dữ liệu → quản trị viên nhận
-//! một tin mỗi yêu cầu. Event giao lại không sinh tin thứ hai. Chạy trên SQLite và Postgres.
+//! một tin mỗi yêu cầu; chủ thể không tài khoản xin lại link → thư tới địa chỉ `privacy` trả (`privacy` giả). Event giao
+//! lại không sinh tin thứ hai. Chạy trên SQLite và Postgres.
 
 use super::*;
 
@@ -803,6 +804,127 @@ async fn loai_tu_dong_khong_gui_tay_duoc() {
         assert_eq!(server_only(SIGN_IN.key()), true);
         assert_eq!(server_only(SERVER_ONLY.key()), true);
         assert_eq!(server_only(SHIPPED.key()), false);
+    })
+    .await
+    .unwrap();
+}
+
+/// `privacy` giả: thư cho từng `link_id` (`None`: không còn gì để gửi), và khách của mỗi lần hỏi.
+struct FakeRequestLinks {
+    mails: HashMap<Uuid, autoxide_privacy::api::RequestLinkMail>,
+    asked: Mutex<Vec<TenantId>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_privacy::api::RequestLinks for FakeRequestLinks {
+    async fn request_link_mail(
+        &self,
+        tenant: &TenantContext,
+        link_id: Uuid,
+    ) -> Result<Option<autoxide_privacy::api::RequestLinkMail>, Error> {
+        self.asked.lock().unwrap().push(tenant.id());
+        Ok(self.mails.get(&link_id).cloned())
+    }
+}
+
+/// Chủ thể không tài khoản xin lại link: thư tới đúng địa chỉ `privacy` trả, mang link (hay token khi khách chưa đặt
+/// trang), đúng ngôn ngữ; event giao lại không gửi thư thứ hai; `privacy` trả `None` thì không gửi gì.
+#[tokio::test]
+async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
+    use autoxide_kernel::event::EventHandler;
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let expires = Timestamp::now();
+        let (with_page, with_token, gone) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let refused = Uuid::now_v7();
+        let fake = Arc::new(FakeRequestLinks {
+            mails: HashMap::from([
+                (
+                    with_page,
+                    autoxide_privacy::api::RequestLinkMail::new(
+                        "guest@example.com",
+                        "en",
+                        "r1.secret-a",
+                        expires,
+                        Some("https://app.example/rights?token=r1.secret-a".to_owned()),
+                    ),
+                ),
+                (
+                    with_token,
+                    autoxide_privacy::api::RequestLinkMail::new(
+                        "khach@example.com",
+                        "vi",
+                        "r1.secret-b",
+                        expires,
+                        None,
+                    ),
+                ),
+                // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: bỏ, không lỗi (event không thử lại mãi).
+                (
+                    refused,
+                    autoxide_privacy::api::RequestLinkMail::new(
+                        "a..b@example.com",
+                        "en",
+                        "r1.secret-c",
+                        expires,
+                        None,
+                    ),
+                ),
+            ]),
+            asked: Mutex::new(Vec::new()),
+        });
+        let links: Arc<dyn autoxide_privacy::api::RequestLinks> = fake.clone();
+        let listener = listeners::PrivacyRequestLinkListener {
+            service: app.api::<NotificationsService>().unwrap(),
+            links: autoxide_kernel::module::Later::ready(Some(links)),
+        };
+        let event = |link_id: Uuid| {
+            Delivered::new(
+                tenant.clone(),
+                "privacy",
+                "privacy.request_link_requested",
+                json!({"link_id": link_id, "subject_id": Uuid::now_v7()}),
+            )
+        };
+
+        // Giao hai lần cùng một event: một thư, có link.
+        let first = event(with_page);
+        listener.handle(&first).await.unwrap();
+        listener.handle(&first).await.unwrap();
+        listener.handle(&event(with_token)).await.unwrap();
+        listener.handle(&event(gone)).await.unwrap();
+        listener.handle(&event(refused)).await.unwrap();
+        // Event khác tên hay sai dạng: bỏ qua, không hỏi `privacy`.
+        let other =
+            Delivered::new(tenant.clone(), "privacy", "privacy.request_deadline", json!({}));
+        listener.handle(&other).await.unwrap();
+        let wrong = Delivered::new(
+            tenant.clone(),
+            "privacy",
+            "privacy.request_link_requested",
+            json!({"link_id": "x"}),
+        );
+        listener.handle(&wrong).await.unwrap();
+        run_jobs(&app).await;
+
+        let sent = mails_to(&mails, "guest@example.com");
+        assert_eq!(sent.len(), 1, "{:?}", mails.sent());
+        assert_eq!(sent[0].subject, "Your link to your personal data requests");
+        assert!(
+            sent[0].text.contains("https://app.example/rights?token=r1.secret-a"),
+            "{}",
+            sent[0].text
+        );
+        let sent = mails_to(&mails, "khach@example.com");
+        assert_eq!(sent.len(), 1, "{:?}", mails.sent());
+        assert_eq!(sent[0].subject, "Mã để gửi yêu cầu về dữ liệu cá nhân của bạn");
+        assert!(sent[0].text.contains("r1.secret-b"), "{}", sent[0].text);
+        assert_eq!(mails.sent().len(), 2, "nothing for `gone`: {:?}", mails.sent());
+        // Mỗi lần hỏi đúng khách của event.
+        let asked = fake.asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 5, "{asked:?}");
+        assert!(asked.iter().all(|id| *id == tenant.id()));
     })
     .await
     .unwrap();

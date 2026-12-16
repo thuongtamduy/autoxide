@@ -364,6 +364,12 @@ impl PrivacyService {
         }
         let at = now();
         transaction.delete::<ConsentState>().filter(ConsentState::USER_ID.eq(id)).exec().await?;
+        // Email thô của các lần người đó xin link (`request_links.rs`): không giữ sau khi xoá.
+        transaction
+            .delete::<crate::entity::RequestLink>()
+            .filter(crate::entity::RequestLink::SUBJECT_ID.eq(Some(id)))
+            .exec()
+            .await?;
         transaction
             .update::<Subject>()
             // Không còn là mã băm nào (giữ chỉ mục duy nhất): giá trị cũ không tra ra dòng này nữa.

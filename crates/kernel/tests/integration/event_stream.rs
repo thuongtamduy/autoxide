@@ -26,6 +26,8 @@ use serde::Serialize;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
+use crate::stream_probe::{Probe, recorder};
+
 const NOTES_READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
 const SECRETS_READ: Permission = Permission::new("notes.secrets_read", "Read secret notes.");
 
@@ -659,6 +661,8 @@ async fn many_notes(server: &Server, count: usize) {
 #[tokio::test]
 async fn client_cham_bi_ngat_co_loi_ro() {
     TestDatabase::run(async |test| {
+        let recorder = recorder();
+        let probe = Probe::start(&recorder);
         let server = server(test, &[("AUTOXIDE_EVENTS_STREAM_SLOW_CLIENT_SECONDS", "1")]).await;
         let (status, mut slow) = server.open("bob", "names=notes.note_created", None).await;
         assert_eq!(status, StatusCode::OK);
@@ -666,9 +670,8 @@ async fn client_cham_bi_ngat_co_loi_ro() {
         let first = slow.next(SHORT * 2).await.expect("the first event");
         // Client thôi đọc; 300 event (hơn bộ đệm 256) dồn tới.
         many_notes(&server, 300).await;
-        // Chờ cho máy chủ bỏ client chậm (1 giây không đọc) bằng giờ: chưa có móc quan sát việc bỏ này (số stream mở
-        // chỉ giảm khi client thả body), cần thêm vào code sản phẩm; 3 giây là gấp ba hạn 1 giây.
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        // Chờ máy chủ bỏ client chậm (số đo stream bị cắt vì chậm tăng), không chờ theo giờ.
+        probe.wait_counter("kernel_event_streams_too_slow_total", 1).await;
 
         let closed = slow.next(SHORT).await.expect("the closing frame");
         assert_eq!(closed.event.as_deref(), Some("closed"), "{closed:?}");

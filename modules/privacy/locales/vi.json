@@ -42,6 +42,8 @@
   "privacy.dossier_superseded": "Phiên bản hồ sơ `{id}` đã bị phiên bản mới hơn thay; hãy làm trên bản mới nhất.",
   "privacy.guardian_required": "Theo ngày sinh đã ghi, chủ thể dữ liệu `{id}` là trẻ em: cha mẹ hay người giám hộ gửi yêu cầu này thay trẻ. Hãy gửi kèm `guardian` với quan hệ và họ tên.",
   "privacy.invalid_request_token": "Link gửi yêu cầu này không hợp lệ. Hãy dùng đúng link bạn nhận được, hoặc liên hệ bên gửi để đưa ra yêu cầu.",
+  "privacy.request_link_rate_limited": "Mạng này đã xin link quá nhiều lần. Chờ {seconds} giây rồi thử lại.",
+  "text:A person without an account asked for a new request link by email and the address matched a data subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.": "Một người không có tài khoản vừa xin lại link yêu cầu bằng email và địa chỉ khớp một chủ thể dữ liệu. Không mang địa chỉ hay token: module gửi thư lấy cả hai qua `RequestLinks`.",
   "privacy.invalid_withdrawal_token": "Link rút đồng ý này không hợp lệ. Hãy dùng đúng link trong thư, hoặc đề nghị bên gửi rút đồng ý giúp bạn.",
   "privacy.not_a_child": "Theo ngày sinh đã ghi, chủ thể dữ liệu `{id}` không phải trẻ em: cha mẹ hay người giám hộ không thay mặt được. Hãy ghi ngày sinh trước (`PUT /api/v1/privacy/subjects/{id}/birth-date`).",
   "privacy.not_a_person": "Tài khoản dịch vụ không có dữ liệu cá nhân của riêng nó, nên không gửi được yêu cầu về dữ liệu hay đồng ý cho chính nó. Nhân sự ghi yêu cầu hay đồng ý của một người bằng các endpoint dành cho nhân sự.",

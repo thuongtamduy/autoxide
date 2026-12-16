@@ -12711,6 +12711,44 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A person without an account asked for a new request link by email and the address matched a data subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+      "module": "privacy",
+      "name": "privacy.request_link_requested",
+      "payload": {
+        "$defs": {
+          "RequestLinkAsk": {
+            "description": "A person without an account asked for a new request link by email, and the address matched this subject.",
+            "properties": {
+              "link_id": {
+                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "The data subject the address belongs to.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "link_id",
+              "subject_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/RequestLinkAsk",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestLinkRequested"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A data subject request was received.",
       "module": "privacy",
       "name": "privacy.request_submitted",

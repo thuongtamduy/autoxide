@@ -7043,6 +7043,27 @@ class Operations:
             self._call('get', '/api/v1/privacy/subjects/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_subject_request_status(
+        self,
+        *,
+        body: SubjectRequestStatusBody,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_SubjectRequestStatus:
+        """`POST /api/v1/privacy/subject-requests/status`: See where your requests stand, with the token of a request link.
+
+        Needs no account: the token of the link names the person (the same token as for
+        `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
+        Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
+        deadlines, date closed. The details of a request and who made it are never shown here.
+        """
+        return cast(
+            'Page_SubjectRequestStatus',
+            self._call('post', '/api/v1/privacy/subject-requests/status', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}, body=body, content_type='application/json'),
+        )
+
     def privacy_get_subject_request_token(
         self,
         id: str,
@@ -7457,6 +7478,25 @@ class Operations:
         return cast(
             'ConsentStateResponse',
             self._call('put', '/api/v1/privacy/users/{user_id}/consents/{purpose_id}', path_params={'user_id': user_id, 'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_request_subject_request_link(
+        self,
+        *,
+        body: RequestLinkBody,
+    ) -> None:
+        """`POST /api/v1/privacy/subject-requests/links`: Ask for a new request link by email, without an account.
+
+        Always answers `202` the same way, whether or not the address is known: the address is looked up and the mail
+        sent by a background job a moment later, so neither the answer nor its timing reveals who is in the records.
+        When the address belongs to a data subject without an account, a mail in the language of `Accept-Language` brings
+        a link (or the token) valid for 30 days, to make requests (`POST /api/v1/privacy/subject-requests`) and see where
+        they stand (`POST /api/v1/privacy/subject-requests/status`). At most 3 asks per address per day; users sign in
+        instead.
+        """
+        return cast(
+            'None',
+            self._call('post', '/api/v1/privacy/subject-requests/links', body=body, content_type='application/json'),
         )
 
     def privacy_resolve_subject(
