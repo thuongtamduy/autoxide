@@ -119,6 +119,8 @@ mod tests {
                 .user("guest", 0x9e57, &["files.upload"])
                 .module(crate::module())
                 .module(LabModule(written.clone()))
+                // Lượt nhập kiểm lại người nhập trước mỗi lô qua bộ xác thực của module.
+                .publish_users()
                 .build()
                 .await
                 .unwrap();

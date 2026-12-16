@@ -18,7 +18,10 @@ use autoxide_kernel::access::{AccessPath, OrgTarget, Permission, Principal, Prin
 use autoxide_kernel::db::Executor;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
-use autoxide_kernel::unstable::access::{Authenticator, PermissionCatalog};
+use autoxide_kernel::unstable::access::{
+    ACCESS_REVOKED, Authenticator, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE,
+    PERMISSION_REVOKED, PermissionCatalog, Rights,
+};
 use autoxide_kernel::unstable::event::EventCatalog;
 use uuid::Uuid;
 
@@ -258,31 +261,36 @@ impl Owners {
         Ok(Verdict::Deliver)
     }
 
-    /// Quyền HIỆN TẠI của chủ, giới hạn bởi bản chụp lúc họ nhận endpoint (quyền được nới sau đó không tới endpoint);
-    /// `Err(lý do)` khi không còn ai đứng sau endpoint.
+    /// Quyền HIỆN TẠI của chủ, giới hạn bởi bản chụp lúc họ nhận endpoint (quyền được nới sau đó không tới endpoint) —
+    /// cơ chế chung của kernel cho việc chạy thay người dùng (`PrincipalSnapshot::recheck`), theo quyền THƯỜNG TRỰC
+    /// (`Rights::Standing`): endpoint tạm dừng là dừng hẳn, không được dừng chỉ vì ngoài khung giờ của membership.
+    /// `Err(lý do)` khi không còn ai đứng sau endpoint: key / grant thu hồi → `credential_revoked`; tài khoản không còn,
+    /// bản chụp của khách khác / người vào từ khách khác, không có bộ xác thực → `owner_unavailable`.
     async fn owner(
         &self,
         tenant: &TenantContext,
         endpoint: &Endpoint,
     ) -> Result<Result<Principal, &'static str>, Error> {
-        let (Some(authenticator), Some(user)) = (&self.authenticator, endpoint.owner_id) else {
+        // Có chủ thì luôn có bản chụp (`Owner::of` ghi cả hai); thiếu một trong hai: không ai đứng sau.
+        let (Some(_), Some(raw)) = (endpoint.owner_id, &endpoint.owner_limit) else {
             return Ok(Err(OWNER_UNAVAILABLE));
         };
-        if let Some(credential) = endpoint.owner_credential
-            && !authenticator.credential_active(tenant, credential).await?
-        {
-            return Ok(Err(CREDENTIAL_REVOKED));
+        let snapshot: PrincipalSnapshot = serde_json::from_str(raw).map_err(Error::internal)?;
+        let rechecked = snapshot
+            .recheck(
+                tenant,
+                self.authenticator.as_deref(),
+                &self.permissions,
+                Rights::Standing,
+                &[],
+            )
+            .await;
+        match rechecked {
+            Ok(owner) => Ok(Ok(owner)),
+            Err(error) if error.code() == CREDENTIAL_REVOKED_CODE => Ok(Err(CREDENTIAL_REVOKED)),
+            Err(error) if error.code() == ACCESS_REVOKED => Ok(Err(OWNER_UNAVAILABLE)),
+            Err(error) if error.code() == PERMISSION_REVOKED => Ok(Err(PERMISSION_LOST)),
+            Err(error) => Err(error),
         }
-        let Some(current) = authenticator.principal_of(tenant, user).await? else {
-            return Ok(Err(OWNER_UNAVAILABLE));
-        };
-        let Some(raw) = &endpoint.owner_limit else { return Ok(Ok(current)) };
-        let limit: PrincipalSnapshot = serde_json::from_str(raw).map_err(Error::internal)?;
-        let limit = limit.restore();
-        let mut bounded = current.bounded_by(tenant, &limit, &self.permissions).await?;
-        if let Some(fence) = limit.fence() {
-            bounded = bounded.with_fence(fence);
-        }
-        Ok(Ok(bounded))
     }
 }

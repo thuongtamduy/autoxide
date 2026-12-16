@@ -94,7 +94,7 @@ async fn list_importers(
     responses(
         (status = 200, description = "The template.", body = String, content_type = "text/csv"),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`).", body = Problem),
+        (status = 403, description = "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`access_revoked`: you entered from another tenant, or the server has no account module).", body = Problem),
         (status = 404, description = "No installed module offers this importer; code `import_importer_not_found`.", body = Problem),
     )
 )]

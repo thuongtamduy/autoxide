@@ -992,6 +992,24 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Role, permission, phạm vi
 
+- **Việc chạy nền thay người dùng kiểm lại người đó trước khi ghi** (`PrincipalSnapshot::recheck`, kernel
+  `security/access/recheck.rs`) — một cách duy nhất: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
+  (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
+  HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
+  hồi, `credential_active`), `access_revoked` (tài khoản xoá / khoá, bản chụp khách khác hay người vào từ khách khác,
+  không có bộ xác thực), `permission_revoked` (thiếu permission việc cần). `Rights::Acting`
+  (`acting_principal_of`, khung giờ áp lúc chạy) cho việc ghi ngay; `Rights::Standing` (`principal_of`) cho webhooks:
+  endpoint tạm dừng là dừng hẳn, không được dừng chỉ vì ngoài giờ.
+  Vì: gỡ role, thu hồi key, xoá tài khoản giữa chừng phải dừng lượt nhập hàng vạn dòng, không ghi tiếp tới hết file.
+  Giới hạn: không có module nào công bố `dyn Authenticator` (máy chủ ghép bằng `autoxide::Autoxide` không có `auth`) thì
+  ĐÓNG — lượt nhập, thư có đính kèm gửi thay, endpoint nhánh đều bị từ chối / tạm dừng; không có bộ xác thực thì cũng
+  không request nào đăng nhập được, nên thực tế chỉ gặp ở test tự dựng (`TestAppBuilder::publish_users`). Bộ xác thực
+  ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`) cũng bị từ chối; phát key thu hồi được mà không cài
+  `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
+  được: job không có request để kiểm lại lối vào. Không thấy phiên đăng nhập: đăng xuất không dừng việc đã chạy. Ngoài
+  khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc
+  thu hồi vẫn được ghi.
+
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
   ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài.
 - **Không ký tự đại diện, không role kế thừa** trong permission / role.
@@ -1592,9 +1610,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
   `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
 - **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
-  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi lấy quyền HIỆN TẠI (`Authenticator::
-  acting_principal_of`, key thu hồi qua `credential_active`) giới hạn bởi bản chụp (`bounded_by`), như webhooks: thu hồi
-  quyền, xoá file, file nhiễm virus khi thư còn trong hàng → thư `failed`, `failure` = `mail.attachment_unavailable`, không
+  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi kiểm lại người gửi bằng
+  `PrincipalSnapshot::recheck` (mục "Việc chạy nền thay người dùng…"): tài khoản xoá / khoá → thư `failed`, `failure`
+  = `access_revoked`; key thu hồi → `credential_revoked`; thu hồi quyền xem file, xoá file, file nhiễm virus → `mail.attachment_unavailable`; không
   thử lại; chưa quét xong / kho lưu lỗi → thử lại. Không xem được = `mail.attachment_not_found` như không tồn tại. Giới
   hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
   khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,

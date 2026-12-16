@@ -156,6 +156,10 @@ pub(crate) struct ImportService {
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Files users uploaded (module `files`), to import by `file_id`; empty when no module publishes them.
     uploaded: crate::module::Later<dyn super::UploadedFiles>,
+    /// The module that knows the accounts, to check again before and during a run that the person who started it
+    /// may still import ([`PrincipalSnapshot::recheck`]).
+    authenticator: crate::module::Later<dyn crate::access::Authenticator>,
+    permissions: crate::access::PermissionCatalog,
 }
 
 impl std::fmt::Debug for ImportService {
@@ -171,9 +175,36 @@ impl ImportService {
         settings: ImportSettings,
         entitlements: crate::entitlement::EntitlementsHandle,
         uploaded: crate::module::Later<dyn super::UploadedFiles>,
+        authenticator: crate::module::Later<dyn crate::access::Authenticator>,
+        permissions: crate::access::PermissionCatalog,
     ) -> Self {
         let jobs = JobQueue::new(crate::builtin::NAME);
-        ImportService { registry, outbox, jobs, settings, entitlements, uploaded }
+        ImportService {
+            registry,
+            outbox,
+            jobs,
+            settings,
+            entitlements,
+            uploaded,
+            authenticator,
+            permissions,
+        }
+    }
+
+    /// The person of `snapshot` as they may import with `found` NOW (see [`PrincipalSnapshot::recheck`]): 403
+    /// `access_revoked` / `credential_revoked` / `permission_revoked` when they no longer may.
+    pub(crate) async fn recheck(
+        &self,
+        tenant: &TenantContext,
+        snapshot: &PrincipalSnapshot,
+        found: &CatalogImporter,
+    ) -> Result<Principal, Error> {
+        let authenticator = self.authenticator.get()?;
+        let permission = found.importer.permission();
+        let rights = crate::access::recheck::Rights::Acting;
+        snapshot
+            .recheck(tenant, authenticator.as_deref(), &self.permissions, rights, &[&permission])
+            .await
     }
 
     /// Starts an import of file `file_id` the user already uploaded (module `files`), read under that module's
@@ -185,7 +216,9 @@ impl ImportService {
         mut input: NewImport,
         file_id: Uuid,
     ) -> Result<ImportView, Error> {
-        self.importer(tenant, principal, &input.importer, true).await?;
+        let found = self.importer(tenant, principal, &input.importer, true).await?;
+        // Như `create`: ai job không kiểm lại được thì từ chối trước khi đọc file nào.
+        self.recheck(tenant, &principal.snapshot(), &found).await?;
         let Some(uploads) = self.uploaded.get()? else {
             return Err(Error::validation(vec![FieldError::new(
                 "file_id",
@@ -330,6 +363,9 @@ impl ImportService {
         content: ByteStream,
     ) -> Result<ImportView, Error> {
         let found = self.importer(tenant, principal, &input.importer, true).await?;
+        // Job kiểm lại người nhập trước mỗi lô; ai job không kiểm lại được (đi vào từ khách khác…) thì từ chối ngay ở
+        // đây, không để lượt nhập nhận file rồi mới thất bại.
+        self.recheck(tenant, &principal.snapshot(), &found).await?;
         Self::check_mapping(&found, &input.mapping)?;
         let mut problems = Vec::new();
         let format = match input.format.as_deref() {

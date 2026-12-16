@@ -93,9 +93,15 @@ impl ImportContext {
         &self.tenant
     }
 
-    /// The person who started the run, with the permissions they had then.
+    /// The person who started the run, with the permissions they had then AND still have: the kernel checks again
+    /// before each batch, and a run whose person lost the importer's permission, their account or the API key it
+    /// was started with fails (`access_revoked`, `credential_revoked`, `permission_revoked`) before writing the next batch.
     pub fn principal(&self) -> &Principal {
         &self.principal
+    }
+
+    pub(crate) fn set_principal(&mut self, principal: Principal) {
+        self.principal = principal;
     }
 
     pub fn import_id(&self) -> Uuid {

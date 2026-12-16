@@ -622,7 +622,13 @@ impl JobHandler for Sender {
             }
             Err(LoadError::Permanent(error)) => {
                 tracing::warn!(job_id = %job.id, code = error.code(), "mail not sent: an attachment cannot be read");
-                self.fail(tenant, job.id, crate::attachments::UNAVAILABLE).await;
+                // Người gửi không còn được gửi thay (tài khoản, key): ghi đúng mã đó, không lẫn với file hỏng.
+                let failure = if crate::attachments::revoked(&error) {
+                    error.code()
+                } else {
+                    crate::attachments::UNAVAILABLE
+                };
+                self.fail(tenant, job.id, failure).await;
                 metrics::counter!("mail_attachment_failures_total").increment(1);
                 return Ok(());
             }
