@@ -23,7 +23,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn};
 use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
 
@@ -33,8 +33,41 @@ use crate::entity::{ChainHead, ChainedEntry};
 /// Loại job (và tên lịch) dọn audit quá hạn.
 pub(crate) const PURGE_JOB: &str = "audit.purge";
 
-/// Mức sàn và mặc định của thời hạn lưu (tháng): NĐ 333/2026/NĐ-CP Đ16 k6 c, Đ20 k3.
+/// Mức sàn của thời hạn lưu theo luật, là dữ liệu có ngày hiệu lực (luật đổi thì thêm dòng, không sửa dòng cũ): ngày bắt
+/// đầu hiệu lực (năm, tháng, ngày), số tháng tối thiểu, căn cứ. Sàn đang áp dụng là dòng có ngày hiệu lực muộn nhất không
+/// sau hôm nay. Căn cứ và nguồn đã đọc: `docs/DECISIONS.md` mục "Thời hạn giữ audit".
+pub(crate) const LEGAL_FLOORS: [LegalFloor; 1] = [LegalFloor {
+    from: (2026, 8, 19),
+    months: 12,
+    basis: "Decree 333/2026/ND-CP Article 16(6)(c), Article 20(3)",
+}];
+
+/// Một mức sàn của thời hạn lưu (xem [`LEGAL_FLOORS`]).
+pub(crate) struct LegalFloor {
+    pub from: (i16, i8, i8),
+    pub months: u32,
+    pub basis: &'static str,
+}
+
+/// Mặc định của thời hạn lưu (tháng): mức sàn hiện hành lúc viết, cũng là mặc định của `AUTOXIDE_AUDIT_RETENTION_MONTHS`.
 pub(crate) const MINIMUM_MONTHS: u32 = 12;
+
+/// Mức sàn (tháng) và căn cứ có hiệu lực ngày `on`. Trước dòng sớm nhất: dùng dòng sớm nhất (không bao giờ thấp hơn).
+pub(crate) fn legal_floor(on: Date) -> &'static LegalFloor {
+    let mut chosen = &LEGAL_FLOORS[0];
+    for floor in &LEGAL_FLOORS {
+        let starts = Date::new(floor.from.0, floor.from.1, floor.from.2);
+        if starts.is_some_and(|starts| starts <= on) {
+            chosen = floor;
+        }
+    }
+    chosen
+}
+
+/// Số tháng của [`legal_floor`].
+pub(crate) fn minimum_months(on: Date) -> u32 {
+    legal_floor(on).months
+}
 
 /// Trần của thời hạn lưu (tháng): 100 năm — đủ cho mọi luật giữ lâu hơn, vẫn là số hợp lý.
 const MAXIMUM_MONTHS: u32 = 1200;
@@ -56,19 +89,21 @@ pub(crate) const RETENTION_MONTHS: Setting = Setting::new(
 
 /// Đọc `AUTOXIDE_AUDIT_RETENTION_MONTHS`: số nguyên từ [`MINIMUM_MONTHS`] tới 1200.
 pub(crate) fn read_months(reader: &mut ConfigReader<'_>) -> Result<u32, Invalid> {
-    reader.get_with(&RETENTION_MONTHS, parse_months)
+    let floor = legal_floor(Date::today_utc());
+    reader.get_with(&RETENTION_MONTHS, |raw| parse_months(raw, floor))
 }
 
-fn parse_months(raw: &str) -> Result<u32, String> {
+fn parse_months(raw: &str, floor: &LegalFloor) -> Result<u32, String> {
+    let minimum = floor.months;
     match raw.trim().parse::<u32>() {
-        Ok(months) if months < MINIMUM_MONTHS => Err(format!(
-            "must be at least {MINIMUM_MONTHS}: Vietnam's Decree 333/2026/ND-CP (Article 16(6)(c), \
-             Article 20(3)) requires keeping system logs for {MINIMUM_MONTHS} months"
+        Ok(months) if months < minimum => Err(format!(
+            "must be at least {minimum}: Vietnam's {} requires keeping system logs for {minimum} months",
+            floor.basis
         )),
         Ok(months) if months <= MAXIMUM_MONTHS => Ok(months),
-        _ => Err(format!(
-            "must be a whole number of months between {MINIMUM_MONTHS} and {MAXIMUM_MONTHS}"
-        )),
+        _ => {
+            Err(format!("must be a whole number of months between {minimum} and {MAXIMUM_MONTHS}"))
+        }
     }
 }
 
@@ -97,7 +132,10 @@ pub(crate) struct PurgeJob {
 #[autoxide_kernel::async_trait]
 impl JobHandler for PurgeJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let cutoff = cutoff(Timestamp::now(), self.months);
+        // Thời hạn đã cấu hình, không ngắn hơn mức sàn của luật đang có hiệu lực hôm nay (sàn có thể đã tăng sau lúc khởi
+        // động).
+        let months = self.months.max(minimum_months(Date::today_utc()));
+        let cutoff = cutoff(Timestamp::now(), months);
         // Danh sách khách có chuỗi: đọc bản đã commit mới nhất (như job ký checkpoint); mỗi khách sau đó dọn qua
         // `tenant.db()` — đúng placement hiện tại.
         let tenants: Vec<(TenantKey,)> = job
@@ -118,10 +156,25 @@ impl JobHandler for PurgeJob {
                 .open_other_tenant(id, &crate::cross_tenant::PURGE_EXPIRED)
                 .await
             {
-                // Khách đang dời / khởi tạo: để lượt sau. Khách đã xoá / gộp: không còn chuỗi để dọn ở đây.
+                // Khách đang dời / khởi tạo: để lượt sau. Khách đã gộp: dòng của nó đã ghi lại ở khách nhận và bị dọn
+                // lúc gộp (`relocation.rs`).
                 Ok(tenant) => match tenant.status() {
                     TenantStatus::Active | TenantStatus::Suspended | TenantStatus::Maintenance => {
                         tenant
+                    }
+                    // Khách đã xoá hẳn: phần giữ lại theo luật xoá theo tuổi, không kiểm chuỗi (`erased.rs`).
+                    TenantStatus::Deleted => {
+                        match crate::erased::prune(&tenant, cutoff, BATCH).await {
+                            Ok(0) => {}
+                            Ok(removed) => {
+                                tracing::info!(tenant_id = %id, removed, "audit entries of an erased tenant removed");
+                            }
+                            Err(error) => {
+                                failed += 1;
+                                tracing::error!(tenant_id = %id, %error, "audit purge failed for an erased tenant");
+                            }
+                        }
+                        continue;
                     }
                     _ => continue,
                 },

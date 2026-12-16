@@ -341,21 +341,33 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   checkpoint ngoài; bộ ghi tra bằng chứng không kiểm chữ ký (kiểm chuỗi vẫn báo); sau một lần lùi `u0001`, lần nâng kế
   tiếp tin dữ liệu `v1` lúc đó, và bằng chứng của khoá cũ mất hiệu lực ở dòng ghi kế tiếp trừ khi chạy task với
   `resume=true` trước (lượt lùi chỉ cho bản trước 0.0.1).
-- **Thời hạn giữ audit**: `AUTOXIDE_AUDIT_RETENTION_MONTHS`, mặc định và sàn 12 tháng (dưới sàn thì không khởi động),
-  tháng tính 31 ngày. `audit.purge` xoá theo đoạn đầu chuỗi, không giữa chuỗi; không bắt xuất trước khi dọn
-  (`modules/audit/src/retention.rs`).
-  Căn cứ: NĐ 333/2026/NĐ-CP Điều 16 khoản 6 điểm c (thời gian lưu nhật ký hệ thống bảo đảm truy xuất được ít nhất 12
-  tháng) và Điều 20 khoản 3 (nhật ký hệ thống phục vụ điều tra, xử lý vi phạm lưu tối thiểu 12 tháng), hiệu lực
-  19/08/2026 theo Điều 30; Điều 31 chỉ giữ NĐ 53/2022 cho hồ sơ nhận trước ngày hiệu lực (do AI rà 10/12/2026: Công báo
-  số 499 ngày 04/09/2026 trên congbao.chinhphu.vn — chỉ thấy trích yếu, ngày ban hành và hiệu lực; nội dung điều khoản
-  đọc ở bản dịch toàn văn của LuatVietnam vì Công báo / thư viện pháp luật không cho tải tự động).
+- **Thời hạn giữ audit**: `AUTOXIDE_AUDIT_RETENTION_MONTHS`, mặc định 12 tháng, tháng tính 31 ngày; sàn là dữ liệu có
+  ngày hiệu lực (`LEGAL_FLOORS` trong `modules/audit/src/retention.rs`: luật đổi thì thêm dòng): dưới sàn đang hiệu lực
+  thì không khởi động, job dọn dùng số lớn hơn giữa cấu hình và sàn hôm nay. `audit.purge` xoá theo đoạn đầu chuỗi,
+  không giữa chuỗi; không bắt xuất trước khi dọn.
+  **Khách bị xoá hẳn**: ba bảng audit nằm trong `retained_tables` — nhật ký còn đủ thời hạn rồi job mới xoá theo tuổi
+  (không kiểm chuỗi), hết dòng thì bỏ đầu chuỗi; khi nhận `kernel.tenant_deleted` bỏ ngay `before` / `after` /
+  `details` (như xoá tài khoản: mọi tài khoản của khách đã mất). Dữ liệu audit không mã hoá bằng khoá khách nên huỷ
+  khoá không làm mất khả năng đọc; đổi lại chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách),
+  doctor bỏ qua nó (`modules/audit/src/erased.rs`). Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn
+  (`clean_from`).
+  Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026) Điều 16 khoản 6 điểm c — thời gian lưu trữ nhật ký hệ
+  thống bảo đảm truy xuất được ít nhất 12 tháng — áp cho doanh nghiệp trong nước và nước ngoài cung cấp dịch vụ trên
+  mạng viễn thông, Internet, dịch vụ gia tăng trên không gian mạng tại Việt Nam (Điều 16 khoản 1; đối tượng chung Điều
+  2); Điều 20 khoản 3 — nhật ký hệ thống phục vụ điều tra, xử lý vi phạm (điểm b khoản 2 Điều 25 Luật An ninh mạng) lưu
+  tối thiểu 12 tháng; hiệu lực 19/08/2026 (Điều 30); Điều 31 chỉ giữ NĐ 53/2022 cho hồ sơ thẩm định / đánh giá nhận
+  trước ngày hiệu lực. Luật không miễn nghĩa vụ lưu khi khách hàng thôi dùng dịch vụ, nên nhật ký của khách đã xoá vẫn
+  phải truy xuất được đủ 12 tháng kể từ lúc ghi. Do AI rà 16/12/2026: đọc toàn văn bản Công báo ký số
+  (congbaocdn.chinhphu.vn, Công báo số 499/2026, trang 46–84) — Điều 1, 2, 16, 20, 30, 31; chưa thấy văn bản sửa đổi /
+  thay thế (tìm trên chinhphu.vn và các trang tin luật ngày 16/12/2026; vbpl.vn không vào được từ máy rà).
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
   `GET /audit/export` chỉ qua REST, CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
-  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`).
+  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
+  che dữ liệu cá nhân như danh sách audit (`shown_all`), như lịch sử theo bản ghi.
   Giới hạn: dòng cũ giữ nút lúc xảy ra (dời nút, gộp khách không cập nhật).
 - **Lịch sử theo bản ghi chỉ ở audit log** (trait `RecordHistory`, `audit` cung cấp):
   `GET /kernel/records/{kind}/{id}/activity` kiểm đọc được bản ghi TRƯỚC rồi mới báo 404 khi không có audit. Không có
@@ -1354,7 +1366,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
   dùng lại. Lượt dời / tách / gộp còn dở hay lease dựng còn giữ → 409.
-  Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41 (`retained_tables`).
+  Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41; nhật ký hệ thống (audit) ít nhất 12 tháng theo NĐ
+  333/2026/NĐ-CP Điều 16 khoản 6 điểm c (`retained_tables`; module tự xoá khi hết hạn — mục "Thời hạn giữ audit").
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất
   ai giữ; một lúc một lượt gieo một khách.
 - **Khách mới của lượt tách do chính lượt tách gieo và kích hoạt**: `provision` khách trong lượt dời / tách / gộp dở bị

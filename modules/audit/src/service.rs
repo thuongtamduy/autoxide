@@ -154,6 +154,10 @@ impl AuditService {
             .filter(visible)
             .page(AuditEntry::ID, page)
             .await?;
+        // Câu điền trường từ `before` / `after`: che dữ liệu cá nhân đúng như phần đọc chi tiết audit (`shown_all`)
+        // TRƯỚC khi dựng câu, kẻo câu lộ email / điện thoại mà danh sách audit đã che.
+        let Page { data, pagination } = rows;
+        let rows = Page { data: self.shown_all(tenant, principal, data).await?, pagination };
         let ids: Vec<uuid::Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();
         let names = self.actor_names(tenant, &ids).await?;
         Ok(rows.map(|row| {

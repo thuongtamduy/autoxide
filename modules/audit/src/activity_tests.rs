@@ -98,3 +98,78 @@ async fn hoat_dong_theo_pham_vi_cua_permission_doc() {
     .await
     .unwrap();
 }
+
+#[cfg(test)]
+const PEOPLE_READ: Permission = Permission::new("people.read", "See contacts.");
+#[cfg(test)]
+const PEOPLE_PERSONAL: Permission =
+    Permission::new("people.read_personal", "See contact emails and phone numbers.");
+
+/// Module giả: event về danh bạ khai câu hoạt động điền email / điện thoại / mật khẩu, payload mang dữ liệu cá nhân.
+struct People;
+
+#[cfg(test)]
+impl autoxide_kernel::module::Module for People {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("people", "").permissions([PEOPLE_READ, PEOPLE_PERSONAL]).events([
+            EventInfo::new("people.contact_changed", "A contact was changed.")
+                .activity("{actor} changed {name}: {email} / {phone} / {password}", PEOPLE_READ)
+                .personal(PEOPLE_PERSONAL),
+        ])
+    }
+}
+
+/// Câu "hoạt động gần đây" che dữ liệu cá nhân theo cùng quy tắc với phần đọc chi tiết audit: người không có quyền đọc
+/// dữ liệu cá nhân của module không thấy email / điện thoại trong câu (giá trị trước lẫn sau); trường bí mật không bao
+/// giờ hiện, kể cả với người có quyền.
+#[tokio::test]
+async fn hoat_dong_che_du_lieu_ca_nhan() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("clerk", 1, &["people.read"])
+            .user("full", 2, &["people.read", "people.read_personal"])
+            .module(People)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
+        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let delivered = Delivered::new(
+            app.default_tenant(),
+            "people",
+            "people.contact_changed",
+            json!({
+                "before": {"email": "old@example.com", "phone": "0901111111"},
+                "after": {
+                    "name": "Ada",
+                    "email": "ada@example.com",
+                    "phone": "0902222222",
+                    "password": "hunter2-secret",
+                },
+            }),
+        )
+        .actor(Actor::user(Uuid::now_v7()))
+        .occurred_at(Timestamp::now());
+        recorder.handle(&delivered).await.unwrap();
+
+        let masked = sentences(&app, "clerk").await;
+        assert_eq!(masked.len(), 1, "{masked:?}");
+        for hidden in [
+            "ada@example.com",
+            "old@example.com",
+            "0902222222",
+            "0901111111",
+            "hunter2-secret",
+            "Ada",
+        ] {
+            assert!(!masked[0].contains(hidden), "lộ `{hidden}`: {masked:?}");
+        }
+        let full = sentences(&app, "full").await;
+        assert!(full[0].contains("ada@example.com") && full[0].contains("0902222222"), "{full:?}");
+        assert!(!full[0].contains("hunter2-secret"), "bí mật không bao giờ hiện: {full:?}");
+        assert!(full[0].contains(crate::recorder::REDACTED), "{full:?}");
+    })
+    .await
+    .unwrap();
+}
