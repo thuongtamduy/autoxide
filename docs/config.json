@@ -1568,7 +1568,7 @@
     },
     {
       "default": "false",
-      "description": "Allow webhook addresses that start with `http://` (unencrypted). Only for development on one machine; in production every address must use `https://`.",
+      "description": "Allow webhook addresses that start with `http://` (unencrypted). Only for development on one machine; in production every address must use `https://`. Turned off later, endpoints saved with `http://` are not sent to: the server turns them off (`insecure_url`).",
       "name": "AUTOXIDE_WEBHOOKS_ALLOW_HTTP",
       "old_names": [],
       "required": false,

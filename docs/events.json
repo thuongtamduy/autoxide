@@ -13799,7 +13799,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -13859,7 +13859,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -13944,7 +13944,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14004,7 +14004,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14042,7 +14042,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The server turned a webhook endpoint off (`after.paused_reason`): every delivery to it failed for days, or the person who answers for a unit's endpoint can no longer receive its events; a person with `webhooks.manage` turns it on again.",
+      "description": "The server turned a webhook endpoint off (`after.paused_reason`): every delivery to it failed for days, its `http://` address is no longer allowed, or the person who answers for a unit's endpoint can no longer receive its events; a person with `webhooks.manage` turns it on again.",
       "module": "webhooks",
       "name": "webhooks.endpoint_paused",
       "payload": {
@@ -14089,7 +14089,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14149,7 +14149,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14263,7 +14263,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`); absent when a person did, or while it is on.",
+                "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
                 "type": [
                   "string",
                   "null"

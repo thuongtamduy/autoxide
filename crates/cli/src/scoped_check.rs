@@ -25,7 +25,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::boundaries::Violation;
-use crate::source::{Source, find_word, is_ident_byte, is_test_file};
+use crate::source::{Source, find_word, is_ident_byte, is_test_file, package_sources};
+use crate::workspace::Workspace;
 
 pub const RULE: &str = "scoped-check";
 /// Chú thích miễn trừ cho một chỗ kiểm "có ở đâu đó" cố ý.
@@ -56,7 +57,7 @@ const DEFINITIONS: &str = "crates/kernel/src/security/access/";
 
 pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     let mut crates: BTreeMap<String, Vec<(String, Source)>> = BTreeMap::new();
-    for file in crate::lengths::rust_files(root)? {
+    for file in crate::source::git_rust_files(root)? {
         let Some(name) = crate_of(&file) else { continue };
         if is_test_file(&file) {
             continue;
@@ -66,6 +67,21 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
         crates.entry(name).or_default().push((file, Source::new(&text)));
     }
     Ok(crates.values().flat_map(|files| check_crate(files)).collect())
+}
+
+/// Cùng luật cho module ngoài repo (`cargo autoxide check`): mỗi crate trong `workspace` là một crate (luật tính độ
+/// phủ theo cả crate), bỏ file test.
+pub fn check_workspace(workspace: &Workspace) -> Result<Vec<Violation>, String> {
+    let mut violations = Vec::new();
+    for package in &workspace.packages {
+        let files: Vec<(String, Source)> = package_sources(workspace, package)?
+            .into_iter()
+            .filter(|(file, _)| !is_test_file(file))
+            .map(|(file, text)| (file, Source::new(&text)))
+            .collect();
+        violations.extend(check_crate(&files));
+    }
+    Ok(violations)
 }
 
 /// Crate của `file`: `modules/<tên>` hay `crates/kernel`, chỉ phần `src/`.

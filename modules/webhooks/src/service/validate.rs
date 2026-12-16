@@ -53,7 +53,7 @@ impl WebhookService {
 
     /// Địa chỉ đã kiểm: URL tuyệt đối tới 2048 ký tự, `https` (hoặc `http` khi cấu hình
     /// cho phép), không chứa tên đăng nhập / mật khẩu. Sai thì câu nói rõ phải sửa gì.
-    fn check_url(&self, raw: &str) -> Result<String, FieldError> {
+    pub(super) fn check_url(&self, raw: &str) -> Result<String, FieldError> {
         let raw = raw.trim();
         if raw.chars().count() > URL_MAX_LENGTH {
             return Err(FieldError::new("url", "invalid", "must be at most {max} characters long")
