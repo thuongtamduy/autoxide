@@ -92,6 +92,7 @@ impl UserService {
             tenant_id: TenantKey::new(tenant.id()),
             email: email.clone(),
             search_text: search_text(&email, &name),
+            name_folded: name_folded(&name),
             name,
             password_hash,
             disabled_at: None,

@@ -1,5 +1,6 @@
-//! `Col::contains` / `starts_with` (không phân biệt hoa thường) với chữ có dấu: SQLite (`LOWER` chỉ hạ ASCII) không
-//! được tệ hơn `LIKE` trần trước đây — gõ đúng hoa thường của chữ có dấu thì khớp; Postgres bỏ qua hoa thường mọi chữ.
+//! Tìm chữ không phân biệt hoa thường với chữ có dấu: cột lưu `search::fold` (Rust tính lúc ghi) + `contains_verbatim` /
+//! `starts_with_verbatim` với chữ tìm cũng `fold` — cùng kết quả trên SQLite và Postgres, bất kể `LOWER` của database
+//! (SQLite chỉ hạ ASCII, Postgres theo locale).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -9,6 +10,7 @@ use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::search::fold;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{all_tenants, register_tenant_tables};
@@ -21,49 +23,70 @@ struct Title {
     id: Uuid,
     tenant_id: TenantKey,
     text: String,
+    text_folded: String,
+}
+
+fn title(tenant: &TenantContext, id: u128, text: &str) -> Title {
+    Title {
+        id: Uuid::from_u128(id),
+        tenant_id: TenantKey::new(tenant.id()),
+        text: text.to_owned(),
+        text_folded: fold(text),
+    }
+}
+
+async fn database(test: &TestDatabase) -> Database {
+    let source = ConfigSource::from_pairs(vec![("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+    register_tenant_tables(&["kernel_t_title"]);
+    let tx = all_tenants(&database).begin_write().await.unwrap();
+    tx.sql(
+        "CREATE TABLE kernel_t_title (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, text text NOT NULL, \
+         text_folded text NOT NULL)",
+    )
+    .execute()
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    database
+}
+
+fn tenant(database: &Database, n: u128) -> TenantContext {
+    TenantContext::new(
+        TenantId::from_uuid(Uuid::from_u128(n)),
+        format!("t{n}"),
+        format!("T{n}"),
+        TenantStatus::Active,
+        MAIN_PLACEMENT,
+        database.clone(),
+    )
+}
+
+// Cách tìm mọi module dùng: bỏ dấu, hạ chữ trong Rust rồi so nguyên văn với cột đã fold.
+fn contains(text: &str) -> Cond<Title> {
+    Title::TEXT_FOLDED.contains_verbatim(&fold(text))
+}
+
+fn starts_with(text: &str) -> Cond<Title> {
+    Title::TEXT_FOLDED.starts_with_verbatim(&fold(text))
 }
 
 #[tokio::test]
-async fn tim_khong_phan_biet_hoa_thuong_voi_chu_co_dau() {
+async fn tim_khong_phan_biet_hoa_thuong_voi_chu_co_dau_cung_ket_qua_hai_database() {
     TestDatabase::run(async |test| {
-        let source = ConfigSource::from_pairs(vec![("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = DatabaseConfig::read(&mut reader);
-        let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-        register_tenant_tables(&["kernel_t_title"]);
-        let tx = all_tenants(&database).begin_write().await.unwrap();
-        tx.sql("CREATE TABLE kernel_t_title (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, text text NOT NULL)")
-            .execute()
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let tenant = TenantContext::new(
-            TenantId::from_uuid(Uuid::from_u128(0xA)),
-            "a".to_owned(),
-            "A".to_owned(),
-            TenantStatus::Active,
-            MAIN_PLACEMENT,
-            database.clone(),
-        );
+        let database = database(test).await;
+        let tenant = tenant(&database, 0xA);
         let titles = ["Ưu đãi tháng 12", "Đã giao hàng", "Sale 50% OFF", "a_b"];
         let tx = tenant.db().begin_write().await.unwrap();
-        tx.insert_many(titles.iter().enumerate().map(|(n, text)| Title {
-            id: Uuid::from_u128(n as u128 + 1),
-            tenant_id: TenantKey::new(tenant.id()),
-            text: (*text).into(),
-        }))
+        tx.insert_many(
+            titles.iter().enumerate().map(|(n, text)| title(&tenant, n as u128 + 1, text)),
+        )
         .exec()
         .await
         .unwrap();
         tx.commit().await.unwrap();
-        // `LOWER` hạ chữ ngoài ASCII không: SQLite không; Postgres tuỳ locale (`C`: không, UTF-8: có). Hỏi chính
-        // database thay vì đoán theo loại.
-        let folds: Vec<(String,)> =
-            all_tenants(&database).read().sql("SELECT LOWER('Ư') AS folded").all().await.unwrap();
-        let unicode = folds[0].0 == "ư";
-        if !test.url().starts_with("postgres") {
-            assert!(!unicode, "SQLite's LOWER folds only ASCII");
-        }
 
         let read = tenant.db().read();
         let found = async |condition: Cond<Title>| -> Vec<String> {
@@ -83,33 +106,29 @@ async fn tim_khong_phan_biet_hoa_thuong_voi_chu_co_dau() {
         let da = vec!["Đã giao hàng".to_owned()];
         let both = vec!["Đã giao hàng".to_owned(), "Ưu đãi tháng 12".to_owned()];
 
-        // Gõ đúng hoa thường của chữ có dấu: khớp trên cả hai database (trước sửa, SQLite không khớp).
-        assert_eq!(found(Title::TEXT.contains("Ưu")).await, uu);
-        assert_eq!(found(Title::TEXT.starts_with("Ưu")).await, uu);
-        assert_eq!(found(Title::TEXT.starts_with("Đã")).await, da);
-        // `đã` (chữ thường) trong "Ưu đãi" khớp với mẫu hạ hết trên cả hai.
-        assert_eq!(found(Title::TEXT.contains("Đã")).await, both);
-        assert_eq!(found(Title::TEXT.contains("tháng")).await, uu);
-        // Chữ ASCII trong mẫu bỏ qua hoa thường ở cả hai, kể cả lẫn với chữ có dấu.
-        assert_eq!(found(Title::TEXT.contains("ƯU ĐÃI")).await.len(), usize::from(unicode));
-        assert_eq!(found(Title::TEXT.contains("ƯU")).await, uu);
-        assert_eq!(found(Title::TEXT.contains("Ưu ĐÃi")).await.len(), usize::from(unicode));
-        assert_eq!(found(Title::TEXT.contains("THÁNG 12")).await, uu);
-        assert_eq!(found(Title::TEXT.contains("sale 50% off")).await, vec!["Sale 50% OFF"]);
-        assert_eq!(found(Title::TEXT.starts_with("SALE")).await, vec!["Sale 50% OFF"]);
-        // Chữ có dấu khác hoa thường: Postgres khớp (LOWER hạ mọi chữ), SQLite không (LOWER chỉ hạ ASCII).
-        let other_case = if unicode { uu.clone() } else { Vec::new() };
-        assert_eq!(found(Title::TEXT.contains("ưu")).await, other_case);
-        assert_eq!(found(Title::TEXT.starts_with("ưu")).await, other_case);
-        // "Đã giao" chỉ khớp `ĐÃ`/`đã` trên Postgres; "Ưu đãi" (đã viết thường) khớp ở cả hai.
-        let other_case = if unicode { both.clone() } else { uu.clone() };
-        assert_eq!(found(Title::TEXT.contains("ĐÃ")).await, other_case);
-        assert_eq!(found(Title::TEXT.contains("đã")).await, other_case);
-        assert_eq!(found(Title::TEXT.starts_with("đã")).await, if unicode { da.clone() } else { Vec::new() });
+        // Mọi cách viết hoa thường của chữ có dấu cho cùng kết quả trên cả hai database (trước đây `ưu` không ra
+        // `Ưu đãi` trên SQLite).
+        for typed in ["Ưu", "ưu", "ƯU", "uu", "UU"] {
+            assert_eq!(found(contains(typed)).await, uu, "contains {typed}");
+            assert_eq!(found(starts_with(typed)).await, uu, "starts_with {typed}");
+        }
+        for typed in ["Đã", "đã", "ĐÃ", "da"] {
+            assert_eq!(found(contains(typed)).await, both, "contains {typed}");
+            assert_eq!(found(starts_with(typed)).await, da, "starts_with {typed}");
+        }
+        assert_eq!(found(contains("ƯU ĐÃI")).await, uu);
+        assert_eq!(found(contains("Ưu ĐÃi")).await, uu);
+        assert_eq!(found(contains("THÁNG 12")).await, uu);
+        assert_eq!(found(contains("thang")).await, uu);
+        assert_eq!(found(contains("sale 50% off")).await, vec!["Sale 50% OFF"]);
+        assert_eq!(found(starts_with("SALE")).await, vec!["Sale 50% OFF"]);
+        // Giữa từ không phải đầu chuỗi.
+        assert!(found(starts_with("giao")).await.is_empty());
         // Ký tự đại diện trong mẫu là ký tự thường.
-        assert_eq!(found(Title::TEXT.contains("0%")).await, vec!["Sale 50% OFF"]);
-        assert_eq!(found(Title::TEXT.contains("_")).await, vec!["a_b"]);
-        assert!(found(Title::TEXT.starts_with("A%")).await.is_empty());
+        assert_eq!(found(contains("0%")).await, vec!["Sale 50% OFF"]);
+        assert_eq!(found(contains("_")).await, vec!["a_b"]);
+        assert!(found(starts_with("A%")).await.is_empty());
+        assert!(found(contains("%%")).await.is_empty());
     })
     .await
     .unwrap();
@@ -118,36 +137,17 @@ async fn tim_khong_phan_biet_hoa_thuong_voi_chu_co_dau() {
 #[tokio::test]
 async fn tim_co_dau_khong_lo_dong_cua_khach_khac() {
     TestDatabase::run(async |test| {
-        let source = ConfigSource::from_pairs(vec![("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = DatabaseConfig::read(&mut reader);
-        let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-        register_tenant_tables(&["kernel_t_title"]);
-        let tx = all_tenants(&database).begin_write().await.unwrap();
-        tx.sql("CREATE TABLE kernel_t_title (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, text text NOT NULL)")
-            .execute()
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let tenant = |n: u128| {
-            TenantContext::new(
-                TenantId::from_uuid(Uuid::from_u128(n)),
-                format!("t{n}"),
-                format!("T{n}"),
-                TenantStatus::Active,
-                MAIN_PLACEMENT,
-                database.clone(),
-            )
-        };
-        let (a, b) = (tenant(0xA), tenant(0xB));
+        let database = database(test).await;
+        let (a, b) = (tenant(&database, 0xA), tenant(&database, 0xB));
         // Hai khách có dòng giống hệt.
         for (owner, base) in [(&a, 0xA0_u128), (&b, 0xB0)] {
             let tx = owner.db().begin_write().await.unwrap();
-            tx.insert_many(["Ưu đãi", "Đã giao", "Khác"].iter().enumerate().map(|(n, text)| Title {
-                id: Uuid::from_u128(base + n as u128),
-                tenant_id: TenantKey::new(owner.id()),
-                text: (*text).into(),
-            }))
+            tx.insert_many(
+                ["Ưu đãi", "Đã giao", "Khác"]
+                    .iter()
+                    .enumerate()
+                    .map(|(n, text)| title(owner, base + n as u128, text)),
+            )
             .exec()
             .await
             .unwrap();
@@ -168,22 +168,22 @@ async fn tim_co_dau_khong_lo_dong_cua_khach_khac() {
             ids.sort_unstable();
             ids
         };
-        // Điều kiện OR bên trong `contains` được đặt trong ngoặc: ghép với `all` / `any` / `!` không mở ra dòng của
-        // khách khác.
-        assert_eq!(ids(&a, Title::TEXT.contains("Ưu")).await, vec![0xA0]);
-        let all = Cond::all().with(Title::TEXT.contains("Ưu")).with(Title::TEXT.contains("đãi"));
+        // Điều kiện nhiều vế của `contains_verbatim` được đặt trong ngoặc: ghép với `all` / `any` / `!` không mở ra
+        // dòng của khách khác.
+        assert_eq!(ids(&a, contains("ưu")).await, vec![0xA0]);
+        let all = Cond::all().with(contains("ƯU")).with(contains("đãi"));
         assert_eq!(ids(&a, all).await, vec![0xA0]);
-        let any = Cond::any().with(Title::TEXT.contains("Ưu")).with(Title::TEXT.starts_with("Đã"));
+        let any = Cond::any().with(contains("Ưu")).with(starts_with("đã"));
         assert_eq!(ids(&a, any).await, vec![0xA0, 0xA1]);
-        assert_eq!(ids(&a, !Title::TEXT.contains("Ưu")).await, vec![0xA1, 0xA2]);
-        assert_eq!(ids(&b, !Title::TEXT.contains("Ưu")).await, vec![0xB1, 0xB2]);
-        assert_eq!(a.db().read().find::<Title>().filter(Title::TEXT.contains("Ưu")).count().await.unwrap(), 1);
+        assert_eq!(ids(&a, !contains("ưu")).await, vec![0xA1, 0xA2]);
+        assert_eq!(ids(&b, !contains("ưu")).await, vec![0xB1, 0xB2]);
+        assert_eq!(a.db().read().find::<Title>().filter(contains("uu")).count().await.unwrap(), 1);
 
-        // Xoá theo `contains` chỉ đụng dòng của khách mình.
+        // Xoá theo điều kiện tìm chỉ đụng dòng của khách mình.
         let tx = a.db().begin_write().await.unwrap();
-        let deleted = tx.delete::<Title>().filter(Title::TEXT.contains("Ưu")).exec().await.unwrap();
+        let deleted = tx.delete::<Title>().filter(contains("ưu")).exec().await.unwrap();
         assert_eq!(deleted, 1);
-        let deleted = tx.delete::<Title>().filter(!Title::TEXT.starts_with("Đã")).exec().await.unwrap();
+        let deleted = tx.delete::<Title>().filter(!starts_with("ĐÃ")).exec().await.unwrap();
         assert_eq!(deleted, 1);
         tx.commit().await.unwrap();
         assert_eq!(ids(&a, Cond::all()).await, vec![0xA1]);

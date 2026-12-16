@@ -39,6 +39,7 @@ async fn danh_sach_di_theo_index_khong_sap_lai() {
                 org_id: root.as_uuid(),
                 owner_id: Uuid::from_u128(1 + (index % 50) as u128),
                 title: format!("note {index}"),
+                title_folded: format!("note {index}"),
                 body: String::new(),
                 created_at: now,
                 updated_at: now,

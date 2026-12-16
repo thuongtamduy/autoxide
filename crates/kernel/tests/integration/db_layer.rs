@@ -370,7 +370,7 @@ async fn truy_van_kho_nhat_cua_module_chay_dung_tren_ca_hai_database() {
         let texts = read
             .sub(Translation::PRODUCT_ID)
             .filter(Translation::LOCALE.eq("vi".into()))
-            .filter(Translation::SEARCH_KEY.contains("100%_c"));
+            .filter(Translation::SEARCH_KEY.contains_verbatim("100%_c"));
         let found: Vec<Entry> = read
             .find::<Entry>()
             .filter(Entry::PRODUCT_ID.in_sub(matching))
@@ -384,7 +384,7 @@ async fn truy_van_kho_nhat_cua_module_chay_dung_tren_ca_hai_database() {
         );
         assert_eq!(
             read.find::<Translation>()
-                .filter(Translation::SEARCH_KEY.contains("100%x"))
+                .filter(Translation::SEARCH_KEY.contains_verbatim("100%x"))
                 .count()
                 .await
                 .unwrap(),
@@ -594,7 +594,7 @@ async fn khach_khong_cham_duoc_dong_cua_khach_khac() {
         let changed = tx
             .update::<Level>()
             .set(Level::ON_HAND, 7)
-            .filter(Level::CODE.starts_with("L-"))
+            .filter(Level::CODE.starts_with_verbatim("L-"))
             .returning()
             .await
             .unwrap();
@@ -705,18 +705,26 @@ async fn loi_thoat_da_dong_upsert_nhieu_dong_subquery_la_hoa_thuong() {
         assert!(tx.delete::<Entry>().filter(Entry::PRODUCT_ID.in_sub(of_b)).exec().await.is_err());
         tx.rollback().await.unwrap();
 
-        // `contains` không phân biệt hoa thường, giống nhau trên hai database.
+        // Tìm không phân biệt hoa thường: chữ tìm qua `fold` như cột `search_key`; giống nhau trên hai database.
         assert_eq!(
             read_a
                 .find::<Translation>()
-                .filter(Translation::SEARCH_KEY.contains("AO THUN"))
+                .filter(
+                    Translation::SEARCH_KEY
+                        .contains_verbatim(&autoxide_kernel::unstable::search::fold("ÁO THUN"))
+                )
                 .count()
                 .await
                 .unwrap(),
             1
         );
         assert_eq!(
-            read_a.find::<Level>().filter(Level::CODE.starts_with("l-1")).count().await.unwrap(),
+            read_a
+                .find::<Level>()
+                .filter(Level::CODE.starts_with_verbatim("L-1"))
+                .count()
+                .await
+                .unwrap(),
             1
         );
     })
@@ -998,7 +1006,8 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
         }
         tx.commit().await.unwrap();
         let read = a.db().read();
-        let tiers = [Level::CODE.starts_with("apple"), Level::CODE.contains("apple")];
+        let tiers =
+            [Level::CODE.starts_with_verbatim("apple"), Level::CODE.contains_verbatim("apple")];
         let mut seen = Vec::new();
         let mut request = PageRequest::first(2, Order::Asc).counted();
         loop {
@@ -1015,7 +1024,7 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
 
         let keyed = read
             .find::<Level>()
-            .filter(Level::CODE.contains("apple"))
+            .filter(Level::CODE.contains_verbatim("apple"))
             .page_keyed(Level::ID, |row| row.id, &PageRequest::first(2, Order::Desc))
             .await
             .unwrap();
@@ -1031,7 +1040,7 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
         .unwrap();
         let rest = read
             .find::<Level>()
-            .filter(Level::CODE.contains("apple"))
+            .filter(Level::CODE.contains_verbatim("apple"))
             .page_keyed(Level::ID, |row| row.id, &next)
             .await
             .unwrap();

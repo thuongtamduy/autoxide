@@ -73,3 +73,43 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
     .await
     .unwrap();
 }
+
+/// Tìm xuyên phân hệ theo tên (thiếu `auth.read_personal`) không phân biệt hoa thường và dấu với chữ tiếng Việt, cùng
+/// kết quả trên SQLite và Postgres (trước đây SQLite dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu Đãi`).
+#[tokio::test]
+async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
+    use autoxide_kernel::unstable::find::FinderSource as _;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let new = |email: &str, name: &str| NewUser {
+            email: email.to_owned(),
+            name: name.to_owned(),
+            password: Some("correct horse battery staple".to_owned()),
+        };
+        let ada = services
+            .users
+            .create(tenant, Actor::system(), new("ada@example.com", "Ưu Đãi"))
+            .await
+            .unwrap();
+        services
+            .users
+            .create(tenant, Actor::system(), new("uu@example.com", "Khác"))
+            .await
+            .unwrap();
+        let reader = Principal::new(ada.id, ["auth.users.read".to_owned()]).in_tenant(tenant.id());
+        let target = autoxide_kernel::access::OrgTarget::unowned(
+            autoxide_kernel::tenancy::root_of(tenant.id()),
+        );
+        for typed in ["Ưu", "ưu", "ƯU", "uu", "đãi", "ĐÃI", "ưu đãi"] {
+            let found = crate::find::Users.find(tenant, &reader, target, typed, 10).await.unwrap();
+            let names: Vec<&str> = found.iter().map(|found| found.title.as_str()).collect();
+            // Chỉ theo tên: `uu@example.com` không khớp qua email.
+            assert_eq!(names, ["Ưu Đãi"], "typed {typed}");
+        }
+        let found = crate::find::Users.find(tenant, &reader, target, "%", 10).await.unwrap();
+        assert!(found.is_empty(), "`%` is an ordinary character");
+    })
+    .await
+    .unwrap();
+}

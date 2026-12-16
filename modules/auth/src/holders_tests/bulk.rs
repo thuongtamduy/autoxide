@@ -93,6 +93,7 @@ async fn hon_nghin_membership_dang_kich_hoat() {
                     updated_at: now,
                     last_sign_in_at: None,
                     search_text: String::new(),
+                    name_folded: "u".to_owned(),
                     locale: None,
                     time_zone: None,
                     realm: "staff".to_owned(),

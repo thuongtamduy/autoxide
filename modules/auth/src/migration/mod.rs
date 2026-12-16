@@ -10,6 +10,7 @@ mod m0007_role_permission_index;
 mod m0008_refresh_signed_out;
 mod m0009_membership_unit_user_index;
 mod m0010_oauth_revoked_tokens;
+mod m0012_user_name_search;
 
 use autoxide_kernel::migration::Migration;
 
@@ -25,5 +26,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0008_refresh_signed_out::Migration),
         Box::new(m0009_membership_unit_user_index::Migration),
         Box::new(m0010_oauth_revoked_tokens::Migration),
+        Box::new(m0012_user_name_search::Migration),
     ]
 }

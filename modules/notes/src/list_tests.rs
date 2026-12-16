@@ -189,6 +189,36 @@ async fn trang_hai_nhanh_theo_cot_sap_khong_lap_khong_sot() {
     .unwrap();
 }
 
+/// `q` với chữ tiếng Việt: không phân biệt hoa thường và dấu, cùng kết quả trên SQLite và Postgres (trước đây SQLite
+/// dùng `LOWER` chỉ hạ ASCII nên `ưu` không ra `Ưu đãi`).
+#[tokio::test]
+async fn tim_kiem_chu_co_dau_cung_ket_qua_hai_database() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        for title in ["Ưu đãi tháng 12", "Đã giao hàng", "Sale"] {
+            create(&app, title).await;
+        }
+        // `q` trong URL phải mã hoá phần trăm từng byte UTF-8.
+        let found = async |q: &str| -> Vec<String> {
+            let encoded: String = q.bytes().map(|byte| format!("%{byte:02X}")).collect();
+            let (status, page) = rest(&app, "GET", &format!("?q={encoded}"), "ada", None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            let mut found: Vec<String> = titles(&page).into_iter().map(str::to_owned).collect();
+            found.sort();
+            found
+        };
+        for q in ["Ưu", "ưu", "ƯU", "uu", "ưu ĐÃI", "THÁNG"] {
+            assert_eq!(found(q).await, ["Ưu đãi tháng 12"], "q = {q}");
+        }
+        for q in ["Đã", "đã", "ĐÃ", "da"] {
+            assert_eq!(found(q).await, ["Đã giao hàng", "Ưu đãi tháng 12"], "q = {q}");
+        }
+        assert!(found("ưu đã giao").await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
 /// `%`, `_` trong `q` khớp đúng chính nó (không là ký tự đại diện của LIKE); `sort` hay `q` sai thì lỗi nói rõ.
 #[tokio::test]
 async fn tim_kiem_thoat_ky_tu_dai_dien_va_bao_loi() {

@@ -24,6 +24,7 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
+use autoxide_kernel::unstable::search::fold;
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -218,6 +219,7 @@ impl NoteService {
             tenant_id: TenantKey::new(tenant.id()),
             org_id: org.as_uuid(),
             owner_id: owner,
+            title_folded: fold(&title),
             title: title.clone(),
             body,
             created_at: now,
@@ -323,7 +325,7 @@ impl NoteService {
         let mut update =
             transaction.update::<Note>().set(Note::UPDATED_AT, now()).filter(Note::ID.eq(id));
         if let Some(title) = &title {
-            update = update.set(Note::TITLE, title.clone());
+            update = update.set(Note::TITLE, title.clone()).set(Note::TITLE_FOLDED, fold(title));
         }
         if let Some(body) = changes.body {
             update = update.set(Note::BODY, body);
