@@ -120,17 +120,25 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
 
         // Giao lại event (như sau sự cố của bộ phát): không có thư thứ hai.
         let transaction = app.default_tenant().db().begin_write().await.unwrap();
-        transaction
+        let reset = transaction
             .sql(
                 "UPDATE privacy_events SET delivered_at = NULL, next_attempt_at = :at \
-                 WHERE name = 'privacy.request_link_requested'",
+                 WHERE tenant_id = :tenant AND name = 'privacy.request_link_requested'",
             )
             .bind("at", autoxide_kernel::time::Timestamp::now())
             .execute()
             .await
             .unwrap();
+        assert_eq!(reset, 1, "đúng một event xin link để giao lại");
         transaction.commit().await.unwrap();
         settle(&app).await;
+        let delivered: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql("SELECT COUNT(*) FROM privacy_events WHERE delivered_at IS NOT NULL AND name = 'privacy.request_link_requested'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(delivered, [(1,)], "event đã được giao lại");
         assert_eq!(mails_to(&dir, "guest@example.com").len(), 1, "{:?}", mails(&dir));
 
         // Khách đặt trang nhận link: thư mang trang đó, đã điền token.
