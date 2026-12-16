@@ -36,10 +36,9 @@ fn privacy_permission_literals(source: &str) -> BTreeSet<String> {
 
 #[test]
 fn permission_listener_notifications_dung_la_permission_privacy_khai() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../modules/notifications/src/listeners.rs");
-    let source = std::fs::read_to_string(&path).unwrap();
-    let used = privacy_permission_literals(&source);
+    // `include_str!` (đọc lúc biên dịch): sửa `listeners.rs` thì cargo dựng lại bài này, không cần đọc file lúc chạy.
+    let source = include_str!("../../../../modules/notifications/src/listeners.rs");
+    let used = privacy_permission_literals(source);
     // Chống bộ quét hỏng: hai tên hiện có phải thấy được.
     for known in ["privacy.requests.manage", "privacy.breaches.manage"] {
         assert!(used.contains(known), "không quét thấy `{known}` trong listeners.rs: {used:?}");
