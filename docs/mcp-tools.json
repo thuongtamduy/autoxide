@@ -38396,7 +38396,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string"
               },
               "effective": {
@@ -40121,7 +40121,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string"
               },
               "effective": {
@@ -40507,7 +40507,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string"
               },
               "effective": {
@@ -41796,7 +41796,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string"
               },
               "effective": {
@@ -41937,7 +41937,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string"
               },
               "effective": {
@@ -42430,7 +42430,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string"
               },
               "effective": {

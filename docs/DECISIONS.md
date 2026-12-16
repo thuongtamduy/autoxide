@@ -1995,8 +1995,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   (`privacy_subject.representative_basis`, 1–500 ký tự, vd. số quyết định của Toà án; `PUT /privacy/subjects/{id}/
   representative`, tool `set_subject_representative`), gỡ bằng `null`. Có căn cứ thì `requires = guardian` như trẻ dưới
   tuổi tự đồng ý (chỉ đồng ý của người đại diện tính; yêu cầu phải nêu `guardian`, trừ loại chỉ làm dừng xử lý); gỡ thì
-  ngược lại. Mỗi lần đổi cờ (đặt, gỡ, đổi căn cứ) đặt mọi câu trả lời đang giữ về `false` (sổ đồng ý giữ nguyên):
-  chúng đưa ra dưới tình trạng cũ, không được tự có hiệu lực lại. Không chia mất / hạn chế năng lực: cả hai đều qua
+  ngược lại. Mỗi lần đổi cờ (đặt, gỡ, đổi căn cứ) vô hiệu mọi câu trả lời đang giữ như khi tài khoản bị chiếm (dòng
+  sổ rút kênh `voided`, event `privacy.consent_recorded`): chúng đưa ra dưới tình trạng cũ, không được tự có hiệu lực
+  lại. Không chia mất / hạn chế năng lực: cả hai đều qua
   người đại diện, hướng an toàn cho chủ thể. Căn cứ ghi vào bản xuất dữ liệu của người dùng.
   Vì: tình trạng do Toà án tuyên, không suy được từ tuổi; một cờ kèm căn cứ là đơn giản nhất mà đủ chứng cứ.
   Căn cứ (do AI rà 16/12/2026, như mục trẻ em): Luật 91/2025/QH15 Điều 24 khoản 2, 3; Bộ luật Dân sự 2015 Điều 22–24,

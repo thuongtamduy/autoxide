@@ -170,7 +170,8 @@ impl PrivacyService {
         tenant: &TenantContext,
         key: &str,
     ) -> Result<Notice, Error> {
-        let read = tenant.db().read();
+        // Bản vừa commit: phiên bản trả ra được ghi kèm đồng ý ngay sau đó (bản sao trễ cho bản cũ → `notice_outdated`).
+        let read = tenant.db().read_latest();
         let purpose = read
             .find::<Purpose>()
             .filter(Purpose::KEY.eq(key.to_owned()))

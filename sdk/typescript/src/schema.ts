@@ -944,7 +944,7 @@ export type ConsentStateResponse = {
   /**
    * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
    * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-   * given it.
+   * given it, or when the person's legal representative was recorded, cleared or changed.
    */
   channel: string;
   /**
@@ -1779,7 +1779,7 @@ export type Data_ConsentStateResponse = {
     /**
      * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
      * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-     * given it.
+     * given it, or when the person's legal representative was recorded, cleared or changed.
      */
     channel: string;
     /**
@@ -7193,7 +7193,7 @@ export type Page_ConsentStateResponse = {
     /**
      * Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
      * `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-     * given it.
+     * given it, or when the person's legal representative was recorded, cleared or changed.
      */
     channel: string;
     /**
@@ -9963,8 +9963,9 @@ export type Reminders = {
 /** Why an adult has a legal representative. */
 export type RepresentativeRequest = {
   /**
-   * The ground, 1 to 500 characters: e.g. the number and date of the court decision declaring the person without, or
-   * with limited, legal capacity, or with difficulty understanding or controlling their acts. `null` clears it.
+   * The ground, 1 to 500 characters: the number and date of the court decision declaring the person without, or
+   * with limited, legal capacity, or with difficulty understanding or controlling their acts. Write only the
+   * reference, never a diagnosis (it is returned with the subject). `null` clears it.
    */
   basis?: string | null;
 };

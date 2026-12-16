@@ -2594,7 +2594,7 @@
         "description": "A person's latest answer to a purpose, and whether it counts now.",
         "properties": {
           "channel": {
-            "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+            "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -4709,7 +4709,7 @@
             "description": "A person's latest answer to a purpose, and whether it counts now.",
             "properties": {
               "channel": {
-                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -20020,7 +20020,7 @@
               "description": "A person's latest answer to a purpose, and whether it counts now.",
               "properties": {
                 "channel": {
-                  "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it.",
+                  "description": "Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;\n`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have\ngiven it, or when the person's legal representative was recorded, cleared or changed.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -28318,7 +28318,7 @@
         "description": "Why an adult has a legal representative.",
         "properties": {
           "basis": {
-            "description": "The ground, 1 to 500 characters: e.g. the number and date of the court decision declaring the person without, or\nwith limited, legal capacity, or with difficulty understanding or controlling their acts. `null` clears it.",
+            "description": "The ground, 1 to 500 characters: the number and date of the court decision declaring the person without, or\nwith limited, legal capacity, or with difficulty understanding or controlling their acts. Write only the\nreference, never a diagnosis (it is returned with the subject). `null` clears it.",
             "example": "Decision 15/2026/QD-TA of the People's Court of District 1, 2026-03-02",
             "type": [
               "string",
@@ -84778,7 +84778,7 @@
     },
     "/api/v1/privacy/subjects/{id}/representative": {
       "put": {
-        "description": "For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.\nWhile recorded, only the consent of the representative (`guardian` with relation `court_appointed` or `guardian`)\ncounts, and requests are made by the representative, as for a young child; cleared, the person's own consent counts\nagain. Requires `privacy.consents.record` for the whole tenant.",
+        "description": "For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.\nWhile recorded, only the consent of the representative (`guardian` with relation `court_appointed` or `guardian`)\ncounts, and requests are made by the representative, as for a young child; cleared, the person's own consent counts\nagain. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,\nregister the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires\n`privacy.consents.record` for the whole tenant.",
         "operationId": "privacy_set_subject_representative",
         "parameters": [
           {
@@ -84866,7 +84866,7 @@
                 }
               }
             },
-            "description": "No subject with this id; code `privacy.subject_not_found`."
+            "description": "No subject with this id (a user not yet resolved, `POST /subjects/resolve`); code `privacy.subject_not_found`."
           },
           "422": {
             "content": {

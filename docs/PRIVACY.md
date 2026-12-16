@@ -128,8 +128,9 @@ court decides that status, so no age rule captures it: staff record it.
   `requires` is `guardian`, only the representative's consent (`guardian` with any relation — `parent`, `guardian`,
   `court_appointed` — and `evidence`) counts, and requests need `guardian` (same exceptions as above). Cleared, it is
   the reverse: the person's own consent counts and `guardian` is refused (`409 privacy.not_a_child`).
-- Each change (set, cleared, or a new basis) ends the answers held: they were given under the former status, so ask
-  the party now required again. The history keeps them. The basis is in the person's data export.
+- Each change (set, cleared, or a new basis) withdraws the answers held (a history row and a
+  `privacy.consent_recorded` withdrawal, channel `voided`): they were given under the former status, so ask the party
+  now required again. Record only the decision's reference in `basis`, never a diagnosis. The basis is in the person's data export.
 
 ## Data subject requests
 

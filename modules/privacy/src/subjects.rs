@@ -29,6 +29,9 @@ pub(crate) const PHONE: &str = "phone";
 pub(crate) const CONTACT: &str = "contact";
 pub(crate) const KINDS: [&str; 4] = [USER, EMAIL, PHONE, CONTACT];
 
+/// Bằng chứng của dòng sổ vô hiệu đồng ý khi cờ người đại diện đổi.
+const REPRESENTATIVE_CHANGED: &str = "legal representative changed";
+
 /// Mục đích của khoá băm (dẫn xuất riêng cho từng khách từ khoá gốc).
 const LOOKUP_KEY: &str = "autoxide/privacy/subject/v1";
 
@@ -344,16 +347,11 @@ impl PrivacyService {
         after.updated_at = now();
         // Đổi cờ (đặt, gỡ, hay đổi căn cứ — người đại diện khác): câu trả lời đang giữ được đưa ra dưới tình trạng cũ
         // (của người đó khi chưa / không có năng lực, hay của người đại diện cũ) — không để chúng tự có hiệu lực lại
-        // khi cờ đổi lần sau: đặt cả hai về `false`, hỏi lại bên được đòi. Sổ đồng ý giữ nguyên làm bằng chứng. Khoá
-        // ghi dòng chủ thể ở trên: lần ghi đồng ý đang chạy (khoá chia sẻ) xong trước, lần sau thấy cờ mới.
+        // khi cờ đổi lần sau: vô hiệu như `takeover.rs` (dòng sổ rút kênh `voided`, event `privacy.consent_recorded`
+        // cho module khác dừng xử lý), hỏi lại bên được đòi. Khoá ghi dòng chủ thể ở trên: lần ghi đồng ý đang chạy
+        // (khoá chia sẻ) xong trước, lần sau thấy cờ mới.
         if after.representative_basis != before.representative_basis {
-            transaction
-                .update::<ConsentState>()
-                .set(ConsentState::GRANTED, false)
-                .set(ConsentState::GUARDIAN_GRANTED, false)
-                .filter(ConsentState::USER_ID.eq(id))
-                .exec()
-                .await?;
+            self.void_for_representative(&transaction, tenant, principal, &before).await?;
         }
         transaction
             .update::<Subject>()
@@ -368,6 +366,72 @@ impl PrivacyService {
         self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
         transaction.commit().await?;
         Ok(after)
+    }
+
+    /// Vô hiệu mọi câu trả lời đồng ý đang giữ của `subject` (của chính người đó hay người đại diện), trong
+    /// transaction của lần đổi cờ người đại diện.
+    async fn void_for_representative(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        principal: &Principal,
+        subject: &Subject,
+    ) -> Result<(), Error> {
+        use crate::entity::{Consent, Purpose};
+        let states = transaction
+            .find::<ConsentState>()
+            .filter(ConsentState::USER_ID.eq(subject.subject_id))
+            .order_asc(ConsentState::ID)
+            .all()
+            .await?;
+        let states: Vec<ConsentState> =
+            states.into_iter().filter(|state| state.granted || state.guardian_granted).collect();
+        if states.is_empty() {
+            return Ok(());
+        }
+        let purposes = transaction
+            .find::<Purpose>()
+            .filter(Purpose::ID.is_in(states.iter().map(|state| state.purpose_id)))
+            .all()
+            .await?;
+        let at = now();
+        for state in states {
+            transaction
+                .update::<ConsentState>()
+                .set(ConsentState::GRANTED, false)
+                .set(ConsentState::GUARDIAN_GRANTED, false)
+                .set(ConsentState::CHANNEL, crate::takeover::VOIDED_CHANNEL.to_owned())
+                .set(ConsentState::UPDATED_AT, at)
+                .filter(ConsentState::ID.eq(state.id))
+                .exec()
+                .await?;
+            let record = Consent {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                user_id: subject.subject_id,
+                purpose_id: state.purpose_id,
+                notice_version: state.notice_version,
+                granted: false,
+                channel: crate::takeover::VOIDED_CHANNEL.to_owned(),
+                recorded_by: Some(principal.user_id()),
+                evidence: Some(REPRESENTATIVE_CHANGED.to_owned()),
+                recorded_at: at,
+                party: "subject".to_owned(),
+                guardian_relation: None,
+                guardian_name: None,
+            };
+            transaction.insert(record.clone()).exec().await?;
+            let key = purposes
+                .iter()
+                .find(|purpose| purpose.id == state.purpose_id)
+                .map(|purpose| purpose.key.clone())
+                .unwrap_or_default();
+            let snapshot = events::ConsentSnapshot::of(&record, &subject.kind, &key);
+            let event = events::ConsentRecorded(Change::created(snapshot));
+            let name = events::purpose_subject(state.purpose_id);
+            self.outbox.record(transaction, tenant, Actor::from(principal), name, &event).await?;
+        }
+        Ok(())
     }
 
     /// Bản xuất dữ liệu module giữ về chủ thể không tài khoản `id`: chủ thể (loại, ngày sinh) và toàn bộ sổ đồng ý, cũ

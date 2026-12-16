@@ -1650,7 +1650,7 @@ type ConsentStateResponse {
 	"""
 	Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
 	`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-	given it.
+	given it, or when the person's legal representative was recorded, cleared or changed.
 	"""
 	channel: String
 	"""
@@ -8943,7 +8943,9 @@ type Mutation {
 	For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.
 	While recorded, only the consent of the representative (`guardian` with relation `court_appointed` or `guardian`)
 	counts, and requests are made by the representative, as for a young child; cleared, the person's own consent counts
-	again. Requires `privacy.consents.record` for the whole tenant.
+	again. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,
+	register the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires
+	`privacy.consents.record` for the whole tenant.
 	
 	REST: `PUT /api/v1/privacy/subjects/{id}/representative`. Permission: `privacy.consents.record`.
 	"""
@@ -16334,8 +16336,9 @@ Why an adult has a legal representative.
 """
 input RepresentativeRequestInput {
 	"""
-	The ground, 1 to 500 characters: e.g. the number and date of the court decision declaring the person without, or
-	with limited, legal capacity, or with difficulty understanding or controlling their acts. `null` clears it.
+	The ground, 1 to 500 characters: the number and date of the court decision declaring the person without, or
+	with limited, legal capacity, or with difficulty understanding or controlling their acts. Write only the
+	reference, never a diagnosis (it is returned with the subject). `null` clears it.
 	"""
 	basis: String
 }

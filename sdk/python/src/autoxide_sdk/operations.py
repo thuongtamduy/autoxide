@@ -7615,7 +7615,9 @@ class Operations:
         For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.
         While recorded, only the consent of the representative (`guardian` with relation `court_appointed` or `guardian`)
         counts, and requests are made by the representative, as for a young child; cleared, the person's own consent counts
-        again. Requires `privacy.consents.record` for the whole tenant.
+        again. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,
+        register the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires
+        `privacy.consents.record` for the whole tenant.
         """
         return cast(
             'SubjectResponse',

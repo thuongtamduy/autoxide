@@ -200,7 +200,7 @@ pub(crate) struct ConsentStateResponse {
     pub requires: String,
     /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
     /// `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-    /// given it.
+    /// given it, or when the person's legal representative was recorded, cleared or changed.
     pub channel: String,
     pub updated_at: Timestamp,
 }

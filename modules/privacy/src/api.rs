@@ -31,6 +31,10 @@
 //! (`PUT /api/v1/privacy/subjects/{id}/birth-date`) when they may be a child. With no birth date the person counts as
 //! an adult: checking a person's age before processing their data is the tenant's duty (Decree 330/2026/ND-CP Article
 //! 60), the module only applies the birth date it is given.
+//!
+//! An adult with a legal representative recorded (`PUT /api/v1/privacy/subjects/{id}/representative`: lacking, or with
+//! limited, legal capacity) counts like a young child: only the representative's consent counts. Recording, clearing
+//! or changing it withdraws every answer held (a [`CONSENT_RECORDED`] withdrawal, channel `voided`): ask again.
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Delivered;
@@ -255,8 +259,9 @@ pub trait SubjectConsents: Send + Sync {
         purpose: &str,
     ) -> Result<bool, Error>;
 
-    /// The notice in use of the purpose with key `purpose`, to show the person before recording their consent. A purpose
-    /// that does not exist or is turned off is `privacy.purpose_not_found`.
+    /// The notice in use of the purpose with key `purpose`, to show the person before recording their consent.
+    /// `privacy.purpose_not_found` when the purpose does not exist, is turned off, or its notice cannot take consent yet
+    /// (published by a merged tenant, or the key changed since it was published).
     async fn current_notice(
         &self,
         tenant: &TenantContext,

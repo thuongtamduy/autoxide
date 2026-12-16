@@ -87,8 +87,9 @@ pub(crate) struct BirthDateRequest {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RepresentativeRequest {
-    /// The ground, 1 to 500 characters: e.g. the number and date of the court decision declaring the person without, or
-    /// with limited, legal capacity, or with difficulty understanding or controlling their acts. `null` clears it.
+    /// The ground, 1 to 500 characters: the number and date of the court decision declaring the person without, or
+    /// with limited, legal capacity, or with difficulty understanding or controlling their acts. Write only the
+    /// reference, never a diagnosis (it is returned with the subject). `null` clears it.
     #[schema(example = "Decision 15/2026/QD-TA of the People's Court of District 1, 2026-03-02")]
     pub basis: Option<String>,
 }
@@ -288,7 +289,9 @@ pub(super) async fn set_subject_birth_date(
 /// For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.
 /// While recorded, only the consent of the representative (`guardian` with relation `court_appointed` or `guardian`)
 /// counts, and requests are made by the representative, as for a young child; cleared, the person's own consent counts
-/// again. Requires `privacy.consents.record` for the whole tenant.
+/// again. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,
+/// register the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires
+/// `privacy.consents.record` for the whole tenant.
 #[endpoint(
     put,
     path = "/subjects/{id}/representative",
@@ -298,7 +301,7 @@ pub(super) async fn set_subject_birth_date(
     responses(
         (status = 200, description = "The subject.", body = Data<SubjectResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 404, description = "No subject with this id; code `privacy.subject_not_found`.", body = Problem),
+        (status = 404, description = "No subject with this id (a user not yet resolved, `POST /subjects/resolve`); code `privacy.subject_not_found`.", body = Problem),
         (status = 422, description = "`basis` is empty or longer than 500 characters; see `errors`.", body = Problem),
     )
 )]

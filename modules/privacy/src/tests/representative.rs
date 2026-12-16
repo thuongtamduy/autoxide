@@ -7,7 +7,7 @@ use autoxide_testkit::{TestDatabase, tool};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{ADA, app, purpose, rest};
+use super::{ADA, app, events, purpose, rest};
 use crate::api::Consents;
 
 #[tokio::test]
@@ -90,6 +90,23 @@ async fn co_nguoi_dai_dien_thi_chi_dong_y_cua_nguoi_dai_dien_tinh() {
         assert!(subject["data"]["representative_basis"].is_null());
         assert!(!consents.has_consent(&tenant, ada, "newsletter").await.unwrap());
         assert!(!consents.has_consent(&tenant, ada, "photos").await.unwrap());
+        // Sổ đồng ý ghi lần vô hiệu (bằng chứng), event báo module khác dừng xử lý.
+        let (_, history) =
+            rest(&app, "GET", &format!("/subjects/{ada}/consents/history"), "dpo", None).await;
+        let voided: Vec<_> = history["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["channel"] == "voided")
+            .collect();
+        assert_eq!(voided.len(), 2, "{history}");
+        assert!(voided.iter().all(|row| row["granted"] == false));
+        let withdrawn = events(app.database())
+            .await
+            .into_iter()
+            .filter(|name| name == "privacy.consent_recorded")
+            .count();
+        assert_eq!(withdrawn, 4, "hai lần đồng ý, hai lần vô hiệu");
         let grant = json!({"granted": true, "notice_version": 1, "channel": "web"});
         let (_, state) =
             rest(&app, "PUT", &format!("/me/consents/{own_purpose}"), "ada", Some(grant)).await;
@@ -149,6 +166,36 @@ async fn tool_mcp_nguoi_dai_dien() {
         let denied = ada_client.call_tool(tool(name, input)).await;
         assert!(denied.is_err() || denied.unwrap().is_error == Some(true));
         ada_client.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt cờ cùng lúc với lần chính người đó đồng ý: thứ tự nào thì đồng ý đó cũng không tính (trước: bị vô hiệu; sau:
+/// cần người đại diện).
+#[tokio::test]
+async fn dat_co_dong_thoi_voi_dong_y() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let consents = app.api::<dyn Consents>().unwrap();
+        let tenant = app.default_tenant();
+        let ada = Uuid::from_u128(ADA);
+        let body = json!({"kind": "user", "value": ada.to_string()});
+        rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
+        for round in 0..3 {
+            let key = format!("purpose.{round}");
+            let id = purpose(&app, &key).await["id"].as_str().unwrap().to_owned();
+            let grant = json!({"granted": true, "notice_version": 1, "channel": "web"});
+            let basis = json!({"basis": format!("Decision {round}/2026")});
+            let (consent_uri, flag_uri) =
+                (format!("/me/consents/{id}"), format!("/subjects/{ada}/representative"));
+            let ((consented, _), (flagged, _)) = tokio::join!(
+                rest(&app, "PUT", &consent_uri, "ada", Some(grant)),
+                rest(&app, "PUT", &flag_uri, "dpo", Some(basis)),
+            );
+            assert_eq!((consented, flagged), (StatusCode::OK, StatusCode::OK));
+            assert!(!consents.has_consent(&tenant, ada, &key).await.unwrap(), "{key}");
+        }
     })
     .await
     .unwrap();
