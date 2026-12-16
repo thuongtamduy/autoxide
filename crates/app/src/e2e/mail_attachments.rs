@@ -260,7 +260,7 @@ async fn key_thu_hoi_giua_chung_thi_thu_that_bai() {
         let rows = log(&app).await;
         assert_eq!(rows[0]["status"], "failed", "{rows:?}");
         // Mã riêng của cơ chế kiểm lại chung (`PrincipalSnapshot::recheck`), không lẫn với file hỏng.
-        assert_eq!(rows[0]["failure"], "access_revoked");
+        assert_eq!(rows[0]["failure"], "credential_revoked");
         assert!(dirs.written().is_empty(), "thư không được gửi");
     })
     .await

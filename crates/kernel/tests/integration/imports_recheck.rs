@@ -1,7 +1,7 @@
 //! Lượt nhập chạy nền thay người dùng kiểm lại người đó trước mỗi lô (`PrincipalSnapshot::recheck`): thu hồi API key,
-//! gỡ permission của importer hay xoá tài khoản giữa chừng thì lượt dừng trước lô kế tiếp (`failed` với `access_revoked`
-//! / `permission_revoked`), không ghi tiếp tới hết file. Người đi vào từ khách khác không tạo được lượt nhập (job
-//! không kiểm lại được lối vào). Chạy trên cả SQLite và Postgres.
+//! gỡ permission của importer hay xoá tài khoản giữa chừng thì lượt dừng trước lô kế tiếp (`failed` với
+//! `credential_revoked` / `permission_revoked` / `access_revoked`), không ghi tiếp tới hết file. Không có bộ xác thực
+//! thì từ chối ngay lúc tạo. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -188,7 +188,7 @@ async fn thu_hoi_key_sau_lo_dau_thi_luot_nhap_dung() {
         drain(&app).await;
         let run = import(&app, &id).await;
         assert_eq!(run["status"], "failed", "{run}");
-        assert_eq!(run["error_code"], "access_revoked", "{run}");
+        assert_eq!(run["error_code"], "credential_revoked", "{run}");
         assert_eq!(run["rows_written"], 500, "{run}");
         assert_eq!(count(&app).await, 500, "không lô nào sau khi thu hồi được ghi");
     })

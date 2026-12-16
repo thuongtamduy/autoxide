@@ -16,9 +16,8 @@ image, and the examples need a source build. To try them, build from source
 - **Flow:** `POST /api/v1/kernel/imports?importer=…` with the raw file as body (not multipart), or `&file_id=…` for a
   file uploaded with the `files` module (only if you may download it; files not cleared by the virus scan are
   refused). Answers `201`, `queued`; a job then reads the file. `status`: `queued`, `running`, `succeeded` (every row
-  read; some may have failed), `failed` (unreadable file, missing required column, too many rows, the starter can no longer import; reason in
-  `error`),
-  `cancelled`. The file is deleted when the import ends.
+  read; some may have failed), `failed` (unreadable file, missing required column, too many rows, the starter may
+  no longer import; reason in `error`), `cancelled`. The file is deleted when the import ends.
 - **Checks per row:** the column types, then the module's own endpoint checks (your permission at the row's unit,
   unique values, plan limits). Valid rows are written in batches of 500, one short transaction each.
 - **`dry_run=true`:** check and report errors, write nothing.
@@ -37,9 +36,9 @@ image, and the examples need a source build. To try them, build from source
 - **Errors:** `GET …/imports/{id}/errors` (row 1 is the header; `column` is `null` when the whole row was refused) or
   `…/errors/download` as CSV; cells a spreadsheet would run as a formula get a leading `'`.
 - **Visibility:** your own imports; all of the tenant's with `kernel.imports.manage`.
-- **The starter is checked again** before the run and before each batch: an account deleted or locked, a revoked API
-  key or OAuth grant (`access_revoked`), or a lost importer permission (`permission_revoked`) stops the run before the
-  next batch; written rows stay. Callers who entered from another tenant (delegation, support) cannot start one
+- **The starter is checked again** before each batch: a revoked API key or OAuth grant (`credential_revoked`), an
+  account deleted or locked (`access_revoked`), or a lost importer permission (`permission_revoked`) stops the run
+  before the next batch; written rows stay. Callers who entered from another tenant (delegation, support) cannot start one
   (`403 access_revoked`).
 - **Cancel:** `POST …/imports/{id}/cancel` stops before the next batch; written rows stay. An ended import answers
   `409 import_not_cancellable`.

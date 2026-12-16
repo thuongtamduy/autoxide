@@ -6,7 +6,7 @@
 //!   (`mail.attachment_not_found`) — không lộ file của người khác có hay không.
 //! - Quyền được kiểm HAI lần: lúc xếp hàng và lúc gửi, bằng cơ chế chung của kernel (`PrincipalSnapshot::recheck`):
 //!   bản chụp lúc xếp hàng thu hẹp theo quyền HIỆN TẠI của người đó — quyền bị thu hồi giữa chừng thì thư thất bại,
-//!   quyền được nới sau đó không tới thư. Tài khoản xoá / khoá, key / OAuth đã thu hồi: thư thất bại `access_revoked`.
+//!   quyền được nới sau đó không tới thư. Tài khoản xoá / khoá: thư thất bại `access_revoked`; key / OAuth đã thu hồi: `credential_revoked`.
 //! - Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người đi vào từ khách khác
 //!   → lúc xếp hàng coi như không xem được; lúc gửi thì `access_revoked`.
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
@@ -19,7 +19,8 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::access::{
-    ACCESS_REVOKED, Authenticator, PERMISSION_REVOKED, PermissionCatalog,
+    ACCESS_REVOKED, Authenticator, CREDENTIAL_REVOKED, PERMISSION_REVOKED, PermissionCatalog,
+    Rights,
 };
 use futures_util::StreamExt as _;
 use uuid::Uuid;
@@ -76,14 +77,16 @@ impl Attachments {
 
     /// Người gửi với quyền HIỆN TẠI, không rộng hơn bản chụp `snapshot` — cơ chế chung của kernel cho việc chạy sau thay
     /// người dùng (`PrincipalSnapshot::recheck`): người không còn (xoá, khoá), key / grant đã thu hồi, bản chụp của khách
-    /// khác hay người đi vào từ khách khác, không có bộ xác thực → lỗi `access_revoked`.
+    /// khác hay người đi vào từ khách khác, không có bộ xác thực → lỗi `access_revoked` / `credential_revoked`.
     async fn caller(
         &self,
         tenant: &TenantContext,
         snapshot: &PrincipalSnapshot,
     ) -> Result<Principal, Error> {
         let authenticator = self.authenticator.get()?;
-        snapshot.recheck(tenant, authenticator.as_deref(), &self.permissions, &[]).await
+        snapshot
+            .recheck(tenant, authenticator.as_deref(), &self.permissions, Rights::Acting, &[])
+            .await
     }
 
     /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng trong giới hạn. Trả lỗi đầu tiên gặp
@@ -164,7 +167,7 @@ impl Attachments {
 
 /// Lỗi của `PrincipalSnapshot::recheck` nói người gửi không còn được hành động thay (không phải lỗi tạm).
 pub(crate) fn revoked(error: &Error) -> bool {
-    matches!(error.code(), ACCESS_REVOKED | PERMISSION_REVOKED)
+    matches!(error.code(), ACCESS_REVOKED | CREDENTIAL_REVOKED | PERMISSION_REVOKED)
 }
 
 fn too_large(max: u64) -> Error {

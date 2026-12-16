@@ -192,7 +192,7 @@ impl ImportService {
     }
 
     /// The person of `snapshot` as they may import with `found` NOW (see [`PrincipalSnapshot::recheck`]): 403
-    /// `access_revoked` / `permission_revoked` when they no longer may.
+    /// `access_revoked` / `credential_revoked` / `permission_revoked` when they no longer may.
     pub(crate) async fn recheck(
         &self,
         tenant: &TenantContext,
@@ -201,7 +201,10 @@ impl ImportService {
     ) -> Result<Principal, Error> {
         let authenticator = self.authenticator.get()?;
         let permission = found.importer.permission();
-        snapshot.recheck(tenant, authenticator.as_deref(), &self.permissions, &[&permission]).await
+        let rights = crate::access::recheck::Rights::Acting;
+        snapshot
+            .recheck(tenant, authenticator.as_deref(), &self.permissions, rights, &[&permission])
+            .await
     }
 
     /// Starts an import of file `file_id` the user already uploaded (module `files`), read under that module's

@@ -34,7 +34,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
-| <a id="access_revoked"></a>`access_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, the API key or OAuth grant it was started with was revoked, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
+| <a id="access_revoked"></a>`access_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
 | <a id="antispam.challenge_failed"></a>`antispam.challenge_failed` | [400](#status-400) | The challenge solution is wrong or expired. Reload the form and try again. |
 | <a id="antispam.challenge_required"></a>`antispam.challenge_required` | [400](#status-400) | This form needs the solution of its challenge. Reload the form. |
 | <a id="antispam.rate_limited"></a>`antispam.rate_limited` | [429](#status-429) | Too many submissions. Wait {seconds} seconds, then try again. |
@@ -47,6 +47,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="background_failed"></a>`background_failed` | [409](#status-409) | The background work of `{tool}` ended as `{state}`: {reason} |
 | <a id="bad_request"></a>`bad_request` | [400](#status-400) | The request body is missing.<br>{detail}<br>The request could not be processed. |
 | <a id="conflict"></a>`conflict` | [409](#status-409) | _Varies with the cause._ The request conflicts with the current state. |
+| <a id="credential_revoked"></a>`credential_revoked` | [403](#status-403) | The API key or OAuth grant this work was started with was revoked. Start it again with a credential in force. |
 | <a id="currency_unknown"></a>`currency_unknown` | [422](#status-422) | `{code}` is not an ISO 4217 currency code in circulation; use a three-letter code such as `USD`, `EUR` or `VND`. |
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. |

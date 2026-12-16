@@ -1,5 +1,5 @@
 {
-  "access_revoked": "Người mà việc này chạy thay không còn hành động được nữa: tài khoản đã bị xoá hay khoá, API key / quyền OAuth dùng để bắt đầu việc đã bị thu hồi, người đó vào từ khách khác, hoặc module tài khoản của máy chủ không kiểm lại được. Hãy bắt đầu lại bằng người còn quyền.",
+  "access_revoked": "Người mà việc này chạy thay không còn hành động được nữa: tài khoản đã bị xoá hay khoá, người đó vào từ khách khác, hoặc module tài khoản của máy chủ không kiểm lại được. Hãy bắt đầu lại bằng người còn quyền.",
   "antispam.challenge_failed": "Lời giải đề chống bot sai hoặc đã hết hạn. Hãy tải lại form rồi thử lại.",
   "antispam.challenge_required": "Form này cần lời giải của đề chống bot. Hãy tải lại form.",
   "antispam.rate_limited": "Gửi quá nhiều lần. Hãy chờ {seconds} giây rồi thử lại.",
@@ -10,6 +10,7 @@
   "api_docs_disabled": "Trang tra cứu API tương tác đang tắt. Đặt AUTOXIDE_HTTP_API_DOCS=true rồi khởi động lại để bật; tài liệu OpenAPI luôn có ở /api/v1/openapi.json.",
   "approval_required": "Tool `{tool}` cần người duyệt khi agent gọi: hãy gọi endpoint REST tương ứng, nó trả 202 kèm yêu cầu duyệt.",
   "bad_request": "Request không xử lý được. Kiểm tra lại đường dẫn, tham số và thân request.",
+  "credential_revoked": "API key hay quyền OAuth dùng để bắt đầu việc này đã bị thu hồi. Hãy bắt đầu lại bằng một credential còn hiệu lực.",
   "conflict": "Request trái với trạng thái hiện tại của dữ liệu.",
   "db.query_timeout": "Câu truy vấn chạy quá thời gian cho phép nên đã bị dừng. Hãy thu hẹp điều kiện rồi thử lại.",
   "db.tenant_key_missing": "Khoá của khách {tenant} không có trong kho khoá, hoặc kho khoá đang giữ một khoá khác. Hãy khôi phục kho khoá từ bản sao lưu; hệ thống không bao giờ tạo khoá mới thay vào.",
