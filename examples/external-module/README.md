@@ -26,6 +26,12 @@ cargo run -p acme-server -- serve           # in another terminal; API document 
 
 API=http://127.0.0.1:8080
 TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<printed password>"}' | jq -r .data.access_token)
+# The built-in admin role requires two-step sign-in: turn it on once with an authenticator app (answers `secret`),
+# then the same token works. Steps: https://github.com/thuongtamduy/autoxide/blob/main/docs/GETTING-STARTED.md#your-first-requests
+curl -sS $API/api/v1/auth/me/mfa/totp -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"current_password":"<printed password>"}'
+curl -sS $API/api/v1/auth/me/mfa/totp/confirm -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code":"<6 digits from the app>"}'
 curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
   --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
 curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"

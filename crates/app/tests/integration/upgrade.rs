@@ -204,6 +204,9 @@ fn parse_version(line: &str) -> (u64, u64, u64) {
 struct Api {
     http: reqwest::Client,
     base: String,
+    /// Secret TOTP của quản trị viên (bật sau khi nâng: role `admin` đòi MFA từ `auth/m0011`) và bước 30 giây của mã
+    /// vừa dùng — máy chủ không nhận lại mã của bước đã dùng.
+    totp: std::sync::Mutex<Option<(String, u64)>>,
 }
 
 struct Answer {
@@ -221,7 +224,53 @@ impl Api {
     fn new(port: u16) -> Self {
         // reqwest dùng rustls không kèm provider; chương trình chọn `ring` (`kernel::tls`).
         autoxide_kernel::tls::install_crypto_provider();
-        Api { http: reqwest::Client::new(), base: format!("http://127.0.0.1:{port}") }
+        Api {
+            http: reqwest::Client::new(),
+            base: format!("http://127.0.0.1:{port}"),
+            totp: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Mã TOTP cho lần dùng kế tiếp: bước hiện tại, hay bước sau bước vừa dùng (máy chủ nhận lệch một bước).
+    fn totp_code(&self) -> String {
+        let mut totp = self.totp.lock().unwrap();
+        let (secret, last) = totp.as_mut().expect("two-step sign-in is not on yet");
+        let now =
+            u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap() / 30;
+        let step = now.max(*last + 1);
+        assert!(step <= now + 1, "more than two TOTP codes within 30 seconds");
+        *last = step;
+        let bytes = totp_rs::Secret::try_from_base32(secret.as_str()).unwrap().as_bytes().to_vec();
+        totp_rs::Builder::new().with_secret(bytes).build().unwrap().generate(step * 30).to_string()
+    }
+
+    /// Bật TOTP cho quản trị viên đang cầm `token` (`POST /me/mfa/totp` rồi `/confirm`), như người thật sau khi nâng:
+    /// role `admin` đòi MFA. Mã xác nhận ở bước 30 giây trước, để lần đăng nhập ngay sau dùng được mã bước hiện tại.
+    async fn turn_on_totp(&self, token: &str) {
+        let setup = self
+            .post("/api/v1/auth/me/mfa/totp", Some(token), json!({"current_password": PASSWORD}))
+            .await;
+        assert_eq!(setup.status, 200, "turn on TOTP: {}", setup.body);
+        let secret = setup.body["data"]["secret"].as_str().unwrap().to_owned();
+        let now =
+            u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap() / 30;
+        *self.totp.lock().unwrap() = Some((secret, now - 2));
+        let code = {
+            let mut totp = self.totp.lock().unwrap();
+            let (secret, last) = totp.as_mut().unwrap();
+            *last = now - 1;
+            let bytes =
+                totp_rs::Secret::try_from_base32(secret.as_str()).unwrap().as_bytes().to_vec();
+            totp_rs::Builder::new()
+                .with_secret(bytes)
+                .build()
+                .unwrap()
+                .generate((now - 1) * 30)
+                .to_string()
+        };
+        let confirmed =
+            self.post("/api/v1/auth/me/mfa/totp/confirm", Some(token), json!({"code": code})).await;
+        assert_eq!(confirmed.status, 200, "confirm TOTP: {}", confirmed.body);
     }
 
     async fn call(
@@ -299,6 +348,14 @@ impl Api {
         let login = self
             .post("/api/v1/auth/login", None, json!({"email": EMAIL, "password": PASSWORD}))
             .await;
+        // Sau khi bật TOTP: bước hai `POST /login/mfa`.
+        let login = if login.status == 202 {
+            let body =
+                json!({"mfa_token": login.body["data"]["mfa_token"], "code": self.totp_code()});
+            self.post("/api/v1/auth/login/mfa", None, body).await
+        } else {
+            login
+        };
         assert_eq!(login.status, 200, "{}", login.body);
         let data = &login.body["data"];
         (
@@ -657,6 +714,12 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // Access token do bản cũ cấp vẫn dùng được ở bản mới.
         let old_access = access;
         let access = access_after_upgrade(&api, &old_access).await;
+        // Role `admin` đòi MFA từ bản này (`auth/m0011`): quản trị viên chưa bật thì chưa có quyền, bật xong thì token cũ
+        // dùng lại được ngay.
+        let refused = api.get("/api/v1/auth/roles", &access).await;
+        assert_eq!(refused.status, 403, "admin without two-step sign-in: {}", refused.body);
+        assert_eq!(refused.body["code"], "mfa_enrollment_required", "{}", refused.body);
+        api.turn_on_totp(&access).await;
 
         // Mọi bản ghi đọc lại được, cùng trường, cùng giá trị.
         let mut problems = Vec::new();
