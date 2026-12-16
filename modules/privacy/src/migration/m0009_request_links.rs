@@ -25,7 +25,8 @@ impl autoxide_kernel::migration::Migration for Migration {
         );
         // Job dọn quét mọi khách theo tuổi dòng.
         plan.create_index(
-            Index::new("privacy_request_link_created").on("privacy_request_link", ["created_at"]),
+            Index::new("privacy_request_link_created_sweep_idx")
+                .on("privacy_request_link", ["created_at"]),
         );
         autoxide_kernel::unstable::throttle::create_table(plan, MODULE);
     }
