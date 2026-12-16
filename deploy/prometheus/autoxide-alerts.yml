@@ -6,6 +6,7 @@
 # Every rule has `summary` (what is wrong) and `action` (what to do); the action points at the
 # runbook in docs/RUNBOOK.md. Several worker processes each publish the same backlog
 # gauges, so the rules take `max without(instance)` instead of `sum`.
+# `AutoxideDown` assumes the scrape job is named `autoxide` (change `job="autoxide"` if yours differs).
 # `cargo xtask check` keeps every metric name here in line with the code.
 groups:
   - name: autoxide
@@ -132,3 +133,22 @@ groups:
         annotations:
           summary: "The read replica (DATABASE_READ_URL) of {{ $labels.instance }} does not answer."
           action: "Reads on the replica fail until it is back; check the replica server and DATABASE_READ_URL, or remove DATABASE_READ_URL to read from the main database; see docs/RUNBOOK.md, Read replica down."
+      # Liveness. A server that is down exports nothing, so the rules above stay silent: these two watch for the silence.
+      - alert: AutoxideDown
+        expr: up{job="autoxide"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Autoxide on {{ $labels.instance }} does not answer the metrics scrape."
+          action: "Check that the process runs and answers /health/live on that instance (restart it if not), and that Prometheus can reach its metrics address; see docs/RUNBOOK.md, Server down or no worker."
+      - alert: AutoxideNoWorker
+        # The backlog gauges are set only by a process that runs background work (AUTOXIDE_PROCESS_ROLE `all` or `worker`) with
+        # AUTOXIDE_HTTP_METRICS on, and a process that stops stops exporting them: no series at all means no worker.
+        expr: absent(jobs_pending)
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "No process exports the job backlog gauges: no worker runs jobs and events (mail, webhooks, notifications wait)."
+          action: "Start a process with AUTOXIDE_PROCESS_ROLE=all or worker (and AUTOXIDE_HTTP_METRICS on, scraped by Prometheus); if every server is down AutoxideDown fires too; see docs/RUNBOOK.md, Server down or no worker."
