@@ -33,6 +33,7 @@ mod advanced;
 mod api;
 mod contract;
 mod extras;
+mod insecure_url;
 mod latest_plan;
 mod load;
 mod mcp_tools;
@@ -179,6 +180,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         secrets,
         client,
         allow_private_networks: allow_http,
+        allow_http,
         settings: settings.clone(),
         outbox: Outbox::standalone("webhooks", crate::events::all()),
         keep_answers: true,

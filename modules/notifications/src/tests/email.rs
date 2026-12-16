@@ -69,6 +69,7 @@ async fn email_fixture(test: &TestDatabase) -> Email {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
+        (Uuid::from_u128(BOB), unverified(BOB, "bob@example.com")),
     ])));
     let mails = Arc::new(FakeMailer::new());
     let users: Arc<dyn Users> = people;
@@ -101,6 +102,23 @@ async fn email_fixture(test: &TestDatabase) -> Email {
         notifier.declare(kind).unwrap();
     }
     Email { app, mails, files: fake_files }
+}
+
+/// Email gửi tay tới tài khoản chưa xác minh email, kèm bản sao: không thư nào đi, kể cả bản sao (người gửi muốn tới
+/// tài khoản, không có địa chỉ dùng được thì cả thư bỏ).
+#[tokio::test]
+async fn email_gui_tay_toi_tai_khoan_chua_xac_minh_khong_di_ca_ban_sao() {
+    TestDatabase::run(async |test| {
+        let fx = email_fixture(test).await;
+        let mut body = request("bob-1");
+        body["recipient"] = json!({"user_id": Uuid::from_u128(BOB)});
+        let (status, outcome) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+        run_jobs(&fx.app).await;
+        assert!(fx.mails.sent().is_empty(), "{:?}", fx.mails.sent());
+    })
+    .await
+    .unwrap();
 }
 
 fn request(key: &str) -> Value {

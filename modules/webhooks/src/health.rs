@@ -18,6 +18,9 @@ use crate::service::{Endpoint, now, snapshot};
 /// Lý do tạm dừng: không lần gửi nào thành công suốt [`PAUSE_AFTER`] ngày kể từ một lần hỏng hẳn.
 pub(crate) const DELIVERY_FAILING: &str = "delivery_failing";
 
+/// Lý do tạm dừng: địa chỉ `http://` mà máy chủ không còn cho phép (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` tắt sau khi lưu).
+pub(crate) const INSECURE_URL: &str = "insecure_url";
+
 /// Hỏng liên tục ngần này ngày thì endpoint tạm dừng (như Svix), khi khách không đặt [`PAUSE_AFTER`].
 pub(crate) const DEFAULT_PAUSE_AFTER_DAYS: i64 = 5;
 
