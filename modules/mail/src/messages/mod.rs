@@ -58,6 +58,9 @@ pub(crate) mod entity {
         pub sent_at: Option<Timestamp>,
         /// Tài khoản sở hữu địa chỉ người nhận, khi bên gửi cho biết (`Mail::to_user`): xuất và xoá theo tài khoản.
         pub user_id: Option<Uuid>,
+        /// Phần UUID của `Message-ID` chung của mọi bản của thư (`None`: dòng có trước khi lưu nó): phản hồi của nhà
+        /// cung cấp nêu `Message-ID` thì gán đúng thư này.
+        pub message_id: Option<Uuid>,
     }
 }
 
@@ -133,6 +136,7 @@ pub(crate) struct Entry {
     template: Option<String>,
     status: Status,
     user_id: Option<Uuid>,
+    message_id: Option<Uuid>,
 }
 
 /// Mục đích của khoá băm người nhận (dẫn xuất từ khoá gốc, riêng từng khách).
@@ -232,8 +236,10 @@ impl MessageLog {
         self.secrets.derive_for(tenant.id(), RECIPIENT_KEY).await
     }
 
-    /// Dòng mới cho thư tới `to` (chưa chuẩn hoá), trạng thái `status`, chưa ghi. Tính TRƯỚC khi mở transaction ghi:
+    /// Dòng mới cho thư `message_id` (phần UUID của `Message-ID`) tới `to` (chưa chuẩn hoá), trạng thái `status`, chưa ghi. Tính TRƯỚC khi mở transaction ghi:
     /// mã băm cần khoá của khách, đọc từ database (SQLite chỉ một bên ghi — đọc trong transaction ghi thì tự khoá).
+    // Tám tham số: mỗi cái là một trường của dòng, gom vào struct chỉ để né lint thì khó đọc hơn.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn entry(
         &self,
         tenant: &TenantContext,
@@ -242,6 +248,7 @@ impl MessageLog {
         status: Status,
         copy: crate::service::Role,
         user_id: Option<Uuid>,
+        message_id: Uuid,
     ) -> Result<Entry, Error> {
         let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
         Ok(Entry {
@@ -252,6 +259,7 @@ impl MessageLog {
             status,
             // Chỉ `to` là địa chỉ của tài khoản bên gửi nêu; bản cc / bcc tới người khác.
             user_id: user_id.filter(|_| copy == crate::service::Role::To),
+            message_id: Some(message_id),
         })
     }
 
@@ -278,6 +286,7 @@ impl MessageLog {
             updated_at: at,
             sent_at: None,
             user_id: entry.user_id,
+            message_id: entry.message_id,
         };
         transaction.insert(row).on_conflict_do_nothing([Row::ID.key()]).exec().await?;
         Ok(())
@@ -291,8 +300,10 @@ impl MessageLog {
         dedupe_key: Option<&str>,
         copy: crate::service::Role,
         user_id: Option<Uuid>,
+        message_id: Uuid,
     ) -> Result<(), Error> {
-        let entry = self.entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id).await?;
+        let entry =
+            self.entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id).await?;
         let transaction = tenant.db().begin_write().await?;
         self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;
         transaction.commit().await
@@ -389,6 +400,53 @@ impl MessageLog {
         }
         update.exec().await?;
         Ok(message.user_id)
+    }
+
+    /// Bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) của thư `message_id` (phần UUID của `Message-ID`) tới địa
+    /// chỉ có mã băm `hash`, ở khách `tenant`: ID dòng. Bản chưa gửi (`queued`, `skipped`…) không nhận phản hồi. Đọc
+    /// `read_latest()` (dẫn tới một lần ghi vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy.
+    pub(crate) async fn find_copy(
+        &self,
+        tenant: &TenantContext,
+        message_id: Uuid,
+        hash: &str,
+    ) -> Result<Option<Uuid>, Error> {
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<Row>()
+            .filter(Row::MESSAGE_ID.eq(Some(message_id)))
+            .filter(Row::RECIPIENT_HASH.eq(hash.to_owned()))
+            .filter(Row::STATUS.is_in(
+                [Status::Sent, Status::Bounced, Status::Complained].map(|s| s.as_str().to_owned()),
+            ))
+            .order_desc(Row::ID)
+            .limit(1)
+            .all()
+            .await?;
+        Ok(row.into_iter().next().map(|row| row.id))
+    }
+
+    /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
+    /// khi nó đang `sent`, trong `transaction` của sổ dội. Trả tài khoản nhận của dòng.
+    pub(crate) async fn reported_copy(
+        &self,
+        transaction: &TenantTx,
+        id: Uuid,
+        status: Status,
+        code: Option<&str>,
+    ) -> Result<Option<Uuid>, Error> {
+        let mut update = transaction
+            .update::<Row>()
+            .set(Row::STATUS, status.as_str().to_owned())
+            .set(Row::UPDATED_AT, now())
+            .filter(Row::ID.eq(id))
+            .filter(Row::STATUS.eq(Status::Sent.as_str().to_owned()));
+        if let Some(code) = code.and_then(clean_code) {
+            update = update.set(Row::PROVIDER_CODE, Some(code));
+        }
+        update.exec().await?;
+        self.user_of(transaction, id).await
     }
 
     /// Tài khoản nhận của thư `id` (dòng nhật ký của job gửi), đọc trong `transaction`.

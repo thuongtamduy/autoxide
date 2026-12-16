@@ -1556,8 +1556,57 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tài khoản hay địa chỉ đang xác minh: thư đặt lại mật khẩu, xác minh; thư `notifications` gửi theo `user_id`); dòng nhật ký và bản ghi bounce của người nhận `to` gắn
   với tài khoản, vào bản xuất dữ liệu cá nhân và bị xoá khi xoá tài khoản (`privacy::USER_DELETED`); `cc` / `bcc` không bao
   giờ gắn. Payload event không mang email thô.
+- **Mật khẩu SMTP chỉ đi qua kết nối bắt buộc mã hoá:** URL có mật khẩu phải là `smtps://` hay `smtp://…?tls=required`;
+  `smtp://` trần và `?tls=opportunistic` bị từ chối — `AUTOXIDE_MAIL_SMTP_URL` lúc khởi động, `mail.connection.smtp.url`
+  lúc khách lưu và lúc kết nối (giá trị lưu từ trước). Vì: `lettre` gửi `AUTH` cả khi kết nối không mã hoá, còn
+  `opportunistic` để kẻ đứng giữa xoá dòng `STARTTLS` là mật khẩu lại đi trần. Không có cửa thoát: máy chủ nội bộ / Mailpit
+  không cần đăng nhập thì dùng URL không mật khẩu.
+- **Phản hồi dội / khiếu nại gán theo `Message-ID`:** `Message-ID` của thư là `<token@tên miền gửi>`, token dựng như token
+  trong link (`link_token`: khách mặc định chỉ UUID thư, khách khác `t<ID khách>.<UUID thư>`); `mail_messages.message_id`
+  (`m0005_message_id`) giữ UUID đó trên mọi bản to / cc / bcc. Phản hồi nêu `message_id` chỉ áp khi khách trong token là
+  khách được ghi VÀ khách đó có bản của thư tới đúng địa chỉ được báo (`message_id` + mã băm người nhận); không thì không
+  áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
+  khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
+  bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
+  khách chỉ đọc (`ensure_writable_from_token`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
+  bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
+  biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
+  (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
+  cần cấu hình hộp thư dội riêng như VERP. Giới hạn: token là định danh, không phải chữ ký — người nhận thấy `Message-ID`
+  của thư mình nhận và địa chỉ `to` / `cc` nên giả được phản hồi cho thư đó (trong cùng khách); bộ nối phải tự kiểm nguồn
+  (chữ ký webhook); hộp thư dội nhận DSN không xác thực thì người nhận cc / bcc giả được dội cứng cho địa chỉ `to`
+  (cần đủ ngưỡng dội cách nhau 24 giờ) hay khiếu nại giả (ARF), chặn ngay địa chỉ `to` trong khách đó. Chặn hẳn thì cần token riêng từng bản (VERP + HMAC) — chưa làm. Bộ nối chạy
+  NGOÀI server chỉ có REST theo khách (API key của từng khách), không có đường REST xuyên khách. Thư gửi trước bản này (không có `message_id`) chỉ gán theo địa chỉ như cũ.
+- **Căn cứ chống thư rác** (do AI rà 16/12/2026): Nghị định 91/2020/NĐ-CP ngày 14/8/2020 về chống tin nhắn rác, thư điện
+  tử rác, cuộc gọi rác, hiệu lực 01/10/2020 (Điều 35 khoản 1); chưa thấy văn bản đã ban hành sửa các điều về thư điện tử.
+  - Thư của core là thư giao dịch / hệ thống (xác minh, đặt lại mật khẩu, thông báo dịch vụ), không phải "thư điện tử
+    quảng cáo" (Điều 3 khoản 1: thư nhằm giới thiệu sản phẩm, hàng hoá, dịch vụ tới công chúng) — suy từ định nghĩa, luật
+    không có điều loại trừ riêng cho thư giao dịch. Core không gửi quảng cáo (mục `notifications`); thư giao dịch chèn quảng
+    cáo thì coi là thư quảng cáo.
+  - Module gửi quảng cáo (repo riêng) tự chịu: đồng ý trước (Điều 11 khoản 2, 4) và lưu đăng ký / từ chối ít nhất 01 năm
+    (Điều 11 khoản 7); nhãn `[QC]` / `[AD]` đầu tiêu đề (Điều 18), thông tin người quảng cáo (Điều 19), chức năng từ chối
+    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2), thư xác nhận từ chối gửi đúng một lần, không quảng cáo
+    (Điều 20 khoản 3–4); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13
+    khoản 5; không giới hạn giờ gửi với thư điện tử, khoản 6). Core cho đặt header `List-Unsubscribe*` và có sổ chặn theo
+    khách.
+  - Từ chối có hiệu lực ngay (Điều 13 khoản 4, Điều 20 khoản 3): khiếu nại và chặn tay chặn địa chỉ ngay, kiểm cả lúc xếp
+    hàng và lúc gửi; giữ tới khi gỡ hay chủ dữ liệu xin xoá (không dọn theo hạn).
+  - Hạn mức gửi theo khách (`AUTOXIDE_MAIL_TENANT_PER_*`) là chống lạm dụng / uy tín gửi, không phải giới hạn 03 thư / 24
+    giờ của Điều 13 (giới hạn đó theo người nhận, thuộc module quảng cáo).
+  - Nguồn đã đọc: toàn văn NĐ 91/2020 (bản PDF văn bản gốc, qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf —
+    bản sao, chưa mở được vbpl.vn / Công báo để đối chiếu trạng thái); dự thảo nghị định thay thế của Bộ Công an công bố
+    09/2026 (bocongan.gov.vn, dự kiến hiệu lực 01/01/2027, bỏ NĐ 91/2020; giữ 03 thư / 24 giờ, nhãn `[QC]`, từ chối ngay;
+    thêm thu đồng ý theo Luật 91/2025/QH15) — chưa ban hành theo thông cáo văn bản tháng 10/2026 của Bộ Tư pháp
+    (datafiles.chinhphu.vn). Rà lại trước 01/01/2027.
 
 ### files
+- **Hạn lưu khai ở `Manifest::retention`** (`modules/files/src/retention.rs`), chỉ khai điều job đang làm: file giữ tới khi
+  xoá (thùng rác `AUTOXIDE_TRASH_RETENTION_DAYS`, job dọn nội dung mồ côi hằng ngày); lượt tải lên = hạn lượt
+  (`AUTOXIDE_FILES_UPLOAD_HOURS`) + 48 giờ hoàn tất (`COMPLETION_DEADLINE`) làm tròn lên ngày, + 1 ngày biên cho độ trễ job,
+  + 7 ngày giữ dòng đã kết thúc (tính từ lúc kết thúc; hằng `KEEP_ENDED`, test ghim với `ENDED_UPLOAD_KEEP_DAYS`); link chia sẻ giữ
+  tới khi file bị xoá hẳn hay người tạo bị xoá (dòng chỉ có băm, ID người tạo, số lượt tải). Dòng link hết hạn chưa có job
+  dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
   R2 bằng `rusty-s3` + `reqwest`; test S3 trên `moto`.
 - **Một đường tải lên cho ổ đĩa, S3, R2** (chủ dự án, 10/12/2026): file không đi trong thân request của API thường;
@@ -1819,8 +1868,35 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
+- **Email theo tài khoản chỉ tới địa chỉ đã xác minh:** người nhận `Recipient::User` có `email_verified_at` rỗng (đọc
+  qua `autoxide_auth::api::Users`) thì kênh email bỏ với `no_address`, mọi nhóm tin kể cả bảo mật; kênh khác vẫn gửi.
+  Job gửi hỏi lại ngay trước khi gửi (tài khoản còn hoạt động, đã xác minh, email vẫn là địa chỉ đã chụp): che tin chờ
+  giờ yên lặng / mail tổng hợp, tin gửi lại, tin ghi trước luật này, tài khoản đổi email trong lúc tin chờ.
+  Vì: địa chỉ chưa xác minh có thể là của người khác (gõ nhầm, mạo danh lúc đăng ký) — gửi tới đó là lộ dữ liệu cá nhân.
+  Thư buộc tới địa chỉ chưa xác minh (xác minh email, đặt lại mật khẩu, link đăng nhập, lời mời) do `auth` gửi thẳng
+  qua `mail`; link yêu cầu của `privacy` đi theo địa chỉ thô (`Recipient::Email`), không theo tài khoản.
+  Căn cứ (do AI rà 16/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân): Luật 91/2025/QH15 và
+  NĐ 356/2025/NĐ-CP đòi bên xử lý bảo vệ dữ liệu cá nhân khỏi bị lộ cho người không có quyền; đây là biện pháp kỹ thuật,
+  không phải nghĩa vụ riêng của một điều luật.
+  Giới hạn: quản trị viên tạo bằng `autoxide user create` / lúc khởi động chưa xác minh email thì chỉ nhận tin bảo mật
+  trong ứng dụng tới khi xác minh; gửi tay theo `user_id` trả `skipped: no_address` nên người gửi đoán được tài khoản
+  đó chưa có email dùng được. Tin đang chờ mà tài khoản đã đổi sang email mới thì bỏ, không chuyển sang địa chỉ mới.
+  `Users::find` của `auth` đọc `read()` (bản sao có thể trễ): ngay sau khi đổi email, thư có thể còn tới địa chỉ cũ
+  (đã xác minh của chính tài khoản) — muốn kín cần `auth` công bố hàm đọc bản vừa commit.
+- **Web push mỗi trình duyệt tối đa một lần mỗi tin:** lỗi của một trình duyệt không cắt lượt gửi; tin chỉ thử lại khi
+  chưa trình duyệt nào nhận; dịch vụ báo mất (404 / 410) thì gỡ đăng ký. Đẩy di động cùng luật; ghi sổ (lần dùng, đếm
+  lỗi, gỡ token) sau khi gửi hỏng chỉ log, không làm job chạy lại.
+  Vì: không cần bảng ghi nhận theo thiết bị mà vẫn không gửi trùng khi thử lại.
+  Giới hạn: thiết bị lỗi tạm trong lúc thiết bị khác đã nhận thì lỡ tin đó; job chết giữa lượt hay ghi kết quả tin
+  hỏng sau khi đã gửi thì lần chạy lại có thể gửi trùng — `PushContent::reference` (ID tin) để bộ nối chống trùng phía
+  nhà cung cấp. Muốn kín hẳn cần bảng ghi nhận theo thiết bị (chưa làm: chủ dự án chưa chốt giữ web push trong core).
+  Web push bị từ chối hẳn (lỗi `Validation`) không gỡ đăng ký (chỉ đẩy di động gỡ).
 
 ### address
+- **`ETag` = bộ đang hiệu lực tại `as_of` (mặc định hôm nay giờ VN) ghép với bộ nhập mới nhất:** nhập một bộ hiệu lực
+  tương lai đặt `valid_to` cho đơn vị bị thay ngay lúc nhập (và `valid_to` nằm trong dữ liệu trả về), nên `ETag` phải
+  đổi lúc nhập; tới ngày hiệu lực dữ liệu đổi nên `ETag` đổi lần nữa. Handler chốt `as_of` và `max-age` từ một đồng hồ
+  duy nhất, đọc `ETag` trước dữ liệu. Khi `as_of` mặc định, `max-age` bị cắt tới 00:00 giờ VN hôm sau (sàn một phút).
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
@@ -1989,9 +2065,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   định nghĩa trẻ em, không giao Chính phủ hướng dẫn — NĐ 356 Điều 1 không có Điều 24); NĐ 330/2026/NĐ-CP Điều 60 khoản 1
   điểm a–c, khoản 2 điểm b, khoản 3 (Công báo số 498 ngày 04/9/2026, hiệu lực 19/8/2026); Luật Trẻ em 102/2016/QH13
   Điều 1, Điều 6 khoản 11 (văn bản hợp nhất 108/VBHN-VPQH ngày 27/8/2025); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2.
-  Giới hạn: xác minh tuổi (NĐ 330 Điều 60 khoản 1 điểm a) là việc của khách — module chỉ áp tuổi được ghi; người mất /
-  hạn chế năng lực hành vi dân sự (cũng cần người đại diện, Điều 24) chưa có — tình trạng do Toà án tuyên, không suy từ
-  tuổi; xoá dữ liệu trẻ khi người đại diện rút (NĐ 330 Điều 60 khoản 3) là việc của module giữ dữ liệu, nghe
+  Giới hạn: xác minh tuổi (NĐ 330 Điều 60 khoản 1 điểm a) là việc của khách — module chỉ áp tuổi được ghi; xoá dữ liệu trẻ khi người đại diện rút (NĐ 330 Điều 60 khoản 3) là việc của module giữ dữ liệu, nghe
   `privacy.consent_recorded`. NĐ 56/2017/NĐ-CP chưa xác minh bản gốc.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
@@ -2008,6 +2082,26 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   được, lưu sự đồng ý, bên kiểm soát chứng minh, không mặc định đồng ý, báo khi là dữ liệu nhạy cảm); Điều 28 (nội
   dung thông báo vi phạm, Mẫu số 08); Điều 29 (dữ liệu vị trí / sinh trắc học: báo chủ thể trong 72 giờ, công khai khi
   không gửi kịp, giữ hồ sơ tối thiểu 5 năm).
+- **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
+  (`privacy_subject.representative_basis`, 1–500 ký tự, vd. số quyết định của Toà án; `PUT /privacy/subjects/{id}/
+  representative`, tool `set_subject_representative`), gỡ bằng `null`. Có căn cứ thì `requires = guardian` như trẻ dưới
+  tuổi tự đồng ý (chỉ đồng ý của người đại diện tính; yêu cầu phải nêu `guardian`, trừ loại chỉ làm dừng xử lý); gỡ thì
+  ngược lại. Mỗi lần đổi cờ (đặt, gỡ, đổi căn cứ) vô hiệu mọi câu trả lời đang giữ như khi tài khoản bị chiếm (dòng
+  sổ rút kênh `voided`, event `privacy.consent_recorded`): chúng đưa ra dưới tình trạng cũ, không được tự có hiệu lực
+  lại. Không chia mất / hạn chế năng lực: cả hai đều qua
+  người đại diện, hướng an toàn cho chủ thể. Căn cứ ghi vào bản xuất dữ liệu của người dùng.
+  Vì: tình trạng do Toà án tuyên, không suy được từ tuổi; một cờ kèm căn cứ là đơn giản nhất mà đủ chứng cứ.
+  Căn cứ (do AI rà 16/12/2026, như mục trẻ em): Luật 91/2025/QH15 Điều 24 khoản 2, 3; Bộ luật Dân sự 2015 Điều 22–24,
+  136 (văn bản hợp nhất trên vbpl.vn).
+  Giới hạn: người hạn chế năng lực hành vi theo BLDS Điều 24 vẫn tự làm giao dịch nhỏ hằng ngày — module không phân
+  biệt; người đại diện tự xưng ở đường link không được máy xác minh (như với trẻ em); cờ không có lịch sử — yêu cầu
+  ghi lùi ngày nhận áp cờ hiện tại; cùng `privacy.consents.record` đặt cờ và ghi đồng ý thay (như ghi ngày sinh).
+- **Thông báo đọc được không cần đăng nhập**: `GET /privacy/notices/{key}` công khai (khách của request) chỉ trả
+  `purpose`, `version`, `text`, `sensitive`; mục đích tắt, không có, hay thông báo chưa đồng ý được (khách đã gộp
+  đăng, khoá đổi sau khi đăng) cùng `404 privacy.purpose_not_found`; module khác
+  đọc qua `SubjectConsents::current_notice`. Danh sách mục đích / lịch sử thông báo vẫn đòi đăng nhập.
+  Căn cứ (do AI rà 16/12/2026): Luật 91/2025/QH15 Điều 9 khoản 2 (thông báo cho chủ thể trước khi xử lý) — người không
+  có tài khoản phải đọc được điều họ đồng ý.
 - **Đồng ý chỉ tính khi còn hiệu lực.** `has_consent`, `effective` (REST / MCP) cùng một quy tắc (`consent::counts`):
   câu trả lời gần nhất là đồng ý, mục đích bật, thông báo do chính khách đăng, phiên bản đã đồng ý ≥
   `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
@@ -2077,6 +2171,14 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `?suppressed=` đi theo index, chạy được cả SQLite và Postgres (cả hai có index một phần).
 - **Sổ sự cố luôn có hạn báo cơ quan**: Điều 23 khoản 3 bắt báo khi phát hiện vi phạm — áp 72 giờ cho mọi sự cố, chặt
   hơn. Ngành tài chính (NĐ 356 Điều 8) là nghiệp vụ, không vào core.
+- **Báo công khai chưa xong nghĩa vụ báo chủ thể**: sau `method: public` vẫn phải ghi một lần `individual`
+  (`privacy_breach.subjects_individually_notified_at`, migration `m0010_breach_individual_notice`); chưa có thì không
+  đóng được sự cố (`privacy.breach_notification_pending`). Lần báo đầu (đúng hạn) giữ nguyên; báo từng người trước thì
+  không nhận báo công khai sau. Không có hạn cố định cho lần từng người ("ngay khi điều kiện kỹ thuật cho phép") nên
+  không nhắc theo hạn, chỉ chặn đóng.
+  Căn cứ (do AI rà 16/12/2026; đọc bản ký số gốc, trang 29 — datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf):
+  NĐ 356/2025/NĐ-CP Điều 29 khoản 3 điểm a, b — không báo kịp tất cả chủ thể vì lý do kỹ thuật / khẩn cấp thì phải
+  thông báo công khai VÀ gửi thông báo cho chủ thể ngay khi điều kiện kỹ thuật cho phép; khớp bản chép.
 - **Tách / gộp khách**: bản ghi `privacy` không bao giờ bỏ (gộp thì khách nhận kế tục nghĩa vụ). Mục đích không chép
   sang khách mới, đồng ý không theo khi gộp, vì đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết rõ — Luật
   91/2025 Điều 9 khoản 2 điểm b.

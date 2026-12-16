@@ -427,3 +427,56 @@
     column locked_until timestamp with time zone NULL
     UNIQUE index (auto) (tenant_id, key)
     index privacy_throttle_window_sweep_idx (window_started_at)
+
+## m0010_breach_individual_notice
+~ table privacy_breach
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column title character varying(200) NOT NULL
+    column description text NOT NULL
+    column severity character varying(10) NOT NULL
+    column data_kinds text NOT NULL
+    column sensitive boolean NOT NULL
+    column special_data boolean NOT NULL
+    column subjects_affected bigint NULL
+    column records_affected bigint NULL
+    column occurred_at timestamp with time zone NULL
+    column detected_at timestamp with time zone NOT NULL
+    column consequences text NOT NULL
+    column measures text NOT NULL
+    column contact character varying(500) NOT NULL
+    column status character varying(20) NOT NULL
+    column authority_due_at timestamp with time zone NOT NULL
+    column authority_notified_at timestamp with time zone NULL
+    column authority_reference character varying(200) NULL
+    column subjects_due_at timestamp with time zone NULL
+    column subjects_notified_at timestamp with time zone NULL
+    column subjects_notice_method character varying(20) NULL
+    column remind_at timestamp with time zone NULL
+    column rule_version character varying(10) NOT NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column closed_at timestamp with time zone NULL
+    column subjects_individually_notified_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    index privacy_breach_list_idx (tenant_id, id)
+    index privacy_breach_remind_sweep_idx (remind_at, id)
+    index privacy_breach_status_idx (tenant_id, status, id)
+
+## m0011_subject_representative
+~ table privacy_subject
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column subject_id uuid NOT NULL
+    column kind character varying(10) NOT NULL
+    column lookup_hash character varying(64) NOT NULL
+    column contact_id uuid NULL
+    column birth_date date NULL
+    column erased_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column representative_basis character varying(500) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_subject_id_unique (tenant_id, subject_id)
+    UNIQUE index privacy_subject_lookup_unique (tenant_id, lookup_hash)

@@ -50,6 +50,8 @@ mod schedule;
 mod support_requests;
 mod templates;
 mod tools;
+mod unverified;
+mod web_push;
 
 // Bọc `NotificationTemplate::new` để `cargo xtask check` không đòi bản dịch cho loại chỉ có trong test.
 const fn template(
@@ -95,6 +97,13 @@ const PUSHED: NotificationKind = NotificationKind::new(
 fn user(id: u128, email: &str) -> User {
     let at = Timestamp::now();
     User::new(Uuid::from_u128(id), email, email, Realm::Staff, at).email_verified_at(Some(at))
+}
+
+/// Người dùng chưa xác minh email (ID 6, `bob@example.com`).
+const BOB: u128 = 6;
+
+fn unverified(id: u128, email: &str) -> User {
+    User::new(Uuid::from_u128(id), email, email, Realm::Staff, Timestamp::now())
 }
 
 /// Người dùng và quản trị viên giả.
@@ -146,7 +155,43 @@ struct Fixture {
     mails: Arc<FakeMailer>,
     flaky: Arc<FlakyMailer>,
     web_push: Arc<FakeWebPushSender>,
+    /// Endpoint web push đang hỏng tạm thời (dịch vụ đẩy trả lỗi `Unavailable`).
+    push_broken: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     mobile_push: Arc<FakeMobilePushSender>,
+}
+
+/// Web push giả bọc [`FakeWebPushSender`]: endpoint trong `broken` trả lỗi tạm thời.
+struct BrokenWebPush {
+    inner: Arc<FakeWebPushSender>,
+    broken: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl WebPushSender for BrokenWebPush {
+    fn provider(&self) -> &'static str {
+        self.inner.provider()
+    }
+
+    fn public_key(&self) -> String {
+        self.inner.public_key()
+    }
+
+    async fn send(
+        &self,
+        tenant: TenantId,
+        subscription: &autoxide_kernel::unstable::push::WebPushSubscription,
+        content: &autoxide_kernel::unstable::push::PushContent,
+    ) -> Result<autoxide_kernel::unstable::push::PushDelivery, Error> {
+        // Endpoint `…/rejected`: dịch vụ đẩy từ chối hẳn (lỗi vĩnh viễn).
+        if subscription.endpoint.ends_with("/rejected") {
+            return Err(Error::validation(Vec::new()));
+        }
+        if self.broken.lock().unwrap().contains(&subscription.endpoint) {
+            // Lỗi tạm thời (503) có sẵn của kernel: không thêm mã lỗi chỉ có trong test.
+            return Err(autoxide_kernel::unstable::push::web_push_disabled());
+        }
+        self.inner.send(tenant, subscription, content).await
+    }
 }
 
 async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
@@ -174,6 +219,7 @@ async fn fixture_site(
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
+        (Uuid::from_u128(BOB), unverified(BOB, "bob@example.com")),
     ])));
     let mails = Arc::new(FakeMailer::new());
     let sms = Arc::new(FakeSmsSender::new());
@@ -184,7 +230,9 @@ async fn fixture_site(
     let flaky = Arc::new(FlakyMailer { inner: mails.clone(), failing: false.into() });
     let mailer: Arc<dyn Mailer> = flaky.clone();
     let sender: Arc<dyn SmsSender> = sms.clone();
-    let browser: Arc<dyn WebPushSender> = web_push.clone();
+    let push_broken = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+    let browser: Arc<dyn WebPushSender> =
+        Arc::new(BrokenWebPush { inner: web_push.clone(), broken: push_broken.clone() });
     let mobile: Arc<dyn MobilePushSender> = mobile_push.clone();
     let mut builder = TestApp::builder(test);
     if let Some(consents) = consents {
@@ -201,6 +249,7 @@ async fn fixture_site(
         .setting("AUTOXIDE_NOTIFICATIONS_LINK_HOSTS", "shop.example")
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
+        .user("bob", BOB, &[])
         .user("settings", 4, &["kernel.settings.manage"])
         .user("staff", 3, &["notifications.platform_notices.send"])
         .user("sender", 5, &["notifications.send"])
@@ -218,7 +267,7 @@ async fn fixture_site(
     for kind in [SHIPPED, SIGN_IN, PUSHED] {
         notifier.declare(kind).unwrap();
     }
-    Fixture { app, notifier, mails, flaky, web_push, mobile_push }
+    Fixture { app, notifier, mails, flaky, web_push, push_broken, mobile_push }
 }
 
 async fn fixture(test: &TestDatabase) -> Fixture {

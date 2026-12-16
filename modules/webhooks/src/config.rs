@@ -7,7 +7,8 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
 pub(crate) const ALLOW_HTTP: Setting = Setting::new(
     "AUTOXIDE_WEBHOOKS_ALLOW_HTTP",
     "Allow webhook addresses that start with `http://` (unencrypted). Only for development on \
-     one machine; in production every address must use `https://`.",
+     one machine; in production every address must use `https://`. Turned off later, endpoints saved with \
+     `http://` are not sent to: the server turns them off (`insecure_url`).",
 )
 .with_default("false");
 

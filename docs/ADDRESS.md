@@ -7,7 +7,7 @@ communes, wards and special zones (level 2); districts no longer exist. The modu
 
 ## Read it
 
-Public (no sign-in); `ETag` changes on each import; `Cache-Control: public, max-age=86400`. Details in OpenAPI; MCP tools
+Public (no sign-in); `ETag` changes on each import and again when a list takes effect; `Cache-Control: public, max-age=86400` (with the default `as_of`, cut at midnight in Vietnam). Details in OpenAPI; MCP tools
 `address.*`. Every list is paged (`limit`, `cursor`, `order`).
 
 - `GET /api/v1/address/provinces?country=VN&as_of=YYYY-MM-DD`, `GET …/provinces/{code}/communes`

@@ -106,7 +106,8 @@ pub(crate) struct BreachNotificationRequest {
     /// For `authority`: the receipt or file number, up to 200 characters.
     pub reference: Option<String>,
     /// For `subjects` (required): `individual` (sent to each person) or `public` (published, when not everyone
-    /// could be reached in time).
+    /// could be reached in time). After `public`, record `individual` too once each person is notified: the breach
+    /// cannot be closed before.
     pub method: Option<String>,
 }
 
@@ -243,7 +244,8 @@ pub(super) async fn update_breach(
 
 /// Record that the authority or the subjects were notified of a breach.
 ///
-/// Requires `privacy.breaches.manage` for the whole tenant.
+/// Each target is recorded once; for the subjects, a public notice is followed by one `individual` notice when each
+/// person is reached. Requires `privacy.breaches.manage` for the whole tenant.
 #[endpoint(
     post,
     path = "/breaches/{id}/notifications",
@@ -254,8 +256,8 @@ pub(super) async fn update_breach(
         (status = 200, description = "The breach with the notification recorded.", body = Data<BreachResponse>),
         (status = 403, description = "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No breach with this id; code `privacy.breach_not_found`.", body = Problem),
-        (status = 409, description = "The record is closed; code `privacy.breach_closed`.", body = Problem),
-        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+        (status = 409, description = "The record is closed (`privacy.breach_closed`), or this notification is already recorded (`privacy.breach_already_notified`).", body = Problem),
+        (status = 422, description = "A value is invalid, or `notified_at` is before `detected_at` or before the public notice; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn record_breach_notification(

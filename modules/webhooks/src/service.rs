@@ -412,6 +412,12 @@ impl WebhookService {
                 )
                 .await?;
         }
+        // Bật lại mà giữ địa chỉ cũ: địa chỉ đó phải còn hợp lệ với cấu hình HIỆN TẠI (vd `http://` lưu khi máy chủ còn
+        // cho phép, máy chủ đã tạm dừng endpoint vì `insecure_url`) — không thì bật lên chỉ để bị tạm dừng lại. Kiểm
+        // sau kiểm quyền: người không quản lý được endpoint nhận 403, không phải 422.
+        if changes.disabled == Some(false) && before.disabled_at.is_some() && url.is_none() {
+            self.check_url(&before.url).map_err(|problem| Error::validation(vec![problem]))?;
+        }
         let now = now();
         let mut update = transaction
             .update::<EndpointRow>()

@@ -645,11 +645,14 @@ Shipped files:
 
 - [`deploy/prometheus/autoxide-alerts.yml`](../deploy/prometheus/autoxide-alerts.yml): alert rules, each with an `action`
   annotation; what to do: [RUNBOOK.md](RUNBOOK.md#alerts). Add to `rule_files`, route with Alertmanager.
+  `AutoxideDown` (`up{job="autoxide"} == 0`) needs the scrape job to be named `autoxide`; `AutoxideNoWorker`
+  (`absent(jobs_pending)`) needs at least one scraped process with `AUTOXIDE_PROCESS_ROLE` `all` or `worker`.
 - [`deploy/grafana/autoxide-dashboard.json`](../deploy/grafana/autoxide-dashboard.json): Grafana dashboard (Import).
 
 Besides `http_requests_total` and `http_request_duration_seconds`, worker processes update backlog gauges every
 `AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` and `module` (past `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`,
-50, summed as `other`). With several workers, take the maximum across instances, not the sum.
+50, summed as `other`). With several workers, take the maximum across instances, not the sum. Only processes that run
+background work set them (and stop exporting them when they stop), which is what `AutoxideNoWorker` relies on.
 
 | Gauge | Meaning |
 |---|---|

@@ -64,6 +64,10 @@ impl Transport {
     pub(crate) async fn tenant_smtp(raw: &str, allow_private: bool) -> Result<Self, String> {
         let url = net::check_target_url(raw, &SCHEMES, allow_private)
             .map_err(|_| NOT_ALLOWED.to_owned())?;
+        // Kiểm lại lúc kết nối (giá trị lưu trước khi có luật này không qua bộ kiểm lúc lưu).
+        if !password_encrypted(&url) {
+            return Err(PLAINTEXT_PASSWORD.to_owned());
+        }
         let host = url.host_str().unwrap_or_default().to_owned();
         let tls =
             url.query_pairs().find(|(key, _)| key == "tls").map(|(_, value)| value.into_owned());
@@ -162,6 +166,24 @@ impl Transport {
 /// Câu chung khi địa chỉ SMTP của khách không được phép (mạng riêng / nội bộ).
 pub(crate) const NOT_ALLOWED: &str =
     "the SMTP server must be on the public Internet, not in a private or local network";
+/// Câu chung khi URL SMTP có mật khẩu mà kết nối không bắt buộc mã hoá.
+pub(crate) const PLAINTEXT_PASSWORD: &str = "an SMTP address with a password must use an encrypted connection: \
+     `smtps://` (TLS) or `smtp://…?tls=required` (STARTTLS); plain `smtp://` or `?tls=opportunistic` can send the \
+     password unencrypted";
+
+/// Mật khẩu trong `url` (nếu có) chỉ đi qua kết nối BẮT BUỘC mã hoá: `smtps://` (TLS ngay từ đầu) hay `tls=required`
+/// (STARTTLS, không có thì dừng). `smtp://` trần gửi lệnh `AUTH` không mã hoá (lettre không tự chặn), còn
+/// `tls=opportunistic` để kẻ đứng giữa xoá dòng `STARTTLS` máy chủ quảng cáo là mật khẩu lại đi trần. URL không có mật
+/// khẩu (máy chủ nội bộ, Mailpit lúc dev) thì không có gì để lộ: cho qua. Lấy giá trị `tls` đầu tiên — như
+/// [`Transport::tenant_smtp`]; lettre (URL của máy chủ) từ chối hẳn `tls` lặp lại.
+pub(crate) fn password_encrypted(url: &url::Url) -> bool {
+    if url.password().is_none() {
+        return true;
+    }
+    let tls = url.query_pairs().find(|(key, _)| key == "tls").map(|(_, value)| value.into_owned());
+    url.scheme() == "smtps" || tls.as_deref() == Some("required")
+}
+
 /// Câu chung khi URL SMTP của khách đọc không được.
 pub(crate) const INVALID: &str = "the SMTP address is not a valid `smtp://` or `smtps://` URL";
 /// Câu chung khi không kết nối được (không nói lỗi mạng cụ thể: không biến thành công cụ dò cổng).
@@ -244,7 +266,23 @@ mod tests {
             assert!(error == super::NOT_ALLOWED || error == super::INVALID, "{raw}: {error}");
         }
         // Người vận hành cho phép mạng riêng: dựng được (chưa kết nối).
-        assert!(Transport::tenant_smtp("smtp://u:p%40ss@127.0.0.1:2525", true).await.is_ok());
+        assert!(
+            Transport::tenant_smtp("smtp://u:p%40ss@127.0.0.1:2525?tls=required", true)
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn smtp_cua_khach_co_mat_khau_phai_ma_hoa() {
+        for raw in
+            ["smtp://u:secret@127.0.0.1:2525", "smtp://u:secret@127.0.0.1:2525?tls=opportunistic"]
+        {
+            let error = Transport::tenant_smtp(raw, true).await.err().unwrap();
+            assert!(error.contains("tls=required"), "{raw}: {error}");
+        }
+        assert!(Transport::tenant_smtp("smtp://127.0.0.1:2525", true).await.is_ok());
+        assert!(Transport::tenant_smtp("smtps://u:secret@127.0.0.1:2525", true).await.is_ok());
     }
 
     #[test]
