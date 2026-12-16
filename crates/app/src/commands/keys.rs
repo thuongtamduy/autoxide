@@ -68,7 +68,8 @@ pub fn run(arguments: &Arguments) -> ExitCode {
 async fn act(modules: &Modules, action: Action) -> Result<String, String> {
     let keys = modules.api::<DataKeys>().ok_or("the kernel did not start its data keys")?;
     let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
-    let tenants = registry.all_tenants().await.map_err(|error| error.to_string())?;
+    let tenants =
+        autoxide_host::tenancy::all_tenants(&registry).await.map_err(|error| error.to_string())?;
     let mut lines = Vec::new();
     match action {
         Action::Init => {

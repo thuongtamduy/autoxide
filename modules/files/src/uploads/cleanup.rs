@@ -31,7 +31,10 @@ pub(crate) const SWEEP: &str = "files.sweep_uploads";
 /// Job xoá nội dung tạm của một lượt đã kết thúc.
 pub(crate) const REMOVE_CONTENT: &str = "files.remove_upload_content";
 /// Dòng của lượt đã kết thúc (xong, hỏng) được giữ chừng này (hoàn tất gọi lại trả cùng file, xem lỗi).
-const KEEP_ENDED: Duration = Duration::from_hours(24 * 7);
+// Một nguồn với hạn lưu khai cho danh mục lưu trữ (`retention.rs`). `as` u32 → i64 không mất giá trị; `i64::from` chưa
+// dùng được trong `const`.
+const KEEP_ENDED: Duration =
+    Duration::from_hours(24 * crate::retention::ENDED_UPLOAD_KEEP_DAYS as i64);
 /// Số dòng đọc mỗi lượt khi dọn; job đi tiếp tới hết.
 const SWEEP_BATCH: u64 = 100;
 /// Số lượt xoá mỗi transaction khi xoá tài khoản.
@@ -212,6 +215,9 @@ impl FileService {
         stuck: bool,
         now: Timestamp,
     ) -> Result<bool, Error> {
+        // Mở khách theo ID qua sổ trần (không qua `TenantDirectory::open_other_tenant`, không đếm số đo xuyên khách):
+        // giới hạn còn ghi ở `docs/COMPATIBILITY.md`; chuyển cần đổi cách dựng `Sweep` trong `lib.rs` (ngoài vùng việc
+        // này). Phần quét đã đi qua `files.sweep_uploads`.
         let tenant = databases.tenant(tenant_id).await?;
         if stuck {
             return self.fail_upload(&tenant, id, FAILED_CODE).await;
@@ -279,7 +285,7 @@ impl JobHandler for Sweep {
         self.service
             .sweep_uploads(
                 &self.databases,
-                job.all_tenants("abandoned uploads and stuck virus scans of every tenant"),
+                job.sweep_all_tenants(&crate::SWEEP_UPLOADS_REASON)?,
                 Timestamp::now(),
             )
             .await

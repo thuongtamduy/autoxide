@@ -13,7 +13,10 @@
 //! - Deletes every row with `tenant_id = X` in every tenant-level table in the tenant's database (the outbox
 //!   and the job queue included: nothing keeps running for the tenant), EXCEPT the tables a module declares to
 //!   retain on tenant erasure (`Manifest::retained_tables`; accounting documents must be kept at least 10 years,
-//!   Accounting Law 88/2015 Article 41).
+//!   Accounting Law 88/2015 Article 41; system logs at least 12 months, Decree 333/2026/ND-CP Article 16(6)(c)). The
+//!   module that declares them removes the kept rows itself once their retention period ends (e.g. the `audit`
+//!   purge job), and listens to `kernel.tenant_deleted` to drop what it need not keep. The tenant key is destroyed
+//!   anyway: data in retained tables must stay readable without it.
 //! - Deletes every file under `tenants/<id>/` in the shared storage and the placement's own storage (data
 //!   exports included), and the tenant's domains and exports on the control plane.
 //! - Keeps the `kernel_tenants` row with status `deleted` (a tombstone): control-plane tables of other modules

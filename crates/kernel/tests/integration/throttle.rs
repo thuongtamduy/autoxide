@@ -117,7 +117,9 @@ async fn het_cua_so_thi_dem_lai_va_don_dep() {
         let old = "UPDATE demo_throttle SET window_started_at = '2000-01-01 00:00:00+00:00'";
         database.write().execute_raw(autoxide_kernel::database::statement(backend, old, [])).await.unwrap();
         throttle.record(&tenant, "fresh").await.unwrap();
-        let removed = throttle.purge(&database, Timestamp::now() - SignedDuration::from_hours(24)).await.unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let removed = throttle.purge(&write, Timestamp::now() - SignedDuration::from_hours(24)).await.unwrap();
+        write.commit().await.unwrap();
         assert_eq!(removed, 2);
         assert_eq!(sql(&database, "SELECT COUNT(*) FROM demo_throttle").await, 1);
     })

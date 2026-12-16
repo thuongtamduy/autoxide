@@ -5,7 +5,7 @@
 //! một dòng đi / được chép) được **ghi lại** vào chuỗi của khách nhận bằng đúng cách băm của bộ ghi —
 //! giữ `id`, `occurred_at`, `recorded_at`, phần dữ liệu — còn dòng gốc ở lại nguồn, nên chuỗi nguồn
 //! không gãy. Gộp: mọi dòng của khách bị gộp được ghi lại vào chuỗi của khách nhận, trừ dòng mà khách
-//! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử).
+//! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử); sau đó dòng của khách bị gộp được dọn ở nguồn.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -20,7 +20,7 @@ use autoxide_kernel::unstable::tenancy::{
 use uuid::Uuid;
 
 use crate::chain;
-use crate::entity::AuditEntry;
+use crate::entity::{AuditEntry, ChainHead, ForgottenSubject};
 
 /// Chỗ giữ khoá chuỗi của mọi khách: manifest (khai chính sách) dựng trước khi module khởi động, `start` điền sau.
 #[derive(Clone, Default)]
@@ -226,11 +226,26 @@ impl RelocateTable for AuditRelocation {
 
     async fn clean_from(
         &self,
-        _context: &RelocationContext,
-        _source: &AllTenantsTx,
+        context: &RelocationContext,
+        source: &AllTenantsTx,
     ) -> Result<u64, Error> {
-        // Dòng gốc ở lại nguồn: chuỗi của nguồn không gãy (Luật Kế toán).
-        Ok(0)
+        // Tách: dòng gốc ở lại nguồn, chuỗi của nguồn không gãy.
+        if context.kind() != RelocationKind::Merge {
+            return Ok(0);
+        }
+        // Gộp: khách nguồn thôi tồn tại và mọi dòng của nó đã ghi lại vào chuỗi của khách nhận (`copy_into`), nơi chúng
+        // được giữ đủ thời hạn luật. Bảng audit nằm trong `retained_tables` (giữ khi xoá hẳn khách), nên kernel không dọn
+        // chúng ở khách đã gộp như các bảng khác: module tự dọn ở đây, trong transaction dọn nguồn của lượt gộp.
+        let tenant = TenantKey::new(context.source_tenant());
+        let removed =
+            source.delete::<AuditEntry>().filter(AuditEntry::TENANT_ID.eq(tenant)).exec().await?;
+        source.delete::<ChainHead>().filter(ChainHead::TENANT_ID.eq(tenant)).exec().await?;
+        source
+            .delete::<ForgottenSubject>()
+            .filter(ForgottenSubject::TENANT_ID.eq(tenant))
+            .exec()
+            .await?;
+        Ok(removed)
     }
 }
 

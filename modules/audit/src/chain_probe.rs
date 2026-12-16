@@ -66,18 +66,18 @@ impl ChainProbe {
         // mở, ở số thứ tự snapshot chưa thấy — so nó sẽ báo nhầm "chuỗi bị cắt". Chỉ so checkpoint đã có trước snapshot
         // (số thứ tự không quá checkpoint mới nhất đọc ở đây); checkpoint sau đó để lượt kiểm sau.
         let mut anchored: HashMap<Uuid, Checkpoint> = HashMap::new();
-        if let Some(anchor) = self.anchors.get() {
-            // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
-            let chained: Vec<(TenantKey,)> =
-                all.read().find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
-            for (tenant,) in chained {
-                let id = TenantId::from_uuid(tenant.as_uuid());
-                if let Ok(found) = self.registered(id).await {
-                    registry.insert(tenant.as_uuid(), (found.placement(), found.status()));
-                }
-                if let Some(latest) = anchor.latest(id).await? {
-                    anchored.insert(tenant.as_uuid(), latest);
-                }
+        // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
+        let chained: Vec<(TenantKey,)> =
+            all.read().find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
+        for (tenant,) in chained {
+            let id = TenantId::from_uuid(tenant.as_uuid());
+            if let Ok(found) = self.registered(id).await {
+                registry.insert(tenant.as_uuid(), (found.placement(), found.status()));
+            }
+            if let Some(anchor) = self.anchors.get()
+                && let Some(latest) = anchor.latest(id).await?
+            {
+                anchored.insert(tenant.as_uuid(), latest);
             }
         }
         // Một bức ảnh nhất quán: dòng mới ghi giữa chừng không làm lệch đầu chuỗi với các dòng. Bước kiểm đọc
@@ -88,6 +88,15 @@ impl ChainProbe {
         let mut checked = Checked::default();
         let anchor = self.anchors.get();
         for (tenant,) in tenants {
+            // Khách đã xoá hẳn: phần nhật ký giữ theo luật (`erased.rs`) không còn khoá chuỗi (huỷ cùng khách) và đã bỏ
+            // dữ liệu, nên không kiểm được nữa; job dọn xoá nó khi quá hạn. Chỉ tin trạng thái `deleted` đọc được ở sổ khách
+            // (bia mộ không mở lại được); khách tra lỗi vẫn bị kiểm (đóng khi lỗi).
+            if registry
+                .get(&tenant.as_uuid())
+                .is_some_and(|(_, status)| *status == TenantStatus::Deleted)
+            {
+                continue;
+            }
             let keys =
                 keys_of(&self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid()))).await?;
             // Mốc neo của đoạn đã xoá theo thời hạn lưu: số dòng đếm chỉ phần còn giữ; dòng chưa neo tìm sau mốc.

@@ -1,5 +1,12 @@
 //! Luật `cross-tenant`: mọi lý do xuyên khách mà module khai (`CrossTenant::new("<module>.<lý do>", …)`, khai trong
-//! `Manifest::cross_tenant`) nằm trong `xtask/cross-tenant-baseline.txt`, và ngược lại.
+//! `Manifest::cross_tenant`) và mọi lý do của chính kernel (`kernel.<lý do>`, hằng trong `crates/kernel/src`) nằm trong
+//! `xtask/cross-tenant-baseline.txt`, và ngược lại.
+//!
+//! Luật còn chặn đường quét mọi khách cũ, lý do là chuỗi tự do không khai ở đâu: gọi phương thức `.all_tenants(…)` có
+//! đối số (`control_plane.all_tenants("…")`, `job.all_tenants("…")`) và `all_tenants_in`. Quét mọi khách chỉ còn một
+//! đường: `sweep_all_tenants(&REASON)?` (hay `TenantDirectory`) với lý do đã khai. Các hàm cùng tên khác việc không bị
+//! chặn: `.all_tenants()` không đối số (`DatabaseSweep::all_tenants`, sổ khách trả danh sách khách) và hàm tự do
+//! `autoxide_testkit::all_tenants(&database)` của test (không đứng sau dấu `.`).
 //!
 //! Lý do xuyên khách là bề mặt nhạy cảm nhất của module: mỗi cái cho module mở khách khác, quét mọi khách hay mọi
 //! database. Kernel đã từ chối lý do module chưa khai lúc chạy; danh sách này làm mỗi lý do MỚI hiện ra trong diff
@@ -24,17 +31,78 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     let listed_text = fs::read_to_string(root.join(BASELINE))
         .map_err(|error| format!("cannot read {BASELINE}: {error}"))?;
     let mut declared = Vec::new();
+    let mut old_paths = Vec::new();
     for file in crate::lengths::rust_files(root)? {
-        if !file.starts_with("modules/") || !file.contains("/src/") || is_test_file(&file) {
+        let module_or_kernel = file.starts_with("modules/") || file.starts_with("crates/kernel/");
+        if !module_or_kernel && !file.starts_with("crates/") {
             continue;
         }
         let text = fs::read_to_string(root.join(&file))
             .map_err(|error| format!("cannot read {file}: {error}"))?;
-        if text.contains(TYPE) {
+        if text.contains("all_tenants") {
+            old_paths.extend(old_path(&file, &text));
+        }
+        if module_or_kernel && file.contains("/src/") && !is_test_file(&file) && text.contains(TYPE)
+        {
             declared.extend(keys(&file, &text));
         }
     }
-    Ok(compare(&listed(&listed_text), &declared))
+    let mut violations = compare(&listed(&listed_text), &declared);
+    violations.extend(kernel_names(&declared));
+    violations.extend(old_paths);
+    Ok(violations)
+}
+
+/// Lý do khai trong kernel mang tên `kernel.`: handle của kernel nhận mọi lý do, nên tên là chỗ duy nhất giữ trật tự.
+fn kernel_names(declared: &[(String, String)]) -> Vec<Violation> {
+    declared
+        .iter()
+        .filter(|(key, location)| {
+            location.starts_with("crates/kernel/") && !key.starts_with("kernel.")
+        })
+        .map(|(key, location)| Violation {
+            rule: RULE,
+            location: location.clone(),
+            message: format!(
+                "the kernel's cross-tenant reason `{key}` must be named `kernel.<reason>`"
+            ),
+        })
+        .collect()
+}
+
+/// Lời gọi đường quét mọi khách cũ (lý do là chuỗi tự do) trong mã không phải `#[cfg(test)]` của `text`: phương thức
+/// `.all_tenants(<đối số>)` và mọi `all_tenants_in`.
+fn old_path(file: &str, text: &str) -> Vec<Violation> {
+    let source = Source::new(text);
+    let tokens = tokens(&source.code);
+    let mut found = Vec::new();
+    for (index, (token, offset)) in tokens.iter().enumerate() {
+        let at = |delta: isize| {
+            index.checked_add_signed(delta).and_then(|i| tokens.get(i)).map(|(text, _)| *text)
+        };
+        let old = match *token {
+            "all_tenants_in" => true,
+            // Chuỗi đã bị che thành dấu cách trong `code`: đối số rỗng thật khi bản nguyên văn giữa hai ngoặc trống.
+            "all_tenants" if at(-1) == Some(".") && at(1) == Some("(") => {
+                let open = tokens.get(index + 1).map_or(0, |(_, at)| *at);
+                let close = tokens.get(index + 2).map_or(open, |(_, at)| *at);
+                // Comment giữa hai ngoặc cũng bị che (không có `"`); còn lại dấu `"` là đối số chuỗi.
+                at(2) != Some(")") || source.raw[open + 1..close].contains('"')
+            }
+            _ => false,
+        };
+        if old {
+            found.push(Violation {
+                rule: RULE,
+                location: format!("{file}:{}", source.line_of(*offset)),
+                message: "sweeping every tenant under a free-text reason (`all_tenants(\"…\")`, `all_tenants_in`) \
+                          is gone: use `sweep_all_tenants(&REASON)?` with a `CrossTenant` the module declares in \
+                          `Manifest::cross_tenant`"
+                    .to_owned(),
+            });
+        }
+    }
+    found
 }
 
 /// Khoá trong file danh sách: một khoá mỗi dòng, `#` là chú thích.
@@ -131,6 +199,37 @@ mod tests {
                     const B: CrossTenant = CrossTenant :: new(\"notes.b\", \"B.\");\n";
         let found: Vec<String> = keys("f.rs", text).into_iter().map(|(key, _)| key).collect();
         assert_eq!(found, ["notes.a", "notes.b"]);
+    }
+
+    #[test]
+    fn duong_quet_cu_bi_chan_ham_cung_ten_khac_viec_thi_khong() {
+        let text = "fn a(job: &JobContext) {\n    let all = job.all_tenants(\"old reason\");\n}\n\
+                    fn b(plane: &ControlPlane) {\n    plane\n        .all_tenants(REASON)\n        .read();\n}\n\
+                    fn c(plane: &ControlPlane, db: &Database) {\n    plane.all_tenants_in(db, \"x\");\n}\n\
+                    fn d(sweep: &DatabaseSweep) {\n    sweep.all_tenants().read();\n}\n\
+                    async fn e(registry: &DatabaseRegistry) {\n    registry.all_tenants().await;\n}\n\
+                    fn f(database: &Database) {\n    autoxide_testkit::all_tenants(database).read();\n    \
+                    all_tenants(database);\n}\n\
+                    fn g(job: &JobContext) {\n    job.sweep_all_tenants(&REASON);\n}\n\
+                    fn h(sweep: &DatabaseSweep) {\n    sweep.all_tenants(/* no reason */).read();\n}\n\
+                    // plane.all_tenants(\"trong comment\")\n";
+        let locations: Vec<String> =
+            old_path("modules/x/src/a.rs", text).into_iter().map(|v| v.location).collect();
+        assert_eq!(
+            locations,
+            ["modules/x/src/a.rs:2", "modules/x/src/a.rs:6", "modules/x/src/a.rs:10"]
+        );
+    }
+
+    #[test]
+    fn ly_do_cua_kernel_phai_mang_ten_kernel() {
+        let text = "const A: CrossTenant = CrossTenant::new(\"kernel.sweep\", \"A.\");\n\
+                    const B: CrossTenant = CrossTenant::new(\"notes.sweep\", \"B.\");\n";
+        let found = keys("crates/kernel/src/a.rs", text);
+        let locations: Vec<String> = kernel_names(&found).into_iter().map(|v| v.location).collect();
+        assert_eq!(locations, ["crates/kernel/src/a.rs:2"]);
+        // Module tự đặt tên theo module của nó (kernel kiểm lúc khởi động), luật này không xét.
+        assert!(kernel_names(&keys("modules/notes/src/a.rs", text)).is_empty());
     }
 
     #[test]

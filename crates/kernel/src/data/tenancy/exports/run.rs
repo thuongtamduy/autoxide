@@ -69,7 +69,7 @@ impl TenantExports {
     /// Export `id` whatever its tenant (the job knows only the export), on the latest committed data.
     async fn find_any(&self, id: Uuid) -> Result<Option<ExportRow>, Error> {
         self.plane()
-            .all_tenants("export job: the tenant is found from the export")
+            .sweep_all_tenants(&EXPORT_ROWS)?
             .read_latest()
             .find::<ExportRow>()
             .filter(ExportRow::ID.eq(id))
@@ -79,11 +79,7 @@ impl TenantExports {
 
     /// Ends running export `id` with `end`, unless it was cancelled meanwhile (`false`).
     async fn finish_running(&self, id: Uuid, end: Ending) -> Result<bool, Error> {
-        let write = self
-            .plane()
-            .all_tenants("export job: the tenant is found from the export")
-            .begin_write()
-            .await?;
+        let write = self.plane().sweep_all_tenants(&EXPORT_ROWS)?.begin_write().await?;
         let update = write
             .update::<ExportRow>()
             .set(ExportRow::UPDATED_AT, now())
@@ -283,11 +279,7 @@ impl TenantExports {
 
     /// Sets `error` of unfinished export `id`, and `failed` when `last`.
     async fn fail_unfinished(&self, id: Uuid, message: String, last: bool) -> Result<(), Error> {
-        let write = self
-            .plane()
-            .all_tenants("export job: the tenant is found from the export")
-            .begin_write()
-            .await?;
+        let write = self.plane().sweep_all_tenants(&EXPORT_ROWS)?.begin_write().await?;
         let mut update = write
             .update::<ExportRow>()
             .set(ExportRow::ERROR, Some(message))

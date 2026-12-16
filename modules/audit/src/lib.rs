@@ -15,6 +15,7 @@ mod bench_seed;
 mod chain;
 mod cross_tenant;
 mod entity;
+mod erased;
 mod events;
 mod export;
 mod forgotten;
@@ -31,6 +32,8 @@ mod personal_tests;
 mod query_tests;
 mod recorder;
 mod relocation;
+#[cfg(test)]
+mod relocation_tests;
 mod retention;
 mod rotation;
 mod service;
@@ -97,6 +100,8 @@ impl Module for AuditModule {
             RecordInfo::of::<entity::ChainHead>(),
             RecordInfo::of::<entity::ForgottenSubject>(),
         ])
+        // Xoá hẳn khách: nhật ký giữ đủ thời hạn luật rồi job dọn mới xoá; phần dữ liệu bỏ ngay (`erased.rs`).
+        .retained_tables(erased::RETAINED)
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
@@ -115,13 +120,15 @@ impl Module for AuditModule {
             ),
         )
         // Giữ `AUTOXIDE_AUDIT_RETENTION_MONTHS` tháng (ít nhất 12, NĐ 333/2026/NĐ-CP), xoá theo đoạn đầu chuỗi băm
-        // (`retention.rs`). Phần dữ liệu cá nhân (`before` / `after` / `details`) bị xoá sớm hơn, khi tài khoản bị xoá.
+        // (`retention.rs`), kể cả sau khi khách bị xoá hẳn (`erased.rs`). Phần dữ liệu cá nhân (`before` / `after` /
+        // `details`) bị xoá sớm hơn, khi tài khoản hay cả khách bị xoá.
         .retention([RetentionPolicy::new(
             "audit.entries",
             "Who did what and when. The personal details of an entry (before / after values) are \
-             erased when the account they describe is deleted; the entry itself is removed once it \
-             is older than the retention period (at least 12 months). The id of a deleted account is \
-             kept (with no other data) as proof that its entries were erased on purpose.",
+             erased when the account they describe, or the whole tenant, is deleted; the entry itself \
+             is removed once it is older than the retention period (at least 12 months), also after \
+             its tenant was deleted. The id of a deleted account is kept (with no other data) as proof \
+             that its entries were erased on purpose.",
             DataCategory::Security,
             Keep::Days(retention::days(self.retention_months)),
         )
@@ -227,6 +234,7 @@ impl Module for AuditModule {
             // Đọc cả audit log: lâu hơn bước kiểm thường.
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
+        context.subscribe(erased::subscription(context.kernel()?))?;
         context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder { keys })))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))

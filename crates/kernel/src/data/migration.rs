@@ -117,7 +117,7 @@ impl UpgradeContext {
         reason: &CrossTenant,
     ) -> Result<crate::db::AllTenants<'_>, Error> {
         self.reasons.admit(self.module, reason, Kind::Sweep)?;
-        Ok(crate::db::AllTenants::counted(&self.database, self.module, reason.key()))
+        Ok(crate::db::AllTenants::counted(&self.database, self.module, reason))
     }
 
     pub fn database(&self) -> &Database {

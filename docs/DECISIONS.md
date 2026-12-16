@@ -211,7 +211,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Record`, không `ActiveModel`.** `#[derive(Record)]` bắt buộc `scope = tenant|global`, cột là hằng có kiểu, tiền tố
   bảng = tên module kiểm lúc biên dịch. Vì: bản lớn của thư viện không được buộc module sửa.
 - **Handle quyết khách.** `tenant.db()` tự lọc record `tenant`; `database.db()` không nhận record `tenant` (lỗi biên
-  dịch); quét mọi khách bằng `all_tenants("lý do")`. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
+  dịch); quét mọi khách bằng `sweep_all_tenants(&REASON)?` với lý do khai. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
 - **Đọc có trần thời gian** `within(limit)`: database tự dừng câu (cả khi future bị drop) → `503 db.query_timeout`.
 - **SQL viết tay là hạng thử nghiệm**: `db.sql(…)` ở trait `unstable::db::SqlQueries`, không ở `Queries` ổn định; trên
   `TenantDb` bắt buộc `:tenant`; gate `raw-statement` chặn `Statement::from_sql_and_values`; khoá theo tên dùng
@@ -341,21 +341,41 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   checkpoint ngoài; bộ ghi tra bằng chứng không kiểm chữ ký (kiểm chuỗi vẫn báo); sau một lần lùi `u0001`, lần nâng kế
   tiếp tin dữ liệu `v1` lúc đó, và bằng chứng của khoá cũ mất hiệu lực ở dòng ghi kế tiếp trừ khi chạy task với
   `resume=true` trước (lượt lùi chỉ cho bản trước 0.0.1).
-- **Thời hạn giữ audit**: `AUTOXIDE_AUDIT_RETENTION_MONTHS`, mặc định và sàn 12 tháng (dưới sàn thì không khởi động),
-  tháng tính 31 ngày. `audit.purge` xoá theo đoạn đầu chuỗi, không giữa chuỗi; không bắt xuất trước khi dọn
-  (`modules/audit/src/retention.rs`).
-  Căn cứ: NĐ 333/2026/NĐ-CP Điều 16 khoản 6 điểm c (thời gian lưu nhật ký hệ thống bảo đảm truy xuất được ít nhất 12
-  tháng) và Điều 20 khoản 3 (nhật ký hệ thống phục vụ điều tra, xử lý vi phạm lưu tối thiểu 12 tháng), hiệu lực
-  19/08/2026 theo Điều 30; Điều 31 chỉ giữ NĐ 53/2022 cho hồ sơ nhận trước ngày hiệu lực (do AI rà 10/12/2026: Công báo
-  số 499 ngày 04/09/2026 trên congbao.chinhphu.vn — chỉ thấy trích yếu, ngày ban hành và hiệu lực; nội dung điều khoản
-  đọc ở bản dịch toàn văn của LuatVietnam vì Công báo / thư viện pháp luật không cho tải tự động).
+- **Thời hạn giữ audit**: `AUTOXIDE_AUDIT_RETENTION_MONTHS`, mặc định 12 tháng, tháng tính 31 ngày; sàn là dữ liệu có
+  ngày hiệu lực (`LEGAL_FLOORS` trong `modules/audit/src/retention.rs`: luật đổi thì thêm dòng): dưới sàn đang hiệu lực
+  thì không khởi động, job dọn dùng số lớn hơn giữa cấu hình và sàn hôm nay. `audit.purge` xoá theo đoạn đầu chuỗi,
+  không giữa chuỗi; không bắt xuất trước khi dọn.
+  **Khách bị xoá hẳn**: ba bảng audit nằm trong `retained_tables` — nhật ký còn đủ thời hạn rồi job mới xoá theo tuổi
+  (không kiểm chuỗi), hết dòng thì bỏ đầu chuỗi; khi nhận `kernel.tenant_deleted` (và lại ở mỗi lượt job, lưới an toàn
+  khi cache sổ khách còn cũ — handler báo lỗi để giao lại) bỏ `before` / `after` / payload trong `details`, giữ `access`
+  (loại + ID đường vào khách) và mọi cột "ai, làm gì, bản ghi nào, lúc nào". Vì: phần giữ lại theo NĐ 333 là nhật ký
+  hoạt động; giá trị trước / sau là dữ liệu của bản ghi (có dữ liệu cá nhân của khách hàng của khách) mà mục đích xử lý
+  đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý, trừ khi
+  luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Audit không
+  giữ IP / cổng nguồn đăng nhập. Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
+  Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`); event tới muộn ở khách `merged` /
+  `deleted` không được ghi (bộ ghi bỏ qua, có log). Chi tiết: `modules/audit/src/erased.rs`.
+  Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
+  cuối cùng là bằng chứng nguyên vẹn tới lúc ký), doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
+  tới khi cache hết hạn; truy xuất phần giữ lại chỉ bằng SQL của người vận hành (API trả `tenant_not_found`); dòng ghi
+  lại khi gộp có `recorded_at` cũ nằm cuối chuỗi nên bị dọn muộn hơn hạn (giữ thừa, không thiếu).
+  Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026) Điều 16 khoản 6 điểm c — thời gian lưu trữ nhật ký hệ
+  thống bảo đảm truy xuất được ít nhất 12 tháng — áp cho doanh nghiệp trong nước và nước ngoài cung cấp dịch vụ trên
+  mạng viễn thông, Internet, dịch vụ gia tăng trên không gian mạng tại Việt Nam (Điều 16 khoản 1; đối tượng chung Điều
+  2); Điều 20 khoản 3 — nhật ký hệ thống phục vụ điều tra, xử lý vi phạm (điểm b khoản 2 Điều 25 Luật An ninh mạng) lưu
+  tối thiểu 12 tháng; hiệu lực 19/08/2026 (Điều 30); Điều 31 chỉ giữ NĐ 53/2022 cho hồ sơ thẩm định / đánh giá nhận
+  trước ngày hiệu lực. Luật không miễn nghĩa vụ lưu khi khách hàng thôi dùng dịch vụ, nên nhật ký của khách đã xoá vẫn
+  phải truy xuất được đủ 12 tháng kể từ lúc ghi. Do AI rà 16/12/2026: đọc toàn văn bản Công báo ký số
+  (congbaocdn.chinhphu.vn, Công báo số 499/2026, trang 46–84) — Điều 1, 2, 16, 20, 30, 31; chưa thấy văn bản sửa đổi /
+  thay thế (tìm trên chinhphu.vn và các trang tin luật ngày 16/12/2026; vbpl.vn không vào được từ máy rà).
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
   `GET /audit/export` chỉ qua REST, CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
-  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`).
+  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
+  che dữ liệu cá nhân như danh sách audit (`shown_all`), như lịch sử theo bản ghi; chỗ trống không điền được hiện `—`.
   Giới hạn: dòng cũ giữ nút lúc xảy ra (dời nút, gộp khách không cập nhật).
 - **Lịch sử theo bản ghi chỉ ở audit log** (trait `RecordHistory`, `audit` cung cấp):
   `GET /kernel/records/{kind}/{id}/activity` kiểm đọc được bản ghi TRƯỚC rồi mới báo 404 khi không có audit. Không có
@@ -1312,8 +1332,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không chặn module viết ra để phá (cùng tiến trình); chưa cách ly mã không tin cậy (`docs/COMPATIBILITY.md`).
 - **Cửa xuyên khách: `TenantDirectory` và `sweep_all_tenants`**, nhận `&CrossTenant` đã khai, chưa khai →
   `internal_error`, đếm `kernel_cross_tenant_access_total`. Hàm chỉ trả ID khách không cần lý do.
-  Giới hạn: đường cũ (`DatabaseRegistry` trong `unstable`, `all_tenants("lý do")`, `all_tenants_in`) còn song song tới
-  khi chuyển hết module; danh sách ở `docs/COMPATIBILITY.md`.
+  **Quét mọi khách chỉ một đường**: `sweep_all_tenants(&CrossTenant)` trên `ControlPlane`, `JobContext`,
+  `UpgradeContext` (hay `TenantDirectory`); không có dạng lý do chuỗi tự do, `Throttle::purge` chỉ nhận handle của `db`
+  (transaction của một lần quét). Mọi handle `AllTenants` của kernel cũng mang hằng `kernel.<lý do>`
+  (handle kernel nhận mọi lý do, nên tên là chỗ giữ trật tự); chỗ kernel dọn bằng kết nối thô nằm dưới gate
+  `tenant-scope`. Mọi khoá — module và kernel — nằm trong `xtask/cross-tenant-baseline.txt`; gate `cross-tenant` chặn
+  khoá lạ, khoá kernel không mang `kernel.`, và dạng gọi `.all_tenants("…")` / `all_tenants_in`.
+  `DatabaseRegistry::all_tenants()` (danh sách `TenantContext` mở được `db()` mọi khách, không lý do) là `pub(crate)`,
+  chỉ việc của kernel dùng (vd dọn cài đặt cũ); binary dùng `host::tenancy::all_tenants`, module dùng
+  `TenantDirectory::every_tenant(&REASON)`. Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`),
+  `autoxide_testkit::all_tenants(&db)` (chỉ test).
+  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: `files` còn mở khách theo ID bằng `DatabaseRegistry::tenant`
+  ở job dọn lượt tải lên (không qua `TenantDirectory::open_other_tenant`), test của `audit`, `mail` dựng
+  `DatabaseRegistry::single`, và `crates/app` (`keys`, `upgrade`, `rollback`, `backup`), `host::tenancy`,
+  `Modules::tenancy()` cần kiểu này; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một schema, một `Migrator` cho mọi database**; bảng control plane chỉ có dữ liệu ở database điều khiển.
 - **ID cố định** (ngoại lệ có chủ đích của UUIDv7): `DEFAULT_TENANT` (cũng là khách nền tảng), `MAIN_PLACEMENT`,
   `NO_TENANT` cho job cả database (không `NULL` vì unique coi `NULL` khác nhau).
@@ -1372,7 +1404,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
   dùng lại. Lượt dời / tách / gộp còn dở hay lease dựng còn giữ → 409.
-  Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41 (`retained_tables`).
+  Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41; nhật ký hệ thống (audit) ít nhất 12 tháng theo NĐ
+  333/2026/NĐ-CP Điều 16 khoản 6 điểm c (`retained_tables`; module tự xoá khi hết hạn — mục "Thời hạn giữ audit").
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất
   ai giữ; một lúc một lượt gieo một khách.
 - **Khách mới của lượt tách do chính lượt tách gieo và kích hoạt**: `provision` khách trong lượt dời / tách / gộp dở bị
