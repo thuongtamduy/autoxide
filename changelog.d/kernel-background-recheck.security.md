@@ -4,4 +4,5 @@
   (`permission_revoked`) stops the import before the next batch and fails the mail (its `failure` was
   `mail.attachment_unavailable`). A webhook owner snapshot taken by someone who entered from another tenant now pauses
   the endpoint (`owner_unavailable`). A server where no module publishes `Authenticator` refuses this work, and
-  callers who entered from another tenant (delegation, support) can no longer start a bulk import.
+  callers who entered from another tenant (delegation, support, platform staff) can no longer start a bulk import
+  (`403 access_revoked`).

@@ -288,9 +288,8 @@ impl Owners {
         match rechecked {
             Ok(owner) => Ok(Ok(owner)),
             Err(error) if error.code() == CREDENTIAL_REVOKED_CODE => Ok(Err(CREDENTIAL_REVOKED)),
-            Err(error) if matches!(error.code(), ACCESS_REVOKED | PERMISSION_REVOKED) => {
-                Ok(Err(OWNER_UNAVAILABLE))
-            }
+            Err(error) if error.code() == ACCESS_REVOKED => Ok(Err(OWNER_UNAVAILABLE)),
+            Err(error) if error.code() == PERMISSION_REVOKED => Ok(Err(PERMISSION_LOST)),
             Err(error) => Err(error),
         }
     }

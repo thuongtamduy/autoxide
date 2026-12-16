@@ -216,7 +216,9 @@ impl ImportService {
         mut input: NewImport,
         file_id: Uuid,
     ) -> Result<ImportView, Error> {
-        self.importer(tenant, principal, &input.importer, true).await?;
+        let found = self.importer(tenant, principal, &input.importer, true).await?;
+        // Như `create`: ai job không kiểm lại được thì từ chối trước khi đọc file nào.
+        self.recheck(tenant, &principal.snapshot(), &found).await?;
         let Some(uploads) = self.uploaded.get()? else {
             return Err(Error::validation(vec![FieldError::new(
                 "file_id",

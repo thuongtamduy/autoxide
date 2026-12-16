@@ -239,6 +239,23 @@ mod tests {
         *fake.people.lock().unwrap() =
             vec![Principal::new(user, ["lab.write".to_owned(), "lab.read".to_owned()])];
 
+        // Key gắn nhánh (rào nút): quyền hiện tại của người đó rộng cả khách vẫn không đưa job ra khỏi rào.
+        let branch = crate::tenancy::OrgId::from_uuid(Uuid::from_u128(0xa));
+        let fenced = Principal::new(user, ["lab.write".to_owned()])
+            .via_api_key(key)
+            .with_fence(branch)
+            .snapshot();
+        let ok = fenced.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap();
+        assert_eq!(ok.fence(), Some(branch));
+        // Key "chỉ bản ghi đã chọn" (rào bản ghi): giữ nguyên.
+        let selected = Principal::new(user, ["lab.write".to_owned()])
+            .via_api_key(key)
+            .with_record_fence(["lab.write".to_owned()])
+            .snapshot();
+        let ok =
+            selected.recheck(&tenant, Some(&fake), &catalog, Rights::Acting, &[]).await.unwrap();
+        assert!(ok.has_record_fence());
+
         // Ngoài khung giờ: việc ghi lúc này (`Acting`) bị từ chối, việc giữ quyền thường trực (`Standing`) thì không.
         *fake.off_hours.lock().unwrap() = true;
         let error = snapshot

@@ -10,12 +10,13 @@ use crate::tenancy::{TenantContext, TenantHint};
 /// module publishes this trait at startup (`context.provide::<dyn Authenticator>(…)`); the kernel attaches it
 /// to every request.
 ///
-/// Work that runs later as a person (a bulk import, a mail sent on their behalf) asks it again through
-/// [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck), through
-/// [`acting_principal_of`](Self::acting_principal_of) and [`credential_active`](Self::credential_active): an
-/// authenticator that keeps the defaults of those two refuses that work (`access_revoked`), and one that issues
-/// revocable credentials must answer `credential_active`, or a revoked key keeps such work running. A server where no
-/// module publishes this trait refuses that work too: nothing could check that the person may still act.
+/// Work that runs later as a person (a bulk import, a mail sent on their behalf, a unit's webhook) asks it again
+/// through [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck), with
+/// [`acting_principal_of`](Self::acting_principal_of) / [`principal_of`](Self::principal_of) and
+/// [`credential_active`](Self::credential_active). An authenticator that keeps the default `principal_of` (`None`)
+/// refuses that work (`access_revoked`); one that issues revocable credentials must answer `credential_active` (default
+/// `true`), or a revoked key keeps such work running. A server where no module publishes this trait refuses that work
+/// too: nothing could check that the person may still act.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
 #[async_trait::async_trait]

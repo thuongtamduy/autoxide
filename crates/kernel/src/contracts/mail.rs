@@ -59,7 +59,7 @@ pub struct Mail {
     /// Whose rights the attachments are read with: a file the person may not view is an error as if it did not
     /// exist, when the mail is queued and when it is sent. When sent, the snapshot is checked again
     /// (`PrincipalSnapshot::recheck`): rights revoked meanwhile fail the mail, and so does an account deleted or locked
-    /// or an API key revoked meanwhile (failure `access_revoked`).
+    /// meanwhile (failure `access_revoked`), or an API key or OAuth grant revoked meanwhile (`credential_revoked`).
     pub on_behalf_of: Option<PrincipalSnapshot>,
     /// Which sending budget of the tenant the mail uses. Set by module code only ([`account`](Self::account)); an
     /// endpoint that sends mail for a caller never copies it from the request.

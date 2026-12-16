@@ -38,7 +38,7 @@ image, and the examples need a source build. To try them, build from source
 - **Visibility:** your own imports; all of the tenant's with `kernel.imports.manage`.
 - **The starter is checked again** before each batch: a revoked API key or OAuth grant (`credential_revoked`), an
   account deleted or locked (`access_revoked`), or a lost importer permission (`permission_revoked`) stops the run
-  before the next batch; written rows stay. Callers who entered from another tenant (delegation, support) cannot start one
+  before the next batch; written rows stay. Callers who entered from another tenant (delegation, support, platform staff) cannot start one
   (`403 access_revoked`).
 - **Cancel:** `POST …/imports/{id}/cancel` stops before the next batch; written rows stay. An ended import answers
   `409 import_not_cancellable`.
