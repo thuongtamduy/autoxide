@@ -13,14 +13,11 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use crate::boundaries::Violation;
 
-/// Quá số dòng này: cảnh báo.
-pub const WARN_LINES: usize = 800;
-/// Quá số dòng này: chặn, trừ file có trong danh sách miễn.
-pub const MAX_LINES: usize = 1200;
+// Giới hạn dùng chung với `cargo autoxide check` (module ngoài repo): hằng số ở `autoxide-cli`.
+pub use autoxide_cli::file_length::{MAX_LINES, WARN_LINES};
 /// Danh sách file được miễn và số dòng tối đa của từng file, tính từ gốc repo.
 pub const BASELINE_FILE: &str = "xtask/file-length-baseline.txt";
 /// Số file dài nhất nêu tên trong cảnh báo.
@@ -55,10 +52,7 @@ fn evaluate(lengths: &BTreeMap<String, usize>, baseline: &BTreeMap<String, usize
         match baseline.get(file) {
             None if lines > MAX_LINES => push(
                 file,
-                format!(
-                    "{lines} lines, over the limit of {MAX_LINES} — split it into submodules by \
-                     responsibility (move code, do not change it); see {BASELINE_FILE}"
-                ),
+                format!("{}; see {BASELINE_FILE}", autoxide_cli::file_length::over_limit(lines)),
             ),
             Some(&allowed) if lines > allowed => push(
                 file,
@@ -130,21 +124,10 @@ fn parse_baseline(text: &str) -> Result<BTreeMap<String, usize>, String> {
     Ok(baseline)
 }
 
-/// File `.rs` git theo dõi hay mới thêm (chưa bị `.gitignore` loại).
+/// File `.rs` git theo dõi hay mới thêm (chưa bị `.gitignore` loại). Mã nằm ở `autoxide-cli` (luật dùng chung đọc
+/// cùng danh sách); giữ tên này để các luật của xtask gọi như trước.
 pub(crate) fn rust_files(root: &Path) -> Result<Vec<String>, String> {
-    let output = Command::new("git")
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.rs"])
-        .current_dir(root)
-        .output()
-        .map_err(|error| format!("cannot run git: {error}"))?;
-    if !output.status.success() {
-        return Err(format!("git ls-files: {}", String::from_utf8_lossy(&output.stderr)));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .split('\0')
-        .filter(|file| !file.is_empty() && !file.starts_with("target/"))
-        .map(str::to_owned)
-        .collect())
+    autoxide_cli::source::git_rust_files(root)
 }
 
 #[cfg(test)]
