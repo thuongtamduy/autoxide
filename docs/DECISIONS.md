@@ -1586,6 +1586,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     (datafiles.chinhphu.vn). Rà lại trước 01/01/2027.
 
 ### files
+- **Hạn lưu khai ở `Manifest::retention`** (`modules/files/src/retention.rs`), chỉ khai điều job đang làm: file giữ tới khi
+  xoá (thùng rác `AUTOXIDE_TRASH_RETENTION_DAYS`, job dọn nội dung mồ côi hằng ngày); lượt tải lên = hạn lượt
+  (`AUTOXIDE_FILES_UPLOAD_HOURS`) + 48 giờ hoàn tất (`COMPLETION_DEADLINE`) làm tròn lên ngày, + 1 ngày biên cho độ trễ job,
+  + 7 ngày giữ dòng đã kết thúc (tính từ lúc kết thúc; hằng `KEEP_ENDED`, test ghim với `ENDED_UPLOAD_KEEP_DAYS`); link chia sẻ giữ
+  tới khi file bị xoá hẳn hay người tạo bị xoá (dòng chỉ có băm, ID người tạo, số lượt tải). Dòng link hết hạn chưa có job
+  dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
   R2 bằng `rusty-s3` + `reqwest`; test S3 trên `moto`.
 - **Một đường tải lên cho ổ đĩa, S3, R2** (chủ dự án, 10/12/2026): file không đi trong thân request của API thường;
@@ -1872,6 +1878,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Web push bị từ chối hẳn (lỗi `Validation`) không gỡ đăng ký (chỉ đẩy di động gỡ).
 
 ### address
+- **`ETag` = bộ đang hiệu lực tại `as_of` (mặc định hôm nay giờ VN) ghép với bộ nhập mới nhất:** nhập một bộ hiệu lực
+  tương lai đặt `valid_to` cho đơn vị bị thay ngay lúc nhập (và `valid_to` nằm trong dữ liệu trả về), nên `ETag` phải
+  đổi lúc nhập; tới ngày hiệu lực dữ liệu đổi nên `ETag` đổi lần nữa. Handler chốt `as_of` và `max-age` từ một đồng hồ
+  duy nhất, đọc `ETag` trước dữ liệu. Khi `as_of` mặc định, `max-age` bị cắt tới 00:00 giờ VN hôm sau (sàn một phút).
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
