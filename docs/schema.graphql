@@ -1002,7 +1002,8 @@ A notification that was sent.
 input BreachNotificationRequestInput {
 	"""
 	For `subjects` (required): `individual` (sent to each person) or `public` (published, when not everyone
-	could be reached in time).
+	could be reached in time). After `public`, record `individual` too once each person is notified: the breach
+	cannot be closed before.
 	"""
 	method: String
 	"""
@@ -1127,7 +1128,12 @@ type BreachResponse {
 	"""
 	subjects_due_at: String
 	"""
-	`individual` or `public`.
+	When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.
+	"""
+	subjects_individually_notified_at: String
+	"""
+	How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as
+	possible and record it (`method: individual`) before closing.
 	"""
 	subjects_notice_method: String
 	subjects_notified_at: String
@@ -1644,7 +1650,7 @@ type ConsentStateResponse {
 	"""
 	Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
 	`voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-	given it.
+	given it, or when the person's legal representative was recorded, cleared or changed.
 	"""
 	channel: String
 	"""
@@ -2863,6 +2869,14 @@ input FeedbackRequestInput {
 	"""
 	email: String!
 	kind: String!
+	"""
+	The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
+	the bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another
+	tenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming
+	this tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail
+	delivered to `email`.
+	"""
+	message_id: String
 }
 
 """
@@ -7627,7 +7641,9 @@ type Mutation {
 	neutral shape. A connector inside the server calls the `MailFeedback` trait instead. A
 	`hard_bounce` counts like a hard bounce seen while sending (suppressed after
 	`AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the
-	address at once. Sending the same report again is safe.
+	address at once. Sending the same report again is safe. With `message_id`, the report reaches exactly that
+	mail of this tenant; a mail of another tenant is never touched (a connector of the server's own SMTP server, shared
+	by every tenant, uses the `MailFeedback::record_for_message` trait method inside the server instead).
 	
 	REST: `POST /api/v1/mail/feedback`. Permission: `mail.feedback.write`.
 	"""
@@ -8725,7 +8741,8 @@ type Mutation {
 	"""
 	Record that the authority or the subjects were notified of a breach.
 	
-	Requires `privacy.breaches.manage` for the whole tenant.
+	Each target is recorded once; for the subjects, a public notice is followed by one `individual` notice when each
+	person is reached. Requires `privacy.breaches.manage` for the whole tenant.
 	
 	REST: `POST /api/v1/privacy/breaches/{id}/notifications`. Permission: `privacy.breaches.manage`.
 	"""
@@ -8929,6 +8946,28 @@ type Mutation {
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
 		idempotency_key: String,		input: BirthDateRequestInput!
+	): SubjectResponse
+	"""
+	Record or clear that an adult data subject has a legal representative.
+	
+	For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.
+	While recorded, only the consent of the representative (`guardian`, any relation) counts, and requests are made by
+	the representative, as for a young child; cleared, the person's own consent counts
+	again. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,
+	register the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires
+	`privacy.consents.record` for the whole tenant.
+	
+	REST: `PUT /api/v1/privacy/subjects/{id}/representative`. Permission: `privacy.consents.record`.
+	"""
+	privacy_set_subject_representative(
+		"""
+		Id of the subject.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: RepresentativeRequestInput!
 	): SubjectResponse
 	"""
 	Make a request about your personal data.
@@ -11225,6 +11264,28 @@ type ProviderResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+The notice of a purpose, to read before consenting.
+"""
+type PublicNoticeResponse {
+	"""
+	Key of the purpose.
+	"""
+	purpose: String
+	"""
+	Sensitive personal data is processed.
+	"""
+	sensitive: Boolean
+	"""
+	The text to show: the data processed, the purpose, who controls the data, the person's rights.
+	"""
+	text: String
+	"""
+	The version to name when consenting (`notice_version`).
+	"""
+	version: Int
 }
 
 """
@@ -15163,6 +15224,20 @@ type Query {
 		id: ID!
 	): RequestResponse
 	"""
+	Read the notice of a purpose without signing in.
+	
+	What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
+	its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+	
+	REST: `GET /api/v1/privacy/notices/{key}`.
+	"""
+	privacy_get_public_notice(
+		"""
+		Key of the purpose.
+		"""
+		key: String!
+	): PublicNoticeResponse
+	"""
 	Get a purpose and its notice in use.
 	
 	Any signed-in user.
@@ -16266,6 +16341,18 @@ How long before a deadline the reminder event is sent.
 type Reminders {
 	breach_hours_before: Int64
 	request_hours_before: Int64
+}
+
+"""
+Why an adult has a legal representative.
+"""
+input RepresentativeRequestInput {
+	"""
+	The ground, 1 to 500 characters: the number and date of the court decision declaring the person without, or
+	with limited, legal capacity, or with difficulty understanding or controlling their acts. Write only the
+	reference, never a diagnosis (it is returned with the subject). `null` clears it.
+	"""
+	basis: String
 }
 
 """
@@ -17652,8 +17739,13 @@ type SubjectResponse {
 	"""
 	kind: String
 	"""
-	Whose consent counts for this person now: `subject`, `guardian` or `guardian_and_subject` (see
-	`GET /api/v1/privacy/rules`, `children`).
+	Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the
+	representative's consent then counts, and they make requests on the person's behalf.
+	"""
+	representative_basis: String
+	"""
+	Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or
+	`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).
 	"""
 	requires: String
 	updated_at: String

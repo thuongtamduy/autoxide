@@ -5551,7 +5551,9 @@ class Operations:
         neutral shape. A connector inside the server calls the `MailFeedback` trait instead. A
         `hard_bounce` counts like a hard bounce seen while sending (suppressed after
         `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT`, at least 24 hours apart); a `complaint` suppresses the
-        address at once. Sending the same report again is safe.
+        address at once. Sending the same report again is safe. With `message_id`, the report reaches exactly that
+        mail of this tenant; a mail of another tenant is never touched (a connector of the server's own SMTP server, shared
+        by every tenant, uses the `MailFeedback::record_for_message` trait method inside the server instead).
         """
         return cast(
             'FeedbackResponse',
@@ -7021,6 +7023,20 @@ class Operations:
             self._call('get', '/api/v1/privacy/requests/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_public_notice(
+        self,
+        key: str,
+    ) -> PublicNoticeResponse:
+        """`GET /api/v1/privacy/notices/{key}`: Read the notice of a purpose without signing in.
+
+        What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
+        its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+        """
+        return cast(
+            'PublicNoticeResponse',
+            self._call('get', '/api/v1/privacy/notices/{key}', path_params={'key': key}),
+        )
+
     def privacy_get_purpose(
         self,
         id: str,
@@ -7405,7 +7421,8 @@ class Operations:
     ) -> BreachResponse:
         """`POST /api/v1/privacy/breaches/{id}/notifications`: Record that the authority or the subjects were notified of a breach.
 
-        Requires `privacy.breaches.manage` for the whole tenant.
+        Each target is recorded once; for the subjects, a public notice is followed by one `individual` notice when each
+        person is reached. Requires `privacy.breaches.manage` for the whole tenant.
         """
         return cast(
             'BreachResponse',
@@ -7588,6 +7605,27 @@ class Operations:
         return cast(
             'SubjectResponse',
             self._call('put', '/api/v1/privacy/subjects/{id}/birth-date', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def privacy_set_subject_representative(
+        self,
+        id: str,
+        *,
+        body: RepresentativeRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectResponse:
+        """`PUT /api/v1/privacy/subjects/{id}/representative`: Record or clear that an adult data subject has a legal representative.
+
+        For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.
+        While recorded, only the consent of the representative (`guardian`, any relation) counts, and requests are made by
+        the representative, as for a young child; cleared, the person's own consent counts
+        again. Each change withdraws every answer held (channel `voided`): ask the party now required again. For a user,
+        register the subject first (`POST /api/v1/privacy/subjects/resolve`, kind `user`). Requires
+        `privacy.consents.record` for the whole tenant.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('put', '/api/v1/privacy/subjects/{id}/representative', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def privacy_submit_my_request(

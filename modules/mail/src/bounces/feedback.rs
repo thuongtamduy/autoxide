@@ -3,10 +3,21 @@
 //! Bộ nối của một hãng (module ở repo riêng) nhận webhook của hãng, tự kiểm chữ ký, rồi gọi `dyn MailFeedback`
 //! (cùng process) hay `POST /api/v1/mail/feedback` (bằng API key có `mail.feedback.write`, khi bộ nối chạy ngoài).
 //! Hai đường cùng một service bên dưới.
+//!
+//! **Gán về đúng khách và đúng thư:** `Message-ID` của thư máy chủ gửi là `<token@tên miền gửi>`, `token` dựng như token
+//! trong link (`link_token`: khách mặc định chỉ UUID của thư, khách khác `t<ID khách>.<UUID thư>`). Phản hồi nêu
+//! `message_id` thì chỉ áp khi khách trong token đúng là khách được ghi VÀ khách đó có bản của thư ấy gửi tới đúng địa chỉ
+//! được báo (tra theo `message_id` + mã băm người nhận); không thì không áp vào khách nào. Bộ nối của máy chủ SMTP chung
+//! (không biết khách) gọi `MailFeedback::record_for_message`: khách lấy từ token qua sổ khách của kernel (lý do xuyên
+//! khách [`FEEDBACK_ROUTING`]). Token chỉ là định danh, không phải chữ ký: người nhận thấy `Message-ID` của thư mình nhận
+//! (và địa chỉ `to` / `cc`), nên một bên nhận giả được phản hồi về chính thư đó — như mọi luồng phản hồi; bộ nối vẫn phải
+//! tự kiểm nguồn (chữ ký webhook của nhà cung cấp).
 
 use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
+use autoxide_kernel::unstable::tenancy::link_token;
+use uuid::Uuid;
 
 use super::{Bounces, address_of, now};
 use crate::api::{Feedback, FeedbackKind, FeedbackOutcome, MailFeedback};
@@ -19,6 +30,43 @@ pub(crate) const FEEDBACK_WRITE: Permission = Permission::new(
 )
 .with_risk(Risk::Write);
 
+/// Phản hồi của nhà cung cấp SMTP chung nêu `Message-ID` của thư: ghi vào khách đã gửi thư đó.
+pub(crate) const FEEDBACK_ROUTING: CrossTenant = CrossTenant::new(
+    "mail.feedback_routing",
+    "A bounce or spam complaint about a mail sent through the server's shared SMTP server is recorded in the tenant \
+     named in that mail's Message-ID, and only when that tenant sent that mail to the reported address.",
+);
+
+/// Phần trước `@` của `Message-ID` (`<token@tên miền>`, ngoặc nhọn không bắt buộc), chữ thường (token máy chủ dựng chỉ
+/// có hex thường; nhà cung cấp đổi hoa / thường thì vẫn khớp); `None`: không phải dạng đó.
+fn local_part(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let raw = raw.strip_prefix('<').and_then(|rest| rest.strip_suffix('>')).unwrap_or(raw);
+    let (local, domain) = raw.rsplit_once('@')?;
+    (!local.is_empty() && !domain.is_empty()).then(|| local.to_ascii_lowercase())
+}
+
+fn no_message(raw: &str) -> Error {
+    Error::not_found("mail.message_not_found", "There is no mail `{id}` in the log.")
+        .with_param("id", raw.chars().take(200).collect::<String>())
+}
+
+fn bad_message_id() -> Error {
+    Error::validation(vec![FieldError::new(
+        "message_id",
+        "invalid",
+        "must be the `Message-ID` of the mail the report is about",
+    )])
+}
+
+fn bad_email() -> Error {
+    Error::validation(vec![FieldError::new(
+        "email",
+        "email",
+        "must be a mail address, like `ada@example.com`",
+    )])
+}
+
 impl Bounces {
     /// Ghi một phản hồi; `Principal` đã được kiểm ở bên gọi (REST) hay là chính bộ nối trong process.
     pub(crate) async fn record_feedback(
@@ -27,17 +75,101 @@ impl Bounces {
         feedback: Feedback,
     ) -> Result<FeedbackOutcome, Error> {
         let Some(address) = address_of(&feedback.email) else {
-            return Err(Error::validation(vec![FieldError::new(
-                "email",
-                "email",
-                "must be a mail address, like `ada@example.com`",
-            )]));
+            return Err(bad_email());
         };
+        // Phản hồi nêu thư: chỉ áp khi token của thư nêu đúng khách này (thư của khách khác, dạng lạ → 404, không ghi gì).
+        // Thư của khách này mà nhật ký không còn dòng (đã dọn theo hạn giữ, hay thư xếp hàng trước khi có cột
+        // `message_id`): vẫn ghi theo địa chỉ như phản hồi không nêu thư — khiếu nại là lời từ chối nhận, phải chặn ngay
+        // (NĐ 91/2020 Điều 13 khoản 4); chỉ chạm sổ của chính khách gọi.
+        let copy = match feedback.message_id.as_deref() {
+            None => None,
+            Some(raw) => {
+                let Some(local) = local_part(raw) else { return Err(bad_message_id()) };
+                let message = autoxide_kernel::unstable::tenancy::split_link_token(&local)
+                    .and_then(|(_, part)| {
+                        let id = Uuid::try_parse(part).ok()?;
+                        (link_token(tenant, part) == local).then_some(id)
+                    })
+                    .ok_or_else(|| no_message(raw))?;
+                self.copy_of(tenant, message, &address).await?
+            }
+        };
+        self.apply(tenant, &address, &feedback, copy).await
+    }
+
+    /// Như [`record_feedback`](Self::record_feedback), khách lấy từ `Message-ID` (`MailFeedback::record_for_message`).
+    pub(crate) async fn record_routed(
+        &self,
+        feedback: Feedback,
+    ) -> Result<Option<FeedbackOutcome>, Error> {
+        let Some(address) = address_of(&feedback.email) else {
+            return Err(bad_email());
+        };
+        let Some(raw) = feedback.message_id.as_deref() else {
+            return Err(bad_message_id());
+        };
+        let directory = self
+            .directory
+            .as_ref()
+            .ok_or_else(|| Error::internal("mail feedback has no tenant directory"))?;
+        let Some(local) = local_part(raw) else { return Ok(None) };
+        // Không có khách của request: token nêu khách nào thì mở khách đó (khách không tồn tại, tạm khoá → `None`).
+        let Some((tenant, part)) =
+            directory.resolve_link_token(&FEEDBACK_ROUTING, None, &local).await?
+        else {
+            return Ok(None);
+        };
+        // Khách chỉ đọc (trạng thái hay gói): mọi lần ghi bị chặn, kể cả sổ dội — như không gán được. Khách lấy từ token
+        // nên không qua bước kiểm của request.
+        if let Some(entitlements) = &self.entitlements
+            && let Err(error) = autoxide_kernel::unstable::tenancy::ensure_writable_from_token(
+                &tenant,
+                entitlements,
+            )
+            .await
+        {
+            if error.code() == "tenant_read_only" {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+        // Dòng nhật ký đã dọn (không kiểm được địa chỉ thuộc thư đó): bỏ qua, như không gán được.
+        let Ok(message) = Uuid::try_parse(part) else { return Ok(None) };
+        let Some(copy) = self.copy_of(&tenant, message, &address).await? else {
+            return Ok(None);
+        };
+        self.apply(&tenant, &address, &feedback, Some(copy)).await.map(Some)
+    }
+
+    /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`.
+    async fn copy_of(
+        &self,
+        tenant: &TenantContext,
+        message: Uuid,
+        address: &str,
+    ) -> Result<Option<Uuid>, Error> {
+        let messages = self
+            .messages
+            .as_ref()
+            .ok_or_else(|| Error::internal("mail feedback has no mail log"))?;
+        let hash = messages.recipient_hash(tenant, address).await?;
+        messages.find_copy(tenant, message, &hash).await
+    }
+
+    /// Ghi phản hồi đã gán vào `tenant`: sổ dội của `address`, và trạng thái thư — dòng `copy` khi phản hồi nêu thư, không
+    /// thì thư đã gửi gần nhất tới địa chỉ.
+    async fn apply(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+        feedback: &Feedback,
+        copy: Option<Uuid>,
+    ) -> Result<FeedbackOutcome, Error> {
         let at = now();
         // Mã băm người nhận của nhật ký thư: tính trước khi mở transaction (đọc khoá của khách).
-        let hash = match &self.messages {
-            Some(messages) => Some(messages.recipient_hash(tenant, &address).await?),
-            None => None,
+        let hash = match (&self.messages, copy) {
+            (Some(messages), None) => Some(messages.recipient_hash(tenant, address).await?),
+            _ => None,
         };
         let transaction = tenant.db().begin_write().await?;
         let code = feedback.code.as_deref().map(str::trim).filter(|code| !code.is_empty());
@@ -45,19 +177,23 @@ impl Bounces {
             FeedbackKind::HardBounce => {
                 let label = code.unwrap_or("provider");
                 let suppressed =
-                    self.record_hard_at(&transaction, tenant, &address, label, at).await?;
+                    self.record_hard_at(&transaction, tenant, address, label, at).await?;
                 (suppressed, crate::messages::Status::Bounced)
             }
             FeedbackKind::Complaint => {
-                let suppressed = self.record_complaint(&transaction, tenant, &address, at).await?;
+                let suppressed = self.record_complaint(&transaction, tenant, address, at).await?;
                 (suppressed, crate::messages::Status::Complained)
             }
         };
-        // Nhật ký thư: thư đã gửi gần nhất tới địa chỉ này đổi trạng thái, cùng transaction với sổ dội; sổ dội gắn với
-        // tài khoản nhận của thư đó (nếu có).
-        if let (Some(messages), Some(hash)) = (&self.messages, hash) {
-            let user = messages.reported(&transaction, hash, status, code).await?;
-            self.link_user(&transaction, &address, user).await?;
+        // Nhật ký thư: thư được báo đổi trạng thái, cùng transaction với sổ dội; sổ dội gắn với tài khoản nhận của thư
+        // đó (nếu có).
+        if let Some(messages) = &self.messages {
+            let user = match (copy, hash) {
+                (Some(id), _) => messages.reported_copy(&transaction, id, status, code).await?,
+                (None, Some(hash)) => messages.reported(&transaction, hash, status, code).await?,
+                (None, None) => None,
+            };
+            self.link_user(&transaction, address, user).await?;
         }
         transaction.commit().await?;
         Ok(FeedbackOutcome { suppressed })
@@ -83,5 +219,12 @@ impl MailFeedback for Bounces {
         feedback: Feedback,
     ) -> Result<FeedbackOutcome, Error> {
         self.record_feedback(tenant, feedback).await
+    }
+
+    async fn record_for_message(
+        &self,
+        feedback: Feedback,
+    ) -> Result<Option<FeedbackOutcome>, Error> {
+        self.record_routed(feedback).await
     }
 }

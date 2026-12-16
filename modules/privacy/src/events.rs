@@ -86,6 +86,8 @@ pub(crate) struct SubjectSnapshot {
     pub contact_id: Option<Uuid>,
     /// A birth date is recorded (whether the person is a child is then decided by age).
     pub birth_date_recorded: bool,
+    /// A legal representative is recorded for this adult (consent and requests then go through them).
+    pub representative_recorded: bool,
 }
 
 impl From<&Subject> for SubjectSnapshot {
@@ -95,6 +97,7 @@ impl From<&Subject> for SubjectSnapshot {
             kind: subject.kind.clone(),
             contact_id: subject.contact_id,
             birth_date_recorded: subject.birth_date.is_some(),
+            representative_recorded: subject.representative_basis.is_some(),
         }
     }
 }
@@ -184,6 +187,8 @@ pub(crate) struct BreachSnapshot {
     pub authority_notified_at: Option<Timestamp>,
     pub subjects_due_at: Option<Timestamp>,
     pub subjects_notified_at: Option<Timestamp>,
+    /// When the subjects were notified one by one (after a public notice, or as the notice itself).
+    pub subjects_individually_notified_at: Option<Timestamp>,
     pub closed_at: Option<Timestamp>,
 }
 
@@ -199,6 +204,7 @@ impl From<&Breach> for BreachSnapshot {
             authority_notified_at: breach.authority_notified_at,
             subjects_due_at: breach.subjects_due_at,
             subjects_notified_at: breach.subjects_notified_at,
+            subjects_individually_notified_at: breach.subjects_individually_notified_at,
             closed_at: breach.closed_at,
         }
     }
