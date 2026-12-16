@@ -1812,9 +1812,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
 
 ### address
-- **`ETag` theo bộ đang hiệu lực** tại ngày `as_of` (mặc định hôm nay giờ VN), không theo bộ nhập mới nhất: bộ nhập
-  trước ngày hiệu lực chưa đổi dữ liệu nên chưa đổi `ETag`; tới ngày hiệu lực cả hai đổi cùng lúc. Handler chốt `as_of` một lần
-  cho cả truy vấn lẫn `ETag`. Khi `as_of` mặc định, `max-age` bị cắt tới 00:00 giờ VN hôm sau để cache không giữ bản cũ qua ngày hiệu lực.
+- **`ETag` = bộ đang hiệu lực tại `as_of` (mặc định hôm nay giờ VN) ghép với bộ nhập mới nhất:** nhập một bộ hiệu lực
+  tương lai đặt `valid_to` cho đơn vị bị thay ngay lúc nhập (và `valid_to` nằm trong dữ liệu trả về), nên `ETag` phải
+  đổi lúc nhập; tới ngày hiệu lực dữ liệu đổi nên `ETag` đổi lần nữa. Handler chốt `as_of` và `max-age` từ một đồng hồ
+  duy nhất, đọc `ETag` trước dữ liệu. Khi `as_of` mặc định, `max-age` bị cắt tới 00:00 giờ VN hôm sau (sàn một phút).
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,

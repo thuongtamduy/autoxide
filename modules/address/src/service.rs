@@ -39,16 +39,19 @@ impl AddressService {
             .await
     }
 
-    /// Phiên bản dữ liệu của `country` cho `ETag`, theo bộ đang hiệu lực ngày `as_of`: ngày hiệu lực muộn nhất
-    /// không quá `as_of`; cùng ngày (bộ đính chính) thì bộ nhập sau. Bộ có hiệu lực trong tương lai không tính:
-    /// dữ liệu trả về chưa đổi nên `ETag` cũng chưa đổi; tới ngày hiệu lực thì dữ liệu và `ETag` đổi cùng lúc
-    /// (client giữ `ETag` cũ nhận 200 thay vì 304).
+    /// Phiên bản dữ liệu của `country` cho `ETag` của câu hỏi ngày `as_of`: ghép hai thứ.
+    /// - Bộ đang hiệu lực ngày `as_of` (ngày hiệu lực muộn nhất không quá `as_of`; cùng ngày thì bộ nhập sau): tới ngày
+    ///   hiệu lực của bộ mới thì dữ liệu đổi và `ETag` đổi cùng lúc (client giữ `ETag` cũ nhận 200, không phải 304).
+    /// - Bộ nhập mới nhất: nhập một bộ hiệu lực tương lai đã đặt `valid_to` cho các đơn vị bị thay, mà `valid_to` nằm
+    ///   trong dữ liệu trả về nên `ETag` phải đổi ngay lúc nhập.
+    ///
+    /// `None` khi chưa có bộ nào hiệu lực ngày `as_of`.
     pub(crate) async fn version(
         &self,
         country: &str,
         as_of: &str,
     ) -> Result<Option<String>, Error> {
-        Ok(self
+        let in_force = self
             .control
             .read()
             .find::<Dataset>()
@@ -57,8 +60,16 @@ impl AddressService {
             .order_desc(Dataset::EFFECTIVE_FROM)
             .order_desc(Dataset::IMPORTED_AT)
             .one()
-            .await?
-            .map(|row| format!("\"{}\"", &row.sha256[..16.min(row.sha256.len())])))
+            .await?;
+        let Some(in_force) = in_force else { return Ok(None) };
+        let short = |row: &Dataset| row.sha256[..16.min(row.sha256.len())].to_owned();
+        let latest = self.latest(country).await?;
+        Ok(Some(match latest {
+            Some(latest) if latest.id != in_force.id => {
+                format!("\"{}.{}\"", short(&in_force), short(&latest))
+            }
+            _ => format!("\"{}\"", short(&in_force)),
+        }))
     }
 
     /// Mã quốc gia đã chuẩn hoá, có danh mục; không thì `address.country_unsupported`.
@@ -405,8 +416,13 @@ pub(crate) fn seconds_into_vietnam_day(now: Timestamp) -> i64 {
 
 /// `as_of` đã kiểm (`YYYY-MM-DD`); không có thì hôm nay theo giờ Việt Nam ([`today_in_vietnam`]).
 pub(crate) fn as_of_date(raw: Option<&str>) -> Result<String, Error> {
+    as_of_date_at(raw, Timestamp::now())
+}
+
+/// Như [`as_of_date`], với "bây giờ" do người gọi chốt (một đồng hồ cho cả `as_of` lẫn `max-age`).
+pub(crate) fn as_of_date_at(raw: Option<&str>, now: Timestamp) -> Result<String, Error> {
     match raw.map(str::trim).filter(|raw| !raw.is_empty()) {
-        None => Ok(today_in_vietnam(Timestamp::now())),
+        None => Ok(today_in_vietnam(now)),
         Some(raw) => Date::parse_from_str(raw, "%Y-%m-%d")
             .map(|date| date.format("%Y-%m-%d").to_string())
             .map_err(|_| {

@@ -224,17 +224,35 @@ async fn etag_doi_khi_toi_ngay_hieu_luc() {
             app.get(&uri("2026-01-01")).header("if-none-match", &etag).send().await.unwrap();
         assert_eq!(after.status_code(), StatusCode::OK);
         assert_ne!(after.header("etag"), etag);
-        // Bộ tương lai chưa tính: hai ngày trước hiệu lực cùng một ETag.
-        assert_eq!(
-            service.version("VN", "2025-12-31").await.unwrap(),
-            service.version("VN", "2025-07-01").await.unwrap()
-        );
-        assert_ne!(
-            service.version("VN", "2025-12-31").await.unwrap(),
-            service.version("VN", "2026-01-01").await.unwrap()
-        );
+        // Hai ngày trước hiệu lực của bộ sau: cùng bộ đang hiệu lực, cùng ETag; ngày hiệu lực thì khác.
+        let at = async |day: &str| service.version("VN", day).await.unwrap().unwrap();
+        assert_eq!(at("2025-12-31").await, at("2025-07-01").await);
+        assert_ne!(at("2025-12-31").await, at("2026-01-01").await);
         // Chưa có bộ nào hiệu lực: không ETag.
         assert_eq!(service.version("VN", "2025-06-30").await.unwrap(), None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhập bộ có hiệu lực tương lai đặt `valid_to` cho đơn vị bị thay NGAY lúc nhập, nên dữ liệu của hôm nay (và của
+/// ngày quá khứ) đổi lúc đó: `ETag` phải đổi theo, `If-None-Match` cũ không còn nhận 304.
+#[tokio::test]
+async fn etag_doi_ngay_khi_nhap_bo_hieu_luc_tuong_lai() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        let uri = "/api/v1/address/provinces/79/communes?as_of=2025-12-31";
+        let before = app.get(uri).send().await.unwrap();
+        let etag = before.header("etag").to_owned();
+        let sai_gon = |body: &serde_json::Value| body["data"][0]["valid_to"].clone();
+        assert!(sai_gon(&before.json()).is_null());
+        // Bộ sau bỏ Sài Gòn từ 2026-01-01: dòng này có `valid_to` ngay từ lúc nhập.
+        import(&service, SECOND, "2026-01-01").await;
+        let after = app.get(uri).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(after.status_code(), StatusCode::OK);
+        assert_ne!(after.header("etag"), etag);
+        assert_eq!(sai_gon(&after.json()), "2026-01-01");
     })
     .await
     .unwrap();
