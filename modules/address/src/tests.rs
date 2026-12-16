@@ -158,6 +158,16 @@ async fn validate_bao_xa_khong_thuoc_tinh() {
     .unwrap();
 }
 
+#[test]
+fn max_age_cat_o_nua_dem_gio_viet_nam() {
+    use autoxide_kernel::time::Timestamp;
+    // 17:00 UTC = 00:00 hôm sau giờ VN; 16:59:59 UTC còn 1 giây.
+    let midnight = Timestamp::from_utc(2026, 1, 1, 17, 0, 0).unwrap();
+    assert_eq!(crate::service::seconds_into_vietnam_day(midnight), 0);
+    let before = Timestamp::from_utc(2026, 1, 1, 16, 59, 59).unwrap();
+    assert_eq!(crate::service::seconds_into_vietnam_day(before), 86_399);
+}
+
 #[tokio::test]
 async fn etag_tra_304() {
     TestDatabase::run(async |test| {
@@ -166,7 +176,13 @@ async fn etag_tra_304() {
         let first = app.get("/api/v1/address/provinces").send().await.unwrap();
         assert_eq!(first.status_code(), StatusCode::OK);
         let etag = first.header("etag").to_owned();
-        assert_eq!(first.header("cache-control"), "public, max-age=86400");
+        // Không nêu `as_of`: `max-age` tối đa một ngày nhưng không qua nửa đêm giờ Việt Nam.
+        let control = first.header("cache-control").to_owned();
+        let seconds: u32 = control.strip_prefix("public, max-age=").unwrap().parse().unwrap();
+        assert!((60..=86_400).contains(&seconds), "{control}");
+        // Nêu `as_of`: đủ một ngày.
+        let dated = app.get("/api/v1/address/provinces?as_of=2025-08-01").send().await.unwrap();
+        assert_eq!(dated.header("cache-control"), "public, max-age=86400");
         let again = app
             .get("/api/v1/address/provinces")
             .header("if-none-match", &etag)
@@ -183,6 +199,60 @@ async fn etag_tra_304() {
             .await
             .unwrap();
         assert_eq!(changed.status_code(), StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// `ETag` theo bộ đang hiệu lực: bộ có hiệu lực tương lai đã nhập sẵn thì dữ liệu và `ETag` chưa đổi; qua ngày hiệu lực
+/// thì cả hai đổi cùng lúc, `If-None-Match` cũ không còn trả 304. Đồng hồ của kernel không điều khiển được, nên mốc
+/// hiệu lực được duyệt bằng `as_of` (cùng đường tính với "hôm nay" — handler chốt `as_of` một lần cho cả hai).
+#[tokio::test]
+async fn etag_doi_khi_toi_ngay_hieu_luc() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        import(&service, SECOND, "2026-01-01").await;
+        let uri = |day: &str| format!("/api/v1/address/provinces?as_of={day}");
+        let before = app.get(&uri("2025-12-31")).send().await.unwrap();
+        let etag = before.header("etag").to_owned();
+        // Cùng ngày hỏi lại: 304.
+        let same = app.get(&uri("2025-12-31")).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(same.status_code(), StatusCode::NOT_MODIFIED);
+        // Ngày hiệu lực của bộ sau: ETag khác, `If-None-Match` cũ nhận 200.
+        let after =
+            app.get(&uri("2026-01-01")).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(after.status_code(), StatusCode::OK);
+        assert_ne!(after.header("etag"), etag);
+        // Hai ngày trước hiệu lực của bộ sau: cùng bộ đang hiệu lực, cùng ETag; ngày hiệu lực thì khác.
+        let at = async |day: &str| service.version("VN", day).await.unwrap().unwrap();
+        assert_eq!(at("2025-12-31").await, at("2025-07-01").await);
+        assert_ne!(at("2025-12-31").await, at("2026-01-01").await);
+        // Chưa có bộ nào hiệu lực: không ETag.
+        assert_eq!(service.version("VN", "2025-06-30").await.unwrap(), None);
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhập bộ có hiệu lực tương lai đặt `valid_to` cho đơn vị bị thay NGAY lúc nhập, nên dữ liệu của hôm nay (và của
+/// ngày quá khứ) đổi lúc đó: `ETag` phải đổi theo, `If-None-Match` cũ không còn nhận 304.
+#[tokio::test]
+async fn etag_doi_ngay_khi_nhap_bo_hieu_luc_tuong_lai() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        let uri = "/api/v1/address/provinces/79/communes?as_of=2025-12-31";
+        let before = app.get(uri).send().await.unwrap();
+        let etag = before.header("etag").to_owned();
+        let sai_gon = |body: &serde_json::Value| body["data"][0]["valid_to"].clone();
+        assert!(sai_gon(&before.json()).is_null());
+        // Bộ sau bỏ Sài Gòn từ 2026-01-01: dòng này có `valid_to` ngay từ lúc nhập.
+        import(&service, SECOND, "2026-01-01").await;
+        let after = app.get(uri).header("if-none-match", &etag).send().await.unwrap();
+        assert_eq!(after.status_code(), StatusCode::OK);
+        assert_ne!(after.header("etag"), etag);
+        assert_eq!(sai_gon(&after.json()), "2026-01-01");
     })
     .await
     .unwrap();

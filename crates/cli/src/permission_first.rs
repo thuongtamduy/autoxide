@@ -25,7 +25,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::boundaries::Violation;
-use crate::source::{Source, find_word, is_test_file};
+use crate::source::{Source, find_word, is_test_file, is_tooling, package_sources};
+use crate::workspace::Workspace;
 
 pub const RULE: &str = "permission-first";
 /// Chú thích miễn trừ cho một handler.
@@ -34,8 +35,8 @@ const PARSES: &[&str] = &["PageRequest::try_from(", ".into_request("];
 
 pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
-    for file in crate::lengths::rust_files(root)? {
-        if file.starts_with("xtask/") || !file.contains("/src/") || is_test_file(&file) {
+    for file in crate::source::git_rust_files(root)? {
+        if is_tooling(&file) || !file.contains("/src/") || is_test_file(&file) {
             continue;
         }
         let text = fs::read_to_string(root.join(&file))
@@ -44,6 +45,22 @@ pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
             continue;
         }
         violations.extend(check_text(&file, &text));
+    }
+    Ok(violations)
+}
+
+/// Cùng luật cho module ngoài repo (`cargo autoxide check`): mọi file dưới `src/` của các crate trong `workspace`.
+pub fn check_workspace(workspace: &Workspace) -> Result<Vec<Violation>, String> {
+    let mut violations = Vec::new();
+    for package in &workspace.packages {
+        for (file, text) in package_sources(workspace, package)? {
+            if is_test_file(&file)
+                || (!text.contains("utoipa::path") && !text.contains("endpoint("))
+            {
+                continue;
+            }
+            violations.extend(check_text(&file, &text));
+        }
     }
     Ok(violations)
 }

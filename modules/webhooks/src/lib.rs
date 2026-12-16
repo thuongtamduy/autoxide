@@ -168,6 +168,7 @@ impl Module for WebhooksModule {
             secrets: secrets.as_ref().clone(),
             client: Sender::client(config.timeout, config.allow_private_networks)?,
             allow_private_networks: config.allow_private_networks,
+            allow_http: config.allow_http,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             outbox: context.kernel()?,
             // Cho gửi vào mạng riêng: không giữ câu trả lời, để endpoint trỏ vào dịch vụ nội bộ không thành cách đọc
