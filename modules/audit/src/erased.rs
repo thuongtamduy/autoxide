@@ -5,10 +5,11 @@
 //! nên lượt xoá hẳn khách không xoá chúng. Sau đó:
 //!
 //! - **Ngay khi nhận `kernel.tenant_deleted`** (ghi ở khách nền tảng sau khi xoá xong): bỏ phần dữ liệu (`before`,
-//!   `after`, `details`) của mọi dòng còn giữ, như khi một tài khoản bị xoá — mọi tài khoản và bản ghi của khách đã mất,
-//!   chỉ còn "ai làm gì, với bản ghi nào, lúc nào". Chạy lại vô hại (event giao ít nhất một lần).
-//! - **Job `audit.purge` hằng ngày**: xoá dòng quá thời hạn lưu như với khách đang chạy; hết dòng thì bỏ luôn đầu chuỗi và
-//!   bằng chứng, khách không còn gì ở module.
+//!   `after`, payload trong `details`; giữ `access`) của mọi dòng còn giữ, như khi một tài khoản bị xoá — mọi tài khoản
+//!   và bản ghi của khách đã mất, chỉ còn "ai làm gì, vào bằng đường nào, với bản ghi nào, lúc nào". Chạy lại vô hại
+//!   (event giao ít nhất một lần).
+//! - **Job `audit.purge` hằng ngày**: bỏ phần dữ liệu lần nữa (lưới an toàn khi event chưa làm được), rồi xoá dòng quá
+//!   thời hạn lưu như với khách đang chạy; hết dòng thì bỏ luôn đầu chuỗi và bằng chứng, khách không còn gì ở module.
 //!
 //! Dữ liệu audit không mã hoá bằng khoá của khách (chỉ ký HMAC bằng khoá chuỗi), nên huỷ khoá lúc xoá khách không làm mất
 //! khả năng đọc phần giữ lại. Đổi lại chuỗi băm của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách): job xoá
@@ -31,6 +32,9 @@ pub(crate) const RETAINED: [&str; 3] = ["audit_entry", "audit_chain", "audit_for
 
 /// Event kernel ghi ở khách nền tảng khi một khách bị xoá hẳn.
 const TENANT_DELETED: &str = "kernel.tenant_deleted";
+
+/// `id`, `before`, `after`, `details` của một dòng.
+type Payload = (Uuid, Option<String>, Option<String>, Option<String>);
 
 /// Số dòng mỗi transaction.
 const BATCH: u64 = 1000;
@@ -56,9 +60,12 @@ impl EventHandler for ErasedTenant {
             .tenants
             .open_other_tenant(TenantId::from_uuid(gone), &crate::cross_tenant::PURGE_EXPIRED)
             .await?;
-        // Chỉ khách đã thành bia mộ: event không bao giờ tới trước lần ghi bia mộ (cùng transaction).
+        // Event ghi cùng transaction với bia mộ, nên khách đã `deleted`; thấy trạng thái khác là bản trong cache (hay bản
+        // sao đọc) còn cũ: báo lỗi để outbox giao lại sau, không coi là xong. Job `audit.purge` cũng bỏ dữ liệu (lưới an toàn).
         if tenant.status() != TenantStatus::Deleted {
-            return Ok(());
+            return Err(Error::internal(format!(
+                "tenant {gone} is not seen as deleted yet (stale tenant cache); its audit entries are cleared on retry"
+            )));
         }
         let cleared = clear(&tenant, BATCH).await?;
         tracing::info!(tenant_id = %gone, rows = cleared, "audit entries of an erased tenant cleared");
@@ -66,41 +73,54 @@ impl EventHandler for ErasedTenant {
     }
 }
 
-/// Bỏ `before` / `after` / `details` của mọi dòng của khách `tenant`, theo lô `batch` dòng (keyset theo id). Trả số dòng
-/// đã bỏ. `payload_hash` giữ nguyên như khi xoá một tài khoản.
+/// Bỏ `before` / `after` và phần payload trong `details` của mọi dòng của khách `tenant`, theo lô `batch` dòng (keyset
+/// theo id). Chỉ giữ `access` của `details` (đường người làm vào khách: uỷ quyền, hỗ trợ, tự động, OAuth — chỉ loại và ID,
+/// như khi che cho người không có quyền đọc dữ liệu cá nhân): nó là phần "ai vào khách bằng đường nào" của nhật ký hệ
+/// thống, không phải dữ liệu của bản ghi. Trả số dòng đã đổi. `payload_hash` giữ nguyên như khi xoá một tài khoản.
 pub(crate) async fn clear(tenant: &TenantContext, batch: u64) -> Result<u64, Error> {
     let id = TenantKey::new(tenant.id());
     let db = tenant.db();
     let mut cleared = 0;
+    let mut after = None::<Uuid>;
     loop {
         let transaction = db.begin_write().await?;
-        let ids: Vec<(Uuid,)> = transaction
-            .find::<AuditEntry>()
-            .filter(AuditEntry::TENANT_ID.eq(id))
-            .filter(
+        let mut select =
+            transaction.find::<AuditEntry>().filter(AuditEntry::TENANT_ID.eq(id)).filter(
                 Cond::any()
                     .with(AuditEntry::BEFORE.is_not_null())
                     .with(AuditEntry::AFTER.is_not_null())
                     .with(AuditEntry::DETAILS.is_not_null()),
-            )
+            );
+        // Keyset theo id: dòng chỉ còn `access` vẫn khớp điều kiện trên, không được chọn lại mãi.
+        if let Some(last) = after {
+            select = select.filter(AuditEntry::ID.gt(last));
+        }
+        let rows: Vec<Payload> = select
             .order_asc(AuditEntry::ID)
-            .select((AuditEntry::ID,))
+            .select((AuditEntry::ID, AuditEntry::BEFORE, AuditEntry::AFTER, AuditEntry::DETAILS))
             .limit(batch)
             .all()
             .await?;
-        if ids.is_empty() {
+        let Some((last, ..)) = rows.last() else {
             transaction.rollback().await?;
             return Ok(cleared);
+        };
+        after = Some(*last);
+        for (row, before, after_value, details) in rows {
+            let kept = crate::service::access_only(details.as_deref());
+            if before.is_none() && after_value.is_none() && details == kept {
+                continue;
+            }
+            cleared += transaction
+                .update::<AuditEntry>()
+                .set(AuditEntry::BEFORE, None)
+                .set(AuditEntry::AFTER, None)
+                .set(AuditEntry::DETAILS, kept)
+                .filter(AuditEntry::TENANT_ID.eq(id))
+                .filter(AuditEntry::ID.eq(row))
+                .exec()
+                .await?;
         }
-        cleared += transaction
-            .update::<AuditEntry>()
-            .set(AuditEntry::BEFORE, None)
-            .set(AuditEntry::AFTER, None)
-            .set(AuditEntry::DETAILS, None)
-            .filter(AuditEntry::TENANT_ID.eq(id))
-            .filter(AuditEntry::ID.is_in(ids.into_iter().map(|(id,)| id)))
-            .exec()
-            .await?;
         transaction.commit().await?;
     }
 }

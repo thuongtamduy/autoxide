@@ -346,11 +346,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thì không khởi động, job dọn dùng số lớn hơn giữa cấu hình và sàn hôm nay. `audit.purge` xoá theo đoạn đầu chuỗi,
   không giữa chuỗi; không bắt xuất trước khi dọn.
   **Khách bị xoá hẳn**: ba bảng audit nằm trong `retained_tables` — nhật ký còn đủ thời hạn rồi job mới xoá theo tuổi
-  (không kiểm chuỗi), hết dòng thì bỏ đầu chuỗi; khi nhận `kernel.tenant_deleted` bỏ ngay `before` / `after` /
-  `details` (như xoá tài khoản: mọi tài khoản của khách đã mất). Dữ liệu audit không mã hoá bằng khoá khách nên huỷ
-  khoá không làm mất khả năng đọc; đổi lại chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách),
-  doctor bỏ qua nó (`modules/audit/src/erased.rs`). Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn
-  (`clean_from`).
+  (không kiểm chuỗi), hết dòng thì bỏ đầu chuỗi; khi nhận `kernel.tenant_deleted` (và lại ở mỗi lượt job, lưới an toàn
+  khi cache sổ khách còn cũ — handler báo lỗi để giao lại) bỏ `before` / `after` / payload trong `details`, giữ `access`
+  (loại + ID đường vào khách) và mọi cột "ai, làm gì, bản ghi nào, lúc nào". Vì: phần giữ lại theo NĐ 333 là nhật ký
+  hoạt động; giá trị trước / sau là dữ liệu của bản ghi (có dữ liệu cá nhân của khách hàng của khách) mà mục đích xử lý
+  đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý, trừ khi
+  luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Audit không
+  giữ IP / cổng nguồn đăng nhập. Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
+  Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`). Chi tiết: `modules/audit/src/erased.rs`.
+  Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
+  cuối cùng là bằng chứng nguyên vẹn tới lúc ký), doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
+  tới khi cache hết hạn; truy xuất phần giữ lại chỉ bằng SQL của người vận hành (API trả `tenant_not_found`); dòng ghi
+  lại khi gộp có `recorded_at` cũ nằm cuối chuỗi nên bị dọn muộn hơn hạn (giữ thừa, không thiếu).
   Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026) Điều 16 khoản 6 điểm c — thời gian lưu trữ nhật ký hệ
   thống bảo đảm truy xuất được ít nhất 12 tháng — áp cho doanh nghiệp trong nước và nước ngoài cung cấp dịch vụ trên
   mạng viễn thông, Internet, dịch vụ gia tăng trên không gian mạng tại Việt Nam (Điều 16 khoản 1; đối tượng chung Điều

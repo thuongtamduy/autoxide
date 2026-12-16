@@ -164,7 +164,11 @@ impl JobHandler for PurgeJob {
                     }
                     // Khách đã xoá hẳn: phần giữ lại theo luật xoá theo tuổi, không kiểm chuỗi (`erased.rs`).
                     TenantStatus::Deleted => {
-                        match crate::erased::prune(&tenant, cutoff, BATCH).await {
+                        let done = match crate::erased::clear(&tenant, BATCH).await {
+                            Ok(_) => crate::erased::prune(&tenant, cutoff, BATCH).await,
+                            Err(error) => Err(error),
+                        };
+                        match done {
                             Ok(0) => {}
                             Ok(removed) => {
                                 tracing::info!(tenant_id = %id, removed, "audit entries of an erased tenant removed");
