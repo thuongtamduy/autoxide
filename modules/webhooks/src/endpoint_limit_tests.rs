@@ -218,3 +218,98 @@ async fn cho_giu_het_han_truoc_khi_xac_nhan() {
     .await
     .unwrap();
 }
+
+/// Bộ đếm thật cho job đối soát của `plans` đọc bản mới nhất: bản sao đọc trễ (chưa thấy endpoint vừa tạo) mà đếm thiếu
+/// thì job đối soát hạ số đã dùng xuống dưới số endpoint thật — khách tạo được quá trần.
+#[tokio::test]
+async fn bo_dem_doi_soat_khong_doc_ban_sao_tre() {
+    use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+
+    TestDatabase::run(async |test| {
+        let ledger = Ledger::new(5);
+        let app = app_with(test, &ledger).await;
+        let (status, first) = call(&app, "POST", "", endpoint(1)).await;
+        assert_eq!(status, StatusCode::CREATED, "{first}");
+        // Bản sao đọc dừng ở đây: hai endpoint tạo sau đó nó không thấy.
+        test.freeze_reads(app.database()).await.unwrap();
+        for n in 2..=3 {
+            let (status, created) = call(&app, "POST", "", endpoint(n)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+        }
+        let tenant = app.tenant(TENANT).await.unwrap();
+        let counted = crate::endpoint_limit::EndpointCounter.count(&tenant).await.unwrap();
+        assert_eq!(counted, 3);
+    })
+    .await
+    .unwrap();
+}
+
+/// Gói thật của kernel (không phải sổ giả): tám lần tạo đồng thời với trần 3 — đúng 3 endpoint được tạo, bộ đếm đối
+/// soát thấy đúng 3, và sổ của gói ghi đúng 3 đã dùng.
+#[tokio::test]
+async fn goi_that_tao_dong_thoi_khong_vuot_tran() {
+    use autoxide_kernel::unstable::entitlement::UsageCounter as _;
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            // Nhân sự nền tảng (khách mặc định) gán gói.
+            .user("platform", 9, &["kernel.plans.manage", "kernel.plans.read"])
+            .principal_in(
+                TENANT,
+                "admin",
+                Principal::new(Uuid::from_u128(1), ["webhooks.manage".to_owned()]),
+            )
+            .tenant(TENANT)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let platform = |method: &str, path: &str, body: Value| {
+            app.request(Method::from_name(method).unwrap(), path)
+                .token("platform")
+                .json(body)
+                .send()
+        };
+        let plan = json!({"code": "small", "name": "Small", "limits": {"webhooks.endpoints": 3}});
+        let answer = platform("POST", "/api/v1/kernel/plans", plan).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+        let path = format!("/api/v1/kernel/tenants/{TENANT}/plan");
+        let answer = platform("PUT", &path, json!({"plan": "small"})).await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+
+        let (a, b, c, d, e, f, g, h) = tokio::join!(
+            call(&app, "POST", "", endpoint(0)),
+            call(&app, "POST", "", endpoint(1)),
+            call(&app, "POST", "", endpoint(2)),
+            call(&app, "POST", "", endpoint(3)),
+            call(&app, "POST", "", endpoint(4)),
+            call(&app, "POST", "", endpoint(5)),
+            call(&app, "POST", "", endpoint(6)),
+            call(&app, "POST", "", endpoint(7)),
+        );
+        let answers = [a, b, c, d, e, f, g, h];
+        let created = answers.iter().filter(|(status, _)| *status == StatusCode::CREATED).count();
+        let refused = answers
+            .iter()
+            .filter(|(status, body)| {
+                *status == StatusCode::FORBIDDEN
+                    && body["code"] == "webhooks.endpoint_limit_exceeded"
+            })
+            .count();
+        assert_eq!((created, refused), (3, 5), "{answers:?}");
+        let tenant = app.tenant(TENANT).await.unwrap();
+        let counted = crate::endpoint_limit::EndpointCounter.count(&tenant).await.unwrap();
+        assert_eq!(counted, 3);
+        let answer = platform("GET", &path, Value::Null).await.unwrap();
+        let status = answer.json();
+        let used = status["data"]["limits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|limit| limit["key"] == "webhooks.endpoints")
+            .map(|limit| limit["used"].clone());
+        assert_eq!(used, Some(json!(3)), "{status}");
+    })
+    .await
+    .unwrap();
+}

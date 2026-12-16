@@ -123,6 +123,8 @@ pub(crate) struct Sender {
     pub client: reqwest::Client,
     /// `AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS`.
     pub allow_private_networks: bool,
+    /// `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`: kiểm lại lúc gửi (endpoint `http://` lưu khi còn cho phép).
+    pub allow_http: bool,
     /// Cài đặt theo khách: danh sách URL sandbox được gửi thật (`kernel.sandbox.webhook_urls`).
     pub settings: Arc<dyn TenantSettings>,
     /// Event `webhooks.endpoint_paused` khi endpoint hỏng liên tục (`health`).
@@ -238,6 +240,19 @@ impl JobHandler for Sender {
             return self.refused(tenant, &row, &Endpoint::from_row(target)?, &problem).await;
         }
 
+        // `http://` lưu khi máy chủ còn cho phép, rồi cấu hình tắt: không gửi bản rõ qua mạng. Không lành khi thử lại
+        // (chỉ đổi URL hay cấu hình mới hết) nên lần gửi hỏng hẳn ngay và endpoint tạm dừng (`insecure_url`): người
+        // quản trị thấy lý do trên endpoint, các event sau không xếp thêm lần gửi hỏng.
+        let secure = reqwest::Url::parse(&target.url).is_ok_and(|url| url.scheme() == "https");
+        if !self.allow_http && !secure {
+            self.finish(tenant, &row, STATUS_FAILED, Answer::default(), Some(INSECURE_URL)).await?;
+            metrics::counter!("webhooks_insecure_url_total").increment(1);
+            let endpoint = Endpoint::from_row(target)?;
+            crate::health::pause(&self.outbox, tenant, &endpoint, crate::health::INSECURE_URL)
+                .await?;
+            return Ok(());
+        }
+
         // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
         if !webhook_allowed(self.settings.as_ref(), tenant, &target.url).await? {
             let body = serde_json::from_str(&row.body).unwrap_or(serde_json::Value::Null);
@@ -309,6 +324,11 @@ impl JobHandler for Sender {
         }
     }
 }
+
+/// Lý do ghi vào lịch sử gửi khi địa chỉ là `http://` mà máy chủ không còn cho phép (endpoint tạm dừng, `insecure_url`).
+pub(crate) const INSECURE_URL: &str = "not sent: the URL starts with `http://` and the server no longer allows it \
+     (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off); the endpoint was turned off (`insecure_url`). Change the URL to \
+     `https://`, turn the endpoint on, then send what was missed with `POST /api/v1/webhooks/{id}/recover`";
 
 /// Lý do ghi vào lịch sử gửi khi job bỏ cuộc vì lỗi nội bộ (chi tiết ở log của máy chủ).
 const GAVE_UP: &str = "the delivery stopped after an internal error; redeliver it";
