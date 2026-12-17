@@ -24,7 +24,7 @@
   "field:must be `security` or `transactional`": "phải là `security` hoặc `transactional`",
   "field:must be `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or `manual`": "phải là `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` hoặc `manual`",
   "field:must be a color like `#1f6feb`": "phải là mã màu dạng `#1f6feb`",
-  "field:must be a phone number, e.g. +84912345678": "phải là số điện thoại, vd +84912345678",
+  "field:must be an international phone number, e.g. +84912345678": "phải là số điện thoại dạng quốc tế, vd +84912345678",
   "field:must be a time `HH:MM`, e.g. `22:00`": "phải là giờ dạng `HH:MM`, vd `22:00`",
   "field:must be an IANA time zone, e.g. `Asia/Ho_Chi_Minh`": "phải là múi giờ IANA, vd `Asia/Ho_Chi_Minh`",
   "field:must be an email address": "phải là địa chỉ email",

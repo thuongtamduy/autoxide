@@ -20,6 +20,7 @@ mod cross_tenant;
 mod custom;
 mod custom_preview;
 mod delivery;
+mod devices;
 mod digest;
 mod entity;
 mod events;

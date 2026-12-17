@@ -8,7 +8,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::Mail;
-use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };
@@ -19,7 +18,7 @@ use uuid::Uuid;
 use crate::api::{Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
 use crate::mail_extras::EmailContent;
-use crate::service::{DEFAULT_COUNTRY_CODE, NotificationsService, now};
+use crate::service::{NotificationsService, now};
 use crate::templates::Rendered;
 
 /// Mục đích mã hoá secret `auth` của đăng ký web push.
@@ -244,8 +243,9 @@ impl NotificationsService {
         let Some(sender) = &self.sms else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
+        // Địa chỉ đã lưu ở dạng E.164 (chuẩn hoá lúc nhận tin).
         let Some(phone) =
-            row.address.as_deref().and_then(|raw| PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE))
+            row.address.as_deref().and_then(|raw| crate::service::parse_phone(raw, None))
         else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
@@ -293,7 +293,10 @@ impl NotificationsService {
             .read_latest()
             .find::<PushSubscription>()
             .filter(PushSubscription::USER_ID.eq(user))
-            .limit(20)
+            // Đăng ký mới đã giữ số dòng mỗi người trong trần (`crate::devices`): đọc hết. Dòng có từ trước khi có trần
+            // thì phần mới nhất nhận.
+            .order_desc(PushSubscription::CREATED_AT)
+            .limit(crate::devices::MAX_DEVICES)
             .all()
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;
@@ -414,7 +417,8 @@ impl NotificationsService {
             .read_latest()
             .find::<DeviceRow>()
             .filter(DeviceRow::USER_ID.eq(user))
-            .limit(20)
+            .order_desc(DeviceRow::CREATED_AT)
+            .limit(crate::devices::MAX_DEVICES)
             .all()
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;

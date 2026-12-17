@@ -270,3 +270,48 @@ async fn khoa_tai_khoan_go_kenh_day() {
     .await
     .unwrap();
 }
+
+/// Mỗi người tối đa `MAX_DEVICES` đăng ký web push và `MAX_DEVICES` token di động: đăng ký thêm gỡ cái lâu không dùng
+/// nhất (event `push_subscription_removed`, lý do `limit`), và một tin tới được MỌI thiết bị còn lại.
+#[tokio::test]
+async fn tran_so_thiet_bi_moi_nguoi() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let max = usize::try_from(crate::devices::MAX_DEVICES).unwrap();
+        let p256dh = "B".repeat(87);
+        let mut browsers = Vec::new();
+        for n in 0..=max {
+            let body = json!({"endpoint": format!("https://push.example/send/{n}"), "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}});
+            let (status, created) =
+                call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            browsers.push(created["data"]["id"].as_str().unwrap().to_owned());
+            register(&fx, "alice", &format!("apns-token-{n}")).await;
+        }
+        let kept: Vec<String> = all_tenants(fx.app.database())
+            .read_latest()
+            .find::<crate::entity::PushSubscription>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id.to_string())
+            .collect();
+        assert_eq!(kept.len(), max, "{kept:?}");
+        assert!(!kept.contains(&browsers[0]), "the oldest is replaced: {kept:?}");
+        let (_, devices) = call(&fx.app, "GET", "/me/device-tokens", "alice", None).await;
+        assert_eq!(devices["data"].as_array().unwrap().len(), max, "{devices}");
+        let sql = "SELECT payload FROM notifications_events WHERE name = 'notifications.push_subscription_removed'";
+        let removed: Vec<(String,)> =
+            all_tenants(fx.app.database()).read_latest().sql(sql).all().await.unwrap();
+        assert_eq!(removed.len(), 2, "{removed:?}");
+        assert!(removed.iter().all(|(payload,)| payload.contains("\"limit\"")), "{removed:?}");
+
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&PUSHED, "many-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!((fx.web_push.count(), fx.mobile_push.count()), (max, max));
+    })
+    .await
+    .unwrap();
+}

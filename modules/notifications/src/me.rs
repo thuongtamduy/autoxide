@@ -268,6 +268,15 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
+        // Trần mỗi người (`crate::devices`): đăng ký mới đẩy ra cái lâu không dùng nhất.
+        self.trim_push_subscriptions(
+            &transaction,
+            tenant,
+            &Actor::from(principal),
+            principal.user_id(),
+            id,
+        )
+        .await?;
         let event = events::PushSubscriptionAdded {
             id,
             user_id: principal.user_id(),
@@ -433,6 +442,14 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
+        self.trim_device_tokens(
+            &transaction,
+            tenant,
+            &Actor::from(principal),
+            principal.user_id(),
+            id,
+        )
+        .await?;
         let event = events::PushSubscriptionAdded {
             id,
             user_id: principal.user_id(),

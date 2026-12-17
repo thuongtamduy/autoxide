@@ -299,7 +299,7 @@ async fn gioi_han_moi_gio_khong_do_duoc_quan_tri_vien() {
 async fn khoa_nguoi_nhan_chuan_hoa_va_khong_giu_dia_chi() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
-        let _ = send(&fx, json!({"phone": "0912345678"}), "ph").await;
+        let _ = send(&fx, json!({"phone": "0084912345678"}), "ph").await;
         let _ = send(&fx, json!({"phone": "+84 912 345 678"}), "ph").await;
         let _ = send(&fx, json!({"email": "Client@Example.com"}), "ph").await;
         let rows = all_tenants(fx.app.database())
@@ -317,6 +317,17 @@ async fn khoa_nguoi_nhan_chuan_hoa_va_khong_giu_dia_chi() {
                     && !row.recipient_key.contains("912")),
             "{rows:?}"
         );
+        // Số viết dạng trong nước: máy chủ không đặt mã nước (`AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE`) thì không đoán.
+        let (status, problem) = call(
+            &fx.app,
+            "POST",
+            "/messages",
+            "admin",
+            Some(body(json!({"phone": "0912345678"}), "national")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(problem.to_string().contains("recipient.phone"), "{problem}");
         let (status, problem) = call(
             &fx.app,
             "POST",
@@ -373,4 +384,17 @@ async fn gui_tenant_admins_khong_lo_so_quan_tri_vien() {
     })
     .await
     .unwrap();
+}
+
+/// Số dạng trong nước chỉ đọc được khi máy chủ đặt mã nước; số quốc tế luôn đọc được, cùng một dạng E.164.
+#[test]
+fn so_trong_nuoc_can_ma_nuoc_cau_hinh() {
+    use crate::service::parse_phone;
+    assert_eq!(parse_phone("0912 345 678", None), None);
+    assert_eq!(parse_phone("912345678901", None), None);
+    for raw in ["+84 912 345 678", "0084912345678"] {
+        assert_eq!(parse_phone(raw, None).unwrap().as_str(), "+84912345678", "{raw}");
+    }
+    assert_eq!(parse_phone("0912 345 678", Some("84")).unwrap().as_str(), "+84912345678");
+    assert_eq!(parse_phone("020 7946 0958", Some("44")).unwrap().as_str(), "+442079460958");
 }

@@ -33,8 +33,20 @@ use crate::entity::{DeviceToken, Message, Preference, PushSubscription};
 use crate::manual_email::ManualEmail;
 use crate::registry::Kinds;
 
-/// Mã nước mặc định khi chuẩn hoá số điện thoại không có `+`.
-pub(crate) const DEFAULT_COUNTRY_CODE: &str = "84";
+/// Số điện thoại `raw` ở dạng E.164. `country`: mã nước gọi cho số viết dạng trong nước
+/// (`AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE`); `None`: chỉ nhận số quốc tế (`+…`, `00…`) — core không đoán nước.
+pub(crate) fn parse_phone(raw: &str, country: Option<&str>) -> Option<PhoneNumber> {
+    match country {
+        Some(country) => PhoneNumber::parse(raw, country),
+        None => {
+            let trimmed = raw.trim();
+            // `PhoneNumber::parse` cần một mã nước cho số không `+`; không có thì chỉ đưa số quốc tế vào.
+            (trimmed.starts_with('+') || trimmed.starts_with("00"))
+                .then(|| PhoneNumber::parse(trimmed, "0"))
+                .flatten()
+        }
+    }
+}
 
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
@@ -241,15 +253,16 @@ fn address_key(scheme: &str, normalized: &str) -> String {
 
 /// Khoá người nhận đã chuẩn hoá của một người nhận đơn (email viết thường, số E.164; địa chỉ chỉ giữ bản băm); `None`
 /// khi địa chỉ sai dạng hay là nhóm người nhận (nhóm được mở thành từng người trước khi ghi).
-pub(crate) fn recipient_key(recipient: &Recipient) -> Option<String> {
+pub(crate) fn recipient_key(recipient: &Recipient, country: Option<&str>) -> Option<String> {
     match recipient {
         Recipient::User(id) => Some(user_key(*id)),
         Recipient::Email(raw) => {
             let email = raw.trim().to_lowercase();
             autoxide_kernel::unstable::email::is_valid(&email).then(|| address_key("email", &email))
         }
-        Recipient::Phone(raw) => PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE)
-            .map(|phone| address_key("phone", phone.as_str())),
+        Recipient::Phone(raw) => {
+            parse_phone(raw, country).map(|phone| address_key("phone", phone.as_str()))
+        }
         Recipient::TenantAdmins | Recipient::Holders(_) => None,
     }
 }
@@ -408,11 +421,12 @@ impl NotificationsService {
                 }
             }
             Recipient::Phone(raw) => {
-                let phone = PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE).ok_or_else(|| {
+                let country = self.config.phone_country_code.as_deref();
+                let phone = parse_phone(raw, country).ok_or_else(|| {
                     Error::validation(vec![FieldError::new(
                         "recipient.phone",
                         "invalid",
-                        "must be a phone number, e.g. +84912345678",
+                        "must be an international phone number, e.g. +84912345678",
                     )])
                 })?;
                 let phone = phone.as_str().to_owned();
@@ -533,7 +547,9 @@ impl NotificationsService {
     ) -> Result<Outcome, Error> {
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
         // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
-        if let Some(recipient_key) = recipient_key(&notification.recipient) {
+        if let Some(recipient_key) =
+            recipient_key(&notification.recipient, self.config.phone_country_code.as_deref())
+        {
             let transaction = tenant.db().begin_write().await?;
             let rows =
                 messages_of(&transaction, kind.key(), &recipient_key, &notification.dedupe_key)
