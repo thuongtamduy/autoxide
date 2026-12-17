@@ -11,6 +11,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::access::{RecordAccess, ShareKind, ShareRelation, ShareTarget};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
@@ -224,6 +225,111 @@ async fn trang_nhieu_nut_nhieu_chu_so_cau_co_dinh() {
         }
         // Tối đa: phạm vi nhánh + rào + nút có thật + chia sẻ (khi có) — không phụ thuộc số dòng / nút / chủ.
         assert!(counts.iter().all(|(_, _, count)| *count <= 4), "{counts:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// So `access_on_many` với `access_on` từng dòng cho mọi principal trong `principals`.
+async fn same_as_single(
+    read: &impl autoxide_kernel::db::Executor,
+    principals: &[(&str, Principal)],
+    page: &[(Uuid, OrgTarget)],
+) -> Vec<Vec<Option<RecordAccess>>> {
+    let mut all = Vec::new();
+    for (label, principal) in principals {
+        let many = principal.clone().access_on_many(read, &READ, &ITEMS, page).await.unwrap();
+        for ((id, at), answer) in page.iter().zip(&many) {
+            let one = principal.access_on(read, &READ, &ITEMS, *id, *at).await.unwrap();
+            assert_eq!(one, *answer, "{label}: record {id}");
+        }
+        all.push(many);
+    }
+    all
+}
+
+/// Chia sẻ đã hết hạn không mở bản ghi, không nâng `Scope` thành `Share` — trên đường theo trang như đường từng bản ghi.
+#[tokio::test]
+async fn chia_se_het_han_khong_tinh_tren_duong_theo_trang() {
+    TestDatabase::run(async |test| {
+        let (a, b) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
+        let app = TestApp::builder(test).module(Crowd).build().await.unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let reader = Uuid::from_u128(8);
+        let tenant = app.default_tenant();
+        // Bản ghi 1 (nhánh A): chia sẻ hết hạn; bản ghi 2 (nhánh A): chia sẻ còn hạn; bản ghi 3 (nhánh B): hết hạn.
+        let page = [
+            (Uuid::from_u128(1), OrgTarget::unowned(a)),
+            (Uuid::from_u128(2), OrgTarget::unowned(a)),
+            (Uuid::from_u128(3), OrgTarget::unowned(b)),
+        ];
+        let now = autoxide_kernel::time::Timestamp::now();
+        let hour = jiff::SignedDuration::from_hours(1);
+        let tx = tenant.db().begin_write().await.unwrap();
+        for ((id, _), expires) in page.iter().zip([now - hour, now + hour, now - hour]) {
+            tx.sql(
+                "INSERT INTO kernel_shares (id, tenant_id, object_kind, object_id, subject_kind, subject_id, \
+                 relation, expires_at, granted_by, created_at) VALUES (:share, :tenant, 'crowd.item', :object, \
+                 'user', :reader, 'viewer', :expires, :reader, :now)",
+            )
+            .bind("share", Uuid::now_v7())
+            .bind("object", *id)
+            .bind("reader", reader)
+            .bind("expires", expires)
+            .bind("now", now)
+            .execute()
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let read = tenant.db().read_latest();
+        let principals = [
+            ("subtree B", grants(8, &[("crowd.read", b, Scope::Subtree)])),
+            ("subtree root", grants(8, &[("crowd.read", root, Scope::Subtree)])),
+        ];
+        let answers = same_as_single(&read, &principals, &page).await;
+        use RecordAccess::{Scope as ByScope, Share};
+        assert_eq!(answers[0], [None, Some(Share), Some(ByScope)]);
+        assert_eq!(answers[1], [Some(ByScope), Some(Share), Some(ByScope)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách chưa dựng cây tổ chức (gốc chưa có dòng closure): gốc vẫn là một nút của khách, nút lạ thì không — đường theo
+/// trang trả lời như đường từng bản ghi.
+#[tokio::test]
+async fn khach_chua_dung_cay() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Crowd).build().await.unwrap();
+        let root = root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
+        let stranger = OrgId::from_uuid(Uuid::from_u128(0xBAD));
+        let other_root = root_of(TenantId::from_uuid(Uuid::from_u128(0x0_7e47)));
+        let page = [
+            (Uuid::from_u128(1), OrgTarget::unowned(root)),
+            (Uuid::from_u128(2), OrgTarget::owned(root, Some(Uuid::from_u128(9)))),
+            (Uuid::from_u128(3), OrgTarget::unowned(stranger)),
+            (Uuid::from_u128(4), OrgTarget::unowned(other_root)),
+            (Uuid::from_u128(5), OrgTarget::owned(stranger, Some(Uuid::from_u128(9)))),
+        ];
+        let principals = [
+            ("tenant", grants(9, &[("crowd.read", root, Scope::Tenant)])),
+            ("subtree root", grants(9, &[("crowd.read", root, Scope::Subtree)])),
+            ("unit root", grants(9, &[("crowd.read", root, Scope::Unit)])),
+            ("own root", grants(9, &[("crowd.read", root, Scope::Own)])),
+        ];
+        let tenant = app.default_tenant();
+        let read = tenant.db().read_latest();
+        let answers = same_as_single(&read, &principals, &page).await;
+        let scope = Some(RecordAccess::Scope);
+        // Quyền toàn khách: gốc được; nút lạ, gốc của khách khác thì không (không phải nút của khách này).
+        assert_eq!(answers[0], [scope, scope, None, None, None]);
+        assert_eq!(answers[1][..2], [scope, scope]);
+        assert_eq!(answers[2][..2], [scope, scope]);
     })
     .await
     .unwrap();
