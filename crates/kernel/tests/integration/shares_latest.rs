@@ -224,6 +224,30 @@ async fn nguon_quyen_doc_pham_vi_hay_chia_se() {
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
         assert_eq!(access(&at_b).await, Some(RecordAccess::Share));
+        // Theo lô (một trang): cùng câu trả lời với từng bản ghi, cùng thứ tự.
+        let page = [
+            (ITEM, target),
+            (Uuid::from_u128(0x2), OrgTarget::unowned(b)),
+            (Uuid::from_u128(0x3), target),
+        ];
+        for (principal, expected) in [
+            (manager(a), [Some(RecordAccess::Scope), None, Some(RecordAccess::Scope)]),
+            (at_b.clone(), [Some(RecordAccess::Share), Some(RecordAccess::Scope), None]),
+        ] {
+            let many = principal.access_on_many(&read, &READ, &ITEMS, &page).await.unwrap();
+            assert_eq!(many, expected);
+            for ((id, at), answer) in page.iter().zip(&many) {
+                assert_eq!(
+                    principal.access_on(&read, &READ, &ITEMS, *id, *at).await.unwrap(),
+                    *answer
+                );
+            }
+        }
+        let none = Principal::new(reader, Vec::<String>::new());
+        assert_eq!(
+            none.access_on_many(&read, &READ, &ITEMS, &page).await.unwrap(),
+            [None, None, None]
+        );
         // Không có permission nào: không đọc được, kể cả khi bản ghi được chia cho họ.
         let bare = Principal::new(reader, Vec::<String>::new());
         assert_eq!(access(&bare).await, None);
