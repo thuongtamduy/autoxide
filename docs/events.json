@@ -12176,6 +12176,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the deadline is near, or past it (`overdue`).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.dossier_deadline",
       "payload": {
@@ -13253,6 +13254,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Tell the data subject how their request stands: extended once (`outcome: extended`, with the new `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: the person reads it with the request (signed in, or through their link's token).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_outcome",
       "payload": {
