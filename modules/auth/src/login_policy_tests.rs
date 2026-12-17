@@ -122,28 +122,6 @@ fn session_days_cu_chuyen_sang_phut() {
     assert_eq!(setting.convert_old(&json!("7")), None);
 }
 
-/// Khách còn giá trị ở khoá cũ `auth.session_days` (chưa chuyển): vẫn áp, đã chuyển sang phút — không về 30 ngày.
-#[tokio::test]
-async fn gia_tri_con_o_khoa_cu_van_ap() {
-    TestDatabase::run(async |test| {
-        let services = crate::testing::services(test).await;
-        let orgs = Arc::new(OrgValues::default());
-        let provided: Arc<dyn OrgDirectory> = orgs.clone();
-        let policy = crate::policy::TenantPolicy::new(Some(provided));
-        let tenant = &services.tenant;
-        let server = autoxide_kernel::time::Duration::from_days(30);
-        orgs.set(tenant.id(), "auth.session_days", json!(1));
-        let ttl = policy.session_ttl(tenant, server).await.unwrap();
-        assert_eq!(ttl, autoxide_kernel::time::Duration::from_days(1));
-        // Khoá mới có giá trị thì khoá mới thắng.
-        orgs.set(tenant.id(), "auth.session_idle_minutes", json!(60));
-        let ttl = policy.session_ttl(tenant, server).await.unwrap();
-        assert_eq!(ttl, autoxide_kernel::time::Duration::from_mins(60));
-    })
-    .await
-    .unwrap();
-}
-
 /// Khách đặt 60 phút: refresh token sống đúng khoảng một giờ; token quá hạn bị từ chối (401).
 #[tokio::test]
 async fn khach_dat_60_phut_token_song_mot_gio() {

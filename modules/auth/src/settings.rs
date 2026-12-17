@@ -148,15 +148,9 @@ pub(crate) async fn value(
     let Some(orgs) = orgs else { return Ok(None) };
     let root = autoxide_kernel::tenancy::root_of(tenant.id());
     let found = orgs.setting(tenant, root, setting.key()).await?;
-    if let Some(value) = found.and_then(|found| found.value) {
-        return Ok(Some(value));
-    }
-    // Cài đặt đổi tên (`OrgSetting::renamed_from`): khoá mới trống thì đọc giá trị còn lưu ở khoá cũ, đã chuyển — giới hạn
-    // khách đã đặt (hạn phiên) không bao giờ âm thầm về mặc định lỏng hơn, kể cả trước khi kho cài đặt
-    // (`organizations`) chuyển dòng sang khoá mới. Chuyển xong thì khoá cũ trống và nhánh này không còn tác dụng.
-    let Some(old) = setting.old_key() else { return Ok(None) };
-    let stored = orgs.setting(tenant, root, old).await?.and_then(|found| found.value);
-    Ok(stored.and_then(|value| setting.convert_old(&value)))
+    // Cài đặt đổi tên (`OrgSetting::renamed_from`): kho cài đặt (`organizations`) chuyển giá trị ở khoá cũ sang khoá
+    // mới lúc nâng cấp, nên chỉ đọc khoá mới.
+    Ok(found.and_then(|found| found.value))
 }
 
 fn boolean(value: &Value) -> Result<Value, String> {
