@@ -160,6 +160,8 @@ async fn app(test: &TestDatabase) -> (TestApp, Arc<Mutex<Trace>>) {
         .user_in("acme", "boss", 4, &["kernel.imports.manage"])
         .user_in("acme", "guest", 5, &[])
         .user_in("beta", "eve", 6, &["lab.write", "kernel.imports.manage"])
+        // Job kiểm lại người nhập trước mỗi lô qua bộ xác thực (`PrincipalSnapshot::recheck`).
+        .publish_users()
         .build()
         .await
         .unwrap();
@@ -716,6 +718,7 @@ async fn goi_khong_co_module_hay_chi_doc_thi_khong_nhap() {
             .tenant("acme")
             .user_in("acme", "ada", 2, &["lab.write"])
             .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements)
+            .publish_users()
             .build()
             .await
             .unwrap();

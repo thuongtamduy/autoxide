@@ -80,6 +80,8 @@ struct State {
     token_secret: String,
     secret_key: String,
     admin_password: String,
+    /// Secret TOTP (base32) của quản trị viên demo: role `admin` đòi MFA, demo bật sẵn và in ra để dùng được ngay.
+    totp_secret: String,
 }
 
 pub fn run(arguments: &Arguments) -> ExitCode {
@@ -98,7 +100,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     }
     let state_path = arguments.dir.join(STATE_FILE);
     let had_state = state_path.exists();
-    let state = match load_or_create_state(&state_path) {
+    let (state, had_totp) = match load_or_create_state(&state_path) {
         Ok(state) => state,
         Err(error) => return report_failure(&error),
     };
@@ -111,10 +113,11 @@ pub fn run(arguments: &Arguments) -> ExitCode {
         arguments.database_url.as_deref(),
         arguments.keep_external_services,
     );
-    let settings = match settings::read_with(&source, crate::registry::all()) {
+    let mut settings = match settings::read_with(&source, crate::registry::all()) {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
     };
+    with_admin_totp(&mut settings, &state);
     // Banner dựng từ cấu hình ĐÃ NẠP, không từ giá trị demo định đặt: người dùng ghi đè email hay mật khẩu
     // quản trị thì banner nói đúng thứ đang chạy.
     let database_existed =
@@ -135,6 +138,9 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             };
             (admin.email.clone(), password)
         }),
+        totp_secret: state.totp_secret.clone(),
+        // File trạng thái cũ (trước khi demo bật sẵn TOTP) mà database đã có dữ liệu: quản trị viên cũ chưa có TOTP này.
+        totp_unknown: database_existed && !had_totp,
         // Database đã có dữ liệu mà không còn file bí mật cũ: quản trị viên cũ giữ mật khẩu cũ.
         existing_admin_unknown: database_existed && !had_state,
         external_services: arguments.keep_external_services,
@@ -192,6 +198,14 @@ fn demo_source(
         .with_default("AUTOXIDE_HTTP_API_DOCS", "true")
 }
 
+/// Quản trị viên demo tạo ra đã bật TOTP bằng secret của file trạng thái (role `admin` đòi MFA): người thử nhập mã là
+/// vào được, không phải tự bật trước.
+fn with_admin_totp(settings: &mut crate::settings::Settings, state: &State) {
+    if let Some(admin) = settings.startup.admin.as_mut() {
+        admin.totp_secret = Some(state.totp_secret.clone());
+    }
+}
+
 /// Bỏ `name` và `<name>_FILE`: bỏ mỗi biến tên gốc mà để `_FILE` lại thì giá trị vẫn được nạp từ file.
 fn without_both(source: ConfigSource, name: &str) -> ConfigSource {
     source.without(name).without(&ConfigSource::file_name(name))
@@ -230,6 +244,9 @@ struct Banner {
     /// Email và (nếu biết) mật khẩu của quản trị viên theo cấu hình đã nạp.
     admin: Option<(String, Option<String>)>,
     existing_admin_unknown: bool,
+    /// Secret TOTP của quản trị viên demo, và "không chắc quản trị viên có nó" (dữ liệu từ bản demo cũ).
+    totp_secret: String,
+    totp_unknown: bool,
     /// `--keep-external-services`: dịch vụ ngoài từ cấu hình đang bật.
     external_services: bool,
 }
@@ -272,6 +289,25 @@ impl Banner {
                 "  No administrator is created (AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL is empty).\n\n",
             ),
         }
+        if let Some((email, _)) = &self.admin {
+            // Role `admin` đòi MFA: demo bật sẵn TOTP cho quản trị viên, in secret để thêm vào app hay lấy mã bằng lệnh.
+            if self.totp_unknown || self.existing_admin_unknown {
+                text.push_str("  Two-step sign-in is required for the administrator. If it is not on yet: sign in,\n");
+                text.push_str(
+                    "  then POST /api/v1/auth/me/mfa/totp (docs/GETTING-STARTED.md).\n\n",
+                );
+            } else {
+                let secret = &self.totp_secret;
+                text.push_str("  Two-step sign-in is on for the administrator (the admin role requires it):\n");
+                text.push_str(&format!("  TOTP secret     {secret}\n"));
+                text.push_str(&format!("  Authenticator   {}\n", otpauth_uri(email, secret)));
+                text.push_str(&format!("  Current code    oathtool --totp -b {secret}\n"));
+                text.push_str(
+                    "  Sign in: POST /api/v1/auth/login (answers 202 with mfa_token), then\n",
+                );
+                text.push_str("  POST /api/v1/auth/login/mfa {\"mfa_token\", \"code\"}.\n\n");
+            }
+        }
         if self.external_services {
             text.push_str(
                 "WARNING: --keep-external-services is on: mail, file storage and telemetry\n",
@@ -292,16 +328,22 @@ impl Banner {
     }
 }
 
-/// Đọc file trạng thái; chưa có thì sinh bí mật ngẫu nhiên và ghi (quyền chỉ chủ đọc được).
-fn load_or_create_state(path: &Path) -> Result<State, String> {
+/// Đọc file trạng thái; chưa có thì sinh bí mật ngẫu nhiên và ghi (quyền chỉ chủ đọc được). Kèm "file đã có secret
+/// TOTP" — file của bản demo cũ chưa có thì sinh thêm và ghi lại.
+fn load_or_create_state(path: &Path) -> Result<(State, bool), String> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
-            return parse_state(&text).ok_or_else(|| {
+            let damaged = || {
                 format!(
                     "`{}` is damaged: delete the demo directory and start again",
                     path.display()
                 )
-            });
+            };
+            let (state, had_totp) = parse_state(&text).ok_or_else(damaged)?;
+            if !had_totp {
+                write_state(path, &state)?;
+            }
+            return Ok((state, had_totp));
         }
         // Chỉ "chưa có file" mới sinh bí mật mới. Lỗi đọc khác (không có quyền, không phải UTF-8, là thư mục): ghi đè
         // làm database cũ không mở được secret đã mã hoá và mật khẩu in ra sai.
@@ -317,21 +359,72 @@ fn load_or_create_state(path: &Path) -> Result<State, String> {
         token_secret: random_token(48)?,
         secret_key: random_token(48)?,
         admin_password: random_token(18)?,
+        totp_secret: random_totp_secret()?,
     };
-    let text = format!("{}\n{}\n{}\n", state.token_secret, state.secret_key, state.admin_password);
-    crate::startup::write_private(path, &text)
-        .map_err(|error| format!("cannot write `{}`: {error}", path.display()))?;
-    Ok(state)
+    write_state(path, &state)?;
+    Ok((state, true))
 }
 
-fn parse_state(text: &str) -> Option<State> {
+fn write_state(path: &Path, state: &State) -> Result<(), String> {
+    let text = format!(
+        "{}\n{}\n{}\n{}\n",
+        state.token_secret, state.secret_key, state.admin_password, state.totp_secret
+    );
+    crate::startup::write_private(path, &text)
+        .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
+}
+
+/// Trạng thái và "đã có secret TOTP chưa" (dòng thứ tư; file của bản demo cũ chỉ có ba dòng: sinh secret mới).
+fn parse_state(text: &str) -> Option<(State, bool)> {
     let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    let state = State {
-        token_secret: lines.next()?.to_owned(),
-        secret_key: lines.next()?.to_owned(),
-        admin_password: lines.next()?.to_owned(),
+    let token_secret = lines.next()?.to_owned();
+    let secret_key = lines.next()?.to_owned();
+    let admin_password = lines.next()?.to_owned();
+    let (totp_secret, had_totp) = match lines.next() {
+        Some(secret) => (secret.to_owned(), true),
+        None => (random_totp_secret().ok()?, false),
     };
-    Some(state)
+    Some((State { token_secret, secret_key, admin_password, totp_secret }, had_totp))
+}
+
+/// Secret TOTP mới: 160 bit ngẫu nhiên (độ dài RFC 4226 khuyến nghị), base32 không đệm như ứng dụng authenticator đọc.
+fn random_totp_secret() -> Result<String, String> {
+    let mut buffer = [0u8; 20];
+    getrandom::fill(&mut buffer).map_err(|error| format!("cannot generate a secret: {error}"))?;
+    Ok(base32(&buffer))
+}
+
+/// Base32 (RFC 4648, chữ hoa, không `=`): vài dòng tự viết thay vì thêm thư viện.
+fn base32(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = String::new();
+    let (mut buffer, mut bits) = (0u32, 0u32);
+    for byte in bytes {
+        buffer = (buffer << 8) | u32::from(*byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(char::from(ALPHABET[((buffer >> bits) & 31) as usize]));
+        }
+    }
+    if bits > 0 {
+        out.push(char::from(ALPHABET[((buffer << (5 - bits)) & 31) as usize]));
+    }
+    out
+}
+
+/// URI `otpauth://` (định dạng Key URI của ứng dụng authenticator) để thêm secret, vd tạo mã QR.
+fn otpauth_uri(email: &str, secret: &str) -> String {
+    let label: String = email
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(byte).to_string()
+            }
+            other => format!("%{other:02X}"),
+        })
+        .collect();
+    format!("otpauth://totp/Autoxide:{label}?secret={secret}&issuer=Autoxide")
 }
 
 /// `bytes` byte ngẫu nhiên của hệ điều hành, mã hoá base64 an toàn cho URL.
@@ -357,8 +450,8 @@ mod tests {
         assert!(error.contains("cannot read"), "{error}");
         assert_eq!(std::fs::read(&path).unwrap(), [0xff, 0xfe, 0x00]);
         let missing = dir.join("new-state");
-        let created = load_or_create_state(&missing).unwrap();
-        assert_eq!(load_or_create_state(&missing).unwrap().secret_key, created.secret_key);
+        let created = load_or_create_state(&missing).unwrap().0;
+        assert_eq!(load_or_create_state(&missing).unwrap().0.secret_key, created.secret_key);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -367,6 +460,7 @@ mod tests {
             token_secret: "t".repeat(64),
             secret_key: "k".repeat(64),
             admin_password: "pw".into(),
+            totp_secret: "JBSWY3DPEHPK3PXP".into(),
         }
     }
 
@@ -374,9 +468,11 @@ mod tests {
     fn bi_mat_sinh_mot_lan_va_giu_lai() {
         let dir = std::env::temp_dir().join(format!("autoxide-demo-test-{}", std::process::id()));
         let path = dir.join(STATE_FILE);
-        let first = load_or_create_state(&path).unwrap();
-        let second = load_or_create_state(&path).unwrap();
+        let first = load_or_create_state(&path).unwrap().0;
+        let (second, had_totp) = load_or_create_state(&path).unwrap();
+        assert!(had_totp);
         assert_eq!(first.admin_password, second.admin_password);
+        assert_eq!(first.totp_secret, second.totp_secret);
         assert_eq!(first.token_secret, second.token_secret);
         // Đủ dài cho yêu cầu 32 ký tự của khoá ký.
         assert!(first.token_secret.len() >= 32 && first.secret_key.len() >= 32);
@@ -430,9 +526,48 @@ mod tests {
             database: "SQLite file data/autoxide.sqlite".into(),
             admin,
             existing_admin_unknown: unknown,
+            totp_secret: "JBSWY3DPEHPK3PXP".into(),
+            totp_unknown: false,
             external_services: false,
         }
         .render()
+    }
+
+    /// Quản trị viên demo bật sẵn TOTP: banner in secret, URI cho app và lệnh lấy mã.
+    #[test]
+    fn banner_in_secret_totp_cua_quan_tri() {
+        let text = banner(Some(("a@b.c".into(), Some("pw".into()))), false);
+        assert!(text.contains("TOTP secret     JBSWY3DPEHPK3PXP"), "{text}");
+        assert!(
+            text.contains(
+                "otpauth://totp/Autoxide:a%40b.c?secret=JBSWY3DPEHPK3PXP&issuer=Autoxide"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("oathtool --totp -b JBSWY3DPEHPK3PXP"), "{text}");
+    }
+
+    /// Base32 theo vector của RFC 4648; secret mới 160 bit đọc lại được bằng thư viện TOTP.
+    #[test]
+    fn base32_va_secret_totp() {
+        assert_eq!(base32(b"foobar"), "MZXW6YTBOI");
+        assert_eq!(base32(b"f"), "MY");
+        let secret = random_totp_secret().unwrap();
+        let bytes = totp_rs::Secret::try_from_base32(&secret).unwrap();
+        assert_eq!(bytes.as_bytes().len(), 20);
+    }
+
+    /// File trạng thái của bản demo cũ (ba dòng): giữ ba giá trị, sinh secret TOTP mới và báo là chưa có.
+    #[test]
+    fn file_trang_thai_cu_them_secret_totp() {
+        let (state, had) = parse_state("a\nb\nc\n").unwrap();
+        assert_eq!(
+            (state.token_secret.as_str(), state.admin_password.as_str(), had),
+            ("a", "c", false)
+        );
+        assert_eq!(state.totp_secret.len(), 32);
+        let (state, had) = parse_state("a\nb\nc\nJBSWY3DPEHPK3PXP\n").unwrap();
+        assert_eq!((state.totp_secret.as_str(), had), ("JBSWY3DPEHPK3PXP", true));
     }
 
     #[test]
@@ -459,6 +594,7 @@ mod tests {
         let text = banner(Some(("a@b.c".into(), Some("pw".into()))), false);
         assert!(text.contains("http://127.0.0.1:8080/api/docs"), "{text}");
         assert!(text.contains("Password        pw"), "{text}");
+        assert!(text.contains("Two-step sign-in is on"), "{text}");
         assert!(text.contains("SQLite file data/autoxide.sqlite"), "{text}");
     }
 
@@ -482,6 +618,7 @@ mod tests {
             token_secret: "t".repeat(64),
             secret_key: "k".repeat(64),
             admin_password: "pw-pw-pw-pw-pw-1".into(),
+            totp_secret: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP".into(),
         };
         let url = format!("sqlite://{}/autoxide.sqlite", dir.display());
         let source = demo_source(
@@ -490,12 +627,24 @@ mod tests {
             Some(&url),
             false,
         );
-        let settings = settings::read_with(&source, crate::registry::all()).unwrap();
+        let mut settings = settings::read_with(&source, crate::registry::all()).unwrap();
+        with_admin_totp(&mut settings, &state);
         let result = crate::commands::block_on(super::super::serve::serve(settings, async {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }));
         assert!(result.is_ok(), "{result:?}");
         assert!(dir.join("autoxide.sqlite").exists());
+        // Quản trị viên demo có TOTP đã bật ngay khi tạo (role `admin` đòi MFA): nhập mã là vào được.
+        let confirmed = crate::commands::block_on(async {
+            use sea_orm::ConnectionTrait as _;
+            let db = sea_orm::Database::connect(format!("{url}?mode=ro")).await.unwrap();
+            let sql = "SELECT COUNT(*) AS n FROM auth_totp WHERE confirmed_at IS NOT NULL";
+            let row =
+                db.query_one_raw(sea_orm::Statement::from_string(db.get_database_backend(), sql));
+            let row = row.await.unwrap().unwrap();
+            Ok::<i64, String>(row.try_get::<i64>("", "n").unwrap())
+        });
+        assert_eq!(confirmed, Ok(1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

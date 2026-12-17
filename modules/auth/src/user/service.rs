@@ -112,11 +112,24 @@ pub(crate) struct AccountFacts {
 pub(crate) struct UserService {
     passwords: Passwords,
     outbox: Outbox,
+    /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
+    mfa_policy: crate::mfa::MfaPolicy,
 }
 
 impl UserService {
     pub(crate) fn new(passwords: Passwords, outbox: Outbox) -> Self {
-        UserService { passwords, outbox }
+        UserService { passwords, outbox, mfa_policy: Default::default() }
+    }
+
+    /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).
+    pub(crate) fn with_mfa_policy(mut self, policy: crate::mfa::MfaPolicy) -> Self {
+        self.mfa_policy = policy;
+        self
+    }
+
+    /// Chính sách MFA của khách (cho service mượn `UserService`: phiên, link đăng nhập).
+    pub(crate) fn mfa_policy(&self) -> &crate::mfa::MfaPolicy {
+        &self.mfa_policy
     }
 
     /// Hộp thư event của module (cho service mượn `UserService`, vd tài khoản dịch vụ).
@@ -249,6 +262,7 @@ impl UserService {
         let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
         if let Some(name) = name {
             update = update.set(UserRow::SEARCH_TEXT, search_text(&before.email, &name));
+            update = update.set(UserRow::NAME_FOLDED, name_folded(&name));
             update = update.set(UserRow::NAME, name);
         }
         if let Some(locale) = locale {
@@ -477,9 +491,10 @@ impl UserService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<OwnAccount>, Error> {
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let read = tenant.db().read();
         let pending = Expr::case_when(
-            crate::role::holds_mfa_role(&read, id)
+            crate::role::holds_mfa_role(&read, id, all_staff)
                 .with(!crate::role::has_second_factor_condition(&read, id)),
             Expr::value(Some("x".to_owned())),
             Expr::value(None),
@@ -661,6 +676,12 @@ fn check_locale(raw: &str) -> Result<String, FieldError> {
 /// `auth_user.search_text`, có chỉ mục "chứa" của kernel: "dat" tìm ra "Đạt".
 pub(crate) fn search_text(email: &str, name: &str) -> String {
     autoxide_kernel::unstable::search::word_key(&format!("{email} {name}"))
+}
+
+/// Tên ở dạng so khi tìm theo tên (`search::fold`: viết thường, bỏ dấu), lưu ở `auth_user.name_folded`: "ưu" và "uu"
+/// cùng tìm ra "Ưu", trên cả hai database.
+pub(crate) fn name_folded(name: &str) -> String {
+    autoxide_kernel::unstable::search::fold(name)
 }
 
 /// Tìm toàn văn trong danh sách người dùng: theo từ / đầu từ, xếp theo mức khớp, trang keyset.

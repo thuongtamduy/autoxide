@@ -45,6 +45,19 @@ use uuid::Uuid;
 pub(crate) const EXPORT_TENANT: &str = "kernel.export_tenant";
 /// Job that cleans up expired exports (daily, control database).
 pub(crate) const CLEAN_EXPORTS: &str = "kernel.clean_exports";
+/// Why tenant exports work on the export rows of every tenant on the control database: the export job and the
+/// download link know only the export's id, and a request commits the tenant's row with its control-database job.
+const EXPORT_ROWS: super::CrossTenant = super::CrossTenant::new(
+    "kernel.export_rows",
+    "Find and update a tenant export by its id whatever its tenant (the export job, the download link) and \
+     commit a new export row with its control-database job.",
+);
+/// Why the daily cleanup of exports reads and updates the exports of every tenant.
+const CLEAN_EXPORT_ROWS: super::CrossTenant = super::CrossTenant::new(
+    "kernel.export_cleanup",
+    "Fail exports left unfinished, delete the files of exports past their retention and find orphan export files, \
+     for every tenant.",
+);
 /// The download link that needs no sign-in lives this long.
 const LINK_HOURS: i64 = 24;
 
@@ -117,7 +130,7 @@ pub const DATA_EXPORT: Permission = Permission::new(
 .with_risk(Risk::SensitiveData);
 
 /// A row of `kernel_tenant_exports` (control plane). The table carries `tenant_id`, so it is read and written
-/// through the handle of the row's tenant (`ControlPlane::tenant`), or of every tenant (`all_tenants`) where the
+/// through the handle of the row's tenant (`ControlPlane::tenant`), or of every tenant (`sweep_all_tenants`) where the
 /// tenant is not known yet (the job, the link token, the cleanup).
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "kernel_tenant_exports", scope = tenant)]
@@ -300,10 +313,7 @@ impl TenantExports {
             // database điều khiển, không của khách — handle một khách sẽ từ chối câu chèn job. Dòng của lượt vẫn mang
             // `tenant_id` của khách (cột khai trong `new_row`).
             let plane = self.plane();
-            let transaction = plane
-                .all_tenants("export request: the row and its control-database job commit together")
-                .begin_write()
-                .await?;
+            let transaction = plane.sweep_all_tenants(&EXPORT_ROWS)?.begin_write().await?;
             let row = new_row(actor, tenant, reason);
             match transaction.insert(row.clone()).exec().await {
                 Ok(_) => break (transaction, row),
@@ -617,7 +627,7 @@ impl TenantExports {
         // Chưa biết khách của link (mã nằm trong token): tra theo id trên mọi khách, rồi so khách với origin.
         let row = self
             .plane()
-            .all_tenants("export download link: the tenant is found from the export")
+            .sweep_all_tenants(&EXPORT_ROWS)?
             .read()
             .find::<ExportRow>()
             .filter(ExportRow::ID.eq(id))

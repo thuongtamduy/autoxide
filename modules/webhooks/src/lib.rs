@@ -95,7 +95,7 @@ impl Module for WebhooksModule {
         .limits([endpoint_limit::ENDPOINTS_LIMIT])
         .tenant_settings([health::PAUSE_AFTER])
         .permissions(permissions::all())
-        .cross_tenant([BENCH_SEED])
+        .cross_tenant([BENCH_SEED, cleanup::CLEANUP_REASON])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([Schedule::new(CLEANUP_KIND, CLEANUP_KIND, Duration::from_secs(24 * 3600))])
@@ -168,6 +168,7 @@ impl Module for WebhooksModule {
             secrets: secrets.as_ref().clone(),
             client: Sender::client(config.timeout, config.allow_private_networks)?,
             allow_private_networks: config.allow_private_networks,
+            allow_http: config.allow_http,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             outbox: context.kernel()?,
             // Cho gửi vào mạng riêng: không giữ câu trả lời, để endpoint trỏ vào dịch vụ nội bộ không thành cách đọc

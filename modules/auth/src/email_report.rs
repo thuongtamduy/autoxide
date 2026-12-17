@@ -509,7 +509,10 @@ mod tests {
             verifications.send_email_changed(&tenant, &job).await.unwrap();
             let report = token_to(&services, "bob@example.com");
             verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
-            assert!(crate::role::passkey_required(&tenant, bob).await.unwrap(), "passkey còn");
+            assert!(
+                crate::role::passkey_required(&tenant, bob, false).await.unwrap(),
+                "passkey còn"
+            );
         })
         .await
         .unwrap();
@@ -525,7 +528,10 @@ mod tests {
             let report = change(&services, ada, "ada@new.example").await;
             crate::session::grant_mfa_role_and_passkey(&services, ada).await;
             services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
-            assert!(crate::role::passkey_required(&tenant, ada).await.unwrap(), "passkey còn");
+            assert!(
+                crate::role::passkey_required(&tenant, ada, false).await.unwrap(),
+                "passkey còn"
+            );
             let fresh = "a brand new password for ada".to_owned();
             services
                 .users

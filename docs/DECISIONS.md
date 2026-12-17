@@ -211,7 +211,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Record`, không `ActiveModel`.** `#[derive(Record)]` bắt buộc `scope = tenant|global`, cột là hằng có kiểu, tiền tố
   bảng = tên module kiểm lúc biên dịch. Vì: bản lớn của thư viện không được buộc module sửa.
 - **Handle quyết khách.** `tenant.db()` tự lọc record `tenant`; `database.db()` không nhận record `tenant` (lỗi biên
-  dịch); quét mọi khách bằng `all_tenants("lý do")`. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
+  dịch); quét mọi khách bằng `sweep_all_tenants(&REASON)?` với lý do khai. `Db` / `AllTenants` chỉ lấy từ `StartContext`.
 - **Đọc có trần thời gian** `within(limit)`: database tự dừng câu (cả khi future bị drop) → `503 db.query_timeout`.
 - **SQL viết tay là hạng thử nghiệm**: `db.sql(…)` ở trait `unstable::db::SqlQueries`, không ở `Queries` ổn định; trên
   `TenantDb` bắt buộc `:tenant`; gate `raw-statement` chặn `Statement::from_sql_and_values`; khoá theo tên dùng
@@ -341,21 +341,41 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   checkpoint ngoài; bộ ghi tra bằng chứng không kiểm chữ ký (kiểm chuỗi vẫn báo); sau một lần lùi `u0001`, lần nâng kế
   tiếp tin dữ liệu `v1` lúc đó, và bằng chứng của khoá cũ mất hiệu lực ở dòng ghi kế tiếp trừ khi chạy task với
   `resume=true` trước (lượt lùi chỉ cho bản trước 0.0.1).
-- **Thời hạn giữ audit**: `AUTOXIDE_AUDIT_RETENTION_MONTHS`, mặc định và sàn 12 tháng (dưới sàn thì không khởi động),
-  tháng tính 31 ngày. `audit.purge` xoá theo đoạn đầu chuỗi, không giữa chuỗi; không bắt xuất trước khi dọn
-  (`modules/audit/src/retention.rs`).
-  Căn cứ: NĐ 333/2026/NĐ-CP Điều 16 khoản 6 điểm c (thời gian lưu nhật ký hệ thống bảo đảm truy xuất được ít nhất 12
-  tháng) và Điều 20 khoản 3 (nhật ký hệ thống phục vụ điều tra, xử lý vi phạm lưu tối thiểu 12 tháng), hiệu lực
-  19/08/2026 theo Điều 30; Điều 31 chỉ giữ NĐ 53/2022 cho hồ sơ nhận trước ngày hiệu lực (do AI rà 10/12/2026: Công báo
-  số 499 ngày 04/09/2026 trên congbao.chinhphu.vn — chỉ thấy trích yếu, ngày ban hành và hiệu lực; nội dung điều khoản
-  đọc ở bản dịch toàn văn của LuatVietnam vì Công báo / thư viện pháp luật không cho tải tự động).
+- **Thời hạn giữ audit**: `AUTOXIDE_AUDIT_RETENTION_MONTHS`, mặc định 12 tháng, tháng tính 31 ngày; sàn là dữ liệu có
+  ngày hiệu lực (`LEGAL_FLOORS` trong `modules/audit/src/retention.rs`: luật đổi thì thêm dòng): dưới sàn đang hiệu lực
+  thì không khởi động, job dọn dùng số lớn hơn giữa cấu hình và sàn hôm nay. `audit.purge` xoá theo đoạn đầu chuỗi,
+  không giữa chuỗi; không bắt xuất trước khi dọn.
+  **Khách bị xoá hẳn**: ba bảng audit nằm trong `retained_tables` — nhật ký còn đủ thời hạn rồi job mới xoá theo tuổi
+  (không kiểm chuỗi), hết dòng thì bỏ đầu chuỗi; khi nhận `kernel.tenant_deleted` (và lại ở mỗi lượt job, lưới an toàn
+  khi cache sổ khách còn cũ — handler báo lỗi để giao lại) bỏ `before` / `after` / payload trong `details`, giữ `access`
+  (loại + ID đường vào khách) và mọi cột "ai, làm gì, bản ghi nào, lúc nào". Vì: phần giữ lại theo NĐ 333 là nhật ký
+  hoạt động; giá trị trước / sau là dữ liệu của bản ghi (có dữ liệu cá nhân của khách hàng của khách) mà mục đích xử lý
+  đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý, trừ khi
+  luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Audit không
+  giữ IP / cổng nguồn đăng nhập. Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
+  Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`); event tới muộn ở khách `merged` /
+  `deleted` không được ghi (bộ ghi bỏ qua, có log). Chi tiết: `modules/audit/src/erased.rs`.
+  Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
+  cuối cùng là bằng chứng nguyên vẹn tới lúc ký), doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
+  tới khi cache hết hạn; truy xuất phần giữ lại chỉ bằng SQL của người vận hành (API trả `tenant_not_found`); dòng ghi
+  lại khi gộp có `recorded_at` cũ nằm cuối chuỗi nên bị dọn muộn hơn hạn (giữ thừa, không thiếu).
+  Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026) Điều 16 khoản 6 điểm c — thời gian lưu trữ nhật ký hệ
+  thống bảo đảm truy xuất được ít nhất 12 tháng — áp cho doanh nghiệp trong nước và nước ngoài cung cấp dịch vụ trên
+  mạng viễn thông, Internet, dịch vụ gia tăng trên không gian mạng tại Việt Nam (Điều 16 khoản 1; đối tượng chung Điều
+  2); Điều 20 khoản 3 — nhật ký hệ thống phục vụ điều tra, xử lý vi phạm (điểm b khoản 2 Điều 25 Luật An ninh mạng) lưu
+  tối thiểu 12 tháng; hiệu lực 19/08/2026 (Điều 30); Điều 31 chỉ giữ NĐ 53/2022 cho hồ sơ thẩm định / đánh giá nhận
+  trước ngày hiệu lực. Luật không miễn nghĩa vụ lưu khi khách hàng thôi dùng dịch vụ, nên nhật ký của khách đã xoá vẫn
+  phải truy xuất được đủ 12 tháng kể từ lúc ghi. Do AI rà 16/12/2026: đọc toàn văn bản Công báo ký số
+  (congbaocdn.chinhphu.vn, Công báo số 499/2026, trang 46–84) — Điều 1, 2, 16, 20, 30, 31; chưa thấy văn bản sửa đổi /
+  thay thế (tìm trên chinhphu.vn và các trang tin luật ngày 16/12/2026; vbpl.vn không vào được từ máy rà).
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
   `GET /audit/export` chỉ qua REST, CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
-  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`).
+  Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
+  che dữ liệu cá nhân như danh sách audit (`shown_all`), như lịch sử theo bản ghi; chỗ trống không điền được hiện `—`.
   Giới hạn: dòng cũ giữ nút lúc xảy ra (dời nút, gộp khách không cập nhật).
 - **Lịch sử theo bản ghi chỉ ở audit log** (trait `RecordHistory`, `audit` cung cấp):
   `GET /kernel/records/{kind}/{id}/activity` kiểm đọc được bản ghi TRƯỚC rồi mới báo 404 khi không có audit. Không có
@@ -421,10 +441,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đầu một từ; xếp ba tầng, trong tầng theo id, vì điểm không làm khoá keyset được. Không dùng `SearchIndex` cho danh
   sách (ghi sau commit nên không thấy ngay, lặp dữ liệu cá nhân, phá bộ lọc / phạm vi / thứ tự). Đo:
   `docs/BENCHMARKS.md`.
-- **Không phân biệt dấu, tính trong Rust**: khoá tìm lưu `search::fold`, khoá chặn trùng `search::normalize`; không
-  `LOWER` của SQL — để hai database cho cùng kết quả.
-- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains` / `Col::starts_with` của `db` (kernel tự thoát `%`,
-  `_`, `\`); lọc phân biệt hoa thường dùng `SUBSTR(…) = …`, vì SQLite `LIKE` không phân biệt hoa thường.
+- **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
+  `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
+  ASCII, Postgres theo locale, nên `ưu` tìm ra `Ưu đãi` ở bên này mà không ở bên kia. Kernel không có bộ lọc dựa
+  `LOWER` (đã gỡ `Col::contains` / `Col::starts_with` kiểu cũ); muốn bỏ qua hoa thường thì thêm cột đã fold (migration
+  có bước dữ liệu điền dòng cũ).
+- **`LIKE` an toàn**: mẫu từ dữ liệu người dùng qua `Col::contains_verbatim` / `starts_with_verbatim` /
+  `ends_with_verbatim` của `db` (kernel tự thoát `%`, `_`, `\`; thêm `REPLACE` / `SUBSTR(…) = …` để phân biệt hoa thường,
+  vì SQLite `LIKE` không phân biệt hoa thường với ASCII).
 - **Chỉ mục "chứa" sau trait `TextIndex`** (SQLite FTS5 `trigram`, Postgres GIN `gin_trgm_ops`), chỉ trên cột `fold`;
   chỉ mục chỉ thu hẹp, `LIKE` vẫn quyết. Vì: giữ "chứa chuỗi con" — `tsvector` / FTS5 `unicode61` chỉ khớp nguyên từ,
   Postgres không có cấu hình tiếng Việt. Bảng module lớn thì mở `TextIndex` cho chính cột đó, không chuyển sang
@@ -741,6 +765,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Không đăng nhập bằng số điện thoại**, vì core không có bên gửi SMS; mọi tài khoản cần email (chủ dự án, 09/12/2026).
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
   đăng nhập.
+- **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
+  tiên lúc khởi động có `email_verified_at` rỗng; chủ tài khoản tự xác minh mới nhận email thông báo. Vì: email gõ tay
+  có thể sai, mà xác minh chỉ một lần.
 - **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`).
   Giới hạn: chữ trông giống Latin (Cyrillic) vẫn hợp lệ.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
@@ -899,6 +926,34 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bị giữ (403 `mfa_enrollment_required`); yếu tố hai duy nhất là passkey thì đăng nhập không qua nó bị từ chối. Áp cả uỷ
   quyền / hỗ trợ.
   Giới hạn: uỷ quyền xuống khách con báo `permission_denied` thay `mfa_enrollment_required`.
+- **Role `admin` đòi MFA mặc định** (căn cứ: OWASP ASVS 5.0 L2 V6.3.3, NIST SP 800-63B-4 AAL2 cho quyền quản trị):
+  khách mới được gieo `requires_mfa = true`; migration `auth/m0011_admin_requires_mfa` bật cho role toàn quyền của mọi
+  khách có sẵn (cả khách mặc định do m0001 tạo). Không khoá chết: quản trị viên chưa có MFA vẫn đăng nhập, `GET /me`
+  (`mfa_required: true`), bật TOTP / passkey, đăng xuất (endpoint chỉ cần đăng nhập); mọi permission chờ tới khi bật MFA
+  (403 `mfa_enrollment_required`), kể cả API key của họ. Khách có sẵn mà admin chưa có MFA: sau nâng cấp admin phải tự
+  bật MFA mới quản trị tiếp; muốn bỏ thì bật MFA rồi tắt `requires_mfa` của role `admin` (`PATCH /roles/{id}`). `down`
+  của m0011 không đảo (không biết khách nào đã tự bật trước đó; giữ `true` chỉ chặt hơn). Test của `auth` không xét
+  MFA tắt lại `requires_mfa` của role `admin` bằng `testing::admin_without_mfa` (cấu hình khách tự chọn được); test
+  e2e của binary, hướng dẫn trong `docs/guides` bật TOTP qua REST như người thật (`e2e::usable::kit::admin_sign_in`,
+  runner tính `$(oathtool --totp -b "$TOTP_SECRET")`).
+  Giới hạn: quản trị viên chưa bật MFA mà lộ mật khẩu thì kẻ có mật khẩu tự bật TOTP của chúng rồi có toàn quyền — cái
+  giá của "không khoá chết khách mới". Bật MFA ngay khi tạo quản trị viên (`autoxide demo` bật sẵn); nghi bị lộ thì
+  `autoxide user reset-mfa` và đổi mật khẩu.
+- **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
+  `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên rồi bật TOTP bằng secret đó
+  (`AccountRecovery::turn_on_totp`, việc của người vận hành — không có biến cấu hình, chỉ demo đặt
+  `AdminBootstrap::totp_secret`), banner in secret, URI `otpauth://` và lệnh `oathtool --totp -b <secret>`: người thử
+  nhập mã là vào được. Thư mục demo cũ (file trạng thái ba dòng) đã có quản trị viên: banner in cách tự bật.
+- **`auth.require_mfa`** (cài đặt khách của kernel, đổi cần step-up): `true` thì mọi nhân sự là tài khoản người coi như
+  mọi role đều `requires_mfa` — cùng luật ở mọi chỗ (dựng quyền, uỷ quyền / hỗ trợ theo cài đặt của khách nhà / nền
+  tảng, người giữ quyền, `passkey_required`, cờ `mfa_required`). Người dùng cuối và tài khoản dịch vụ không bị (không bật
+  MFA được). Mặc định `false`: phần nguy hiểm nhất (admin) đã đòi MFA; bắt mọi nhân sự thì khách đang mời người vào
+  thấy ai cũng bị chặn tới khi tự bật MFA — để khách tự chọn siết. Đọc qua `TenantSettings` (có cache) vì cần ở mọi lần
+  dựng quyền. Giới hạn: quyền "ngoài rào" (`unrailed_of`) không xét cài đặt này, nên chỉ mở rộng cho người còn dùng
+  được ít nhất một permission (người bị giữ hết thì không mở rộng gì); người vào bằng uỷ quyền / hỗ trợ bị giữ khi khách
+  nhà / nền tảng HAY khách đích bật (điều phối, 16/12/2026: không thì cài đặt của khách đích có lối vòng); bật / tắt có hiệu lực ở máy chủ khác sau
+  tối đa một chu kỳ cache cài đặt khách; khoá tài khoản, đặt lại mật khẩu, link đăng nhập đọc cài đặt (thường từ
+  cache) trong transaction ghi đang mở.
 - **Mức xác thực `acr` (RFC 9470):** `mfa` chỉ khi có TOTP / passkey; OIDC là `pwd`.
 
 ### Step-up
@@ -936,6 +991,24 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (một luật cho mọi giá trị).
 
 ### Role, permission, phạm vi
+
+- **Việc chạy nền thay người dùng kiểm lại người đó trước khi ghi** (`PrincipalSnapshot::recheck`, kernel
+  `security/access/recheck.rs`) — một cách duy nhất: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
+  (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
+  HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
+  hồi, `credential_active`), `access_revoked` (tài khoản xoá / khoá, bản chụp khách khác hay người vào từ khách khác,
+  không có bộ xác thực), `permission_revoked` (thiếu permission việc cần). `Rights::Acting`
+  (`acting_principal_of`, khung giờ áp lúc chạy) cho việc ghi ngay; `Rights::Standing` (`principal_of`) cho webhooks:
+  endpoint tạm dừng là dừng hẳn, không được dừng chỉ vì ngoài giờ.
+  Vì: gỡ role, thu hồi key, xoá tài khoản giữa chừng phải dừng lượt nhập hàng vạn dòng, không ghi tiếp tới hết file.
+  Giới hạn: không có module nào công bố `dyn Authenticator` (máy chủ ghép bằng `autoxide::Autoxide` không có `auth`) thì
+  ĐÓNG — lượt nhập, thư có đính kèm gửi thay, endpoint nhánh đều bị từ chối / tạm dừng; không có bộ xác thực thì cũng
+  không request nào đăng nhập được, nên thực tế chỉ gặp ở test tự dựng (`TestAppBuilder::publish_users`). Bộ xác thực
+  ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`) cũng bị từ chối; phát key thu hồi được mà không cài
+  `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
+  được: job không có request để kiểm lại lối vào. Không thấy phiên đăng nhập: đăng xuất không dừng việc đã chạy. Ngoài
+  khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc
+  thu hồi vẫn được ghi.
 
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
   ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài.
@@ -1294,8 +1367,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: không chặn module viết ra để phá (cùng tiến trình); chưa cách ly mã không tin cậy (`docs/COMPATIBILITY.md`).
 - **Cửa xuyên khách: `TenantDirectory` và `sweep_all_tenants`**, nhận `&CrossTenant` đã khai, chưa khai →
   `internal_error`, đếm `kernel_cross_tenant_access_total`. Hàm chỉ trả ID khách không cần lý do.
-  Giới hạn: đường cũ (`DatabaseRegistry` trong `unstable`, `all_tenants("lý do")`, `all_tenants_in`) còn song song tới
-  khi chuyển hết module; danh sách ở `docs/COMPATIBILITY.md`.
+  **Quét mọi khách chỉ một đường**: `sweep_all_tenants(&CrossTenant)` trên `ControlPlane`, `JobContext`,
+  `UpgradeContext` (hay `TenantDirectory`); không có dạng lý do chuỗi tự do, `Throttle::purge` chỉ nhận handle của `db`
+  (transaction của một lần quét). Mọi handle `AllTenants` của kernel cũng mang hằng `kernel.<lý do>`
+  (handle kernel nhận mọi lý do, nên tên là chỗ giữ trật tự); chỗ kernel dọn bằng kết nối thô nằm dưới gate
+  `tenant-scope`. Mọi khoá — module và kernel — nằm trong `xtask/cross-tenant-baseline.txt`; gate `cross-tenant` chặn
+  khoá lạ, khoá kernel không mang `kernel.`, và dạng gọi `.all_tenants("…")` / `all_tenants_in`.
+  `DatabaseRegistry::all_tenants()` (danh sách `TenantContext` mở được `db()` mọi khách, không lý do) là `pub(crate)`,
+  chỉ việc của kernel dùng (vd dọn cài đặt cũ); binary dùng `host::tenancy::all_tenants`, module dùng
+  `TenantDirectory::every_tenant(&REASON)`. Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`),
+  `autoxide_testkit::all_tenants(&db)` (chỉ test).
+  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: `files` còn mở khách theo ID bằng `DatabaseRegistry::tenant`
+  ở job dọn lượt tải lên (không qua `TenantDirectory::open_other_tenant`), test của `audit`, `mail` dựng
+  `DatabaseRegistry::single`, và `crates/app` (`keys`, `upgrade`, `rollback`, `backup`), `host::tenancy`,
+  `Modules::tenancy()` cần kiểu này; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một schema, một `Migrator` cho mọi database**; bảng control plane chỉ có dữ liệu ở database điều khiển.
 - **ID cố định** (ngoại lệ có chủ đích của UUIDv7): `DEFAULT_TENANT` (cũng là khách nền tảng), `MAIN_PLACEMENT`,
   `NO_TENANT` cho job cả database (không `NULL` vì unique coi `NULL` khác nhau).
@@ -1354,7 +1439,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
   dùng lại. Lượt dời / tách / gộp còn dở hay lease dựng còn giữ → 409.
-  Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41 (`retained_tables`).
+  Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41; nhật ký hệ thống (audit) ít nhất 12 tháng theo NĐ
+  333/2026/NĐ-CP Điều 16 khoản 6 điểm c (`retained_tables`; module tự xoá khi hết hạn — mục "Thời hạn giữ audit").
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất
   ai giữ; một lúc một lượt gieo một khách.
 - **Khách mới của lượt tách do chính lượt tách gieo và kích hoạt**: `provision` khách trong lượt dời / tách / gộp dở bị
@@ -1524,9 +1610,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
   `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
 - **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
-  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi lấy quyền HIỆN TẠI (`Authenticator::
-  acting_principal_of`, key thu hồi qua `credential_active`) giới hạn bởi bản chụp (`bounded_by`), như webhooks: thu hồi
-  quyền, xoá file, file nhiễm virus khi thư còn trong hàng → thư `failed`, `failure` = `mail.attachment_unavailable`, không
+  quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi kiểm lại người gửi bằng
+  `PrincipalSnapshot::recheck` (mục "Việc chạy nền thay người dùng…"): tài khoản xoá / khoá → thư `failed`, `failure`
+  = `access_revoked`; key thu hồi → `credential_revoked`; thu hồi quyền xem file, xoá file, file nhiễm virus → `mail.attachment_unavailable`; không
   thử lại; chưa quét xong / kho lưu lỗi → thử lại. Không xem được = `mail.attachment_not_found` như không tồn tại. Giới
   hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
   khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,
@@ -1541,8 +1627,57 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tài khoản hay địa chỉ đang xác minh: thư đặt lại mật khẩu, xác minh; thư `notifications` gửi theo `user_id`); dòng nhật ký và bản ghi bounce của người nhận `to` gắn
   với tài khoản, vào bản xuất dữ liệu cá nhân và bị xoá khi xoá tài khoản (`privacy::USER_DELETED`); `cc` / `bcc` không bao
   giờ gắn. Payload event không mang email thô.
+- **Mật khẩu SMTP chỉ đi qua kết nối bắt buộc mã hoá:** URL có mật khẩu phải là `smtps://` hay `smtp://…?tls=required`;
+  `smtp://` trần và `?tls=opportunistic` bị từ chối — `AUTOXIDE_MAIL_SMTP_URL` lúc khởi động, `mail.connection.smtp.url`
+  lúc khách lưu và lúc kết nối (giá trị lưu từ trước). Vì: `lettre` gửi `AUTH` cả khi kết nối không mã hoá, còn
+  `opportunistic` để kẻ đứng giữa xoá dòng `STARTTLS` là mật khẩu lại đi trần. Không có cửa thoát: máy chủ nội bộ / Mailpit
+  không cần đăng nhập thì dùng URL không mật khẩu.
+- **Phản hồi dội / khiếu nại gán theo `Message-ID`:** `Message-ID` của thư là `<token@tên miền gửi>`, token dựng như token
+  trong link (`link_token`: khách mặc định chỉ UUID thư, khách khác `t<ID khách>.<UUID thư>`); `mail_messages.message_id`
+  (`m0005_message_id`) giữ UUID đó trên mọi bản to / cc / bcc. Phản hồi nêu `message_id` chỉ áp khi khách trong token là
+  khách được ghi VÀ khách đó có bản của thư tới đúng địa chỉ được báo (`message_id` + mã băm người nhận); không thì không
+  áp vào khách nào (REST / `record`: `404 mail.message_not_found`; `record_for_message`: `None`). Riêng REST / `record`
+  khi token đúng là khách gọi mà nhật ký không còn bản đã gửi tới địa chỉ đó (đã dọn theo hạn giữ, thư xếp hàng trước
+  bản này): ghi theo địa chỉ như phản hồi không nêu thư, vì khiếu nại là lời từ chối phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4) và chỉ chạm
+  sổ của chính khách gọi; `record_for_message` thì bỏ (không kiểm được địa chỉ thuộc thư). `record_for_message` không ghi vào
+  khách chỉ đọc (`ensure_writable_from_token`, như không gán được) và chỉ dành cho bộ nối của SMTP chung của server;
+  bộ nối của nhà cung cấp thuộc một khách gọi `record(khách)`. Bộ nối SMTP chung (không
+  biết khách) gọi `MailFeedback::record_for_message` trong process, khách lấy qua `TenantDirectory::resolve_link_token`
+  (lý do `mail.feedback_routing`). Vì: `Message-ID` là header nhà cung cấp và thư báo dội (RFC 3464) đều trả lại, không
+  cần cấu hình hộp thư dội riêng như VERP. Giới hạn: token là định danh, không phải chữ ký — người nhận thấy `Message-ID`
+  của thư mình nhận và địa chỉ `to` / `cc` nên giả được phản hồi cho thư đó (trong cùng khách); bộ nối phải tự kiểm nguồn
+  (chữ ký webhook); hộp thư dội nhận DSN không xác thực thì người nhận cc / bcc giả được dội cứng cho địa chỉ `to`
+  (cần đủ ngưỡng dội cách nhau 24 giờ) hay khiếu nại giả (ARF), chặn ngay địa chỉ `to` trong khách đó. Chặn hẳn thì cần token riêng từng bản (VERP + HMAC) — chưa làm. Bộ nối chạy
+  NGOÀI server chỉ có REST theo khách (API key của từng khách), không có đường REST xuyên khách. Thư gửi trước bản này (không có `message_id`) chỉ gán theo địa chỉ như cũ.
+- **Căn cứ chống thư rác** (do AI rà 16/12/2026): Nghị định 91/2020/NĐ-CP ngày 14/8/2020 về chống tin nhắn rác, thư điện
+  tử rác, cuộc gọi rác, hiệu lực 01/10/2020 (Điều 35 khoản 1); chưa thấy văn bản đã ban hành sửa các điều về thư điện tử.
+  - Thư của core là thư giao dịch / hệ thống (xác minh, đặt lại mật khẩu, thông báo dịch vụ), không phải "thư điện tử
+    quảng cáo" (Điều 3 khoản 1: thư nhằm giới thiệu sản phẩm, hàng hoá, dịch vụ tới công chúng) — suy từ định nghĩa, luật
+    không có điều loại trừ riêng cho thư giao dịch. Core không gửi quảng cáo (mục `notifications`); thư giao dịch chèn quảng
+    cáo thì coi là thư quảng cáo.
+  - Module gửi quảng cáo (repo riêng) tự chịu: đồng ý trước (Điều 11 khoản 2, 4) và lưu đăng ký / từ chối ít nhất 01 năm
+    (Điều 11 khoản 7); nhãn `[QC]` / `[AD]` đầu tiêu đề (Điều 18), thông tin người quảng cáo (Điều 19), chức năng từ chối
+    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2), thư xác nhận từ chối gửi đúng một lần, không quảng cáo
+    (Điều 20 khoản 3–4); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13
+    khoản 5; không giới hạn giờ gửi với thư điện tử, khoản 6). Core cho đặt header `List-Unsubscribe*` và có sổ chặn theo
+    khách.
+  - Từ chối có hiệu lực ngay (Điều 13 khoản 4, Điều 20 khoản 3): khiếu nại và chặn tay chặn địa chỉ ngay, kiểm cả lúc xếp
+    hàng và lúc gửi; giữ tới khi gỡ hay chủ dữ liệu xin xoá (không dọn theo hạn).
+  - Hạn mức gửi theo khách (`AUTOXIDE_MAIL_TENANT_PER_*`) là chống lạm dụng / uy tín gửi, không phải giới hạn 03 thư / 24
+    giờ của Điều 13 (giới hạn đó theo người nhận, thuộc module quảng cáo).
+  - Nguồn đã đọc: toàn văn NĐ 91/2020 (bản PDF văn bản gốc, qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf —
+    bản sao, chưa mở được vbpl.vn / Công báo để đối chiếu trạng thái); dự thảo nghị định thay thế của Bộ Công an công bố
+    09/2026 (bocongan.gov.vn, dự kiến hiệu lực 01/01/2027, bỏ NĐ 91/2020; giữ 03 thư / 24 giờ, nhãn `[QC]`, từ chối ngay;
+    thêm thu đồng ý theo Luật 91/2025/QH15) — chưa ban hành theo thông cáo văn bản tháng 10/2026 của Bộ Tư pháp
+    (datafiles.chinhphu.vn). Rà lại trước 01/01/2027.
 
 ### files
+- **Hạn lưu khai ở `Manifest::retention`** (`modules/files/src/retention.rs`), chỉ khai điều job đang làm: file giữ tới khi
+  xoá (thùng rác `AUTOXIDE_TRASH_RETENTION_DAYS`, job dọn nội dung mồ côi hằng ngày); lượt tải lên = hạn lượt
+  (`AUTOXIDE_FILES_UPLOAD_HOURS`) + 48 giờ hoàn tất (`COMPLETION_DEADLINE`) làm tròn lên ngày, + 1 ngày biên cho độ trễ job,
+  + 7 ngày giữ dòng đã kết thúc (tính từ lúc kết thúc; hằng `KEEP_ENDED`, test ghim với `ENDED_UPLOAD_KEEP_DAYS`); link chia sẻ giữ
+  tới khi file bị xoá hẳn hay người tạo bị xoá (dòng chỉ có băm, ID người tạo, số lượt tải). Dòng link hết hạn chưa có job
+  dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
   R2 bằng `rusty-s3` + `reqwest`; test S3 trên `moto`.
 - **Một đường tải lên cho ổ đĩa, S3, R2** (chủ dự án, 10/12/2026): file không đi trong thân request của API thường;
@@ -1804,8 +1939,35 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gửi tay tới địa chỉ thô cần thêm `notifications.send_external`:** gửi tay tới email / số điện thoại thô, `cc` / `bcc`, và
   gửi lại tin gửi tay như vậy. Gửi tới người dùng của khách (theo id) hay mọi quản trị viên chỉ cần `notifications.send`.
   Vì: địa chỉ thô là đường đưa dữ liệu ra ngoài khách mà không qua danh bạ của khách.
+- **Email theo tài khoản chỉ tới địa chỉ đã xác minh:** người nhận `Recipient::User` có `email_verified_at` rỗng (đọc
+  qua `autoxide_auth::api::Users`) thì kênh email bỏ với `no_address`, mọi nhóm tin kể cả bảo mật; kênh khác vẫn gửi.
+  Job gửi hỏi lại ngay trước khi gửi (tài khoản còn hoạt động, đã xác minh, email vẫn là địa chỉ đã chụp): che tin chờ
+  giờ yên lặng / mail tổng hợp, tin gửi lại, tin ghi trước luật này, tài khoản đổi email trong lúc tin chờ.
+  Vì: địa chỉ chưa xác minh có thể là của người khác (gõ nhầm, mạo danh lúc đăng ký) — gửi tới đó là lộ dữ liệu cá nhân.
+  Thư buộc tới địa chỉ chưa xác minh (xác minh email, đặt lại mật khẩu, link đăng nhập, lời mời) do `auth` gửi thẳng
+  qua `mail`; link yêu cầu của `privacy` đi theo địa chỉ thô (`Recipient::Email`), không theo tài khoản.
+  Căn cứ (do AI rà 16/12/2026; nguồn như mục "Căn cứ và phạm vi" của chương Dữ liệu cá nhân): Luật 91/2025/QH15 và
+  NĐ 356/2025/NĐ-CP đòi bên xử lý bảo vệ dữ liệu cá nhân khỏi bị lộ cho người không có quyền; đây là biện pháp kỹ thuật,
+  không phải nghĩa vụ riêng của một điều luật.
+  Giới hạn: quản trị viên tạo bằng `autoxide user create` / lúc khởi động chưa xác minh email thì chỉ nhận tin bảo mật
+  trong ứng dụng tới khi xác minh; gửi tay theo `user_id` trả `skipped: no_address` nên người gửi đoán được tài khoản
+  đó chưa có email dùng được. Tin đang chờ mà tài khoản đã đổi sang email mới thì bỏ, không chuyển sang địa chỉ mới.
+  `Users::find` của `auth` đọc `read()` (bản sao có thể trễ): ngay sau khi đổi email, thư có thể còn tới địa chỉ cũ
+  (đã xác minh của chính tài khoản) — muốn kín cần `auth` công bố hàm đọc bản vừa commit.
+- **Web push mỗi trình duyệt tối đa một lần mỗi tin:** lỗi của một trình duyệt không cắt lượt gửi; tin chỉ thử lại khi
+  chưa trình duyệt nào nhận; dịch vụ báo mất (404 / 410) thì gỡ đăng ký. Đẩy di động cùng luật; ghi sổ (lần dùng, đếm
+  lỗi, gỡ token) sau khi gửi hỏng chỉ log, không làm job chạy lại.
+  Vì: không cần bảng ghi nhận theo thiết bị mà vẫn không gửi trùng khi thử lại.
+  Giới hạn: thiết bị lỗi tạm trong lúc thiết bị khác đã nhận thì lỡ tin đó; job chết giữa lượt hay ghi kết quả tin
+  hỏng sau khi đã gửi thì lần chạy lại có thể gửi trùng — `PushContent::reference` (ID tin) để bộ nối chống trùng phía
+  nhà cung cấp. Muốn kín hẳn cần bảng ghi nhận theo thiết bị (chưa làm: chủ dự án chưa chốt giữ web push trong core).
+  Web push bị từ chối hẳn (lỗi `Validation`) không gỡ đăng ký (chỉ đẩy di động gỡ).
 
 ### address
+- **`ETag` = bộ đang hiệu lực tại `as_of` (mặc định hôm nay giờ VN) ghép với bộ nhập mới nhất:** nhập một bộ hiệu lực
+  tương lai đặt `valid_to` cho đơn vị bị thay ngay lúc nhập (và `valid_to` nằm trong dữ liệu trả về), nên `ETag` phải
+  đổi lúc nhập; tới ngày hiệu lực dữ liệu đổi nên `ETag` đổi lần nữa. Handler chốt `as_of` và `max-age` từ một đồng hồ
+  duy nhất, đọc `ETag` trước dữ liệu. Khi `as_of` mặc định, `max-age` bị cắt tới 00:00 giờ VN hôm sau (sàn một phút).
 - **Danh mục hành chính VN sau sáp nhập** (34 tỉnh, 3.321 xã, không cấp huyện) dùng chung mọi khách; mọi module cần địa
   chỉ dùng `api::AdministrativeUnits` (chủ dự án).
 - **Dữ liệu đóng gói là chuỗi bộ theo ngày hiệu lực** (`modules/address/data/vn-2025`, `vn-2026-04-30`, `vn-2026-09-01`,
@@ -1974,9 +2136,7 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   định nghĩa trẻ em, không giao Chính phủ hướng dẫn — NĐ 356 Điều 1 không có Điều 24); NĐ 330/2026/NĐ-CP Điều 60 khoản 1
   điểm a–c, khoản 2 điểm b, khoản 3 (Công báo số 498 ngày 04/9/2026, hiệu lực 19/8/2026); Luật Trẻ em 102/2016/QH13
   Điều 1, Điều 6 khoản 11 (văn bản hợp nhất 108/VBHN-VPQH ngày 27/8/2025); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2.
-  Giới hạn: xác minh tuổi (NĐ 330 Điều 60 khoản 1 điểm a) là việc của khách — module chỉ áp tuổi được ghi; người mất /
-  hạn chế năng lực hành vi dân sự (cũng cần người đại diện, Điều 24) chưa có — tình trạng do Toà án tuyên, không suy từ
-  tuổi; xoá dữ liệu trẻ khi người đại diện rút (NĐ 330 Điều 60 khoản 3) là việc của module giữ dữ liệu, nghe
+  Giới hạn: xác minh tuổi (NĐ 330 Điều 60 khoản 1 điểm a) là việc của khách — module chỉ áp tuổi được ghi; xoá dữ liệu trẻ khi người đại diện rút (NĐ 330 Điều 60 khoản 3) là việc của module giữ dữ liệu, nghe
   `privacy.consent_recorded`. NĐ 56/2017/NĐ-CP chưa xác minh bản gốc.
 - **Căn cứ của module.**
   Căn cứ (do AI rà 11/12/2026; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
@@ -1993,6 +2153,26 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   được, lưu sự đồng ý, bên kiểm soát chứng minh, không mặc định đồng ý, báo khi là dữ liệu nhạy cảm); Điều 28 (nội
   dung thông báo vi phạm, Mẫu số 08); Điều 29 (dữ liệu vị trí / sinh trắc học: báo chủ thể trong 72 giờ, công khai khi
   không gửi kịp, giữ hồ sơ tối thiểu 5 năm).
+- **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
+  (`privacy_subject.representative_basis`, 1–500 ký tự, vd. số quyết định của Toà án; `PUT /privacy/subjects/{id}/
+  representative`, tool `set_subject_representative`), gỡ bằng `null`. Có căn cứ thì `requires = guardian` như trẻ dưới
+  tuổi tự đồng ý (chỉ đồng ý của người đại diện tính; yêu cầu phải nêu `guardian`, trừ loại chỉ làm dừng xử lý); gỡ thì
+  ngược lại. Mỗi lần đổi cờ (đặt, gỡ, đổi căn cứ) vô hiệu mọi câu trả lời đang giữ như khi tài khoản bị chiếm (dòng
+  sổ rút kênh `voided`, event `privacy.consent_recorded`): chúng đưa ra dưới tình trạng cũ, không được tự có hiệu lực
+  lại. Không chia mất / hạn chế năng lực: cả hai đều qua
+  người đại diện, hướng an toàn cho chủ thể. Căn cứ ghi vào bản xuất dữ liệu của người dùng.
+  Vì: tình trạng do Toà án tuyên, không suy được từ tuổi; một cờ kèm căn cứ là đơn giản nhất mà đủ chứng cứ.
+  Căn cứ (do AI rà 16/12/2026, như mục trẻ em): Luật 91/2025/QH15 Điều 24 khoản 2, 3; Bộ luật Dân sự 2015 Điều 22–24,
+  136 (văn bản hợp nhất trên vbpl.vn).
+  Giới hạn: người hạn chế năng lực hành vi theo BLDS Điều 24 vẫn tự làm giao dịch nhỏ hằng ngày — module không phân
+  biệt; người đại diện tự xưng ở đường link không được máy xác minh (như với trẻ em); cờ không có lịch sử — yêu cầu
+  ghi lùi ngày nhận áp cờ hiện tại; cùng `privacy.consents.record` đặt cờ và ghi đồng ý thay (như ghi ngày sinh).
+- **Thông báo đọc được không cần đăng nhập**: `GET /privacy/notices/{key}` công khai (khách của request) chỉ trả
+  `purpose`, `version`, `text`, `sensitive`; mục đích tắt, không có, hay thông báo chưa đồng ý được (khách đã gộp
+  đăng, khoá đổi sau khi đăng) cùng `404 privacy.purpose_not_found`; module khác
+  đọc qua `SubjectConsents::current_notice`. Danh sách mục đích / lịch sử thông báo vẫn đòi đăng nhập.
+  Căn cứ (do AI rà 16/12/2026): Luật 91/2025/QH15 Điều 9 khoản 2 (thông báo cho chủ thể trước khi xử lý) — người không
+  có tài khoản phải đọc được điều họ đồng ý.
 - **Đồng ý chỉ tính khi còn hiệu lực.** `has_consent`, `effective` (REST / MCP) cùng một quy tắc (`consent::counts`):
   câu trả lời gần nhất là đồng ý, mục đích bật, thông báo do chính khách đăng, phiên bản đã đồng ý ≥
   `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
@@ -2062,6 +2242,14 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `?suppressed=` đi theo index, chạy được cả SQLite và Postgres (cả hai có index một phần).
 - **Sổ sự cố luôn có hạn báo cơ quan**: Điều 23 khoản 3 bắt báo khi phát hiện vi phạm — áp 72 giờ cho mọi sự cố, chặt
   hơn. Ngành tài chính (NĐ 356 Điều 8) là nghiệp vụ, không vào core.
+- **Báo công khai chưa xong nghĩa vụ báo chủ thể**: sau `method: public` vẫn phải ghi một lần `individual`
+  (`privacy_breach.subjects_individually_notified_at`, migration `m0010_breach_individual_notice`); chưa có thì không
+  đóng được sự cố (`privacy.breach_notification_pending`). Lần báo đầu (đúng hạn) giữ nguyên; báo từng người trước thì
+  không nhận báo công khai sau. Không có hạn cố định cho lần từng người ("ngay khi điều kiện kỹ thuật cho phép") nên
+  không nhắc theo hạn, chỉ chặn đóng.
+  Căn cứ (do AI rà 16/12/2026; đọc bản ký số gốc, trang 29 — datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf):
+  NĐ 356/2025/NĐ-CP Điều 29 khoản 3 điểm a, b — không báo kịp tất cả chủ thể vì lý do kỹ thuật / khẩn cấp thì phải
+  thông báo công khai VÀ gửi thông báo cho chủ thể ngay khi điều kiện kỹ thuật cho phép; khớp bản chép.
 - **Tách / gộp khách**: bản ghi `privacy` không bao giờ bỏ (gộp thì khách nhận kế tục nghĩa vụ). Mục đích không chép
   sang khách mới, đồng ý không theo khi gộp, vì đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết rõ — Luật
   91/2025 Điều 9 khoản 2 điểm b.

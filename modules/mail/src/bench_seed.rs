@@ -211,6 +211,8 @@ fn message(
         sent_at,
         // Như `MessageLog::entry`: chỉ bản `to` gắn tài khoản.
         user_id: to.and_then(|to| to.user_id).filter(|_| copy == "to"),
+        // Dữ liệu đo không gán theo thư.
+        message_id: None,
     }
 }
 

@@ -9,7 +9,9 @@ use lettre::{AsyncSmtpTransport, Tokio1Executor};
 pub(crate) const SMTP_URL: Setting = Setting::new(
     "AUTOXIDE_MAIL_SMTP_URL",
     "SMTP server that sends mail: `smtps://user:password@host:465` (TLS), or \
-     `smtp://user:password@host:587?tls=required` (STARTTLS). Percent-encode special characters \
+     `smtp://user:password@host:587?tls=required` (STARTTLS). With a password, the connection must be \
+     encrypted: plain `smtp://` and `?tls=opportunistic` are refused at start-up (they can send the password \
+     unencrypted); a server that needs no sign-in may use `smtp://host:port`. Percent-encode special characters \
      in the user and password. When unset, mail is written as `.eml` files to \
      AUTOXIDE_MAIL_FILE_DIR instead of being sent — fine for development, not for production.",
 )
@@ -166,13 +168,17 @@ impl MailConfig {
     pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
         let smtp_url = reader.optional_with(&SMTP_URL, |raw| {
             // Kiểm ngay lúc khởi động: URL sai thì báo trước, đừng đợi tới mail đầu tiên.
-            AsyncSmtpTransport::<Tokio1Executor>::from_url(raw).map(|_| raw.to_owned()).map_err(
-                |_| {
-                    "must be an SMTP URL like `smtps://user:password@host:465` or \
-                     `smtp://user:password@host:587?tls=required`"
-                        .to_owned()
-                },
-            )
+            AsyncSmtpTransport::<Tokio1Executor>::from_url(raw).map_err(|_| {
+                "must be an SMTP URL like `smtps://user:password@host:465` or \
+                 `smtp://user:password@host:587?tls=required`"
+                    .to_owned()
+            })?;
+            // Mật khẩu không bao giờ đi qua kết nối không mã hoá: báo lúc khởi động, không đợi thư đầu tiên. Không có
+            // cửa thoát: máy chủ nội bộ không cần đăng nhập thì dùng URL không mật khẩu (`smtp://127.0.0.1:1025`).
+            match url::Url::parse(raw) {
+                Ok(url) if crate::transport::password_encrypted(&url) => Ok(raw.to_owned()),
+                _ => Err(crate::transport::PLAINTEXT_PASSWORD.to_owned()),
+            }
         });
         let from = reader.get_with(&FROM, |raw| {
             raw.parse::<Mailbox>()
@@ -277,5 +283,28 @@ mod tests {
         assert!(error.contains("AUTOXIDE_MAIL_FROM: must be a mail address"), "{error}");
         assert!(!error.contains("s3cr3t"), "{error}");
         assert!(read(&[("AUTOXIDE_MAIL_SMTP_URL", "smtps://u:p@smtp.example.com")]).is_ok());
+    }
+
+    #[test]
+    fn mat_khau_smtp_khong_di_qua_ket_noi_khong_ma_hoa() {
+        for url in [
+            "smtp://user:s3cr3t@smtp.example.com",
+            "smtp://user:s3cr3t@smtp.example.com:587",
+            // STARTTLS "nếu có": kẻ đứng giữa xoá dòng STARTTLS của máy chủ là mật khẩu đi trần.
+            "smtp://user:s3cr3t@smtp.example.com:587?tls=opportunistic",
+        ] {
+            let error = read(&[("AUTOXIDE_MAIL_SMTP_URL", url)]).unwrap_err();
+            assert!(error.contains("AUTOXIDE_MAIL_SMTP_URL"), "{url}: {error}");
+            assert!(error.contains("tls=required"), "{url}: {error}");
+            assert!(!error.contains("s3cr3t"), "{url}: {error}");
+        }
+        for url in [
+            "smtps://user:s3cr3t@smtp.example.com",
+            "smtp://user:s3cr3t@smtp.example.com:587?tls=required",
+            // Không đăng nhập (máy chủ nội bộ, Mailpit lúc dev): không có mật khẩu để lộ.
+            "smtp://127.0.0.1:1025",
+        ] {
+            assert!(read(&[("AUTOXIDE_MAIL_SMTP_URL", url)]).is_ok(), "{url}");
+        }
     }
 }

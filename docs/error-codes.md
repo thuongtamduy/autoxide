@@ -34,6 +34,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="access_revoked"></a>`access_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
 | <a id="antispam.challenge_failed"></a>`antispam.challenge_failed` | [400](#status-400) | The challenge solution is wrong or expired. Reload the form and try again. |
 | <a id="antispam.challenge_required"></a>`antispam.challenge_required` | [400](#status-400) | This form needs the solution of its challenge. Reload the form. |
 | <a id="antispam.rate_limited"></a>`antispam.rate_limited` | [429](#status-429) | Too many submissions. Wait {seconds} seconds, then try again. |
@@ -46,6 +47,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="background_failed"></a>`background_failed` | [409](#status-409) | The background work of `{tool}` ended as `{state}`: {reason} |
 | <a id="bad_request"></a>`bad_request` | [400](#status-400) | The request body is missing.<br>{detail}<br>The request could not be processed. |
 | <a id="conflict"></a>`conflict` | [409](#status-409) | _Varies with the cause._ The request conflicts with the current state. |
+| <a id="credential_revoked"></a>`credential_revoked` | [403](#status-403) | The API key or OAuth grant this work was started with was revoked. Start it again with a credential in force. |
 | <a id="currency_unknown"></a>`currency_unknown` | [422](#status-422) | `{code}` is not an ISO 4217 currency code in circulation; use a three-letter code such as `USD`, `EUR` or `VND`. |
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [503](#status-503) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. |
@@ -174,6 +176,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="org_root_immutable"></a>`org_root_immutable` | [409](#status-409) | The root unit of a tenant cannot be moved, suspended or archived. |
 | <a id="payload_too_large"></a>`payload_too_large` | [413](#status-413) | The request body is larger than this endpoint accepts ({limit} bytes).<br>{detail} |
 | <a id="permission_denied"></a>`permission_denied` | [403](#status-403) | This action needs the permission `{permission}`. Ask an administrator for a role that has it.<br>This action needs one of the permissions `{permission}`. Ask an administrator for a role that has one of them. |
+| <a id="permission_revoked"></a>`permission_revoked` | [403](#status-403) | The person this work runs for no longer has permission `{permission}`, which it needs. Grant it again, or start the work as someone who has it. |
 | <a id="plan_code_taken"></a>`plan_code_taken` | [409](#status-409) | Another plan already has the code `{code}`; pick another. |
 | <a id="plan_in_use"></a>`plan_in_use` | [409](#status-409) | Tenants are on the plan `{code}`; put them on another plan before deleting it. |
 | <a id="plan_not_found"></a>`plan_not_found` | [404](#status-404) | There is no plan `{plan}`. |
@@ -544,7 +547,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
-| <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified. |
+| <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too. |
 | <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
@@ -553,10 +556,10 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.dossier_not_final"></a>`privacy.dossier_not_final` | [409](#status-409) | Dossier `{id}` is a draft; complete it (`POST /privacy/dossiers/{id}/finalize`) before recording that it was filed. |
 | <a id="privacy.dossier_not_found"></a>`privacy.dossier_not_found` | [404](#status-404) | There is no dossier `{id}`. |
 | <a id="privacy.dossier_superseded"></a>`privacy.dossier_superseded` | [409](#status-409) | Dossier version `{id}` was replaced by a newer version; work on the latest one. |
-| <a id="privacy.guardian_required"></a>`privacy.guardian_required` | [409](#status-409) | Data subject `{id}` is a child by the birth date recorded: a parent or guardian makes this request on their behalf. Send `guardian` with their relation and name. |
+| <a id="privacy.guardian_required"></a>`privacy.guardian_required` | [409](#status-409) | Data subject `{id}` is a child by the birth date recorded, or has a legal representative recorded: a parent, guardian or representative makes this request on their behalf. Send `guardian` with their relation and name. |
 | <a id="privacy.invalid_request_token"></a>`privacy.invalid_request_token` | [400](#status-400) | This request link is not valid. Use the link you were sent as it is, or contact the sender to make your request. |
 | <a id="privacy.invalid_withdrawal_token"></a>`privacy.invalid_withdrawal_token` | [400](#status-400) | This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent. |
-| <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded: a parent or guardian cannot act for them. Record the birth date first (`PUT /api/v1/privacy/subjects/{id}/birth-date`). |
+| <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded and has no legal representative recorded: a parent or guardian cannot act for them. Record the birth date (`PUT /api/v1/privacy/subjects/{id}/birth-date`) or the legal representative (`PUT /api/v1/privacy/subjects/{id}/representative`) first. |
 | <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |

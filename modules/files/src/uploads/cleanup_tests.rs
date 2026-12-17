@@ -125,6 +125,37 @@ async fn job_don_luot_qua_han_va_ket() {
     .unwrap();
 }
 
+/// Job `files.sweep_uploads` chạy qua đúng đường job (`JobContext` của cả database, lý do nạp từ manifest của module):
+/// lý do `files.sweep_uploads` đã khai thì quét được và dọn lượt quá hạn; ngữ cảnh job chưa nạp manifest (không lý do
+/// nào) thì bị từ chối, không dọn gì.
+#[tokio::test]
+async fn job_don_chay_qua_duong_job_voi_ly_do_khai() {
+    use autoxide_kernel::job::JobHandler as _;
+    use autoxide_kernel::module::Module as _;
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(MemoryStorage::new());
+        let (files, database) = service_on(test, no_limits(), storage.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let abandoned = files.start_upload(&tenant, &ada, input(b"abc")).await.unwrap().upload;
+        set(&tenant, abandoned.id, "pending", Timestamp::now() - Duration::from_hours(1)).await;
+        let job =
+            Sweep { service: files.clone(), databases: DatabaseRegistry::single(database.clone()) };
+        let context = || JobContext::for_database(database.clone(), SWEEP, json!({}), 1);
+
+        // Chưa nạp manifest: lý do không được nhận, lượt còn nguyên.
+        let refused = job.run(&context()).await.unwrap_err();
+        assert_eq!(refused.code(), "internal_error");
+        assert!(files.upload_state(&tenant, &ada, abandoned.id).await.is_ok());
+
+        job.run(&context().declared_by(&crate::module().manifest())).await.unwrap();
+        let error = files.upload_state(&tenant, &ada, abandoned.id).await.unwrap_err();
+        assert_eq!(error.code(), "files.upload_not_found");
+    })
+    .await
+    .unwrap();
+}
+
 /// File kẹt `pending_scan` (tiến trình chết đúng trước khi job quét kịp đánh dấu): job dọn đánh dấu `scan_failed`
 /// với lý do rõ khi quá hạn chờ; file mới chờ quét thì để nguyên; quét lại được.
 #[tokio::test]

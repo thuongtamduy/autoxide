@@ -148,6 +148,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         password: Some(PASSWORD.to_owned()),
     };
     services.users.create_with_roles(&tenant, Actor::system(), boss, true).await.unwrap();
+    crate::testing::admin_without_mfa(&tenant).await;
     let admin = login(&app, "boss@alpha.example").await;
     let admin_token = scim_token(&app, &admin, Some(TENANT)).await;
     let input = crate::role::RoleInput {

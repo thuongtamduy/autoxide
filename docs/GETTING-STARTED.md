@@ -10,7 +10,8 @@
 ## 1. The demo (about two minutes)
 
 `autoxide demo` is a throw-away server. On first start it creates the folder `autoxide-demo` (`--dir` to change it)
-with a SQLite database, random secrets, an administrator `admin@example.com` (password printed on screen) and the
+with a SQLite database, random secrets, an administrator `admin@example.com` (password and two-step sign-in secret
+printed on screen: the built-in `admin` role requires two-step sign-in) and the
 reference data (Vietnamese administrative units, `GET /api/v1/address/provinces`). Running it again keeps the data.
 
 ```bash
@@ -42,7 +43,10 @@ Then open `http://127.0.0.1:8080/api/docs` (API reference) and sign in with the 
 
 ```bash
 API=http://127.0.0.1:8080
-TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.access_token)
+# Sign in in two steps: the password answers `mfa_token`, then send the current 6-digit code — from
+# `oathtool --totp -b <printed secret>`, or an authenticator app given the printed secret or otpauth URI.
+MFA=$(curl -sS $API/api/v1/auth/login --json '{"email":"admin@example.com","password":"<printed password>"}' | jq -r .data.mfa_token)
+TOKEN=$(curl -sS $API/api/v1/auth/login/mfa --json "{\"mfa_token\":\"$MFA\",\"code\":\"<6-digit code>\"}" | jq -r .data.access_token)
 
 curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" --json '{
   "name": "uploader",
@@ -52,6 +56,19 @@ curl -sS $API/api/v1/auth/roles -H "Authorization: Bearer $TOKEN" -H "Idempotenc
 
 curl -sS "$API/api/v1/auth/roles" -H "Authorization: Bearer $TOKEN"
 ```
+
+An administrator made with `autoxide user create --admin` (or `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL`) has no two-step
+sign-in yet: `POST /api/v1/auth/login` answers a token at once, but it holds no permission (`GET /api/v1/auth/me`
+shows `"mfa_required": true`; other requests answer 403 `mfa_enrollment_required`). Turn it on once with that token:
+
+```bash
+curl -sS $API/api/v1/auth/me/mfa/totp -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"current_password":"<password>"}'      # add data.secret (or data.otpauth_url as a QR code) to an app
+curl -sS $API/api/v1/auth/me/mfa/totp/confirm -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"code":"<6 digits from the app>"}'     # keep the recovery codes it answers
+```
+
+The same token works from then on; later sign-ins take the two steps above.
 
 Give the role to a user with `PUT /api/v1/auth/users/{id}/roles`. Every endpoint, its fields and its permission are
 in `/api/docs`; task guides are in [`guides/`](guides/README.md).

@@ -307,8 +307,9 @@ impl UserService {
             // Đặt lại qua mail mà passkey là yếu tố thứ hai duy nhất của role đòi MFA: giữ passkey. Gỡ thì người
             // giữ hộp thư đăng nhập bằng mật khẩu vừa đặt (hết `auth.passkey_required`), tự bật TOTP rồi có lại
             // role đó — đặt lại mật khẩu thành đường vượt MFA (TOTP cũng được giữ vì cùng lý do).
+            let all_staff = self.mfa_policy().all_staff(tenant).await?;
             let keep = mode == PasswordWrite::Recovery
-                && crate::role::passkey_required_on(transaction, id).await?;
+                && crate::role::passkey_required_on(transaction, id, all_staff).await?;
             if !keep {
                 crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false)
                     .await?;

@@ -614,6 +614,12 @@ pub(crate) async fn unrailed_of<H: Handle<Access = InTenant>>(
     {
         return Ok(None);
     }
+    // Người làm không dùng được permission nào (vd khách bật `auth.require_mfa` mà họ chưa bật MFA: mọi role bị giữ):
+    // không mở rộng gì. Quyền lâu dài dựng ở đây không xét cài đặt đó, nên không được thay cho quyền đang bị giữ — và
+    // người không có permission nào thì cũng không có gì cần "ngoài rào" để bao.
+    if !actor.has_all_permissions() && actor.permissions().is_empty() {
+        return Ok(None);
+    }
     // Quyền lâu dài coi điều kiện membership (IP, giờ) như thoả: người có membership có điều kiện không được dùng nó
     // để bao thứ có hiệu lực mọi nơi, mọi lúc khi rào nới.
     // (Role đủ điều kiện không cần lọc ở đây: quyền lâu dài vốn đã bỏ chúng.)
@@ -626,7 +632,8 @@ pub(crate) async fn unrailed_of<H: Handle<Access = InTenant>>(
     if conditioned {
         return Ok(None);
     }
-    Ok(Some(lasting_principal_on(connection, tenant, catalog, actor.user_id()).await?))
+    // `all_staff` tắt: người còn dùng được permission (chặn ở trên) thì `auth.require_mfa` không giữ role của họ.
+    Ok(Some(lasting_principal_on(connection, tenant, catalog, actor.user_id(), false).await?))
 }
 
 /// Người làm có `permission` với phạm vi bao được grant độ sâu `needed` khi gán ở nút `target` (`chain`: các nút tổ

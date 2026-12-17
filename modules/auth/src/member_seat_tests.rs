@@ -106,6 +106,7 @@ async fn nhan_loi_moi_doi_chieu_cho_theo_role_that() {
             password: Some(PASSWORD.to_owned()),
         };
         services.users.create_with_roles(&tenant, Actor::system(), root, true).await.unwrap();
+        crate::testing::admin_without_mfa(&tenant).await;
         let ada = NewUser {
             email: "ada@example.com".to_owned(),
             name: "Ada".to_owned(),

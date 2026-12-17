@@ -78,6 +78,9 @@ curl http://127.0.0.1:8080/health/ready     # {"data":{"status":"ok"}}
 $RUN $IMAGE doctor                           # còn thiếu gì trước khi chạy thật
 ```
 
+Quản trị viên đăng nhập rồi bật xác thực hai bước (ứng dụng authenticator hay passkey) trước mọi việc khác: role `admin`
+dựng sẵn đòi điều đó. Các bước: [Bắt đầu](docs/GETTING-STARTED.md#your-first-requests).
+
 Backup, cập nhật và luật sau lần chạy đầu: [`docs/DEPLOY.md`, mục C](docs/DEPLOY.md#c-one-container-with-sqlite).
 Không có Docker: [mục B](docs/DEPLOY.md#b-one-binary-with-sqlite) (SQLite) hoặc
 [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL); build:

@@ -22,6 +22,7 @@ pub(crate) async fn setup(test: &TestDatabase) -> (TestApp, Services, String, St
         password: Some(PASSWORD.to_owned()),
     };
     services.users.create_with_roles(&services.tenant, Actor::system(), input, true).await.unwrap();
+    crate::testing::admin_without_mfa(&services.tenant).await;
     let admin = bearer(&app, "boss@example.com", PASSWORD).await;
     let token = scim_token(&app, &admin, None).await;
     (app, services, admin, token)
@@ -477,6 +478,7 @@ async fn token_khach_a_khong_dong_bo_khach_b() {
                 password: Some(PASSWORD.to_owned()),
             };
             services.users.create_with_roles(&tenant, Actor::system(), input, true).await.unwrap();
+            crate::testing::admin_without_mfa(&tenant).await;
             let response = app
                 .post("/api/v1/auth/login")
                 .header("autoxide-tenant", slug)
@@ -650,6 +652,7 @@ async fn token_scim_khong_vuot_quyen_nguoi_tao() {
         // Tài khoản được nâng quyền sau khi SCIM tạo: token của IT không khoá được nữa; token của
         // admin thì được.
         crate::testing::grant_admin(tenant, id).await;
+        crate::testing::admin_without_mfa(tenant).await;
         let deactivate = json!({
             "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
             "Operations": [{"op": "replace", "value": {"active": false}}],

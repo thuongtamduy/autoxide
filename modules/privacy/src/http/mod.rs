@@ -42,6 +42,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         consent::update_purpose,
         consent::publish_purpose_notice,
         consent::list_purpose_notices,
+        consent::get_public_notice,
         consent::list_my_consents,
         consent::list_my_consent_history,
         consent::set_my_consent,
@@ -78,6 +79,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subjects::resolve_subject,
         subjects::get_subject,
         subjects::set_subject_birth_date,
+        subjects::set_subject_representative,
         subjects::list_subject_consents,
         subjects::list_subject_consent_history,
         subjects::record_subject_consent,
@@ -198,7 +200,7 @@ pub(crate) struct ConsentStateResponse {
     pub requires: String,
     /// Where the latest answer was given: `web`, `app`, `api`, `paper`, `call`, `sms`, `email`, `other`, `request`;
     /// `voided`: the system withdrew a consent recorded before the account was locked out, as someone else may have
-    /// given it.
+    /// given it, or when the person's legal representative was recorded, cleared or changed.
     pub channel: String,
     pub updated_at: Timestamp,
 }
@@ -385,8 +387,11 @@ pub(crate) struct BreachResponse {
     /// Deadline to notify the subjects, when the law requires it.
     pub subjects_due_at: Option<Timestamp>,
     pub subjects_notified_at: Option<Timestamp>,
-    /// `individual` or `public`.
+    /// How the subjects were first notified: `individual` or `public`. After `public`, notify each person as soon as
+    /// possible and record it (`method: individual`) before closing.
     pub subjects_notice_method: Option<String>,
+    /// When the subjects were notified one by one: the first notice itself, or the follow-up of a public one.
+    pub subjects_individually_notified_at: Option<Timestamp>,
     /// Effective date of the deadline rules used.
     pub rule_version: String,
     pub created_at: Timestamp,
@@ -418,6 +423,7 @@ impl From<Breach> for BreachResponse {
             subjects_due_at: breach.subjects_due_at,
             subjects_notified_at: breach.subjects_notified_at,
             subjects_notice_method: breach.subjects_notice_method,
+            subjects_individually_notified_at: breach.subjects_individually_notified_at,
             rule_version: breach.rule_version,
             created_at: breach.created_at,
             updated_at: breach.updated_at,

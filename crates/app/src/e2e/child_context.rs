@@ -86,7 +86,8 @@ async fn parent_acts_in_child_on_other_database_and_audit_recorded_on_both_sides
             let account = NewAccount::new(email.to_owned(), email.to_owned()).password(Some(PASSWORD.to_owned())).admin(admin);
             accounts.create(&parent, account).await.unwrap();
         }
-        let boss = sign_in(&app, "boss@parent.example").await;
+        let boss =
+            super::usable::kit::admin_login_in(&app, "parent", "boss@parent.example", PASSWORD).await;
         let role = json!({"name": "chain_ops", "permissions": ["auth.roles.read", "auth.roles.manage"]});
         let (status, role) =
             call(&app, Method::POST, "/roles", Some(&boss), "parent", Some(role)).await;

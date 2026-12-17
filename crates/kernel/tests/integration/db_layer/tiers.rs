@@ -41,7 +41,8 @@ async fn trang_theo_tang_giam_dan_con_tro_sai_va_khach_khac() {
         // Khách B có dòng khớp cả hai tầng: không bao giờ hiện trong trang (hay tổng) của A.
         seed(&b, &[(0x5005, "apple tart"), (0x5006, "crab apple")]).await;
         let read = a.db().read();
-        let tiers = [Level::CODE.starts_with("apple"), Level::CODE.contains("apple")];
+        let tiers =
+            [Level::CODE.starts_with_verbatim("apple"), Level::CODE.contains_verbatim("apple")];
 
         let mut seen = Vec::new();
         let mut request = PageRequest::first(2, Order::Desc).counted();

@@ -147,3 +147,17 @@ pub(crate) async fn enabled_or(
     let found = orgs.setting(tenant, root, setting.key()).await?;
     Ok(found.and_then(|found| found.value).and_then(|value| value.as_bool()).unwrap_or(default))
 }
+
+/// Cài đặt theo khách của kernel (`TenantSettings`) do `auth` khai — khác các `OrgSetting` ở trên (đọc ở nút gốc qua
+/// `organizations`).
+pub(crate) fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
+    let mut settings = vec![
+        crate::api_key::REQUIRE_APPROVAL,
+        crate::step_up::STEP_UP,
+        crate::step_up::STEP_UP_PERMISSIONS,
+        crate::mfa::REQUIRE_MFA,
+        crate::passkey::TENANT_RP_ID,
+    ];
+    settings.extend(crate::links::ALL);
+    settings
+}

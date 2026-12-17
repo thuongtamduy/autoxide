@@ -19,7 +19,6 @@ use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{
     all_tenants, control_plane, register_control_plane, register_tenant_tables,
 };
-use serde_json::Value;
 use uuid::Uuid;
 
 #[derive(Record, Debug, Clone, PartialEq)]
@@ -370,7 +369,7 @@ async fn truy_van_kho_nhat_cua_module_chay_dung_tren_ca_hai_database() {
         let texts = read
             .sub(Translation::PRODUCT_ID)
             .filter(Translation::LOCALE.eq("vi".into()))
-            .filter(Translation::SEARCH_KEY.contains("100%_c"));
+            .filter(Translation::SEARCH_KEY.contains_verbatim("100%_c"));
         let found: Vec<Entry> = read
             .find::<Entry>()
             .filter(Entry::PRODUCT_ID.in_sub(matching))
@@ -384,7 +383,7 @@ async fn truy_van_kho_nhat_cua_module_chay_dung_tren_ca_hai_database() {
         );
         assert_eq!(
             read.find::<Translation>()
-                .filter(Translation::SEARCH_KEY.contains("100%x"))
+                .filter(Translation::SEARCH_KEY.contains_verbatim("100%x"))
                 .count()
                 .await
                 .unwrap(),
@@ -465,34 +464,6 @@ async fn adjust_cot_i32_khong_tran_hai_database() {
         let row = tx.find::<Counter>().one().await.unwrap().unwrap();
         assert_eq!(row.attempts, i32::MAX);
         tx.commit().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Job của một khách gọi `JobContext::all_tenants` là dùng nhầm: bản debug dừng ngay,
-/// bản release chỉ cảnh báo. Job của cả database thì được.
-#[tokio::test]
-async fn job_cua_mot_khach_goi_all_tenants_bi_bat() {
-    use autoxide_kernel::job::JobContext;
-    TestDatabase::run(async |test| {
-        let database = open(test).await;
-        let whole = JobContext::for_database(database.clone(), "kernel.sweep", Value::Null, 1);
-        let swept = whole.all_tenants("test sweep").read().find::<Counter>().count().await.unwrap();
-        assert_eq!(swept, 0);
-        let one = JobContext::for_tenant(tenant(&database, 0xA), "kernel.sweep", Value::Null, 1);
-        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _ = one.all_tenants("misuse");
-        }));
-        assert_eq!(caught.is_err(), cfg!(debug_assertions), "debug: panics; release: warns");
-        if let Err(payload) = caught {
-            let message = payload
-                .downcast_ref::<&str>()
-                .map(|text| (*text).to_owned())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_default();
-            assert!(message.contains("a job of one tenant"), "{message}");
-        }
     })
     .await
     .unwrap();
@@ -594,7 +565,7 @@ async fn khach_khong_cham_duoc_dong_cua_khach_khac() {
         let changed = tx
             .update::<Level>()
             .set(Level::ON_HAND, 7)
-            .filter(Level::CODE.starts_with("L-"))
+            .filter(Level::CODE.starts_with_verbatim("L-"))
             .returning()
             .await
             .unwrap();
@@ -704,21 +675,6 @@ async fn loi_thoat_da_dong_upsert_nhieu_dong_subquery_la_hoa_thuong() {
         let of_b = read_b.sub(ProductAttr::PRODUCT_ID);
         assert!(tx.delete::<Entry>().filter(Entry::PRODUCT_ID.in_sub(of_b)).exec().await.is_err());
         tx.rollback().await.unwrap();
-
-        // `contains` không phân biệt hoa thường, giống nhau trên hai database.
-        assert_eq!(
-            read_a
-                .find::<Translation>()
-                .filter(Translation::SEARCH_KEY.contains("AO THUN"))
-                .count()
-                .await
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            read_a.find::<Level>().filter(Level::CODE.starts_with("l-1")).count().await.unwrap(),
-            1
-        );
     })
     .await
     .unwrap();
@@ -998,7 +954,8 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
         }
         tx.commit().await.unwrap();
         let read = a.db().read();
-        let tiers = [Level::CODE.starts_with("apple"), Level::CODE.contains("apple")];
+        let tiers =
+            [Level::CODE.starts_with_verbatim("apple"), Level::CODE.contains_verbatim("apple")];
         let mut seen = Vec::new();
         let mut request = PageRequest::first(2, Order::Asc).counted();
         loop {
@@ -1015,7 +972,7 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
 
         let keyed = read
             .find::<Level>()
-            .filter(Level::CODE.contains("apple"))
+            .filter(Level::CODE.contains_verbatim("apple"))
             .page_keyed(Level::ID, |row| row.id, &PageRequest::first(2, Order::Desc))
             .await
             .unwrap();
@@ -1031,7 +988,7 @@ async fn trang_theo_tang_va_theo_khoa_khac() {
         .unwrap();
         let rest = read
             .find::<Level>()
-            .filter(Level::CODE.contains("apple"))
+            .filter(Level::CODE.contains_verbatim("apple"))
             .page_keyed(Level::ID, |row| row.id, &next)
             .await
             .unwrap();
@@ -1102,7 +1059,7 @@ fn tier_query(cursor: String) -> autoxide_kernel::pagination::NaturalOrderPageQu
 }
 
 /// Snapshot thấy database đúng như lúc đọc lần đầu, kể cả khi có ghi sau đó; `write_with_retry` của handle khách ghi
-/// qua transaction tự mở; `ControlPlane::all_tenants_in` đọc mọi khách của một database khác (ở đây cùng database).
+/// qua transaction tự mở; `ControlPlane::sweep_all_tenants` đọc mọi khách của database (lý do khai).
 #[tokio::test]
 async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
     TestDatabase::run(async |test| {
@@ -1130,8 +1087,8 @@ async fn snapshot_ghi_chay_lai_va_moi_khach_cua_database_khac() {
         assert_eq!(a.db().read().find::<Counter>().count().await.unwrap(), 1);
 
         let control = control_plane(&database, "kernel");
-        let everyone =
-            control.all_tenants_in(&database, "test: every tenant").begin_snapshot().await.unwrap();
+        let reason = autoxide_kernel::tenancy::CrossTenant::new("kernel.test", "Test.");
+        let everyone = control.sweep_all_tenants(&reason).unwrap().begin_snapshot().await.unwrap();
         assert_eq!(everyone.find::<Counter>().count().await.unwrap(), 2);
         everyone.finish().await.unwrap();
     })

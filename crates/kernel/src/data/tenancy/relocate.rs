@@ -440,6 +440,12 @@ impl TableReport {
 // Nhãn `module` của số đo `kernel_all_tenant_queries` cho các handle quét mọi khách mà việc tách / gộp mở.
 const RELOCATION_METRIC: &str = "relocation";
 
+/// Why a split / merge reads the source and writes the target across every tenant of a database.
+const RELOCATION: super::CrossTenant = super::CrossTenant::new(
+    "kernel.relocation",
+    "Read the source and copy into or clean the target of a tenant split or merge.",
+);
+
 /// What a `Custom` table needs to know about the split / merge run.
 #[derive(Clone)]
 pub struct RelocationContext {
@@ -512,20 +518,14 @@ impl RelocationContext {
     /// same database. The source tenant takes no writes from the moment it is frozen, before the copy step.
     /// Filter by [`source_tenant`](Self::source_tenant) yourself.
     pub async fn source_snapshot(&self) -> Result<crate::db::AllTenantsSnapshot, Error> {
-        crate::db::AllTenants::counted(
-            &self.source,
-            RELOCATION_METRIC,
-            "read the source of a relocation",
-        )
-        .begin_fresh_snapshot()
-        .await
+        crate::db::AllTenants::counted(&self.source, RELOCATION_METRIC, &RELOCATION)
+            .begin_fresh_snapshot()
+            .await
     }
 
     /// Opens the transaction the kernel hands to [`RelocateTable::copy_into`] / `clean_from` on `database`.
     pub(crate) async fn begin_on(database: &Database) -> Result<crate::db::AllTenantsTx, Error> {
-        crate::db::AllTenants::counted(database, RELOCATION_METRIC, "copy or clean a relocation")
-            .begin_write()
-            .await
+        crate::db::AllTenants::counted(database, RELOCATION_METRIC, &RELOCATION).begin_write().await
     }
 
     /// Split: the branch root node (= the new tenant's ID). Merge: the node of the receiving tenant under which

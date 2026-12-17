@@ -144,7 +144,9 @@ impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
             name: "admin".to_owned(),
             description: ADMIN_DESCRIPTION.to_owned(),
             all_permissions: true,
-            requires_mfa: false,
+            // Quản trị viên phải có yếu tố thứ hai (OWASP ASVS 5.0 V6.3.3, NIST 800-63B-4 AAL2): chưa bật MFA thì
+            // role chưa cho permission nào, nhưng vẫn đăng nhập, xem mình, bật MFA được (endpoint chỉ cần đăng nhập).
+            requires_mfa: true,
             created_at: now,
             updated_at: now,
         };

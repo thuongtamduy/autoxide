@@ -51,7 +51,10 @@ impl UserService {
             crate::mfa::remove_in(transaction, tenant, outbox, actor, id, false).await?;
         }
         // TOTP còn (giữ lại) thì nó canh cửa: passkey gỡ như thường.
-        if !(keep_second_factor && crate::role::passkey_required_on(transaction, id).await?) {
+        let all_staff = self.mfa_policy().all_staff(tenant).await?;
+        if !(keep_second_factor
+            && crate::role::passkey_required_on(transaction, id, all_staff).await?)
+        {
             crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false).await?;
         }
         crate::api_key::revoke_all_in(transaction, tenant, outbox, actor, id).await?;

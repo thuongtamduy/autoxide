@@ -35,7 +35,13 @@ complaints back.
 - **Provider feedback:** the core speaks no provider format. A connector module ([provider-adapters.md](provider-adapters.md))
   verifies the provider's webhook and reports `hard_bounce` or `complaint` through `autoxide_mail::api::MailFeedback`
   (register after `mail`), or from outside via `POST /api/v1/mail/feedback` (`mail.feedback.write`). Don't report soft
-  bounces; repeats are safe.
+  bounces; repeats are safe. Pass the mail's `Message-ID` (`message_id`) when the provider gives it: it names the
+  tenant and mail, so the report reaches exactly that mail; a mail of another tenant is refused
+  (`404 mail.message_not_found`, nothing recorded), and a mail no longer in the log is recorded by address. A connector of the server's own SMTP provider, shared by every tenant, calls
+  `MailFeedback::record_for_message` (finds the tenant from the `Message-ID`; records nothing when it cannot).
+- **SMTP sign-in is encrypted:** an SMTP address with a password must be `smtps://…` or `smtp://…?tls=required`;
+  plain `smtp://user:password@…` and `?tls=opportunistic` are refused. A local server without sign-in (Mailpit) may use
+  `smtp://host:port`.
 - **Unsubscribe headers:** non-essential mail should carry `List-Unsubscribe` and `List-Unsubscribe-Post:
   List-Unsubscribe=One-Click` (RFC 8058), set with `Mail::header`; only `List-Unsubscribe`, `List-Unsubscribe-Post`,
   `List-Id` and `Auto-Submitted` are allowed. The core sends only security and transaction mail.
@@ -48,6 +54,14 @@ complaints back.
 ```bash
 curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+```
+
+<!-- example: sign-in-code -->
+```bash
+curl -sS "$API/api/v1/auth/login/mfa" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 ```
 

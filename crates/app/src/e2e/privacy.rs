@@ -9,15 +9,18 @@
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::privacy::{DataCategory, Keep};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
+    SkipReason,
 };
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
-
-use super::usable::kit::login;
 
 async fn app(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
     let mut builder = TestApp::builder(test)
@@ -82,7 +85,9 @@ async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
         let keeper =
             NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
         accounts.create(&platform, keeper).await.unwrap();
-        let token = login(&app, "leaving@example.com", password).await;
+        let slug = platform.slug().to_owned();
+        let token =
+            super::usable::kit::admin_login_in(&app, &slug, "leaving@example.com", password).await;
         let body = json!({"title": "Diary", "body": "Private thoughts"});
         let (status, created) = call(&app, Method::POST, "/notes", &token, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -137,6 +142,50 @@ async fn mail_log(app: &TestApp, email: &str) -> Vec<Value> {
     page["data"].as_array().cloned().unwrap_or_default()
 }
 
+/// Đánh dấu email `email` của khách `tenant` đã xác minh (như người dùng bấm link xác minh): `notifications` chỉ gửi
+/// email theo tài khoản tới địa chỉ đã xác minh.
+async fn verify_email(tenant: &TenantContext, email: &str) {
+    let verified = sea_orm::sea_query::Query::update()
+        .table(sea_orm::sea_query::Alias::new("auth_user"))
+        .value(
+            sea_orm::sea_query::Alias::new("email_verified_at"),
+            sea_orm::Value::from(Timestamp::now()),
+        )
+        .and_where(sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("email")).eq(email))
+        .to_owned();
+    tenant.database().write().execute(&verified).await.unwrap();
+}
+
+/// Tài khoản chưa xác minh email không nhận thư thông báo theo tài khoản (địa chỉ có thể là của người khác): kênh
+/// email bỏ với `no_address`, `mail` không có dòng nào tới địa chỉ đó.
+#[tokio::test]
+async fn tai_khoan_chua_xac_minh_khong_nhan_thu_thong_bao() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-privacy-{}", Uuid::now_v7()));
+        let app = app(test, &dir).await;
+        let platform = app.default_tenant();
+        let accounts = app.api::<dyn Accounts>().unwrap();
+        let account = NewAccount::new("stranger@example.com".to_owned(), "Stranger".to_owned());
+        let user = accounts.create(&platform, account).await.unwrap().id;
+        let notifier = app.api::<dyn Notifier>().unwrap();
+        notifier.declare(RECEIPT).unwrap();
+        let to_user = Notification::new(RECEIPT.key(), Recipient::User(user), json!({}), "u-1");
+        let outcome = notifier.notify(platform.id(), to_user).await.unwrap();
+        assert!(
+            outcome
+                .skipped
+                .iter()
+                .any(|skip| skip.channel == Channel::Email && skip.reason == SkipReason::NoAddress),
+            "{outcome:?}"
+        );
+        settle(&app).await;
+        assert!(mail_log(&app, "stranger@example.com").await.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}
+
 /// Thư `notifications` gửi cho một tài khoản: có trong bản xuất dữ liệu cá nhân của người đó và bị xoá khi xoá tài
 /// khoản (như thư của `auth`); thư tới cùng địa chỉ nhưng gửi dạng địa chỉ thô thì không gắn tài khoản, nằm lại tới
 /// hết hạn lưu.
@@ -149,6 +198,7 @@ async fn thu_thong_bao_theo_tai_khoan_vao_ban_xuat_va_bi_xoa_cung_tai_khoan() {
         let accounts = app.api::<dyn Accounts>().unwrap();
         let account = NewAccount::new("reader@example.com".to_owned(), "Reader".to_owned());
         let user = accounts.create(&platform, account).await.unwrap().id;
+        verify_email(&platform, "reader@example.com").await;
         let notifier = app.api::<dyn Notifier>().unwrap();
         notifier.declare(RECEIPT).unwrap();
         let to_user = Notification::new(RECEIPT.key(), Recipient::User(user), json!({}), "r-1");

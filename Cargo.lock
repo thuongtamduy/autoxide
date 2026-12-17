@@ -348,6 +348,7 @@ dependencies = [
  "sha2 0.11.3",
  "tikv-jemallocator",
  "tokio",
+ "totp-rs",
  "tower",
  "tracing",
  "uuid",

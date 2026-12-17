@@ -32,7 +32,16 @@ impl PermissionHolders for Holders {
         page: &PageRequest,
     ) -> Result<Page<Holder>, Error> {
         let allowed = self.guardrails.allowed(tenant.id()).await?;
-        crate::role::holders(tenant, self.roles.catalog(), allowed.as_deref(), query, page).await
+        let all_staff = self.roles.mfa_policy().all_staff(tenant).await?;
+        crate::role::holders(
+            tenant,
+            self.roles.catalog(),
+            allowed.as_deref(),
+            query,
+            page,
+            all_staff,
+        )
+        .await
     }
 
     async fn members(

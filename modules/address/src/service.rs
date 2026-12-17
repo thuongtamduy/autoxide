@@ -39,12 +39,35 @@ impl AddressService {
             .await
     }
 
-    /// Phiên bản dữ liệu của `country` cho `ETag`: đổi mỗi lần nhập bộ mới.
-    pub(crate) async fn version(&self, country: &str) -> Result<Option<String>, Error> {
-        Ok(self
-            .latest(country)
-            .await?
-            .map(|row| format!("\"{}\"", &row.sha256[..16.min(row.sha256.len())])))
+    /// Phiên bản dữ liệu của `country` cho `ETag` của câu hỏi ngày `as_of`: ghép hai thứ.
+    /// - Bộ đang hiệu lực ngày `as_of` (ngày hiệu lực muộn nhất không quá `as_of`; cùng ngày thì bộ nhập sau): tới ngày
+    ///   hiệu lực của bộ mới thì dữ liệu đổi và `ETag` đổi cùng lúc (client giữ `ETag` cũ nhận 200, không phải 304).
+    /// - Bộ nhập mới nhất: nhập một bộ hiệu lực tương lai đã đặt `valid_to` cho các đơn vị bị thay, mà `valid_to` nằm
+    ///   trong dữ liệu trả về nên `ETag` phải đổi ngay lúc nhập.
+    ///
+    /// `None` khi chưa có bộ nào hiệu lực ngày `as_of`.
+    pub(crate) async fn version(
+        &self,
+        country: &str,
+        as_of: &str,
+    ) -> Result<Option<String>, Error> {
+        let Some(latest) = self.latest(country).await? else { return Ok(None) };
+        let short = |row: &Dataset| row.sha256[..16.min(row.sha256.len())].to_owned();
+        // Trường hợp thường (bộ mới nhất đã có hiệu lực ngày `as_of`): nó cũng là bộ đang hiệu lực, một query.
+        if latest.effective_from.as_str() <= as_of {
+            return Ok(Some(format!("\"{}\"", short(&latest))));
+        }
+        let in_force = self
+            .control
+            .read()
+            .find::<Dataset>()
+            .filter(Dataset::COUNTRY.eq(country.to_owned()))
+            .filter(Dataset::EFFECTIVE_FROM.lte(as_of.to_owned()))
+            .order_desc(Dataset::EFFECTIVE_FROM)
+            .order_desc(Dataset::IMPORTED_AT)
+            .one()
+            .await?;
+        Ok(in_force.map(|in_force| format!("\"{}.{}\"", short(&in_force), short(&latest))))
     }
 
     /// Mã quốc gia đã chuẩn hoá, có danh mục; không thì `address.country_unsupported`.
@@ -150,8 +173,9 @@ impl AddressService {
         let mut select = read.find::<Unit>().filter(Unit::COUNTRY.eq(country)).filter(live(&as_of));
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
             // Cột lưu dạng đã bỏ dấu: bỏ dấu cả chữ tìm để "ha noi" ra "Hà Nội".
-            select = select
-                .filter(Unit::NAME_FOLDED.contains(&autoxide_kernel::unstable::search::fold(q)));
+            select = select.filter(
+                Unit::NAME_FOLDED.contains_verbatim(&autoxide_kernel::unstable::search::fold(q)),
+            );
         }
         if let Some(province) = province {
             select = select.filter(
@@ -384,10 +408,20 @@ pub(crate) fn today_in_vietnam(now: Timestamp) -> String {
     }
 }
 
+/// Số giây đã qua kể từ 00:00 giờ Việt Nam của hôm nay (0 tới 86 399), để cắt `max-age` ở nửa đêm.
+pub(crate) fn seconds_into_vietnam_day(now: Timestamp) -> i64 {
+    (now.as_unix_seconds() + 7 * 3600).rem_euclid(86_400)
+}
+
 /// `as_of` đã kiểm (`YYYY-MM-DD`); không có thì hôm nay theo giờ Việt Nam ([`today_in_vietnam`]).
 pub(crate) fn as_of_date(raw: Option<&str>) -> Result<String, Error> {
+    as_of_date_at(raw, Timestamp::now())
+}
+
+/// Như [`as_of_date`], với "bây giờ" do người gọi chốt (một đồng hồ cho cả `as_of` lẫn `max-age`).
+pub(crate) fn as_of_date_at(raw: Option<&str>, now: Timestamp) -> Result<String, Error> {
     match raw.map(str::trim).filter(|raw| !raw.is_empty()) {
-        None => Ok(today_in_vietnam(Timestamp::now())),
+        None => Ok(today_in_vietnam(now)),
         Some(raw) => Date::parse_from_str(raw, "%Y-%m-%d")
             .map(|date| date.format("%Y-%m-%d").to_string())
             .map_err(|_| {

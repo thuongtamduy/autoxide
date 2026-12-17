@@ -264,7 +264,9 @@ impl SessionService {
             if self.mfa.status(tenant, user.id).await?.totp_enabled {
                 return Ok(Some(true));
             }
-            Ok::<_, Error>(crate::role::passkey_required(tenant, user.id).await?.then_some(false))
+            let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
+            let required = crate::role::passkey_required(tenant, user.id, all_staff).await?;
+            Ok::<_, Error>(required.then_some(false))
         }
         .await;
         match second_step {
@@ -394,7 +396,8 @@ impl SessionService {
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
             return self.open_challenge(tenant, user.id, &proof).await;
         }
-        if crate::role::passkey_required(tenant, user.id).await? {
+        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
+        if crate::role::passkey_required(tenant, user.id, all_staff).await? {
             return Err(crate::role::passkey_required_error());
         }
         let tokens = self.start_session(tenant, user.id, method, user_agent, proof).await?;

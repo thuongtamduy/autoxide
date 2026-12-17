@@ -7,10 +7,11 @@
 //!   - `# expect: 201` (mặc định: mã 2xx);
 //!   - `# expect-header: idempotent-replayed: true`.
 //! - Biến (`$TÊN`) theo luật shell: thay trong chuỗi `"…"` và chữ trần, không thay trong `'…'`; `$(uuidgen)` thành
-//!   một UUID mới (header `Idempotency-Key`). `$API`
-//!   là gốc của máy chủ — ở đây là chuỗi rỗng.
+//!   một UUID mới (header `Idempotency-Key`); `$(oathtool --totp -b "$TÊN")` thành mã TOTP hiện tại của secret
+//!   `$TÊN` (như lệnh `oathtool` thật). `$API` là gốc của máy chủ — ở đây là chuỗi rỗng.
 //! - Mỗi hướng dẫn chạy trên một app mới (mọi module của binary, đăng nhập thật của `auth`) với tài
-//!   khoản quản trị `admin@example.com` / `correct horse battery staple`.
+//!   khoản quản trị `admin@example.com` / `correct horse battery staple` đã bật TOTP (role `admin` đòi MFA); secret
+//!   của nó là biến `$TOTP_SECRET`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -81,21 +82,68 @@ fn steps(text: &str) -> Vec<Step> {
     found
 }
 
-/// Tách một dòng lệnh thành các từ theo luật shell (nháy đơn, nháy kép, thay `$TÊN`).
-fn words(command: &str, vars: &HashMap<String, String>) -> Result<Vec<String>, String> {
+/// Bước thời gian (30 giây) của mã TOTP vừa dùng: máy chủ không nhận lại mã của bước đã dùng (hay cũ hơn), nên hai lần
+/// đăng nhập trong cùng 30 giây lấy mã của bước kế tiếp — máy chủ nhận lệch một bước, như ứng dụng authenticator chậm
+/// hơn đồng hồ máy chủ một nhịp.
+#[derive(Debug, Default)]
+struct TotpClock {
+    last_step: std::cell::Cell<u64>,
+}
+
+impl TotpClock {
+    /// Mã của `secret` cho lần dùng kế tiếp.
+    fn code(&self, secret: &str) -> Result<String, String> {
+        let now = super::usable::kit::unix_now() / 30;
+        let step = now.max(self.last_step.get() + 1);
+        if step > now + 1 {
+            return Err(
+                "more than two TOTP codes within 30 seconds; the server takes one per step"
+                    .to_owned(),
+            );
+        }
+        self.last_step.set(step);
+        Ok(super::usable::kit::totp_code(secret, step * 30))
+    }
+}
+
+/// Lệnh trong `$(…)` mà runner làm thay: `uuidgen`, `oathtool --totp -b <secret>`.
+fn substitute(
+    command: &str,
+    vars: &HashMap<String, String>,
+    clock: &TotpClock,
+) -> Result<String, String> {
+    if command == "uuidgen" {
+        return Ok(uuid::Uuid::new_v4().to_string());
+    }
+    if let Some(secret) = command.strip_prefix("oathtool --totp -b ") {
+        let name = secret.trim().trim_matches('"').trim_start_matches('$');
+        let secret = vars
+            .get(name)
+            .ok_or_else(|| format!("variable `${name}` is used before it is saved"))?;
+        return clock.code(secret);
+    }
+    Err(format!(
+        "only `$(uuidgen)` and `$(oathtool --totp -b \"$VAR\")` may be substituted, not `$({command})`"
+    ))
+}
+
+/// Tách một dòng lệnh thành các từ theo luật shell (nháy đơn, nháy kép, thay `$TÊN` và `$(…)` của [`substitute`]).
+fn words(
+    command: &str,
+    vars: &HashMap<String, String>,
+    clock: &TotpClock,
+) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
     let mut chars = command.chars().peekable();
     let expand = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>, word: &mut String| {
-        // `$(uuidgen)`: một UUID mới mỗi lần (key chống gọi trùng của mỗi request); lệnh khác không chạy được.
+        // `$(uuidgen)`: một UUID mới mỗi lần (key chống gọi trùng của mỗi request); `$(oathtool …)`: mã TOTP; lệnh khác
+        // không chạy được.
         if chars.peek() == Some(&'(') {
             chars.next();
             let command: String = chars.by_ref().take_while(|c| *c != ')').collect();
-            if command != "uuidgen" {
-                return Err(format!("only `$(uuidgen)` may be substituted, not `$({command})`"));
-            }
-            word.push_str(&uuid::Uuid::new_v4().to_string());
+            word.push_str(&substitute(&command, vars, clock)?);
             return Ok(());
         }
         let braced = chars.peek() == Some(&'{');
@@ -180,14 +228,14 @@ struct Curl {
     json: bool,
 }
 
-fn curl(script: &str, vars: &HashMap<String, String>) -> Result<Curl, String> {
+fn curl(script: &str, vars: &HashMap<String, String>, clock: &TotpClock) -> Result<Curl, String> {
     let command: String = script
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
         .map(|line| line.strip_suffix('\\').unwrap_or(line))
         .collect::<Vec<_>>()
         .join(" ");
-    let words = words(&command, vars)?;
+    let words = words(&command, vars, clock)?;
     let mut words = words.iter();
     if words.next().map(String::as_str) != Some("curl") {
         return Err("the block must hold one `curl` command".to_owned());
@@ -247,8 +295,8 @@ fn pick<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
 /// khác chạy một khách như trước.
 const MULTI_TENANT_GUIDES: &[&str] = &["sandbox.md"];
 
-/// Ứng dụng của một hướng dẫn: mọi module, tài khoản quản trị (ở `shop` khi `multi`).
-async fn app(test: &TestDatabase, multi: bool) -> TestApp {
+/// Ứng dụng của một hướng dẫn: mọi module, tài khoản quản trị đã bật TOTP (ở `shop` khi `multi`); trả cả secret TOTP.
+async fn app(test: &TestDatabase, multi: bool) -> (TestApp, String) {
     let dir = std::env::temp_dir().join(format!("autoxide-guides-{}", uuid::Uuid::now_v7()));
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
@@ -269,7 +317,17 @@ async fn app(test: &TestDatabase, multi: bool) -> TestApp {
         .password(Some(ADMIN_PASSWORD.to_owned()))
         .admin(true);
     app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap();
-    app
+    let slug = tenant.slug().to_owned();
+    let post = async |path: &str, token: Option<&str>, body: Value| {
+        let mut request = app.post(path).header("autoxide-tenant", &slug).json(body);
+        if let Some(token) = token {
+            request = request.token(token);
+        }
+        let answer = request.send().await.unwrap();
+        (answer.status_code().as_u16(), answer.json())
+    };
+    let secret = super::usable::kit::turn_on_totp(&post, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    (app, secret)
 }
 
 /// Worker và dispatcher của server chạy giữa các request (job sao cấu hình của sandbox, event làm nó `active`):
@@ -290,13 +348,18 @@ async fn settle(app: &TestApp) -> Result<(), String> {
 async fn run_guide(test: &TestDatabase, path: &Path) -> Result<usize, String> {
     let text = std::fs::read_to_string(path).unwrap();
     let guide = path.file_name().unwrap().to_string_lossy().into_owned();
-    let app = app(test, MULTI_TENANT_GUIDES.contains(&guide.as_str())).await;
-    let mut vars = HashMap::from([("API".to_owned(), String::new())]);
+    let (app, secret) = app(test, MULTI_TENANT_GUIDES.contains(&guide.as_str())).await;
+    let mut vars =
+        HashMap::from([("API".to_owned(), String::new()), ("TOTP_SECRET".to_owned(), secret)]);
+    // Mã xác nhận lúc bật TOTP đã dùng bước trước bước hiện tại (`kit::turn_on_totp`).
+    let clock = TotpClock::default();
+    clock.last_step.set(super::usable::kit::unix_now() / 30 - 1);
     let steps = steps(&text);
     for step in &steps {
         let here = format!("{guide}, example `{}`", step.name);
         settle(&app).await.map_err(|error| format!("{here}: {error}"))?;
-        let parsed = curl(&step.script, &vars).map_err(|error| format!("{here}: {error}"))?;
+        let parsed =
+            curl(&step.script, &vars, &clock).map_err(|error| format!("{here}: {error}"))?;
         let method = parsed.method.clone().unwrap_or_else(|| {
             if parsed.body.is_some() { "POST".to_owned() } else { "GET".to_owned() }
         });
@@ -380,13 +443,18 @@ mod tests {
             HashMap::from([("API".to_owned(), String::new()), ("T".to_owned(), "abc".to_owned())]);
         let line = r#"curl -sS "$API/x" -H "Authorization: Bearer $T" --json '{"t":"'"$T"'"}'"#;
         assert_eq!(
-            words(line, &vars).unwrap(),
+            words(line, &vars, &TotpClock::default()).unwrap(),
             ["curl", "-sS", "/x", "-H", "Authorization: Bearer abc", "--json", r#"{"t":"abc"}"#]
         );
-        assert!(words("curl $NOPE", &vars).is_err());
-        let parsed =
-            curl("curl -sS -X DELETE \"$API/a/$T\" \\\n  -H 'If-Match: *'\n# expect: 204\n", &vars)
-                .unwrap();
+        let clock = TotpClock::default();
+        assert!(words("curl $NOPE", &vars, &clock).is_err());
+        assert!(words("curl $(rm -rf x)", &vars, &clock).is_err());
+        let parsed = curl(
+            "curl -sS -X DELETE \"$API/a/$T\" \\\n  -H 'If-Match: *'\n# expect: 204\n",
+            &vars,
+            &clock,
+        )
+        .unwrap();
         assert_eq!((parsed.method.as_deref(), parsed.url.as_str()), (Some("DELETE"), "/a/abc"));
         assert_eq!(parsed.headers, [("If-Match".to_owned(), "*".to_owned())]);
     }

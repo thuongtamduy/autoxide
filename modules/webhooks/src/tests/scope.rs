@@ -27,6 +27,8 @@ use crate::service::{EndpointChanges, NewEndpoint};
 
 // Xét lại endpoint đã đổi / lần gửi mở lại bằng tay trước khi gửi.
 mod rechecked;
+// Bản chụp chủ của người vào từ khách khác: kiểm lại bằng cơ chế chung của kernel.
+mod foreign_owner;
 
 /// Bộ xác thực giả: quyền hiện tại của từng người (đổi được giữa chừng) và credential đã thu hồi.
 #[derive(Default)]

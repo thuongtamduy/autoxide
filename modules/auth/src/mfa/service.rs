@@ -714,6 +714,7 @@ pub(crate) mod tests {
     }
 }
 
+mod operator;
 #[cfg(test)]
 mod recovery_tests;
 

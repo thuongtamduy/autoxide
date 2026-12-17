@@ -88,6 +88,7 @@ pub(crate) async fn setup_in(test: &TestDatabase) -> (Setup, crate::testing::Ser
         let write = tenant.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, tenant, user).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(tenant).await;
     }
     let role = RoleInput {
         denies: Vec::new(),
@@ -300,6 +301,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         };
         let boss = autoxide_kernel::access::Principal::with_all_permissions(uuid::Uuid::now_v7())
             .in_tenant(services.tenant.id());
@@ -416,6 +418,7 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         };
         let agent = autoxide_kernel::access::Principal::new(setup.agent_id, [])
             .in_tenant(services.tenant.id());
@@ -426,6 +429,69 @@ async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
         assert!(unknown.is_none(), "không biết địa chỉ: không vào");
         let inside = support.enter(&agent, &setup.shop, &from("203.0.113.9")).await.unwrap();
         assert!(inside.is_some_and(|entered| entered.allows("auth.end_users.read")));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt `auth.require_mfa` = `value` ở khách `slug` bằng `token` (quản trị viên của khách đó, vừa đăng nhập).
+pub(crate) async fn set_require_mfa(app: &TestApp, slug: &str, token: &str, value: &str) {
+    let answer = app
+        .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/settings/auth.require_mfa")
+        .header("autoxide-tenant", slug)
+        .token(token)
+        .json(json!({"value": value}))
+        .send()
+        .await
+        .unwrap();
+    assert!(answer.status_code().is_success(), "{}", answer.json());
+}
+
+/// Bật TOTP cho người cầm `token` (khách `slug`) qua REST: lần dùng sau của token có quyền của role đòi MFA.
+pub(crate) async fn turn_on_totp(app: &TestApp, slug: &str, token: &str) {
+    let post = async |path: &str, body: Value| {
+        let request = app.post(&format!("/api/v1/auth{path}")).header("autoxide-tenant", slug);
+        let answer = request.token(token).json(body).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        answer.json()
+    };
+    let setup = post("/me/mfa/totp", json!({"current_password": PASSWORD})).await;
+    let secret = setup["data"]["secret"].as_str().unwrap();
+    let now = u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap();
+    post("/me/mfa/totp/confirm", json!({"code": crate::mfa::service::tests::code_at(secret, now)}))
+        .await;
+}
+
+/// Số event `auth.support_access_started` khách `shop` đã nhận.
+async fn support_started(setup: &Setup) -> usize {
+    let sql = "SELECT id FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.support_access_started'";
+    let rows: Vec<(uuid::Uuid,)> = setup.shop.db().read().sql(sql).all().await.unwrap();
+    rows.len()
+}
+
+/// Khách được hỗ trợ bật `auth.require_mfa` (khách nền tảng không bật): nhân sự nền tảng chưa có MFA không dùng được
+/// lần cấp hỗ trợ ở đó, và lần thử bị từ chối không làm khách nhận tin "hỗ trợ đã bắt đầu"; bật MFA xong thì vào được.
+#[tokio::test]
+async fn khach_bat_mfa_cho_moi_nhan_su_ap_ca_nguoi_vao_ho_tro() {
+    TestDatabase::run(async |test| {
+        let (setup, _) = setup(test).await;
+        let body = grant_body(&setup, "support", 2);
+        let (status, granted) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+
+        set_require_mfa(&setup.app, "shop", &setup.shop_admin, "true").await;
+        let (status, refused) =
+            call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(support_started(&setup).await, 0, "a refused try is not a start");
+
+        // Đối chứng: chính người đó bật MFA thì vào được — lần từ chối trên là do MFA.
+        turn_on_totp(&setup.app, "default", &setup.agent).await;
+        let (status, listed) =
+            call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(support_started(&setup).await, 1);
     })
     .await
     .unwrap();

@@ -25,6 +25,7 @@ mod migration;
 mod permissions;
 mod processors;
 mod range;
+mod retention;
 mod scan;
 mod service;
 mod share;
@@ -62,6 +63,16 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
         "files.purge_trash",
         "The trash purge (one job per database) finds the files of every tenant kept in the trash past the \
          retention period, then deletes each one for good, with its content, in the tenant it belongs to.",
+    );
+
+/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt và file chờ quét quá lâu của mọi khách
+/// trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây vì `uploads::cleanup`
+/// là module riêng tư của `uploads`.
+pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "files.sweep_uploads",
+        "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads and the files \
+         waiting too long for a virus scan of every tenant, then ends each one in the tenant it belongs to.",
     );
 
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
@@ -121,6 +132,7 @@ impl Module for FilesModule {
                 .ephemeral(&["files_uploads", "files_upload_parts"]),
         )
         .permissions(permissions::all())
+        .retention(retention::policies(self.config.as_ref()))
         .events(events::all())
         .body_limits([BodyLimit::put(uploads::http::PART_PATH, part)])
         .translation("vi", include_str!("../locales/vi.json"))
@@ -136,6 +148,7 @@ impl Module for FilesModule {
         ])
         .cross_tenant([
             PURGE_TRASH_REASON,
+            SWEEP_UPLOADS_REASON,
             uploads::LINK_REASON,
             downloads::DOWNLOAD_LINK_REASON,
             share::SHARE_LINK_REASON,
@@ -317,6 +330,9 @@ mod list_tests;
 
 #[cfg(test)]
 mod migration_tests;
+
+#[cfg(test)]
+mod retention_tests;
 
 #[cfg(test)]
 mod tests;

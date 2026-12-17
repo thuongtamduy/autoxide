@@ -51,7 +51,8 @@ pub(crate) struct DeliveryResponse {
     /// HTTP status of the last answer; `null` when there was none.
     #[schema(example = 200)]
     response_status: Option<i32>,
-    /// Why the last attempt failed.
+    /// Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
+    /// code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
     last_error: Option<String>,
     created_at: Timestamp,
     last_attempt_at: Option<Timestamp>,

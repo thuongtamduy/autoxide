@@ -34,13 +34,15 @@ use crate::passkey::entity::PasskeyRow;
 use crate::user::entity::SERVICE;
 
 /// Một trang người của khách `tenant` giữ `query.permission` ở `query.unit` (hợp đồng ở `PermissionHolders` của
-/// kernel). `allowed`: rào quyền của khách (`None`: không rào).
+/// kernel). `allowed`: rào quyền của khách (`None`: không rào). `all_staff`: khách bắt mọi nhân sự bật MFA
+/// (`auth.require_mfa`) — nhân sự chưa bật MFA không giữ gì, như lúc dựng quyền của họ.
 pub(crate) async fn holders(
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
     allowed: Option<&BTreeSet<String>>,
     query: &HolderQuery,
     page: &PageRequest,
+    all_staff: bool,
 ) -> Result<Page<Holder>, Error> {
     // Khách tạm khoá / bảo trì: lỗi như một request tới khách đó (bên gọi thử lại sau), không phải "không ai".
     ensure_serving(tenant)?;
@@ -75,7 +77,7 @@ pub(crate) async fn holders(
     let scoped = declared.is_scoped();
     let activated = activated_memberships(&read, name, root).await?;
     let in_force = || {
-        Cond::all().with(mfa_ready(&read)).with(
+        Cond::all().with(mfa_ready(&read, all_staff)).with(
             Cond::any()
                 .with(UserRoleRow::ELIGIBLE.eq(false))
                 .with(UserRoleRow::ID.is_in(activated.iter().copied())),
@@ -269,13 +271,21 @@ fn reaches<H: Handle<Access = InTenant>>(
 }
 
 /// Membership không bị giữ vì MFA: role không đòi MFA, hay người đó đã có TOTP đã xác nhận / passkey (như
-/// `has_second_factor`).
-fn mfa_ready<H: Handle<Access = InTenant>>(read: &H) -> Cond<UserRoleRow> {
+/// `has_second_factor`). `all_staff` (`auth.require_mfa`): mọi role của nhân sự đòi MFA — chỉ tài khoản dịch vụ và
+/// người dùng cuối thoát (như `principal_on`; người dùng cuối vốn bị bỏ ở câu ngoài).
+fn mfa_ready<H: Handle<Access = InTenant>>(read: &H, all_staff: bool) -> Cond<UserRoleRow> {
+    let exempt = if all_staff {
+        let not_staff_person = read.sub(UserRow::ID).filter(
+            Cond::any()
+                .with(UserRow::REALM.eq("end_user".to_owned()))
+                .with(UserRow::KIND.eq(SERVICE.to_owned())),
+        );
+        UserRoleRow::USER_ID.in_sub(not_staff_person)
+    } else {
+        UserRoleRow::ROLE_ID.in_sub(read.sub(RoleRow::ID).filter(RoleRow::REQUIRES_MFA.eq(false)))
+    };
     Cond::any()
-        .with(
-            UserRoleRow::ROLE_ID
-                .in_sub(read.sub(RoleRow::ID).filter(RoleRow::REQUIRES_MFA.eq(false))),
-        )
+        .with(exempt)
         .with(
             UserRoleRow::USER_ID
                 .in_sub(read.sub(TotpRow::USER_ID).filter(TotpRow::CONFIRMED_AT.is_not_null())),

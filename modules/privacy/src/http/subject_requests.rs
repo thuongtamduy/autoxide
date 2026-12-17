@@ -48,8 +48,9 @@ pub(crate) struct SubjectRequestBody {
     pub details: String,
     /// The purpose concerned (withdrawing consent, objecting, restricting).
     pub purpose_id: Option<Uuid>,
-    /// A parent or guardian making the request for a child; omitted: the person themselves. Required for a child
-    /// (by the birth date recorded), except to withdraw consent, restrict or object.
+    /// A parent, guardian or legal representative making the request; omitted: the person themselves. Required for a
+    /// child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw consent,
+    /// restrict or object.
     pub guardian: Option<GuardianInput>,
 }
 
@@ -126,7 +127,7 @@ pub(super) async fn get_subject_request_token(
         (status = 201, description = "Received.", body = Data<SubjectRequestReceipt>),
         (status = 400, description = "The token is not valid for this tenant (`privacy.invalid_request_token`) or has expired (`privacy.request_token_expired`).", body = Problem),
         (status = 404, description = "No purpose with this `purpose_id`; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "The person is a child by the birth date recorded and `guardian` is missing (`privacy.guardian_required`), or `guardian` is given for an adult (`privacy.not_a_child`).", body = Problem),
+        (status = 409, description = "The person is a child by the birth date recorded, or has a legal representative recorded, and `guardian` is missing (`privacy.guardian_required`); or `guardian` is given for anyone else (`privacy.not_a_child`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
         (status = 429, description = "The person already has 5 open requests made through links; code `privacy.too_many_open_requests`.", body = Problem),
     )

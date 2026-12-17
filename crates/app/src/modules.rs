@@ -580,7 +580,6 @@ mod tests {
         use autoxide_testkit::mcp::{CallToolRequestParams, McpClient};
         use sea_orm::ConnectionTrait;
         use serde_json::json;
-        use tower::ServiceExt as _;
 
         TestDatabase::run(async |database| {
             let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
@@ -620,18 +619,10 @@ mod tests {
                 .unwrap();
             runtime.dispatcher.run_once().await.unwrap();
 
-            // Đăng nhập qua REST để lấy access token.
-            let login = json!({"email": "root@example.com", "password": password});
-            let request = axum::http::Request::builder()
-                .method("POST")
-                .uri("/api/v1/auth/login")
-                .header("content-type", "application/json")
-                .body(axum::body::Body::from(login.to_string()))
-                .unwrap();
-            let response = runtime.api.router.clone().into_axum().oneshot(request).await.unwrap();
-            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            let token = body["data"]["access_token"].as_str().unwrap().to_owned();
+            // Đăng nhập qua REST để lấy access token: role `admin` đòi MFA, nên bật TOTP như người thật.
+            let post = crate::e2e::serve::runtime_post(&runtime);
+            let (token, _) =
+                crate::e2e::usable::kit::admin_sign_in(post, "root@example.com", password).await;
 
             // Client MCP của testkit gửi thẳng vào router của chương trình (đủ mọi lớp HTTP: xác thực,
             // Problem, nhật ký…), không cần mở cổng TCP.

@@ -78,6 +78,9 @@ curl http://127.0.0.1:8080/health/ready     # {"data":{"status":"ok"}}
 $RUN $IMAGE doctor                           # what is missing before going live
 ```
 
+The administrator signs in and turns on two-step sign-in (authenticator app or passkey) before anything else: the
+built-in `admin` role requires it. Steps: [Getting started](docs/GETTING-STARTED.md#your-first-requests).
+
 Backups, updates and the rules after the first run: [`docs/DEPLOY.md`, section C](docs/DEPLOY.md#c-one-container-with-sqlite).
 Without Docker: [section B](docs/DEPLOY.md#b-one-binary-with-sqlite) (SQLite) or
 [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL); building:

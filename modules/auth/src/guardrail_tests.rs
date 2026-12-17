@@ -28,6 +28,7 @@ pub(crate) async fn admin_of(
     let write = tenant.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, tenant, id).await.unwrap();
     write.commit().await.unwrap();
+    crate::testing::admin_without_mfa(tenant).await;
     let response = app
         .post("/api/v1/auth/login")
         .header("autoxide-tenant", slug)

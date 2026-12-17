@@ -390,6 +390,12 @@ async fn write(
     write.commit().await
 }
 
+/// Why the request log retention deletes rows of every tenant.
+const PRUNE: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::new(
+    "kernel.request_log_retention",
+    "Delete the request log rows past their retention, for every tenant on a database.",
+);
+
 /// Deletes the rows of `database` (every tenant on that database) that expired before `before`; `None`: every row (the
 /// log is turned off).
 pub(crate) async fn prune(
@@ -397,11 +403,7 @@ pub(crate) async fn prune(
     before: Option<Timestamp>,
 ) -> Result<u64, Error> {
     // tenant-scope: hạn lưu như nhau cho mọi khách; một câu xoá dọn mọi khách trên database này.
-    let every = crate::db::AllTenants::counted(
-        database,
-        "kernel",
-        "request log retention: expired rows of every tenant on this database",
-    );
+    let every = crate::db::AllTenants::counted(database, "kernel", &PRUNE);
     let write = every.begin_write().await?;
     let delete = write.delete::<LogRow>();
     let delete = match before {

@@ -57,7 +57,9 @@ pub struct Mail {
     /// Ids of files of the `files` module to attach. Requires [`on_behalf_of`](Self::on_behalf_of).
     pub attachments: Vec<Uuid>,
     /// Whose rights the attachments are read with: a file the person may not view is an error as if it did not
-    /// exist, when the mail is queued and when it is sent (rights revoked meanwhile fail the mail).
+    /// exist, when the mail is queued and when it is sent. When sent, the snapshot is checked again
+    /// (`PrincipalSnapshot::recheck`): rights revoked meanwhile fail the mail, and so does an account deleted or locked
+    /// meanwhile (failure `access_revoked`), or an API key or OAuth grant revoked meanwhile (`credential_revoked`).
     pub on_behalf_of: Option<PrincipalSnapshot>,
     /// Which sending budget of the tenant the mail uses. Set by module code only ([`account`](Self::account)); an
     /// endpoint that sends mail for a caller never copies it from the request.

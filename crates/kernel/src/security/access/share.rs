@@ -285,6 +285,31 @@ impl Principal {
         self.has_record_fence() && self.sharing.fenced.iter().any(|name| name == permission.name())
     }
 
+    /// Narrows what shares see of the caller (a snapshot checked again, [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck))
+    /// to what `current` (the same person now) also holds: only the roles both hold, the earlier end and the
+    /// conditions of temporary access of either.
+    pub(super) fn narrow_sharing_to(&mut self, current: &Principal) {
+        let now = &current.sharing;
+        // Role bị gỡ khỏi người đó thì bản ghi chia sẻ cho role đó không còn tới job.
+        self.sharing.roles.retain(|role| now.roles.contains(role));
+        self.sharing.temporary_until = match (self.sharing.temporary_until, now.temporary_until) {
+            (Some(a), Some(b)) => Some(std::cmp::Ord::min(a, b)),
+            (a, b) => a.or(b),
+        };
+        self.sharing.conditional |= now.conditional;
+        // "Chính mình" rộng hơn thì chặt hơn (chia sẻ cho chính mình bị giới hạn): lấy hợp.
+        for role in &now.own_roles {
+            if !self.sharing.own_roles.contains(role) {
+                self.sharing.own_roles.push(*role);
+            }
+        }
+        for unit in &now.own_units {
+            if !self.sharing.own_units.contains(unit) {
+                self.sharing.own_units.push(*unit);
+            }
+        }
+    }
+
     /// Keeps the record fence of `limit` (a snapshot the caller is bounded by, e.g. an automation rule saved
     /// through an API key for selected records).
     pub(super) fn keep_record_fence_of(&mut self, limit: &Principal) {

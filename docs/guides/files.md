@@ -10,6 +10,14 @@ Read when: your client uploads, downloads or shares files. One flow for disk, S3
 ```bash
 curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+```
+
+<!-- example: sign-in-code -->
+```bash
+curl -sS "$API/api/v1/auth/login/mfa" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 ```
 

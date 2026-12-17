@@ -9,7 +9,7 @@ use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::serve::{admin_token, call, png, raw, start};
+use super::serve::{admin_session, call, png, raw, runtime_post, start};
 use crate::commands::backup::{run_backup, run_restore};
 use crate::runtime::{self, Migrations};
 
@@ -33,7 +33,7 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
         // 1. Dữ liệu thật qua REST: quản trị viên, một webhook, một ảnh.
         let runtime =
             start(test.url(), &[("AUTOXIDE_FILES_DIR", files_a.display().to_string())]).await;
-        let token = admin_token(&runtime, "drill@example.com").await;
+        let (token, secret) = admin_session(&runtime, "drill@example.com").await;
         let auth = format!("Bearer {token}");
         let json_headers = [("authorization", auth.as_str()), ("content-type", "application/json")];
         let hook = json!({"url": "https://example.com/drill", "events": ["*"]}).to_string();
@@ -66,17 +66,16 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
             .unwrap();
         let (status, _, ready) = call(&runtime, "GET", "/health/ready", &[], Vec::new()).await;
         assert_eq!(status, StatusCode::OK, "{ready}");
-        let login = json!({"email": "drill@example.com", "password": PASSWORD}).to_string();
-        let (status, _, signed_in) = call(
-            &runtime,
-            "POST",
-            "/api/v1/auth/login",
-            &[("content-type", "application/json")],
-            login.into_bytes(),
+        // Bản khôi phục giữ TOTP của quản trị viên; mã lần đăng nhập trước đã dùng nên lấy bước kế tiếp.
+        let later = super::usable::kit::unix_now() + 30;
+        let token = super::usable::kit::totp_sign_in(
+            runtime_post(&runtime),
+            "drill@example.com",
+            PASSWORD,
+            &secret,
+            later,
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{signed_in}");
-        let token = signed_in["data"]["access_token"].as_str().unwrap();
         let auth = format!("Bearer {token}");
         let headers = [("authorization", auth.as_str())];
         let (status, _, hook) =

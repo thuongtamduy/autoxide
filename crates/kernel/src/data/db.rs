@@ -26,7 +26,8 @@
 //! - **The handle decides the tenant.** `tenant.db()` filters every tenant record by the tenant, on reads,
 //!   writes, joins and subqueries; an insert of a row of another tenant is refused; `ON CONFLICT DO UPDATE`
 //!   never touches a row of another tenant. The control-plane handle (`StartContext::kernel::<ControlPlane>()`) does
-//!   not compile with tenant records; sweeping every tenant is `control_plane.all_tenants("reason")`.
+//!   not compile with tenant records; sweeping every tenant is `control_plane.sweep_all_tenants(&REASON)?`, under a
+//!   reason the module declares in `Manifest::cross_tenant`.
 //! - **A module only touches its own tables** (architecture rule 1): `#[derive(Record)]` refuses, at compile
 //!   time, a table not named `<module>_…`. Two modules whose names would share a prefix (`notes`, `notes_extra`)
 //!   cannot be registered together, so the prefix is unambiguous.

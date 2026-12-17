@@ -176,7 +176,7 @@ pub(crate) struct ActivityResponse {
     params(PageQuery),
     responses(
         (status = 200, description = "One page of recent activity, newest first.", body = Page<ActivityResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the caller may read a module's personal data shown in the sentences but the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]

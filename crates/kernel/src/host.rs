@@ -79,6 +79,15 @@ pub mod tenancy {
         modules.placements(registry)
     }
 
+    /// Every tenant of `registry` that still has data (single-tenant mode: the default tenant), for a command of the
+    /// binary that walks every tenant (`autoxide keys`). A tenant that cannot be opened is skipped, with a log entry.
+    /// Modules use `TenantDirectory::every_tenant` with a declared reason.
+    pub async fn all_tenants(
+        registry: &DatabaseRegistry,
+    ) -> Result<Vec<crate::tenancy::TenantContext>, Error> {
+        registry.all_tenants().await
+    }
+
     /// The own file storage of placement `id` (re-reads the table); `None`: the placement uses the shared storage.
     pub async fn placement_storage(
         registry: &DatabaseRegistry,

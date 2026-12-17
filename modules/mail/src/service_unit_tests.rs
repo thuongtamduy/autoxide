@@ -42,6 +42,7 @@ fn bcc_chi_o_envelope_khong_o_header() {
     }];
     let message = compose(
         &mail,
+        mail.message_id.map(|id| id.to_string()),
         "Shop <no-reply@shop.example>".parse().unwrap(),
         mail.to.parse().unwrap(),
         "spy@example.com".parse().unwrap(),

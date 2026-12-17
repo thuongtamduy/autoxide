@@ -16,17 +16,17 @@ use crate::user::NewUser;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-struct Chain {
-    app: TestApp,
-    parent: TenantContext,
-    child: TenantContext,
+pub(crate) struct Chain {
+    pub(crate) app: TestApp,
+    pub(crate) parent: TenantContext,
+    pub(crate) child: TenantContext,
     /// Token của quản trị viên khách cha và của người giữ role `support`.
-    admin: String,
-    agent: String,
-    role_id: String,
+    pub(crate) admin: String,
+    pub(crate) agent: String,
+    pub(crate) role_id: String,
 }
 
-async fn person(
+pub(crate) async fn person(
     services: &crate::testing::Services,
     tenant: &TenantContext,
     email: &str,
@@ -39,7 +39,7 @@ async fn person(
     services.users.create(tenant, Actor::system(), input).await.unwrap().id
 }
 
-async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
+pub(crate) async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
     let body = json!({"email": email, "password": PASSWORD});
     let response = app
         .post("/api/v1/auth/login")
@@ -52,7 +52,7 @@ async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
     response.json()["data"]["access_token"].as_str().unwrap().to_owned()
 }
 
-async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
+pub(crate) async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     let services = crate::testing::services(test).await;
     let mailer: Arc<dyn Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
@@ -71,6 +71,7 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     let write = parent.db().begin_write().await.unwrap();
     crate::role::grant_admin(&write, &parent, admin_id).await.unwrap();
     write.commit().await.unwrap();
+    crate::testing::admin_without_mfa(&parent).await;
     let agent_id = person(&services, &parent, "agent@parent.example").await;
     let role = RoleInput {
         denies: Vec::new(),
@@ -88,7 +89,7 @@ async fn chain(test: &TestDatabase) -> (Chain, crate::testing::Services) {
     (chain, services)
 }
 
-async fn call(
+pub(crate) async fn call(
     chain: &Chain,
     method: &str,
     path: &str,
@@ -161,6 +162,7 @@ async fn uy_quyen_cha_vao_con_va_audit_hai_phia() {
         let write = chain.child.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &chain.child, child_admin).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(&chain.child).await;
         let child_boss = sign_in(&chain.app, "child", "boss@child.example").await;
         let (_, incoming) = call(&chain, "GET", "/delegations?direction=incoming", &child_boss, None, None).await;
         assert_eq!(incoming["data"][0]["id"], delegation.as_str(), "{incoming}");
@@ -457,6 +459,7 @@ async fn tool_mcp_uy_quyen() {
         let write = chain.child.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &chain.child, child_admin).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(&chain.child).await;
         let child_boss = sign_in(&chain.app, "child", "boss@child.example").await;
         let kid = chain.app.mcp(&child_boss).await.unwrap();
         let incoming = ok(kid.call_tool(tool("auth.list_delegations", json!({"direction": "incoming"}))).await.unwrap());
@@ -555,6 +558,7 @@ async fn khach_con_thu_hoi_uy_quyen_den() {
         let write = chain.child.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &chain.child, owner).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(&chain.child).await;
         let owner = sign_in(&chain.app, "child", "owner@child.example").await;
         // Khách không nhận uỷ quyền này: như không có.
         let stranger_id = person(&services, &chain.app.tenant("stranger").await.unwrap(), "x@stranger.example").await;
@@ -562,6 +566,7 @@ async fn khach_con_thu_hoi_uy_quyen_den() {
         let write = stranger_tenant.db().begin_write().await.unwrap();
         crate::role::grant_admin(&write, &stranger_tenant, stranger_id).await.unwrap();
         write.commit().await.unwrap();
+        crate::testing::admin_without_mfa(&stranger_tenant).await;
         let stranger = sign_in(&chain.app, "stranger", "x@stranger.example").await;
         let path = format!("/delegations/{delegation}");
         let (status, refused) = call(&chain, "DELETE", &path, &stranger, None, None).await;
@@ -614,6 +619,7 @@ async fn khach_giua_khong_thu_hoi_uy_quyen_cap_cho_chau() {
             let write = tenant.db().begin_write().await.unwrap();
             crate::role::grant_admin(&write, tenant, owner).await.unwrap();
             write.commit().await.unwrap();
+            crate::testing::admin_without_mfa(tenant).await;
             tokens.push(sign_in(&chain.app, tenant.slug(), email).await);
         }
         let (status, refused) = call(&chain, "DELETE", &path, &tokens[0], None, None).await;

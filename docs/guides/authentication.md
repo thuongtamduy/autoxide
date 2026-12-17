@@ -18,6 +18,14 @@ Read when: a person signs in, refreshes, signs out or proves it is them. Browser
 ```bash
 curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+```
+
+<!-- example: sign-in-code -->
+```bash
+curl -sS "$API/api/v1/auth/login/mfa" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 # save: REFRESH=.data.refresh_token
 ```
@@ -106,6 +114,14 @@ administrator signs the person out or disables the account.
 ```bash
 curl -sS "$API/api/v1/auth/login" \
   --json '{"email":"admin@example.com","password":"correct horse battery staple"}'
+# expect: 202
+# save: MFA_TOKEN=.data.mfa_token
+```
+
+<!-- example: sign-in-again-code -->
+```bash
+curl -sS "$API/api/v1/auth/login/mfa" \
+  --json '{"mfa_token":"'"$MFA_TOKEN"'","code":"'"$(oathtool --totp -b "$TOTP_SECRET")"'"}'
 # save: TOKEN=.data.access_token
 # save: REFRESH=.data.refresh_token
 ```

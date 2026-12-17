@@ -32,6 +32,8 @@ async fn app(test: &TestDatabase) -> TestApp {
         .module(crate::module())
         .tenant("beta")
         .user_in("beta", "eve", 0xe7e, &["notes.write", "kernel.imports.manage"])
+        // Lượt nhập kiểm lại người nhập trước mỗi lô qua bộ xác thực của module.
+        .publish_users()
         .build()
         .await
         .unwrap()

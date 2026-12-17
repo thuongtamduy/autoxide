@@ -1,7 +1,9 @@
 # Lý do xuyên khách mà module khai (`CrossTenant::new("<module>.<lý do>", …)` trong `Manifest::cross_tenant`), luật
 # `cross-tenant` của `cargo xtask check` (xtask/src/cross_tenant.rs). Mỗi lý do cho module mở khách khác, quét mọi khách
 # hay mọi database: thêm một dòng ở đây là thay đổi chạm cách ly khách, phải qua kiểm độc lập (CLAUDE.md). Một khoá mỗi
-# dòng; khoá không còn module nào khai thì xoá dòng.
+# dòng; khoá không còn module nào khai thì xoá dòng. Lý do của chính kernel (`kernel.<lý do>`, hằng `CrossTenant` trong
+# `crates/kernel/src`) cũng nằm đây: mọi handle `AllTenants` (cả của kernel) mang một khoá rà được. Chỗ kernel dọn
+# bằng kết nối thô (throttle, rate limit, …) không có khoá: chúng nằm dưới gate `tenant-scope` (`// tenant-scope:`).
 address.platform_import_event
 audit.anchor_checkpoints
 audit.bench_seed
@@ -23,11 +25,20 @@ files.bench_seed
 files.download_link
 files.purge_trash
 files.share_link
+files.sweep_uploads
 files.upload_link
 idempotency.bench_seed
 idempotency.cleanup
+kernel.check_domains
+kernel.domain_claims
+kernel.export_cleanup
+kernel.export_rows
+kernel.plan_upkeep
+kernel.relocation
+kernel.request_log_retention
 mail.bench_seed
 mail.bounces_retention
+mail.feedback_routing
 mail.messages_retention
 notes.purge_trash
 notifications.bench_seed
@@ -38,3 +49,4 @@ organizations.bench_seed
 privacy.bench_seed
 privacy.remind
 webhooks.bench_seed
+webhooks.cleanup

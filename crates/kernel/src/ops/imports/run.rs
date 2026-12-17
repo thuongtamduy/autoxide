@@ -15,6 +15,7 @@ use super::rows::{ChunkRow, ErrorRow, ImportRunRow};
 use super::service::{ImportFinished, ImportService, OPEN, RunImport, subject};
 use super::source::{Format, RowReader, SourceRow};
 use super::{CatalogImporter, Erased, ImportBatch, ImportColumn, ImportContext, ImportRow};
+use crate::access::PrincipalSnapshot;
 use crate::db::{Queries as _, TenantKey, TenantTx};
 use crate::error::Error;
 use crate::event::Actor;
@@ -145,6 +146,8 @@ struct Run<'a> {
     handler: Arc<dyn Erased>,
     context: ImportContext,
     progress: Progress,
+    /// The person who started the run, as snapshotted then: checked again before each batch.
+    snapshot: PrincipalSnapshot,
 }
 
 #[async_trait::async_trait]
@@ -300,7 +303,6 @@ impl<'a> Run<'a> {
         if !matches!(row.status.as_str(), "queued" | "running") {
             return Ok(None);
         }
-        let principal = payload.principal.restore();
         let Some((found, handler)) = service.registry().get(&row.importer)? else {
             fail_import(
                 service,
@@ -325,9 +327,12 @@ impl<'a> Run<'a> {
             .await?;
         transaction.commit().await?;
         let Some(row) = started.into_iter().next() else { return Ok(None) };
-        let context = ImportContext::new(tenant.clone(), principal, id, row.dry_run);
+        // Quyền thật được kiểm lại trước mỗi lô trong `go`; tới đó chỉ là bản chụp.
+        let context =
+            ImportContext::new(tenant.clone(), payload.principal.restore(), id, row.dry_run);
         let progress = Progress::of(&row);
-        Ok(Some(Run { service, tenant, row, found, handler, context, progress }))
+        let snapshot = payload.principal.clone();
+        Ok(Some(Run { service, tenant, row, found, handler, context, progress, snapshot }))
     }
 
     fn format(&self) -> Format {
@@ -371,6 +376,30 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The person who started the run may still import (their account, the API key or OAuth grant it was started
+    /// with, the importer's permission): the run then goes on with what they may do now; otherwise it fails with
+    /// `access_revoked` / `credential_revoked` / `permission_revoked` before writing anything more.
+    async fn recheck(&mut self) -> Result<(), Stop> {
+        match self.service.recheck(&self.tenant, &self.snapshot, &self.found).await {
+            Ok(principal) => {
+                self.context.set_principal(principal);
+                Ok(())
+            }
+            Err(error)
+                if matches!(
+                    error.code(),
+                    crate::access::recheck::ACCESS_REVOKED
+                        | crate::access::recheck::CREDENTIAL_REVOKED
+                        | crate::access::recheck::PERMISSION_REVOKED
+                ) =>
+            {
+                tracing::info!(import_id = %self.row.id, code = error.code(), "import stopped: its person may no longer import");
+                Err(Stop::Fail(error.code().to_owned(), error.message()))
+            }
+            Err(error) => Err(Stop::Retry(error)),
+        }
+    }
+
     async fn go(&mut self) -> Result<(), Stop> {
         self.plan_allows().await?;
         if self.row.total_rows.is_none() {
@@ -395,6 +424,9 @@ impl<'a> Run<'a> {
                 break;
             }
             self.plan_allows().await?;
+            // Kiểm lại trước MỖI lô, kể cả lô đầu (đầu job): quyền bị thu hồi giữa chừng dừng lượt trước lô kế tiếp,
+            // không ghi tiếp tới hết file.
+            self.recheck().await?;
             let entries = self.check(&columns, batch).await?;
             self.settle(&entries).await?;
         }
@@ -645,8 +677,7 @@ impl<'a> Run<'a> {
 
     /// Ends the run as `failed` with `code`.
     async fn fail(&self, code: &str, message: &str) -> Result<(), Error> {
-        let payload =
-            RunImport { import_id: self.row.id, principal: self.context.principal().snapshot() };
+        let payload = RunImport { import_id: self.row.id, principal: self.snapshot.clone() };
         fail_import(self.service, &self.tenant, &payload, code, message).await
     }
 }

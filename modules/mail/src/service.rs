@@ -146,7 +146,8 @@ impl Event for DeliveryFailed {
 pub(crate) const TENANT_SMTP_URL: TenantSetting = TenantSetting::new(
     "mail.connection.smtp.url",
     "SMTP server this tenant's mail goes through, like `smtps://user:password@smtp.example.com`; \
-     unset: the server's own (`AUTOXIDE_MAIL_SMTP_URL`).",
+     with a password the connection must be encrypted (`smtps://` or `smtp://…?tls=required`). Unset: the \
+     server's own (`AUTOXIDE_MAIL_SMTP_URL`).",
 )
 .secret()
 .group(CONNECTION_GROUP)
@@ -187,14 +188,23 @@ fn private_allowed() -> bool {
 }
 
 /// Kiểm lúc khách lưu: `smtp://` / `smtps://`, host không bị biết trước là
-/// nội bộ. Tên miền được kiểm lại lúc kết nối ([`Transport::tenant_smtp`]).
+/// nội bộ, có mật khẩu thì kết nối bắt buộc mã hoá. Tên miền được kiểm lại lúc kết nối ([`Transport::tenant_smtp`]).
 fn check_smtp_url(raw: &str) -> Result<(), FieldError> {
-    autoxide_kernel::unstable::net::check_target_url(
+    let url = autoxide_kernel::unstable::net::check_target_url(
         raw,
         &crate::transport::SCHEMES,
         private_allowed(),
-    )
-    .map(|_| ())
+    )?;
+    // Mật khẩu SMTP của khách không bao giờ đi qua kết nối không mã hoá.
+    if crate::transport::password_encrypted(&url) {
+        Ok(())
+    } else {
+        Err(FieldError::new(
+            "value",
+            "insecure",
+            "must use an encrypted connection when it has a password: `smtps://` or `smtp://…?tls=required`",
+        ))
+    }
 }
 
 /// Kết nối SMTP riêng của khách được dùng lại chừng này rồi phân giải lại (IP của máy chủ có thể đổi).
@@ -403,8 +413,10 @@ impl Mailer for MailService {
                 && self.bounces.skip_if_suppressed(tenant, &address, dedupe).await?
             {
                 // Lỗi chỉ ghi log: bên gọi không được nhận lỗi riêng cho địa chỉ bị chặn.
-                if let Err(error) =
-                    self.messages.skipped(tenant, &recipient, dedupe, copy, mail.to_user).await
+                if let Err(error) = self
+                    .messages
+                    .skipped(tenant, &recipient, dedupe, copy, mail.to_user, message_id)
+                    .await
                 {
                     tracing::warn!(error = %error, "mail log not updated for a skipped mail");
                 }
@@ -419,7 +431,7 @@ impl Mailer for MailService {
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
             let entry = self
                 .messages
-                .entry(tenant, &recipient, dedupe, Status::Queued, copy, mail.to_user)
+                .entry(tenant, &recipient, dedupe, Status::Queued, copy, mail.to_user, message_id)
                 .await?;
             let job = SendMail {
                 to: mail.to.trim().to_owned(),
@@ -610,13 +622,24 @@ impl JobHandler for Sender {
             }
             Err(LoadError::Permanent(error)) => {
                 tracing::warn!(job_id = %job.id, code = error.code(), "mail not sent: an attachment cannot be read");
-                self.fail(tenant, job.id, crate::attachments::UNAVAILABLE).await;
+                // Người gửi không còn được gửi thay (tài khoản, key): ghi đúng mã đó, không lẫn với file hỏng.
+                let failure = if crate::attachments::revoked(&error) {
+                    error.code()
+                } else {
+                    crate::attachments::UNAVAILABLE
+                };
+                self.fail(tenant, job.id, failure).await;
                 metrics::counter!("mail_attachment_failures_total").increment(1);
                 return Ok(());
             }
         };
         let (transport, from) = self.delivery_for(tenant).await?;
-        let message = compose(&mail, from, to, rcpt, loaded)?;
+        // `Message-ID` mang khách gửi (như token trong link): phản hồi của nhà cung cấp về thư này, qua máy chủ SMTP chung
+        // của mọi khách, gán được về đúng khách và đúng thư (`bounces/feedback.rs`).
+        let token = mail
+            .message_id
+            .map(|id| autoxide_kernel::unstable::tenancy::link_token(tenant, &id.to_string()));
+        let message = compose(&mail, token, from, to, rcpt, loaded)?;
         // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log.
         let delivered = transport.deliver(message).await;
         let error = delivered.as_ref().err().map(|failed| failed.public.clone());
@@ -675,9 +698,11 @@ impl JobHandler for Sender {
 }
 
 /// Dựng thư của một job: header `To` / `Cc` như thư gốc, envelope CHỈ có người nhận `rcpt` của job — không bao giờ có
-/// header `Bcc` (người nhận bcc chỉ nằm trong envelope của job của chính họ).
+/// header `Bcc` (người nhận bcc chỉ nằm trong envelope của job của chính họ). `token`: phần trước `@` của `Message-ID`
+/// (`None`: job cũ, `lettre` tự sinh).
 fn compose(
     mail: &SendMail,
+    token: Option<String>,
     from: Mailbox,
     to: Mailbox,
     rcpt: Mailbox,
@@ -685,7 +710,7 @@ fn compose(
 ) -> Result<Message, Error> {
     let envelope = Envelope::new(Some(from.email.clone()), vec![rcpt.email])
         .map_err(|error| Error::internal(format!("cannot build the envelope: {error}")))?;
-    let message_id = mail.message_id.map(|id| format!("<{id}@{}>", from.email.domain()));
+    let message_id = token.map(|token| format!("<{token}@{}>", from.email.domain()));
     let mut builder = Message::builder()
         .from(from)
         .to(to)

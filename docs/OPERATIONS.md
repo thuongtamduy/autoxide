@@ -533,6 +533,10 @@ server):
 | `auth.session_max_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (absolute session lifetime) |
 | `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
 
+- **Two-step sign-in**: the built-in `admin` role requires it (an administrator without it gets 403
+  `mfa_enrollment_required` until they turn it on); the tenant setting `auth.require_mfa=true`
+  (`PUT /api/v1/kernel/settings/auth.require_mfa`) requires it of every staff account. Details:
+  [ACCESS.md](ACCESS.md#how-a-request-is-decided).
 - **Passwords** (NIST SP 800-63B-4): 15–128 characters, not on the built-in list of ~56,000 common or breached
   passwords (offline, case-insensitive); `422` field code `common_password`. No composition rules, no expiry; applies
   when a password is set, including `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (a bad one stops `serve`).
@@ -645,11 +649,14 @@ Shipped files:
 
 - [`deploy/prometheus/autoxide-alerts.yml`](../deploy/prometheus/autoxide-alerts.yml): alert rules, each with an `action`
   annotation; what to do: [RUNBOOK.md](RUNBOOK.md#alerts). Add to `rule_files`, route with Alertmanager.
+  `AutoxideDown` (`up{job="autoxide"} == 0`) needs the scrape job to be named `autoxide`; `AutoxideNoWorker`
+  (`absent(jobs_pending)`) needs at least one scraped process with `AUTOXIDE_PROCESS_ROLE` `all` or `worker`.
 - [`deploy/grafana/autoxide-dashboard.json`](../deploy/grafana/autoxide-dashboard.json): Grafana dashboard (Import).
 
 Besides `http_requests_total` and `http_request_duration_seconds`, worker processes update backlog gauges every
 `AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` and `module` (past `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`,
-50, summed as `other`). With several workers, take the maximum across instances, not the sum.
+50, summed as `other`). With several workers, take the maximum across instances, not the sum. Only processes that run
+background work set them (and stop exporting them when they stop), which is what `AutoxideNoWorker` relies on.
 
 | Gauge | Meaning |
 |---|---|

@@ -4,13 +4,19 @@
 
 use super::*;
 
+/// Why the domain check jobs read the domains of every tenant on the control database.
+const CHECK_DOMAINS: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::new(
+    "kernel.check_domains",
+    "Check the pending domains and check the verified domains again, for every tenant.",
+);
+
 impl TenantDomains {
     /// Rechecks the `pending` domains on `database` (job `kernel.verify_domains`): the right record
     /// → `verified`; waiting more than 7 days → `failed`. Returns the number of domains examined.
     pub async fn check_pending(&self, database: &Database) -> Result<usize, Error> {
         // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
         let rows = plane(database)
-            .all_tenants("pending domains to check")
+            .sweep_all_tenants(&CHECK_DOMAINS)?
             .read()
             .find::<DomainRow>()
             .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
@@ -70,7 +76,7 @@ impl TenantDomains {
         let due = Timestamp::now() - SignedDuration::from_hours(RECHECK_HOURS);
         // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
         let rows = plane(database)
-            .all_tenants("verified domains to check again")
+            .sweep_all_tenants(&CHECK_DOMAINS)?
             .read()
             .find::<DomainRow>()
             .filter(DomainRow::STATUS.eq(VERIFIED.to_owned()))

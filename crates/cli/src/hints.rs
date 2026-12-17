@@ -58,7 +58,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "cross-tenant",
-        "Add the key of the new `CrossTenant` reason as one line of xtask/cross-tenant-baseline.txt (and have the change reviewed independently: it widens what the module reaches), or remove the line of a reason no module declares any more.",
+        "Add the key of the new `CrossTenant` reason as one line of xtask/cross-tenant-baseline.txt (and have the change reviewed independently: it widens what the module reaches), or remove the line of a reason no module declares any more. A kernel reason is named `kernel.<reason>`. Sweeping every tenant under a free-text reason (`.all_tenants(\"…\")`, `all_tenants_in`) is gone: declare a `CrossTenant` in `Manifest::cross_tenant` and call `sweep_all_tenants(&REASON)?`.",
     ),
     (
         "dependency",
@@ -115,7 +115,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "file-length",
-        "Split the file by responsibility into child modules (move code only); a file already in xtask/file-length-baseline.txt must not grow.",
+        "Split the file by responsibility into child modules (move code only); in the Autoxide repository a file already in xtask/file-length-baseline.txt must not grow.",
     ),
     (
         "generated-file",
@@ -185,6 +185,10 @@ const FIXES: &[(&str, &str)] = &[
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
     (
+        "permission-prefix",
+        "Name every permission of the module `<module>.<action>` (`notes.read`, `notes.write`) in `Permission::new(\"…\", …)` / `ScopedPermission::new(\"…\", …)`; administrators grant it by that name, so it must not collide with another module's.",
+    ),
+    (
         "private-paths",
         "Use the public path (`autoxide_kernel::db::…`, `autoxide_kernel::http::…`); `__private` is only for code the kernel's macros generate.",
     ),
@@ -194,11 +198,11 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "raw-database",
-        "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.kernel::<ControlPlane>()`. Old modules stay in xtask/library-baseline.txt until their cluster is converted.",
+        "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.kernel::<ControlPlane>()`. In the Autoxide repository, old modules stay in xtask/library-baseline.txt until converted.",
     ),
     (
         "raw-sql",
-        "Express the query with the `autoxide_kernel::db` builder (`find`, `select`, `sub`, `group_by`); keep `db.sql` only where it is measured to be slow, with a recorded reason and a tenant-isolation test.",
+        "Express the query with the `autoxide_kernel::db` builder (`find`, `select`, `sub`, `group_by`); keep `db.sql` only where it is measured to be slow, with a tenant-isolation test and the reason recorded: in the Autoxide repository in docs/DECISIONS.md, elsewhere as `// raw-sql: <reason>` on that line or in the comment block right above it.",
     ),
     (
         "raw-statement",

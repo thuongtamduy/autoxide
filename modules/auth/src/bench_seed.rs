@@ -2,7 +2,7 @@
 //!
 //! Chỉ biên dịch khi bật cargo feature `bench-seed` (và trong test). Ghi thẳng bảng `auth_user`
 //! của chính module theo lô, đúng định dạng như `UserService::create` (email chuẩn hoá,
-//! `search_text`, realm), nhưng không phát event: dữ liệu giả không cần audit hay mail chào.
+//! `search_text`, `name_folded`, realm), nhưng không phát event: dữ liệu giả không cần audit hay mail chào.
 //! Mọi người dùng chung một mật khẩu (`BENCH_PASSWORD`), hash MỘT lần: hash Argon2id cho mỗi người
 //! sẽ tốn hàng phút mà không đo được gì.
 //!
@@ -161,6 +161,7 @@ pub(crate) fn user(
         id: bench_seed::id_at(created, random),
         tenant_id,
         search_text: crate::user::search_text(&email, &name),
+        name_folded: crate::user::name_folded(&name),
         email,
         name,
         password_hash: Some(hash.to_owned()),

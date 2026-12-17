@@ -64,10 +64,7 @@ async fn owner(app: &TestApp, slug: &str) -> String {
         .password(Some(PASSWORD.to_owned()))
         .admin(true);
     app.api::<dyn Accounts>().unwrap().create(&tenant, account).await.unwrap();
-    let body = json!({"email": email, "password": PASSWORD});
-    let (status, answer, _) = call(app, Method::POST, "/auth/login", "", slug, Some(body)).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    answer["data"]["access_token"].as_str().unwrap().to_owned()
+    super::usable::kit::admin_login_in(app, slug, &email, PASSWORD).await
 }
 
 /// Chạy job và giao event cho tới khi hết việc.

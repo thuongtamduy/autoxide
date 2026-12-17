@@ -1,6 +1,7 @@
 //! Nguồn tìm xuyên phân hệ: nhân viên (không gồm tài khoản người dùng cuối) có email hay tên chứa mọi từ tìm ở
 //! đầu một từ (cột `search_text`, tìm toàn văn của kernel, xếp theo mức khớp), cho người có `auth.users.read`; thiếu
-//! `auth.read_personal` thì chỉ tìm theo tên (quét, không qua chỉ mục: chỉ mục gồm cả email) và email đã che.
+//! `auth.read_personal` thì chỉ tìm theo tên (cột `name_folded`, chữ tìm cũng `fold`: không phân biệt hoa thường và dấu,
+//! cùng kết quả trên hai database; quét, không qua chỉ mục: chỉ mục gồm cả email) và email đã che.
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::Queries as _;
@@ -46,8 +47,13 @@ impl FinderSource for Users {
             let page = PageRequest::first(u32::from(limit), Order::Desc);
             USER_SEARCH.page(staff, Some(query), &page).await?.data
         } else {
+            // Chữ tìm chỉ có dấu ghép thì rỗng sau `fold`: không tìm (chuỗi rỗng khớp mọi dòng).
+            let folded = crate::user::name_folded(query);
+            if folded.is_empty() {
+                return Ok(Vec::new());
+            }
             staff
-                .filter(UserRow::NAME.contains(query.trim()))
+                .filter(UserRow::NAME_FOLDED.contains_verbatim(&folded))
                 .order_desc(UserRow::ID)
                 .limit(u64::from(limit))
                 .all()

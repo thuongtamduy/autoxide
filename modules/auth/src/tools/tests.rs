@@ -62,6 +62,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
+            mfa_policy: Default::default(),
         }),
         view_as: Arc::new(crate::view_as::ViewAsService {
             roles: services.roles.clone(),
@@ -76,6 +77,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
                 max_hours: 8,
                 catalog: services.roles.catalog().clone(),
                 jobs: autoxide_kernel::job::JobQueue::new("auth"),
+                mfa_policy: Default::default(),
             }),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         }),
@@ -123,6 +125,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             ),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             catalog: services.roles.catalog().clone(),
+            mfa_policy: Default::default(),
         }),
         guardrails,
         personal_data: services.personal_data.clone(),

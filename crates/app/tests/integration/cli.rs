@@ -338,7 +338,7 @@ fn serve_phuc_vu_roi_dung_em_khi_nhan_sigterm() {
         response
     };
     let response = http("GET", "/health/ready", "", "");
-    // Đăng nhập bằng tài khoản vừa tạo, rồi xem quyền của mình.
+    // Đăng nhập bằng tài khoản vừa tạo, rồi xem quyền của mình (chưa có: phải bật MFA trước).
     let credentials = serde_json::json!({"email": "ada@example.com", "password": password});
     let login = http("POST", "/api/v1/auth/login", "", &credentials.to_string());
     let (_, body) = login.split_once("\r\n\r\n").unwrap();
@@ -353,7 +353,9 @@ fn serve_phuc_vu_roi_dung_em_khi_nhan_sigterm() {
     assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{response}");
     assert!(login.starts_with("HTTP/1.1 200 OK\r\n"), "{login}");
     assert!(me.starts_with("HTTP/1.1 200 OK\r\n"), "{me}");
-    assert!(me.contains(r#""all_permissions":true"#), "{me}");
+    // Role `admin` đòi MFA: tài khoản quản trị vừa tạo bằng CLI đăng nhập được, thấy mình phải bật MFA, chưa có quyền.
+    assert!(me.contains(r#""mfa_required":true"#), "{me}");
+    assert!(me.contains(r#""all_permissions":false"#), "{me}");
     assert!(sent.success());
     assert_eq!(status.code(), Some(0), "{rest}");
     assert!(rest.contains(r#""message":"stopped""#), "{rest}");

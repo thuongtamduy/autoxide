@@ -189,7 +189,7 @@ pub(crate) fn host_of_url(url: &str) -> Option<String> {
 
 /// A row of `kernel_tenant_domains`: a control-plane table that carries `tenant_id` (one row per tenant and
 /// domain), read and written through the kernel's control-plane handles — of the row's tenant
-/// (`ControlPlane::tenant`) or, to see every tenant's claim on a domain, of every tenant (`all_tenants`).
+/// (`ControlPlane::tenant`) or, to see every tenant's claim on a domain, of every tenant (`sweep_all_tenants`).
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "kernel_tenant_domains", scope = tenant)]
 pub(crate) struct DomainRow {

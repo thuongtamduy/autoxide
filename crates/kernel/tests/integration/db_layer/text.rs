@@ -1,4 +1,4 @@
-//! `contains` / `contains_verbatim` trên cột cho phép NULL, cùng dữ liệu mẫu với `db_layer`.
+//! `contains_verbatim` trên cột cho phép NULL, cùng dữ liệu mẫu với `db_layer`.
 
 use super::*;
 
@@ -25,10 +25,10 @@ async fn tim_chu_tren_cot_cho_null_giong_nhau_hai_database() {
             ids.sort();
             ids
         };
-        // Không phân biệt hoa thường; chỉ dòng của khách A.
+        // Chỉ dòng của khách A.
         let red = read
             .find::<ProductAttr>()
-            .filter(ProductAttr::VALUE_TEXT.contains("RE"))
+            .filter(ProductAttr::VALUE_TEXT.contains_verbatim("re"))
             .all()
             .await
             .unwrap();
@@ -51,7 +51,7 @@ async fn tim_chu_tren_cot_cho_null_giong_nhau_hai_database() {
         // Chuỗi rỗng khớp mọi dòng có giá trị, không khớp `NULL`.
         let all = read
             .find::<ProductAttr>()
-            .filter(ProductAttr::VALUE_TEXT.contains(""))
+            .filter(ProductAttr::VALUE_TEXT.contains_verbatim(""))
             .count()
             .await
             .unwrap();

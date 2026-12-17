@@ -28,11 +28,14 @@ pub(crate) const SIGN_CHAIN_HEADS: CrossTenant = CrossTenant::new(
 );
 
 /// Lịch dọn audit quá hạn chạy một job cho cả database: tìm khách có chuỗi trên database đó rồi dọn ở khách của từng
-/// chuỗi.
+/// chuỗi, cả khách đã xoá hẳn (nhật ký giữ đủ thời hạn luật). Khi một khách bị xoá hẳn, module mở nó một lần để bỏ phần
+/// dữ liệu của các dòng giữ lại (`erased.rs`).
 pub(crate) const PURGE_EXPIRED: CrossTenant = CrossTenant::new(
     "audit.purge_expired",
     "The daily purge (one job per database) finds the tenants with an audit hash chain on that database, then \
-     removes the entries older than the retention period in the tenant each chain belongs to.",
+     removes the entries older than the retention period in the tenant each chain belongs to, deleted tenants \
+     included (their entries are kept for that period). When a tenant is deleted, the module opens it once to \
+     erase the personal details of the entries it keeps.",
 );
 
 /// Task `audit.rotate_chain_key` (người vận hành chạy): xoay khoá chuỗi của từng khách và ký lại bằng chứng đã xoá của
