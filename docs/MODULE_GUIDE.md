@@ -13,7 +13,7 @@ Working examples, built and tested by CI on both databases:
 | --- | --- |
 | [`examples/external-module`](../examples/external-module) | a module (`bookmarks/`) and its server (`server/`) in a repository of their own — what `cargo autoxide new` generates |
 | [`examples/external-module/hello`](../examples/external-module/hello/src/lib.rs) | the smallest module: one public endpoint, no table |
-| [`modules/notes`](../modules/notes) | every part of the contract (tenants, units, sync, trash, plans, import) |
+| [`modules/notes`](../modules/notes) | a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the [parts it leaves out](#what-notes-leaves-out) point to other examples |
 
 ## Start
 
@@ -89,6 +89,19 @@ impl Module for NotesModule {
 `entity.rs`, `migration/`, `service.rs`, `http.rs`, `tools.rs`, `tests.rs`, `locales/vi.json`. Past about 5,000
 lines, group the service by feature (`session/`, `user/` in `auth`) and keep the role files at the top; tests past
 about 1,000 lines go in a `tests/` folder, one file per feature.
+
+### What `notes` leaves out
+
+`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. Three
+parts of the contract have no example in it; read them here:
+
+- **`context.require::<T>()`** (a kernel type, or a trait another module `provide`s): `modules/audit/src/lib.rs`
+  (`DataKeys`), `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait of another module).
+- **Field classes** (`x-data-class`, `<module>.read_personal`, masking in the service): `modules/auth/src/http/users.rs`
+  (the schema), `modules/auth/src/find.rs` (the masking).
+- **GraphQL relations** (`Manifest::graphql`): every operation is in the GraphQL schema without declaring anything;
+  a relation follows an id to another operation's records, so it needs a second module. The example is the doc of
+  `Relation` in `crates/kernel/src/graphql/relation.rs`.
 
 ## Tables
 
@@ -265,7 +278,7 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   `Error` (RFC 9457).
 - **Lists**: keyset pagination — `Find::page` + `PageQuery`, `Find::page_by` (other sort column, index on
   `(column, id)`), `SortChoicePageQuery` for `sort` (`modules/notes/src/listing.rs`: sort choice + title search, each
-  sort with its index in `migration/m0002_…`). No `OFFSET`. The `q` box filters titles with `LIKE`: [Search](#search).
+  sort with its index in `migration/m0001_create_note.rs`). No `OFFSET`. The `q` box filters titles with `LIKE`: [Search](#search).
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
@@ -466,7 +479,7 @@ lowercase, no diacritics) with every title and filters its `q` box with
 `Note::TITLE_FOLDED.contains_verbatim(&fold(q))`: a `LIKE '%…%'` where `%`, `_` and `\` in `q` match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
 ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
-it. The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+it (`plan.data(…)`, a `DataStep`; example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 [BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
 
@@ -667,7 +680,7 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
 | [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
-| [Search](#search) without accents | `unstable::search::fold`, `unstable::db::SqlQueries` (a data step) | `listing.rs`, `service.rs`, `migration/m0003_title_search.rs` |
+| [Search](#search) without accents | `unstable::search::fold` | `listing.rs`, `service.rs`, `migration/m0001_create_note.rs` (`title_folded`) |
 | Bulk import | `unstable::imports` | `import.rs` |
 | [Splitting and merging tenants](#splitting-and-merging-tenants) | `unstable::tenancy::Relocation` (`Manifest::relocation`) | `lib.rs` |
 
