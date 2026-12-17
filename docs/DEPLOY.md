@@ -145,7 +145,14 @@ docker compose up -d
 ```
 
 If the rollback refuses, restore the backup the upgrade took (`/var/lib/autoxide/backups/upgrade-<from>-to-<to>-<time>/`
-in the `backups` volume). Delete old backup folders yourself.
+in the `backups` volume). `compose.yml` runs `upgrade --keep 3`: after a successful upgrade only the newest 3
+`upgrade-…` folders stay (only folders of that name holding a `backup.json` are ever removed); change the number, or
+drop `--keep` to delete none.
+
+**Before you update PostgreSQL to a new major version** (for example 18 to 19, step 7): the new server starts with an
+**empty** database, and `upgrade` then installs a brand-new, empty Autoxide there. It does not fail: it prints a
+warning when the `backups` volume already holds earlier `upgrade-…` backups, but that is all it can tell. Move the data
+first, as in step 7.
 
 ### 6. Back up and restore
 
