@@ -1679,6 +1679,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Password sign-in to an account was locked after too many wrong passwords (`after.scope`: `network` for this email from one network, `account` for this email from every network not used before; `after.retry_after_seconds`). Tell the owner: someone may be guessing their password.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.login_throttled",
       "payload": {
@@ -2043,6 +2044,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user signed in from a country (two-letter code from the trusted proxy's header) none of their sessions still on record was opened from, while some were (`after`: session_id, country). Not recorded for a first sign-in, nor when the proxy sends no country.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.new_country_sign_in",
       "payload": {
@@ -5113,6 +5115,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A wrong password was given to sign in to an existing account (`after.locked`: this failure locked password sign-in to it for a while; `auth.login_throttled` follows). Never the password, nor the address it came from. Failures for unknown emails are not recorded.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.sign_in_failed",
       "payload": {
