@@ -46,9 +46,9 @@ async fn ket_qua_yeu_cau_bao_dung_chu_the() {
         let rows = inbox(&app, "alice").await;
         assert_eq!(rows.len(), 3, "{rows:?}");
         let titles: Vec<&str> = rows.iter().filter_map(|row| row["title"].as_str()).collect();
-        assert!(titles.contains(&"More time is needed for your data request"), "{titles:?}");
-        assert!(titles.contains(&"Your data request was carried out"), "{titles:?}");
-        assert!(titles.contains(&"Your data request was refused"), "{titles:?}");
+        assert!(titles.contains(&"More time is needed for a data request"), "{titles:?}");
+        assert!(titles.contains(&"A data request was carried out"), "{titles:?}");
+        assert!(titles.contains(&"A data request was refused"), "{titles:?}");
         for row in &rows {
             assert_eq!(row["category"], "security", "{row}");
             assert!(row["body"].as_str().unwrap().contains(&request.to_string()), "{row}");
@@ -106,7 +106,10 @@ async fn ket_qua_yeu_cau_nguoi_khong_tai_khoan_thi_bo() {
 
         // Gọi thẳng listener: mọi ca trên trả `Ok`.
         use autoxide_kernel::event::EventHandler;
-        let handler = listeners::PrivacyOutcomeListener(app.api::<NotificationsService>().unwrap());
+        let handler = listeners::PrivacyOutcomeListener {
+            service: app.api::<NotificationsService>().unwrap(),
+            recipients: autoxide_kernel::module::Later::ready(None),
+        };
         for (user, name) in [(None, "rejected"), (Some(77), "completed"), (Some(12), "completed")] {
             let event = Delivered::new(
                 tenant.clone(),
@@ -169,6 +172,102 @@ async fn han_ho_so_toi_nguoi_giu_permission_hay_quan_tri_vien() {
         let event = Delivered::new(tenant.clone(), "privacy", "privacy.dossier_deadline", payload);
         twice(&app, &event).await;
         assert_eq!(inbox(&app, "dpo").await.len(), 2, "one new notice for the new event id");
+    })
+    .await
+    .unwrap();
+}
+
+/// `privacy` giả: địa chỉ nhận tin theo ID yêu cầu (`None`: đã hết hạn giữ).
+struct FakeRecipients(HashMap<Uuid, autoxide_privacy::api::OutcomeRecipient>);
+
+#[autoxide_kernel::async_trait]
+impl autoxide_privacy::api::OutcomeRecipients for FakeRecipients {
+    async fn outcome_recipient(
+        &self,
+        _tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<autoxide_privacy::api::OutcomeRecipient>, Error> {
+        Ok(self.0.get(&request_id).cloned())
+    }
+}
+
+/// Người không tài khoản và người giám hộ: thư tới đúng địa chỉ họ để lại (đúng ngôn ngữ, một lần dù giao lại), không
+/// ai khác nhận; hết hạn giữ thì thôi; trẻ có tài khoản và người giám hộ thì cả hai được báo; `privacy` không có thì
+/// chỉ còn đường tài khoản. Địa chỉ không nằm trong event.
+#[tokio::test]
+async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
+    use autoxide_kernel::event::EventHandler;
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let (walk_in, guardian, expired, child) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let fake: Arc<dyn autoxide_privacy::api::OutcomeRecipients> =
+            Arc::new(FakeRecipients(HashMap::from([
+                (
+                    walk_in,
+                    autoxide_privacy::api::OutcomeRecipient::new(
+                        "walkin@example.com",
+                        Some("vi".to_owned()),
+                    ),
+                ),
+                (
+                    guardian,
+                    autoxide_privacy::api::OutcomeRecipient::new("parent@example.com", None),
+                ),
+                (child, autoxide_privacy::api::OutcomeRecipient::new("mum@example.com", None)),
+            ])));
+        let handler = |recipients| listeners::PrivacyOutcomeListener {
+            service: app.api::<NotificationsService>().unwrap(),
+            recipients: autoxide_kernel::module::Later::ready(recipients),
+        };
+        let with = handler(Some(fake));
+        let event = |request: Uuid, user: Option<u128>, name: &str, relation: Option<&str>| {
+            Delivered::new(
+                tenant.clone(),
+                "privacy",
+                "privacy.request_outcome",
+                outcome(request, user, name, relation),
+            )
+        };
+
+        // Không tài khoản, tiếng Việt, giao hai lần: một thư.
+        let first = event(walk_in, None, "extended", None);
+        with.handle(&first).await.unwrap();
+        with.handle(&first).await.unwrap();
+        // Người giám hộ của trẻ không tài khoản.
+        with.handle(&event(guardian, None, "completed", Some("parent"))).await.unwrap();
+        // Hết hạn giữ (`privacy` trả `None`): không lỗi, không thư.
+        with.handle(&event(expired, None, "rejected", None)).await.unwrap();
+        // Trẻ có tài khoản (alice) và người giám hộ: cả hai.
+        with.handle(&event(child, Some(2), "completed", Some("parent"))).await.unwrap();
+        // `privacy` không chạy: chỉ đường tài khoản.
+        let without = handler(None);
+        without.handle(&event(Uuid::now_v7(), Some(2), "rejected", None)).await.unwrap();
+        without.handle(&event(Uuid::now_v7(), None, "rejected", None)).await.unwrap();
+        deliver(&app).await;
+
+        let walk = mails_to(&mails, "walkin@example.com");
+        assert_eq!(walk.len(), 1, "{walk:?}");
+        assert!(
+            walk[0].subject.contains("Cần thêm thời gian cho một yêu cầu"),
+            "{}",
+            walk[0].subject
+        );
+        assert!(walk[0].text.contains(&walk_in.to_string()), "{}", walk[0].text);
+        assert_eq!(mails_to(&mails, "parent@example.com").len(), 1);
+        assert_eq!(mails_to(&mails, "mum@example.com").len(), 1);
+        // Alice: một tin của trẻ có tài khoản + một của kết quả `rejected` không có người giám hộ.
+        assert_eq!(mails_to(&mails, "alice@example.com").len(), 2);
+        assert_eq!(
+            mails.sent().len(),
+            5,
+            "{:?}",
+            mails.sent().iter().map(|m| &m.to).collect::<Vec<_>>()
+        );
+        for who in ["admin", "dpo"] {
+            assert!(inbox(&app, who).await.is_empty(), "{who}");
+        }
     })
     .await
     .unwrap();

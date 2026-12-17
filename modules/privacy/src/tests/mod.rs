@@ -16,6 +16,7 @@ mod mcp;
 mod public_notice;
 mod reconsent;
 mod representative;
+mod request_contact;
 mod request_handling;
 mod request_links;
 mod requests;

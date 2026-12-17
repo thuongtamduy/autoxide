@@ -43092,6 +43092,13 @@
             "description": "`paper`, `call`, `sms`, `email` or `other`.",
             "type": "string"
           },
+          "contact_email": {
+            "description": "Email address to tell how the request stands, for a person without an account or the parent or guardian who\nmade it. Deleted a day after the request closes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "description": "What was asked, up to 5000 characters.",
             "type": "string"
@@ -44467,6 +44474,13 @@
         "description": "A request about your personal data (fields of `POST /api/v1/privacy/me/requests`, flat for MCP).",
         "maxProperties": 1000,
         "properties": {
+          "contact_email": {
+            "description": "Email address to tell how the request stands; kept only with `guardian_relation`. Deleted a day after the\nrequest closes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "description": "What you ask, up to 5000 characters.",
             "type": "string"

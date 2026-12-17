@@ -195,11 +195,11 @@ pub(crate) const PRIVACY_OUTCOME_EXTENDED: NotificationKind = NotificationKind::
     &[Channel::InApp, Channel::Email],
     NotificationTemplate::new(
         "notifications.privacy_outcome_extended",
-        "More time is needed for your data request",
-        "The request about your personal data (request {request}) needs more time and will be handled by \
-         {due_at} (UTC). The reason for the extension is shown with the request: open it in your personal data \
-         requests.",
-        "Your data request was extended to {due_at}",
+        "More time is needed for a data request",
+        "A request about personal data (request {request}) needs more time and will be handled by {due_at} \
+         (UTC). The reason for the extension is shown with the request: the person it concerns reads it in their \
+         personal data requests, or with the link they were sent.",
+        "A data request was extended to {due_at}",
     ),
 ).server_only();
 
@@ -209,10 +209,11 @@ pub(crate) const PRIVACY_OUTCOME_COMPLETED: NotificationKind = NotificationKind:
     &[Channel::InApp, Channel::Email],
     NotificationTemplate::new(
         "notifications.privacy_outcome_completed",
-        "Your data request was carried out",
-        "The request about your personal data (request {request}) was carried out on {closed_at} (UTC). The \
-         outcome is shown with the request: open it in your personal data requests.",
-        "Your data request was carried out",
+        "A data request was carried out",
+        "A request about personal data (request {request}) was carried out on {closed_at} (UTC). The outcome is \
+         shown with the request: the person it concerns reads it in their personal data requests, or with the \
+         link they were sent.",
+        "A data request was carried out",
     ),
 ).server_only();
 
@@ -222,10 +223,11 @@ pub(crate) const PRIVACY_OUTCOME_REJECTED: NotificationKind = NotificationKind::
     &[Channel::InApp, Channel::Email],
     NotificationTemplate::new(
         "notifications.privacy_outcome_rejected",
-        "Your data request was refused",
-        "The request about your personal data (request {request}) was refused on {closed_at} (UTC). The grounds \
-         for the refusal are shown with the request: open it in your personal data requests.",
-        "Your data request was refused",
+        "A data request was refused",
+        "A request about personal data (request {request}) was refused on {closed_at} (UTC). The grounds for the \
+         refusal are shown with the request: the person it concerns reads them in their personal data requests, \
+         or with the link they were sent.",
+        "A data request was refused",
     ),
 ).server_only();
 
@@ -299,6 +301,10 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
+/// Loại tin kết quả yêu cầu của chủ thể dữ liệu (gửi được tới địa chỉ thô của người không tài khoản / người giám hộ).
+pub(crate) const OUTCOME_KINDS: [NotificationKind; 3] =
+    [PRIVACY_OUTCOME_EXTENDED, PRIVACY_OUTCOME_COMPLETED, PRIVACY_OUTCOME_REJECTED];
+
 pub(crate) const BUILT_IN: [NotificationKind; 21] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,

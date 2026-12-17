@@ -52,6 +52,11 @@ pub(crate) struct SubjectRequestBody {
     /// child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw consent,
     /// restrict or object.
     pub guardian: Option<GuardianInput>,
+    /// Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
+    /// guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
+    /// the token.
+    #[schema(format = "email")]
+    pub contact_email: Option<String>,
 }
 
 /// A request received through a link: what the person needs to know, nothing more.
@@ -135,6 +140,7 @@ pub(super) async fn get_subject_request_token(
 pub(super) async fn submit_subject_request(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
+    language: Language,
     ValidJson(input): ValidJson<SubjectRequestBody>,
 ) -> Result<Created<SubjectRequestReceipt>, Error> {
     let request = NewRequest {
@@ -142,6 +148,7 @@ pub(super) async fn submit_subject_request(
         details: input.details,
         purpose_id: input.purpose_id,
         guardian: input.guardian.map(Into::into),
+        contact: super::requests::contact(input.contact_email, language),
     };
     let request = service.submit_by_token(&tenant, &input.token, request).await?;
     // Người gửi không đọc được endpoint của nhân sự: trỏ về chỗ họ xem trạng thái bằng chính token này.
