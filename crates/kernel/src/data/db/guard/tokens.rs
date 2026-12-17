@@ -34,6 +34,42 @@ const QUOTED_NOT_KEYWORD: &[&str] = &[
     "select",
     "distinct",
     "as",
+    "on",
+    "having",
+    "group",
+    "order",
+    "limit",
+    "union",
+    "intersect",
+    "except",
+    "window",
+    "join",
+    "left",
+    "right",
+    "full",
+    "inner",
+    "cross",
+    "natural",
+    "or",
+    "not",
+    "and",
+    "exists",
+    "conflict",
+    "outer",
+    "replace",
+    "with",
+    "delete",
+    "insert",
+    "table",
+    "using",
+    "all",
+    "in",
+    "is",
+    "case",
+    "when",
+    "then",
+    "else",
+    "end",
 ];
 
 // Tách câu thành token, bỏ chuỗi '…' và comment. `?` là tham số trên SQLite, `$n` trên Postgres (cả hai do
@@ -192,7 +228,14 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     tokens.push(Token::Name(name));
                 }
             }
-            '$' if backend == DbBackend::Postgres && dollar_tag(&characters, index).is_some() => {
+            // Postgres cho `$` trong tên (`x$y$`): chỉ mở dollar-quote khi `$` không đứng ngay sau ký tự của tên.
+            '$' if backend == DbBackend::Postgres
+                && !index
+                    .checked_sub(1)
+                    .and_then(|before| characters.get(before))
+                    .is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                && dollar_tag(&characters, index).is_some() =>
+            {
                 // Chuỗi dollar-quote của Postgres (`$$…$$`, `$tag$…$tag$`): nội dung là dữ liệu, bỏ cả khối.
                 let tag = dollar_tag(&characters, index).unwrap_or_default();
                 index += tag.len();
@@ -214,7 +257,11 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             c if c.is_ascii_alphabetic() || c == '_' => {
                 let mut name = String::new();
                 while let Some(&c) = characters.get(index) {
-                    if c.is_ascii_alphanumeric() || c == '_' {
+                    // Postgres cho `$` trong tên sau ký tự đầu (`x$y`).
+                    if c.is_ascii_alphanumeric()
+                        || c == '_'
+                        || (c == '$' && backend == DbBackend::Postgres)
+                    {
                         name.push(c.to_ascii_lowercase());
                         index += 1;
                     } else {

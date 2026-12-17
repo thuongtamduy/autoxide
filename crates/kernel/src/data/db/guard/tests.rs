@@ -407,6 +407,55 @@ fn gan_tenant_id_sang_khach_khac_bi_chan() {
     assert_eq!(sqlite(left, &[t(), t()]), None);
     let grouped = "DELETE FROM notes_note WHERE tenant_id = ? AND (id = ? OR title = ?);";
     assert_eq!(sqlite(grouped, &[t(), id(), "x".into()]), None);
+    // Kiểm độc lập lần 4: vế lọc phải nằm trong WHERE / ON / HAVING của chính khối truy vấn, không cạnh OR ở lớp ngoài,
+    // không sau NOT; JOIN bảng dẫn xuất; tên trong ngoặc kép trùng từ khoá; RIGHT / FULL JOIN; `$` trong tên.
+    let leaks4: [&str; 10] = [
+        "SELECT n.id FROM notes_note n WHERE NOT EXISTS (SELECT 1 FROM notes_tag g WHERE g.note_id = n.id AND g.tenant_id = $1 AND n.tenant_id = $1)",
+        "SELECT n.id FROM notes_note n WHERE (n.tenant_id = $1 AND n.id = $2) OR n.title = $3",
+        "SELECT n.id FROM notes_note n WHERE n.title = $2 OR EXISTS (SELECT 1 FROM notes_tag g WHERE g.tenant_id = $1 AND n.tenant_id = $1)",
+        "SELECT n.id FROM notes_note n WHERE NOT (n.tenant_id = $1)",
+        "SELECT id, CASE WHEN tenant_id = $1 THEN title END FROM notes_note",
+        "SELECT n.id, s.c FROM notes_note n LEFT JOIN (SELECT note_id, count(*) c FROM notes_tag WHERE tenant_id = $1 GROUP BY note_id) s ON s.note_id = n.id AND n.tenant_id = $1",
+        "SELECT id FROM notes_note WHERE tenant_id = $1 AND title IS DISTINCT FROM $2 OR id = $3",
+        r#"SELECT id FROM notes_note WHERE tenant_id = $1 AND "order" > $2 OR id = $3"#,
+        "SELECT g.id FROM kernel_lookup k RIGHT JOIN notes_tag g ON g.code = k.code AND g.tenant_id = $1",
+        "SELECT id AS x$y$ FROM notes_note",
+    ];
+    for sql in leaks4 {
+        let values = vec![t(), "x".into(), id()];
+        assert!(postgres(sql, &values).is_some(), "let through: {sql}");
+    }
+    // Câu hợp lệ: EXISTS lọc riêng hai khối; vế lọc trong ngoặc không có OR; keyset của bộ dựng câu.
+    let exists = "SELECT n.id FROM notes_note n WHERE n.tenant_id = $1 AND NOT EXISTS (SELECT 1 FROM notes_tag g WHERE g.tenant_id = $1 AND g.note_id = n.id)";
+    assert_eq!(postgres(exists, &[t()]), None);
+    let keyset = r#"SELECT "n"."id" FROM "notes_note" AS "n" WHERE "n"."tenant_id" = $1 AND ("n"."id" > $2 OR ("n"."id" = $3 AND "n"."title" > $4))"#;
+    assert_eq!(postgres(keyset, &[t(), id(), id(), "x".into()]), None);
+    let wrapped = "SELECT id FROM notes_note WHERE (tenant_id = $1)";
+    assert_eq!(postgres(wrapped, &[t()]), None);
+    // Kiểm độc lập lần 5: WHERE chọn index của `ON CONFLICT (…)`, HAVING, UNION dùng chung vế lọc, kết quả so sánh bị
+    // dùng tiếp, nối lồng không ngoặc.
+    let leaks5: [&str; 8] = [
+        "INSERT INTO notes_note (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) WHERE tenant_id = $2 DO UPDATE SET title = excluded.title",
+        "SELECT title, count(*) FROM notes_note GROUP BY title HAVING tenant_id = $2",
+        "SELECT id FROM notes_tag WHERE tenant_id = $2 AND tenant_id = $2 UNION SELECT id FROM notes_note",
+        "SELECT id FROM notes_note WHERE (tenant_id = $2) IS NOT TRUE",
+        "SELECT id FROM notes_note WHERE tenant_id = $2 IS NOT NULL",
+        "SELECT id FROM notes_note WHERE tenant_id = $2 = 0",
+        "SELECT id FROM notes_note WHERE NOT (tenant_id = $2 AND id = $1)",
+        "SELECT n.id FROM notes_note n LEFT JOIN notes_tag g JOIN notes_note m ON m.id = g.note_id ON g.note_id = n.id AND n.tenant_id = $2 AND g.tenant_id = $2 AND m.tenant_id = $2",
+    ];
+    for sql in leaks5 {
+        let values = vec![id(), t(), "x".into()];
+        assert!(postgres(sql, &values).is_some(), "let through: {sql}");
+    }
+    let partial = "INSERT INTO notes_note (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) WHERE title IS NOT NULL DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = $2";
+    assert_eq!(postgres(partial, &[id(), t(), "x".into()]), None);
+    let locked = r#"SELECT "notes_note"."id" FROM "notes_note" WHERE "notes_note"."tenant_id" = $1 FOR UPDATE"#;
+    assert_eq!(postgres(locked, &[t()]), None);
+    let paged = "SELECT id FROM notes_note WHERE tenant_id = $1 OFFSET 2";
+    assert_eq!(postgres(paged, &[t()]), None);
+    let union = "SELECT id FROM notes_tag WHERE tenant_id = $1 UNION SELECT id FROM notes_note WHERE tenant_id = $1";
+    assert_eq!(postgres(union, &[t()]), None);
     // `excluded` ngoài upsert không phải dòng vừa chèn.
     let fake = "UPDATE notes_note SET tenant_id = excluded.tenant_id FROM excluded WHERE notes_note.tenant_id = ?";
     assert!(sqlite(fake, &[t()]).is_some());
