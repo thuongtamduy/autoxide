@@ -26,6 +26,8 @@ mod flag_tests;
 #[cfg(test)]
 mod import_tests;
 #[cfg(test)]
+mod list_cost_tests;
+#[cfg(test)]
 mod list_plan_tests;
 #[cfg(test)]
 mod list_tests;

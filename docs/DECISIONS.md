@@ -2051,8 +2051,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (lô 100).
   Vì: mỗi event xét mọi endpoint của khách; trần giữ việc mỗi event có cận, và danh sách ID endpoint trong `IN (…)` của
   `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
-  Giới hạn: đếm trong transaction tạo; trên Postgres vài lần tạo đồng thời có thể cùng vượt trần một chút (cận tải, không
-  phải hạn mức bán — hạn mức gói vẫn chính xác qua sổ của kernel).
+  Đếm-rồi-chèn trong transaction tạo, dưới khoá theo tên của khách (`lock_key("webhooks.endpoint_cap")`): tạo đồng
+  thời không vượt trần trên cả hai database (Postgres READ COMMITTED không khoá thì các lần tạo cùng đếm số cũ).
+  Giới hạn: gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp sang, không xét trần — bỏ endpoint
+  của khách lặng lẽ tệ hơn; khách vượt trần sau gộp không tạo thêm được tới khi xoá bớt.
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
