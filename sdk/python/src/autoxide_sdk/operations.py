@@ -6354,6 +6354,24 @@ class Operations:
             self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/published', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def notifications_unsubscribe_from_email(
+        self,
+        token: str,
+    ) -> None:
+        """`POST /api/v1/notifications/public/unsubscribe/{token}`: Turn off one kind of notification email from the mail itself.
+
+        The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+        `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+        mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+        recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        scanner that GETs the address unsubscribes nobody.
+        """
+        return cast(
+            'None',
+            self._call('post', '/api/v1/notifications/public/unsubscribe/{token}', path_params={'token': token}),
+        )
+
     def notifications_update_my_notification(
         self,
         id: str,

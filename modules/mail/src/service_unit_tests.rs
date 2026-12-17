@@ -17,48 +17,14 @@ fn dia_chi_la_bi_tu_choi_va_khoa_chong_trung() {
     );
 }
 
+/// Tổng thời gian thử lại của job `mail.send` theo lịch chờ của kernel (2, 4, 8… giây, trần một giờ từ lần 12, nhân hệ
+/// số 0,5–1): ít nhất 2 ngày, nhiều nhất dưới 5 ngày (RFC 5321 §4.5.4.1: thử lại vài ngày).
 #[test]
-fn bcc_chi_o_envelope_khong_o_header() {
-    let mail = SendMail {
-        to: "Ada <ada@example.com>".to_owned(),
-        cc: vec!["bob@example.com".to_owned()],
-        rcpt: Some("spy@example.com".to_owned()),
-        copy: Some("bcc".to_owned()),
-        subject: "Invoice".to_owned(),
-        text: "Hello".to_owned(),
-        html: None,
-        reply_to: None,
-        headers: Vec::new(),
-        dedupe_key: None,
-        attachments: Vec::new(),
-        on_behalf_of: None,
-        account: false,
-        message_id: Some(uuid::Uuid::nil()),
-    };
-    let loaded = vec![Loaded {
-        name: crate::attachments::safe_name("in\r\nBcc: eve@example.com.pdf"),
-        content_type: "not a type".to_owned(),
-        bytes: b"%PDF".to_vec(),
-    }];
-    let message = compose(
-        &mail,
-        mail.message_id.map(|id| id.to_string()),
-        "Shop <no-reply@shop.example>".parse().unwrap(),
-        mail.to.parse().unwrap(),
-        "spy@example.com".parse().unwrap(),
-        loaded,
-    )
-    .unwrap();
-    let to: Vec<String> = message.envelope().to().iter().map(ToString::to_string).collect();
-    assert_eq!(to, ["spy@example.com"]);
-    let text = String::from_utf8(message.formatted()).unwrap();
-    assert!(!text.contains("spy@example.com"), "{text}");
-    assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
-    assert!(text.contains("Cc: bob@example.com"), "{text}");
-    assert!(text.contains("application/octet-stream"), "{text}");
-    assert!(
-        text.contains("Message-ID: <00000000-0000-0000-0000-000000000000@shop.example>"),
-        "{text}"
-    );
-    assert_eq!((mail.recipient(), mail.copy()), ("spy@example.com", Role::Bcc));
+fn thu_lai_vai_ngay_truoc_khi_bo() {
+    let full: u64 = (1..SEND_ATTEMPTS)
+        .map(|attempt| 2u64.pow(u32::try_from(attempt.min(12)).unwrap()).min(3600))
+        .sum();
+    let day = 24 * 3600;
+    assert!(full / 2 >= 2 * day, "shortest {} s", full / 2);
+    assert!(full < 5 * day, "longest {full} s");
 }

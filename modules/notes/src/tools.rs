@@ -37,7 +37,7 @@ pub(crate) struct UpdateNoteInput {
     id: Uuid,
     /// New title, 1 to 200 characters.
     title: Option<String>,
-    /// New text, up to 10000 characters.
+    /// New text, up to 10000 characters (an installation may set a lower limit).
     body: Option<String>,
     /// The `version` of the note you read. When given, the change is made only if nobody changed the note since;
     /// otherwise the error `precondition_failed` carries the note as it is now. `*` changes it whatever its

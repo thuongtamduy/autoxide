@@ -29,7 +29,7 @@ const COLUMNS: [ImportColumn; 3] = [
     ImportColumn::text("title", "Title of the note, unique among your notes.")
         .required()
         .max_length(200),
-    ImportColumn::text("body", "Text of the note.").max_length(10_000),
+    ImportColumn::text("body", "Text of the note.").max_length(crate::config::BODY_CEILING as u32),
     ImportColumn::new(
         "org_id",
         ColumnKind::Uuid,
@@ -61,7 +61,7 @@ impl ImportHandler for NotesImport {
         // Kiểm sớm bằng chính hàm kiểm của service (độ dài, nút mặc định), rồi quyền ghi ở nút và tên chưa trùng — không
         // khoá: lúc ghi, `insert_in` kiểm lại quyền trong transaction và index unique chặn tên trùng (cả trùng trong file).
         let (tenant, principal) = (context.tenant(), context.principal());
-        let prepared = prepare(tenant, principal, input, Uuid::now_v7()).await?;
+        let prepared = prepare(self.0.body_max(), tenant, principal, input, Uuid::now_v7()).await?;
         principal
             .require_write_at_unlocked(
                 &tenant.db().read(),

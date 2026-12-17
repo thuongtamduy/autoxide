@@ -1199,6 +1199,15 @@
     },
     {
       "default": null,
+      "description": "Envelope sender (SMTP `MAIL FROM`, the `Return-Path` the receiving server writes) of mail sent through AUTOXIDE_MAIL_SMTP_URL: the address that delivery reports (bounces, RFC 3464) go to. Point it at a mailbox your bounce connector reads (`POST /api/v1/mail/bounces/feedback`, or `MailFeedback` in process); the reports carry the mail's `Message-ID`, which ties them to the tenant and the mail. Unset: the address of AUTOXIDE_MAIL_FROM. Its domain should pass SPF for your SMTP server. A tenant's own SMTP server (`mail.connection.smtp.url`) uses that tenant's sender instead.",
+      "name": "AUTOXIDE_MAIL_RETURN_PATH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
       "description": "Country (ISO 3166-1 alpha-2) of the company that runs AUTOXIDE_MAIL_SMTP_URL, or of its servers when they are in another country, for the register of data processors and transfers abroad. Unset: not known; tenants sending mail through it are asked to declare it.",
       "name": "AUTOXIDE_MAIL_SMTP_COUNTRY",
       "old_names": [],
@@ -1300,6 +1309,15 @@
       "default": "20",
       "description": "Transactional notifications one recipient may get per hour (1 to 10000); more are skipped with reason `throttled`. Security notifications are never limited.",
       "name": "AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Country calling code (1 to 3 digits, without `+`) for phone numbers written in national form (`0912 345 678`). Unset: phone recipients must be international (`+84912345678` or `0084912345678`); a national number is refused.",
+      "name": "AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE",
       "old_names": [],
       "required": false,
       "secret": false,

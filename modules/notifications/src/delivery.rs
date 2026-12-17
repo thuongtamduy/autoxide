@@ -8,7 +8,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::Mail;
-use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };
@@ -19,7 +18,7 @@ use uuid::Uuid;
 use crate::api::{Channel, NotificationKind, SkipReason};
 use crate::entity::{DeviceToken as DeviceRow, Inbox, Message, PushSubscription};
 use crate::mail_extras::EmailContent;
-use crate::service::{DEFAULT_COUNTRY_CODE, NotificationsService, now};
+use crate::service::{NotificationsService, now};
 use crate::templates::Rendered;
 
 /// Mục đích mã hoá secret `auth` của đăng ký web push.
@@ -141,7 +140,7 @@ impl NotificationsService {
                 self.mark_fallback(tenant, row.id).await?;
             }
             match channel {
-                Channel::Email => self.send_email(tenant, &row, &rendered).await,
+                Channel::Email => self.send_email(tenant, &kind, &row, &rendered).await,
                 Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
                 Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
                 Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
@@ -218,6 +217,7 @@ impl NotificationsService {
     async fn send_email(
         &self,
         tenant: &TenantContext,
+        kind: &NotificationKind,
         row: &Message,
         rendered: &Rendered,
     ) -> Result<Sent, Error> {
@@ -231,6 +231,8 @@ impl NotificationsService {
         let mail = Mail::new(address.clone(), content.subject, content.text)
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
+        // Loại tin tắt được: link huỷ nhận một chạm (`crate::unsubscribe`), chỉ cho tin tới tài khoản.
+        let mail = self.with_unsubscribe(tenant, kind, row.user_id, mail).await?;
         mailer.send(tenant, recipient_account(mail, row)).await?;
         Ok(Sent::Done(None))
     }
@@ -244,8 +246,9 @@ impl NotificationsService {
         let Some(sender) = &self.sms else {
             return Ok(Sent::Skipped(SkipReason::ChannelDisabled));
         };
+        // Địa chỉ đã lưu ở dạng E.164 (chuẩn hoá lúc nhận tin).
         let Some(phone) =
-            row.address.as_deref().and_then(|raw| PhoneNumber::parse(raw, DEFAULT_COUNTRY_CODE))
+            row.address.as_deref().and_then(|raw| crate::recipients::parse_phone(raw, None))
         else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
@@ -293,7 +296,10 @@ impl NotificationsService {
             .read_latest()
             .find::<PushSubscription>()
             .filter(PushSubscription::USER_ID.eq(user))
-            .limit(20)
+            // Đăng ký mới đã giữ số dòng mỗi người trong trần (`crate::devices`): đọc hết. Dòng có từ trước khi có trần
+            // thì phần mới nhất nhận.
+            .order_desc(PushSubscription::CREATED_AT)
+            .limit(crate::devices::MAX_DEVICES)
             .all()
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;
@@ -414,7 +420,8 @@ impl NotificationsService {
             .read_latest()
             .find::<DeviceRow>()
             .filter(DeviceRow::USER_ID.eq(user))
-            .limit(20)
+            .order_desc(DeviceRow::CREATED_AT)
+            .limit(crate::devices::MAX_DEVICES)
             .all()
             .await?;
         let content = self.push_content(tenant, row, rendered).await?;
