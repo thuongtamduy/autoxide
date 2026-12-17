@@ -51,6 +51,7 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
         resets: services.resets.clone(),
         verifications: services.verifications.clone(),
         passkeys: services.passkeys.clone(),
+        phones: Arc::new(crate::testing::phone_service(services, None, None)),
         reauth: services.reauth.clone(),
         orgs: None,
         support: Arc::new(crate::support::SupportService {

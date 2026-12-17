@@ -91,6 +91,9 @@ mod pending_registration;
 mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
+mod phone;
+#[cfg(test)]
+mod phone_tests;
 mod policy;
 mod privacy;
 #[cfg(test)]
@@ -100,6 +103,7 @@ mod read_only_status_tests;
 #[cfg(test)]
 mod read_only_tests;
 mod reauth;
+mod records;
 mod recovery;
 #[cfg(test)]
 pub(crate) mod registration_tests;
@@ -200,7 +204,7 @@ impl Module for AuthModule {
         .features([api_key::API_KEYS_FEATURE, scim::SCIM_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
-        .records(records())
+        .records(records::all())
         .org_settings(settings::all())
         .tenant_settings(settings::tenant_settings())
         .retention(self.retention())
@@ -266,6 +270,16 @@ impl Module for AuthModule {
         };
         let throttle = LoginThrottle::new(config.login_max_failures, config.login_lock)?;
         let mailer = context.require::<dyn Mailer>()?;
+        let phones = Arc::new(phone::PhoneService {
+            users: users.clone(),
+            sms: context.later::<dyn autoxide_kernel::unstable::sms::SmsSender>(),
+            secrets: secrets.as_ref().clone(),
+            outbox: outbox.clone(),
+            translations: context.translations().clone(),
+            country: config.phone_country_code.clone(),
+        });
+        // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
+        context.provide::<dyn api::VerifiedPhones>(phones.clone())?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
@@ -555,6 +569,7 @@ impl Module for AuthModule {
             resets: resets.clone(),
             verifications: verifications.clone(),
             passkeys,
+            phones,
             self_registration: config.self_registration,
             forms,
             country_header: config.country_header.clone(),
@@ -716,6 +731,13 @@ impl AuthModule {
                 Keep::Days(days.max(1)),
             )
             .setting(config::SESSION_IDLE_MINUTES.name),
+            RetentionPolicy::new(
+                "auth.phones",
+                "Verified phone number of an account and the number waiting for its code (the code only hashed); \
+                 kept until the owner removes it or the account is deleted.",
+                DataCategory::Basic,
+                Keep::UntilDeleted,
+            ),
         ]
     }
 }
@@ -739,48 +761,6 @@ fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
             NavItem::new("settings.api_keys", "settings", "API keys", 20)
                 .mobile(autoxide_kernel::unstable::module::navigation::MobilePlacement::Hidden, 20),
         )
-}
-
-// Mọi bản ghi (`#[derive(Record)]`) của module, cho bước đối chiếu lúc khởi động.
-fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
-    vec![
-        autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<api_key::entity::KeyPermissionRow>(),
-        autoxide_kernel::db::RecordInfo::of::<user::entity::UserRow>(),
-        autoxide_kernel::db::RecordInfo::of::<pending_registration::PendingRegistrationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<mfa::entity::TotpRow>(),
-        autoxide_kernel::db::RecordInfo::of::<mfa::entity::RecoveryCodeRow>(),
-        autoxide_kernel::db::RecordInfo::of::<passkey::entity::PasskeyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<passkey::entity::CeremonyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::ClientRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::GrantRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::TokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oauth::entity::RevokedTokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
-        autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
-        autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
-        autoxide_kernel::db::RecordInfo::of::<view_as::ViewAsSessionRow>(),
-        autoxide_kernel::db::RecordInfo::of::<view_as::ViewAsConsentRow>(),
-        autoxide_kernel::db::RecordInfo::of::<support::requests::SupportRequestRow>(),
-        autoxide_kernel::db::RecordInfo::of::<support::policy::SupportPolicyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRuleRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::service::emergency::EmergencyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimTokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimUserRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGroupRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMemberRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimMappingRow>(),
-        autoxide_kernel::db::RecordInfo::of::<scim::entity::ScimGrantRow>(),
-        autoxide_kernel::db::RecordInfo::of::<session::entity::RefreshTokenRow>(),
-        autoxide_kernel::db::RecordInfo::of::<session::challenge::ChallengeRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::entity::RoleRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
-        autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
-    ]
 }
 
 #[cfg(test)]

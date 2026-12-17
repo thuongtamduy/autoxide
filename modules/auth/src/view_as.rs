@@ -568,7 +568,7 @@ fn consent_hash(user: Uuid, code: &str) -> String {
 }
 
 /// Mã 6 chữ số đều (loại phần dư để không lệch về số nhỏ).
-fn six_digits() -> Result<String, Error> {
+pub(crate) fn six_digits() -> Result<String, Error> {
     const LIMIT: u32 = 4_294_000_000; // bội của 1 000 000, nhỏ hơn u32::MAX
     loop {
         let mut bytes = [0u8; 4];

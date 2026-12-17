@@ -1,5 +1,5 @@
 //! Job định kỳ dọn dữ liệu đã hết hạn của module `auth`: refresh token hết hạn hay đã thu hồi, lượt MFA, token một
-//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như", nonce của token form chống spam. Không có job này các bảng đó lớn mãi. Số
+//! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như", nonce của token form chống spam, số điện thoại chờ mã đã hết hạn. Không có job này các bảng đó lớn mãi. Số
 //! đếm đăng nhập sai (`auth_throttle`) do kernel dọn mỗi giờ.
 
 use autoxide_kernel::time::{Duration, Timestamp};
@@ -210,12 +210,36 @@ impl JobHandler for Cleanup {
             delete(&sweep, ViewAsConsentRow::ID, ViewAsConsentRow::EXPIRES_AT.lt(now)).await?;
         let old_views = ViewAsSessionRow::EXPIRES_AT.lt(now - Duration::from_days(90));
         removed += delete(&sweep, ViewAsSessionRow::ID, old_views).await?;
+        // Số điện thoại chờ mã đã hết hạn: số gõ nhầm (có thể của người khác) không nằm lại mãi. Dòng chỉ có số chờ thì
+        // xoá; dòng có số đã xác minh thì chỉ bỏ phần chờ.
+        removed += expired_phone_codes(&sweep, now).await?;
         if let Some(signups) = &self.signups {
             removed += signups.run(&sweep, now).await?;
         }
         tracing::info!(removed, "expired sign-in data removed");
         Ok(())
     }
+}
+
+/// Bỏ số chờ đã hết hạn mã ở `auth_user_phone` (index `auth_user_phone_code_sweep_idx`); không ghi event — số chờ chưa
+/// từng thành số của tài khoản.
+async fn expired_phone_codes(sweep: &AllTenants<'_>, now: Timestamp) -> Result<u64, Error> {
+    use crate::phone::PhoneRow;
+    let expired = PhoneRow::CODE_EXPIRES_AT.lt(Some(now));
+    let orphan = Cond::all().with(expired.clone()).with(PhoneRow::NUMBER.is_null());
+    let mut removed = delete(sweep, PhoneRow::USER_ID, orphan).await?;
+    let transaction = sweep.begin_write().await?;
+    removed += transaction
+        .update::<PhoneRow>()
+        .set(PhoneRow::PENDING_NUMBER, None)
+        .set(PhoneRow::CODE_HASH, None)
+        .set(PhoneRow::CODE_EXPIRES_AT, None)
+        .set(PhoneRow::UPDATED_AT, now)
+        .filter(expired)
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(removed)
 }
 
 /// Số dòng xoá mỗi lệnh: mỗi lệnh là một transaction ngắn, nên trên SQLite kết nối ghi duy nhất

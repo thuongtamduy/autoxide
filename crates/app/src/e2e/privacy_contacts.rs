@@ -187,6 +187,7 @@ async fn ket_qua_yeu_cau_toi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
         assert!(sent[0].contains(&walk_in), "{}", sent[0]);
         // Tiếng Việt (`Accept-Language: vi` lúc gửi yêu cầu): tiêu đề "Một yêu cầu về dữ liệu đã được thực hiện".
         assert!(sent[0].contains("<title>M=E1=BB=99t y=C3=AAu c=E1=BA=A7u"), "{}", sent[0]);
+        assert!(sent[0].contains(r#"<html lang="vi""#), "{}", sent[0]);
 
         // 2. Nhân sự ghi yêu cầu của người giám hộ cho trẻ không tài khoản (tiếng Anh): thư xác nhận trước.
         let parent = "parent@example.com";

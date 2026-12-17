@@ -180,6 +180,8 @@ pub(crate) struct Request {
     pub contact_confirm_by: Option<Timestamp>,
     /// Lúc chủ nhân xác nhận `contact_email` (qua thư xác nhận); `None`: không cần hay chưa xác nhận.
     pub contact_confirmed_at: Option<Timestamp>,
+    /// Lúc thư xác nhận của yêu cầu này được tính vào hạn mức thư của địa chỉ: giao lại event không đếm lần nữa.
+    pub contact_counted_at: Option<Timestamp>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).

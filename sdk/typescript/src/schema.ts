@@ -3202,6 +3202,29 @@ export type Data_PersonalDataResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_PhoneResponse = {
+  /** The phone number of an account. */
+  data: {
+    /** When the code sent to `pending_phone` expires. */
+    code_expires_at?: string | null;
+    /**
+     * The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+     * confirmed with `POST /api/v1/auth/me/phone/confirm`.
+     */
+    pending_phone?: string | null;
+    /** The verified number, E.164; `null` when the account has none. SMS to the account go to this number. */
+    phone?: string | null;
+    /** When `phone` was verified; `null` when there is none. */
+    verified_at?: string | null;
+    /**
+     * How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+     * administrator); `null` when there is none.
+     */
+    verified_by?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_Plan = {
   /** A plan: the modules, features and limit levels a tenant on it may use. */
   data: {
@@ -9628,6 +9651,41 @@ export type PersonalDataResponse = Record<string, unknown> & {
   auth: Record<string, unknown>;
 };
 
+/** The code sent by SMS. */
+export type PhoneCodeRequest = {
+  /** The 6-digit code. */
+  code: string;
+};
+
+/** A phone number for an account. */
+export type PhoneRequest = {
+  /**
+   * The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets
+   * a default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.
+   */
+  phone: string;
+};
+
+/** The phone number of an account. */
+export type PhoneResponse = {
+  /** When the code sent to `pending_phone` expires. */
+  code_expires_at?: string | null;
+  /**
+   * The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+   * confirmed with `POST /api/v1/auth/me/phone/confirm`.
+   */
+  pending_phone?: string | null;
+  /** The verified number, E.164; `null` when the account has none. SMS to the account go to this number. */
+  phone?: string | null;
+  /** When `phone` was verified; `null` when there is none. */
+  verified_at?: string | null;
+  /**
+   * How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+   * administrator); `null` when there is none.
+   */
+  verified_by?: string | null;
+};
+
 /** Where tenants' data is kept: one database. Connection URLs are never shown. */
 export type Placement = {
   /** `sqlite` or `postgres`. */
@@ -13533,6 +13591,61 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/me/phone": {
+    /** Your phone number. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_PhoneResponse;
+        401: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Add or change your phone number. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: PhoneRequest;
+      responses: {
+        200: Data_PhoneResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove your phone number. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/me/phone/confirm": {
+    /** Confirm your phone number with the code sent by SMS. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: PhoneCodeRequest;
+      responses: {
+        200: Data_PhoneResponse;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/me/reauth": {
     /** Confirm it is you, for a sensitive change. */
     post: {
@@ -15024,6 +15137,53 @@ export interface paths {
     put: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: SetPasswordRequest;
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/phone": {
+    /** A user's phone number. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_PhoneResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set a user's verified phone number. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: PhoneRequest;
+      responses: {
+        200: Data_PhoneResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove a user's phone number. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;

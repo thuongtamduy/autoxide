@@ -974,3 +974,18 @@
     column allowed_ips text NULL
     UNIQUE index (auto) (tenant_id, id)
     UNIQUE index auth_scim_tokens_hash_unique (tenant_id, token_hash)
+
+## m0014_user_phone
++ table auth_user_phone
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column number text NULL
+    column verified_at timestamp with time zone NULL
+    column verified_by text NULL
+    column pending_number text NULL
+    column code_hash text NULL
+    column code_expires_at timestamp with time zone NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (user_id)
+    index auth_user_phone_code_sweep_idx (code_expires_at)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE

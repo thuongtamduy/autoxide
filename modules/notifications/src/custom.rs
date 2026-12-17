@@ -330,7 +330,7 @@ impl NotificationsService {
                 None => text_to_html(&text),
             };
             let brand = self.brand(tenant).await?;
-            Some(mail_html(&brand, &subject, &body)?)
+            Some(mail_html(&brand, &subject, &body, locale)?)
         } else {
             None
         };

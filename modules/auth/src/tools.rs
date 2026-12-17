@@ -7,6 +7,7 @@ mod email;
 mod invitations;
 mod memberships;
 mod oauth_grants;
+mod phone;
 mod service_accounts;
 mod tenant_admin;
 mod user_admin;
@@ -260,6 +261,7 @@ pub(crate) fn all(state: &Arc<HttpState>) -> Vec<Tool> {
     tools.extend(activations::tools(state));
     tools.extend(email::tools(state));
     tools.extend(oauth_grants::tools(state));
+    tools.extend(phone::tools(state));
     tools
 }
 

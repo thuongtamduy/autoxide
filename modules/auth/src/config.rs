@@ -294,6 +294,14 @@ pub(crate) const COUNTRY_HEADER: Setting = Setting::new(
 )
 .with_example("CF-IPCountry");
 
+pub(crate) const PHONE_COUNTRY_CODE: Setting = Setting::new(
+    "AUTOXIDE_AUTH_PHONE_COUNTRY_CODE",
+    "Country calling code (1 to 3 digits, without `+`) for phone numbers an account owner writes in national form \
+     (`0912 345 678`) when adding their phone number. Unset: the number must be international (`+84912345678` or \
+     `0084912345678`); a national number is refused.",
+)
+.with_example("84");
+
 pub(crate) const PASSKEY_RP_ID: Setting = Setting::new(
     "AUTOXIDE_AUTH_PASSKEY_RP_ID",
     "Domain that passkeys belong to (the WebAuthn relying party id), usually your site's \
@@ -342,6 +350,8 @@ pub(crate) struct AuthConfig {
     pub email_change_report_url: Option<String>,
     /// Header mang quốc gia của người gọi do proxy tin cậy đặt.
     pub country_header: Option<String>,
+    /// Mã nước gọi (không `+`) cho số điện thoại viết dạng trong nước; `None`: chỉ nhận số quốc tế.
+    pub phone_country_code: Option<String>,
     /// `None`: passkey tắt.
     pub passkey: Option<PasskeyConfig>,
     /// Hạn của token xác nhận lại.
@@ -495,6 +505,17 @@ impl AuthConfig {
             }
             Ok(name.to_ascii_lowercase())
         });
+        let phone_country_code = reader.optional_with(&PHONE_COUNTRY_CODE, |raw| {
+            let code = raw.trim().trim_start_matches('+');
+            if (1..=3).contains(&code.len())
+                && code.bytes().all(|byte| byte.is_ascii_digit())
+                && !code.starts_with('0')
+            {
+                Ok(code.to_owned())
+            } else {
+                Err("must be a country calling code of 1 to 3 digits, like `84`".to_owned())
+            }
+        });
         let rp_id = reader.optional_with(&PASSKEY_RP_ID, |raw| {
             let domain = raw.trim().to_ascii_lowercase();
             let valid = !domain.is_empty()
@@ -547,6 +568,7 @@ impl AuthConfig {
             email_verification_url: email_verification_url?,
             email_change_report_url: email_change_report_url?,
             country_header: country_header?,
+            phone_country_code: phone_country_code?,
             passkey: passkey_config(reader, rp_id?, origins?)?,
             reauth_ttl: Duration::from_secs(reauth? * 60),
             antispam: antispam?,

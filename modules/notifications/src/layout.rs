@@ -72,7 +72,23 @@ pub(crate) fn text_to_html(text: &str) -> String {
 }
 
 /// Mail HTML hoàn chỉnh: khung MJML có thương hiệu, nội dung `body_html`.
-pub(crate) fn mail_html(brand: &Brand, subject: &str, body_html: &str) -> Result<String, Error> {
+/// Giá trị `lang` của thư từ ngôn ngữ của tin (`vi`, `en`, `vi-VN`…): chỉ chữ, số và `-` (đặt thẳng vào thuộc tính
+/// HTML); lạ hay rỗng thì `en` (ngôn ngữ mặc định của tin).
+fn html_lang(locale: &str) -> &str {
+    let ok = !locale.is_empty()
+        && locale.len() <= 35
+        && locale.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if ok { locale } else { "en" }
+}
+
+/// HTML hoàn chỉnh của một email: khung thương hiệu của khách, tiêu đề `subject`, thân `body_html`, `lang` theo ngôn
+/// ngữ `locale` của tin (trình đọc màn hình, dịch tự động đọc đúng tiếng).
+pub(crate) fn mail_html(
+    brand: &Brand,
+    subject: &str,
+    body_html: &str,
+    locale: &str,
+) -> Result<String, Error> {
     let primary = if valid_color(&brand.primary_color) {
         brand.primary_color.as_str()
     } else {
@@ -98,7 +114,7 @@ pub(crate) fn mail_html(brand: &Brand, subject: &str, body_html: &str) -> Result
     let footer_lines: String =
         brand.footer_lines.iter().map(|line| format!("<p>{}</p>", escape(line))).collect();
     let source = format!(
-        r##"<mjml lang="en">
+        r##"<mjml lang="{lang}">
   <mj-head>
     <mj-title>{title}</mj-title>
     <mj-attributes>
@@ -123,6 +139,7 @@ pub(crate) fn mail_html(brand: &Brand, subject: &str, body_html: &str) -> Result
   </mj-body>
 </mjml>"##,
         title = escape(subject),
+        lang = html_lang(locale),
     );
     let parsed = mrml::mjml::Mjml::parse(&source)
         .map_err(|error| Error::internal(format!("the mail layout does not parse: {error:?}")))?;
@@ -152,7 +169,7 @@ mod tests {
             background_color: "bad".to_owned(),
             footer_lines: vec!["Shop A Co., 1 Street".to_owned()],
         };
-        let html = mail_html(&brand, "Hi", "<p>Body &amp; more</p>").unwrap();
+        let html = mail_html(&brand, "Hi", "<p>Body &amp; more</p>", "en").unwrap();
         assert!(html.contains("<p>Body &amp; more</p>"), "{html}");
         assert!(html.contains("#ff0000"));
         assert!(html.contains(DEFAULT_BACKGROUND));
@@ -162,5 +179,22 @@ mod tests {
         assert!(!html.contains("fonts.googleapis"));
         // Bản HTML từ chữ thuần thoát mọi thẻ.
         assert_eq!(text_to_html("a <b>\nc\n\nd"), "<p>a &lt;b&gt;<br>c</p>\n<p>d</p>");
+    }
+
+    #[test]
+    fn lang_cua_thu_theo_ngon_ngu_cua_tin() {
+        let brand = Brand {
+            name: None,
+            logo_url: None,
+            primary_color: String::new(),
+            background_color: String::new(),
+            footer_lines: Vec::new(),
+        };
+        for (locale, lang) in
+            [("vi", "vi"), ("en", "en"), ("vi-VN", "vi-VN"), ("", "en"), ("x\" onload=", "en")]
+        {
+            let html = mail_html(&brand, "Hi", "<p>x</p>", locale).unwrap();
+            assert!(html.contains(&format!(r#"<html lang="{lang}""#)), "{locale}: {html}");
+        }
     }
 }

@@ -195,6 +195,7 @@ impl NotificationsService {
         tenant: &TenantContext,
         rendered: &Rendered,
         link: Option<&str>,
+        locale: &str,
     ) -> Result<EmailContent, Error> {
         let subject = rendered.title.clone();
         let mut text = rendered.body.clone();
@@ -210,7 +211,7 @@ impl NotificationsService {
             }
         }
         let brand = self.brand(tenant).await?;
-        let html = crate::layout::mail_html(&brand, &subject, &body_html)?;
+        let html = crate::layout::mail_html(&brand, &subject, &body_html, locale)?;
         Ok(EmailContent { subject, text, html })
     }
 
@@ -227,7 +228,8 @@ impl NotificationsService {
         let Some(address) = &row.address else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
-        let content = self.email_content(tenant, rendered, row.link.as_deref()).await?;
+        let content =
+            self.email_content(tenant, rendered, row.link.as_deref(), &row.locale).await?;
         let mail = Mail::new(address.clone(), content.subject, content.text)
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
