@@ -24,8 +24,8 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::consent::{ConsentInput, GUARDIAN_RELATIONS, Party, REQUEST_CHANNEL, STAFF_CHANNELS};
-use crate::entity::{ConsentState, Purpose, Request};
+use crate::consent::{GUARDIAN_RELATIONS, STAFF_CHANNELS};
+use crate::entity::{Purpose, Request};
 use crate::events::{self, RequestSnapshot};
 use crate::intake::{Submitter, check_representative};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
@@ -444,156 +444,6 @@ impl PrivacyService {
         Ok(after)
     }
 
-    /// Đóng yêu cầu: `completed` (đã làm) hay `rejected` (không làm, kèm lý do theo luật). Đóng `completed` một yêu
-    /// cầu rút đồng ý thì ghi luôn việc rút vào sổ, cùng transaction: cho mục đích nêu trong yêu cầu, hay — không nêu —
-    /// cho mọi mục đích người đó còn đồng ý. Cần `privacy.requests.manage` ở nút gốc.
-    pub(crate) async fn close_request(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        outcome: String,
-        resolution: String,
-        refusal_basis: Option<String>,
-    ) -> Result<Request, Error> {
-        staff(principal, &REQUESTS_MANAGE)?;
-        // Loại yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
-        let kind = tenant
-            .db()
-            .read_latest()
-            .find::<Request>()
-            .filter(Request::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| request_not_found(id))?
-            .kind;
-        let mut problems = Vec::new();
-        one_of(&mut problems, "outcome", &outcome, &[COMPLETED, REJECTED]);
-        let resolution = text(&mut problems, "resolution", &resolution, 1, 5000);
-        self.check_refusal(&mut problems, &kind, &outcome, refusal_basis.as_deref());
-        invalid(problems)?;
-        // Yêu cầu xoá đóng tay là `completed`: kiểm bản xuất dữ liệu của chủ thể NGOÀI transaction ghi (đọc mọi module,
-        // có thể lâu) và ghi kết quả làm bằng chứng.
-        let evidence = if outcome == COMPLETED {
-            self.deletion_evidence(tenant, principal, id).await?
-        } else {
-            None
-        };
-        let transaction = tenant.db().begin_write().await?;
-        let before = open_request(&transaction, id).await?;
-        let at = now();
-        let mut after = before.clone();
-        after.refusal_basis = refusal_basis;
-        if after.kind == "delete" && outcome == COMPLETED {
-            // Loại đã kiểm ở trên (đọc trước khi khoá; loại không bao giờ đổi): bằng chứng luôn có ở đây.
-            after.evidence = evidence;
-        }
-        after.status = outcome;
-        after.resolution = Some(resolution);
-        after.closed_at = Some(at);
-        after.closed_by = Some(principal.user_id());
-        after.responded_at = after.responded_at.or(Some(at));
-        after.remind_at = None;
-        after.updated_at = at;
-        if after.status == COMPLETED && after.kind == "withdraw_consent" {
-            // Không nêu mục đích: rút mọi đồng ý còn giữ (của chính người đó hay của cha mẹ / người giám hộ) mà đã có
-            // TỪ TRƯỚC lúc ghi yêu cầu — đóng `completed` mà không rút gì thì sai với điều người đó xin; đồng ý đưa ra
-            // sau yêu cầu là ý chí mới hơn, giữ (như hạn chế / phản đối: ý chí mới nhất thắng).
-            let recorded = crate::restrictions::recorded_millis(&before);
-            let before_request = |at: Option<autoxide_kernel::time::Timestamp>| {
-                at.is_some_and(|at| at.as_unix_millis() < recorded)
-            };
-            let purposes = match after.purpose_id {
-                Some(purpose_id) => vec![purpose_id],
-                None => transaction
-                    .find::<ConsentState>()
-                    .filter(ConsentState::USER_ID.eq(before.user_id))
-                    .all()
-                    .await?
-                    .into_iter()
-                    .filter(|state| {
-                        (state.granted && before_request(Some(state.updated_at)))
-                            || (state.guardian_granted && before_request(state.guardian_updated_at))
-                    })
-                    .map(|state| state.purpose_id)
-                    .collect(),
-            };
-            for purpose_id in purposes {
-                let input = ConsentInput {
-                    purpose_id,
-                    granted: false,
-                    notice_version: 0,
-                    channel: REQUEST_CHANNEL.to_owned(),
-                    evidence: Some(format!("privacy.request:{id}")),
-                    party: Party::Subject,
-                };
-                self.append_consent(&transaction, tenant, principal, before.user_id, input).await?;
-            }
-        }
-        self.save_request(&transaction, tenant, principal, &before, &after).await?;
-        // Từ chối yêu cầu hạn chế / phản đối: gỡ hạn chế, báo module khác xử lý lại.
-        let actor = Actor::from(principal);
-        crate::restrictions::record_resumed(
-            &self.outbox,
-            &transaction,
-            tenant,
-            actor,
-            &before,
-            &after.status,
-        )
-        .await?;
-        transaction.commit().await?;
-        Ok(after)
-    }
-
-    /// `refusal_basis` của lần đóng: chỉ với `rejected`; bắt buộc khi từ chối xoá, rút đồng ý, hạn chế, phản đối (Luật
-    /// 91/2025/QH15 Điều 10 khoản 1: rút đồng ý, hạn chế chỉ từ chối theo Điều 19; Điều 14 khoản 2: xoá, thêm trường
-    /// hợp vi phạm Điều 4 khoản 3), và phải là căn cứ đang hiệu lực từ chối được loại này (`refuses`).
-    fn check_refusal(
-        &self,
-        problems: &mut Vec<FieldError>,
-        kind: &str,
-        outcome: &str,
-        basis: Option<&str>,
-    ) {
-        let Some(basis) = basis else {
-            if outcome == REJECTED && REFUSAL_NEEDS_BASIS.contains(&kind) {
-                problems.push(FieldError::new(
-                    "refusal_basis",
-                    "required",
-                    "is required to refuse this kind of request: name the legal ground (`legal_bases` whose \
-                     `refuses` lists it, in `GET /privacy/rules`)",
-                ));
-            }
-            return;
-        };
-        if outcome != REJECTED {
-            problems.push(FieldError::new(
-                "refusal_basis",
-                "forbidden",
-                "is only for a request closed as `rejected`",
-            ));
-            return;
-        }
-        let allowed: Vec<&str> = self
-            .rules
-            .at(now())
-            .legal_bases
-            .iter()
-            .filter(|basis| basis.refuses.iter().any(|refused| refused == kind))
-            .map(|basis| basis.key.as_str())
-            .collect();
-        if allowed.is_empty() {
-            problems.push(FieldError::new(
-                "refusal_basis",
-                "forbidden",
-                "is only for refusing a request to delete, withdraw consent, restrict or object",
-            ));
-            return;
-        }
-        one_of(problems, "refusal_basis", basis, &allowed);
-    }
-
     /// Bản xuất dữ liệu cá nhân của chủ thể một yêu cầu "xem" / "cung cấp", để gửi cho họ — đúng bản
     /// `GET /auth/me/export` trả cho chính chủ. Ghi event (ai đã lấy dữ liệu của ai). Cần `privacy.requests.export`
     /// ở nút gốc; yêu cầu phải còn mở và đúng loại.
@@ -632,42 +482,6 @@ impl PrivacyService {
         transaction.commit().await?;
         tracing::info!(request_id = %id, "personal data exported for a data subject request");
         Ok(data)
-    }
-
-    /// Bằng chứng khi nhân sự đóng `completed` một yêu cầu xoá: ai xác nhận, lúc nào, và phần dữ liệu còn lại trong bản
-    /// xuất của chủ thể (module → số mục; bỏ phần của chính `privacy`: sổ đồng ý và yêu cầu là bằng chứng phải giữ).
-    /// Không chặn khi còn dữ liệu: phần còn lại có thể có căn cứ giữ (Luật 91/2025 Điều 14 khoản 2, 5), nên phần còn lại
-    /// được ghi rõ để bên kiểm soát chứng minh được đã làm gì. `None` với yêu cầu loại khác.
-    async fn deletion_evidence(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-    ) -> Result<Option<String>, Error> {
-        let request = tenant
-            .db()
-            .read_latest()
-            .find::<Request>()
-            .filter(Request::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| request_not_found(id))?;
-        if request.kind != "delete" || request.closed_at.is_some() {
-            return Ok(None);
-        }
-        let data = self.export.export(tenant, request.user_id).await?;
-        let remaining: BTreeMap<&str, usize> = data
-            .iter()
-            .filter(|(module, _)| **module != "privacy")
-            .map(|(module, part)| (*module, entries(part)))
-            .filter(|(_, count)| *count > 0)
-            .collect();
-        let evidence = json!({"confirmed": {
-            "by": principal.user_id(),
-            "checked_at": now(),
-            "remaining": remaining,
-        }});
-        Ok(Some(evidence.to_string()))
     }
 
     pub(crate) async fn save_request(
@@ -749,17 +563,6 @@ impl PrivacyService {
     }
 }
 
-/// Số mục trong phần dữ liệu của một module: phần tử của danh sách, trường có giá trị của đối tượng (đếm sâu); `null`
-/// không tính.
-fn entries(part: &Value) -> usize {
-    match part {
-        Value::Null => 0,
-        Value::Array(items) => items.len(),
-        Value::Object(fields) => fields.values().map(entries).sum(),
-        _ => 1,
-    }
-}
-
 /// Đặt hạn phản hồi, hạn thực hiện (theo loại, bên thứ ba, gia hạn) và lần nhắc kế tiếp của `request`.
 pub(crate) fn plan(
     request: &mut Request,
@@ -800,7 +603,7 @@ fn rule_of<'a>(rules: &'a RuleVersion, kind: &str) -> Result<&'a crate::rules::R
 }
 
 /// Yêu cầu còn mở, khoá dòng tới hết transaction (hai lệnh cùng lúc không gia hạn hai lần).
-async fn open_request(transaction: &TenantTx, id: Uuid) -> Result<Request, Error> {
+pub(crate) async fn open_request(transaction: &TenantTx, id: Uuid) -> Result<Request, Error> {
     let request = transaction
         .find::<Request>()
         .filter(Request::ID.eq(id))

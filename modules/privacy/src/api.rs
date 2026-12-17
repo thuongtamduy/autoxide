@@ -111,9 +111,10 @@ pub fn restriction(event: &Delivered) -> Option<(Uuid, Option<String>)> {
 
 /// Name of the event recorded when a data subject must be told how their request stands: it was extended once, or
 /// closed as completed or rejected. `payload` has `request_id`, `subject_id`, `user_id` (`null` for a person without an
-/// account), `kind`, `outcome` (`extended`, `completed` or `rejected`), `due_at` and `closed_at`; never the reason,
-/// which the person reads with the request. A module that sends notifications tells the user, once per `request_id`
-/// and `outcome`.
+/// account), `kind`, `outcome` (`extended`, `completed` or `rejected`), `due_at`, `closed_at` and `guardian_relation`
+/// (set when a parent, guardian or legal representative made the request: tell them too); never the reason, which the
+/// person reads with the request. A module that sends notifications tells the user, once per `request_id` and
+/// `outcome`.
 pub const REQUEST_OUTCOME: &str = "privacy.request_outcome";
 
 /// Consent of data subjects to the purposes the tenant declared.

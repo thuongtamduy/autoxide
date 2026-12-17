@@ -6853,13 +6853,15 @@ class Operations:
         *,
         body: PurposeRequest,
         idempotency_key: str | None = None,
-    ) -> PurposeResponse:
+    ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes`: Declare a processing purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+        Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+        agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+        everyone.
         """
         return cast(
-            'PurposeResponse',
+            'PurposeResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/purposes', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -7049,7 +7051,8 @@ class Operations:
         """`GET /api/v1/privacy/notices/{key}`: Read the notice of a purpose without signing in.
 
         What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-        its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+        its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+        only under `consent`). Nothing else about the purpose.
         """
         return cast(
             'PublicNoticeResponse',
@@ -7422,15 +7425,17 @@ class Operations:
         *,
         body: NoticeRequest,
         idempotency_key: str | None = None,
-    ) -> PurposeResponse:
+    ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes/{id}/notices`: Publish a new version of the notice of a purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+        Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+        change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+        version. Unless
         `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
         until the person consents again.
         """
         return cast(
-            'PurposeResponse',
+            'PurposeResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/purposes/{id}/notices', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 

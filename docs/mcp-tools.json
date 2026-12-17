@@ -34833,7 +34833,7 @@
             "type": "string"
           },
           "refusal_basis": {
-            "description": "For `rejected`: the legal ground (`legal_bases` with `refusal: true` of `list_privacy_rules`); required to refuse\n`delete`, `withdraw_consent`, `restrict` or `object`.",
+            "description": "For `rejected`: the legal ground (`legal_bases` whose `refuses` lists the kind, in `list_privacy_rules`); required to refuse\n`delete`, `withdraw_consent`, `restrict` or `object`.",
             "type": [
               "string",
               "null"
@@ -34959,7 +34959,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -35214,7 +35214,7 @@
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
@@ -36111,7 +36111,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -36942,7 +36942,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -37159,7 +37159,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -37887,7 +37887,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -39064,7 +39064,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -39401,9 +39401,12 @@
                 "description": "`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.",
                 "type": "boolean"
               },
-              "refusal": {
-                "description": "`true`: a ground to refuse a request to delete, withdraw consent, restrict or object.",
-                "type": "boolean"
+              "refuses": {
+                "description": "The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -39411,7 +39414,7 @@
               "label",
               "description",
               "purpose",
-              "refusal",
+              "refuses",
               "basis"
             ],
             "type": "object"
@@ -40256,7 +40259,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -41131,7 +41134,7 @@
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
@@ -42208,7 +42211,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -43568,7 +43571,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -44294,7 +44297,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"

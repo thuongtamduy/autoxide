@@ -1396,10 +1396,10 @@ input CloseRequestInput {
 	"""
 	outcome: String!
 	"""
-	For `rejected`: the legal ground it is refused on, one of `legal_bases` with `refusal: true` in
-	`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`, `others_rights`). Required to refuse a
-	`delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused only on such a
-	ground. Not allowed with `completed`.
+	For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+	`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+	Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+	only on such a ground. Not allowed with `completed` or another kind.
 	"""
 	refusal_basis: String
 	"""
@@ -3678,9 +3678,9 @@ type LegalBasis {
 	"""
 	purpose: Boolean
 	"""
-	`true`: a ground to refuse a request to delete, withdraw consent, restrict or object.
+	The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
 	"""
-	refusal: Boolean
+	refuses: [String]
 }
 
 """
@@ -8601,7 +8601,9 @@ type Mutation {
 	"""
 	Declare a processing purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+	agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+	everyone.
 	
 	REST: `POST /api/v1/privacy/purposes`. Permission: `privacy.purposes.manage`.
 	"""
@@ -8609,7 +8611,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!,		input: PurposeRequestInput!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: PurposeRequestInput!
 	): PurposeResponse
 	"""
 	Discard a draft dossier.
@@ -8782,7 +8788,9 @@ type Mutation {
 	"""
 	Publish a new version of the notice of a purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+	Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+	change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+	version. Unless
 	`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
 	until the person consents again.
 	
@@ -8796,7 +8804,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!,		input: NoticeRequestInput!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: NoticeRequestInput!
 	): PurposeResponse
 	"""
 	Record a personal data breach.
@@ -11390,6 +11402,11 @@ type ProviderResponseEdge {
 The notice of a purpose, to read before consenting.
 """
 type PublicNoticeResponse {
+	"""
+	What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+	information (consent is refused with `409 privacy.consent_not_basis`).
+	"""
+	legal_basis: String
 	"""
 	Key of the purpose.
 	"""
@@ -15357,7 +15374,8 @@ type Query {
 	Read the notice of a purpose without signing in.
 	
 	What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-	its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+	its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+	only under `consent`). Nothing else about the purpose.
 	
 	REST: `GET /api/v1/privacy/notices/{key}`.
 	"""
@@ -16592,7 +16610,7 @@ type RequestResponse {
 	purpose_id: ID
 	received_at: String
 	"""
-	For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+	For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
 	`GET /api/v1/privacy/rules`).
 	"""
 	refusal_basis: String

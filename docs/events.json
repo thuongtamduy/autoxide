@@ -12965,6 +12965,14 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child or a person\nthey represent: tell them, not only the person (`user_id`); `null`: the person themselves.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "kind": {
                 "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
                 "type": "string",

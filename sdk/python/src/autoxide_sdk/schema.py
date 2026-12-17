@@ -1046,10 +1046,10 @@ class CloseRequest(TypedDict):
     #: `completed` (done) or `rejected` (not done, for a reason the law allows).
     outcome: str
 
-    #: For `rejected`: the legal ground it is refused on, one of `legal_bases` with `refusal: true` in
-    #: `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`, `others_rights`). Required to refuse a
-    #: `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused only on such a
-    #: ground. Not allowed with `completed`.
+    #: For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+    #: `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+    #: Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+    #: only on such a ground. Not allowed with `completed` or another kind.
     refusal_basis: NotRequired[str | None]
 
     #: What was done, or why not; 1 to 5000 characters.
@@ -3883,8 +3883,8 @@ class LegalBasis(TypedDict):
     #: `true`: a purpose may rest on it. Every basis but `consent` processes data without consent.
     purpose: bool
 
-    #: `true`: a ground to refuse a request to delete, withdraw consent, restrict or object.
-    refusal: bool
+    #: The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
+    refuses: list[str]
 
 
 class LiftRequest(TypedDict):
@@ -6549,6 +6549,10 @@ class ProviderResponse(TypedDict):
 class PublicNoticeResponse(TypedDict):
     """The notice of a purpose, to read before consenting."""
 
+    #: What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+    #: information (consent is refused with `409 privacy.consent_not_basis`).
+    legal_basis: str
+
     #: Key of the purpose.
     purpose: str
 
@@ -7070,7 +7074,7 @@ class RequestResponse(TypedDict):
 
     received_at: str
 
-    #: For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+    #: For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
     #: `GET /api/v1/privacy/rules`).
     refusal_basis: NotRequired[str | None]
 

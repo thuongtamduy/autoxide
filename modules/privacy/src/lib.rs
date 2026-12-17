@@ -36,6 +36,7 @@ mod migration;
 mod permissions;
 mod purposes;
 mod reminders;
+mod request_closing;
 mod request_links;
 mod requests;
 mod restrictions;

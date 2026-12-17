@@ -831,10 +831,10 @@ export type CloseRequest = {
   /** `completed` (done) or `rejected` (not done, for a reason the law allows). */
   outcome: string;
   /**
-   * For `rejected`: the legal ground it is refused on, one of `legal_bases` with `refusal: true` in
-   * `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`, `others_rights`). Required to refuse a
-   * `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused only on such a
-   * ground. Not allowed with `completed`.
+   * For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+   * `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+   * Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+   * only on such a ground. Not allowed with `completed` or another kind.
    */
   refusal_basis?: string | null;
   /** What was done, or why not; 1 to 5000 characters. */
@@ -3225,6 +3225,11 @@ export type Data_ProviderResponse = {
 export type Data_PublicNoticeResponse = {
   /** The notice of a purpose, to read before consenting. */
   data: {
+    /**
+     * What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+     * information (consent is refused with `409 privacy.consent_not_basis`).
+     */
+    legal_basis: string;
     /** Key of the purpose. */
     purpose: string;
     /** Sensitive personal data is processed. */
@@ -3413,7 +3418,7 @@ export type Data_RequestResponse = {
     purpose_id?: string | null;
     received_at: string;
     /**
-     * For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+     * For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
      * `GET /api/v1/privacy/rules`).
      */
     refusal_basis?: string | null;
@@ -5408,8 +5413,8 @@ export type LegalBasis = {
   label: string;
   /** `true`: a purpose may rest on it. Every basis but `consent` processes data without consent. */
   purpose: boolean;
-  /** `true`: a ground to refuse a request to delete, withdraw consent, restrict or object. */
-  refusal: boolean;
+  /** The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none. */
+  refuses: string[];
 };
 
 /** Why a completed restriction or objection is lifted. */
@@ -8583,7 +8588,7 @@ export type Page_RequestResponse = {
     purpose_id?: string | null;
     received_at: string;
     /**
-     * For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+     * For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
      * `GET /api/v1/privacy/rules`).
      */
     refusal_basis?: string | null;
@@ -9754,6 +9759,11 @@ export type ProviderResponse = {
 
 /** The notice of a purpose, to read before consenting. */
 export type PublicNoticeResponse = {
+  /**
+   * What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+   * information (consent is refused with `409 privacy.consent_not_basis`).
+   */
+  legal_basis: string;
   /** Key of the purpose. */
   purpose: string;
   /** Sensitive personal data is processed. */
@@ -10202,7 +10212,7 @@ export type RequestResponse = {
   purpose_id?: string | null;
   received_at: string;
   /**
-   * For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+   * For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
    * `GET /api/v1/privacy/rules`).
    */
   refusal_basis?: string | null;
@@ -17961,6 +17971,7 @@ export interface paths {
         200: Data_SubjectResponse;
         401: Problem;
         403: Problem;
+        404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
@@ -18088,11 +18099,13 @@ export interface paths {
       requestBody: PurposeRequest;
       responses: {
         201: Data_PurposeResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -18146,11 +18159,14 @@ export interface paths {
       requestBody: NoticeRequest;
       responses: {
         201: Data_PurposeResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

@@ -2294,7 +2294,7 @@
             "x-autoxide-untrusted": true
           },
           "refusal_basis": {
-            "description": "For `rejected`: the legal ground it is refused on, one of `legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`, `others_rights`). Required to refuse a\n`delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused only on such a\nground. Not allowed with `completed`.",
+            "description": "For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).\nRequired to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused\nonly on such a ground. Not allowed with `completed` or another kind.",
             "example": "legal_obligation",
             "type": [
               "string",
@@ -8845,6 +8845,12 @@
           "data": {
             "description": "The notice of a purpose, to read before consenting.",
             "properties": {
+              "legal_basis": {
+                "description": "What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for\ninformation (consent is refused with `409 privacy.consent_not_basis`).",
+                "example": "consent",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
               "purpose": {
                 "description": "Key of the purpose.",
                 "example": "marketing.email",
@@ -8870,7 +8876,8 @@
               "purpose",
               "version",
               "text",
-              "sensitive"
+              "sensitive",
+              "legal_basis"
             ],
             "type": "object"
           }
@@ -9326,7 +9333,7 @@
                 "type": "string"
               },
               "refusal_basis": {
-                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                 "type": [
                   "string",
                   "null"
@@ -14867,9 +14874,13 @@
             "description": "`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.",
             "type": "boolean"
           },
-          "refusal": {
-            "description": "`true`: a ground to refuse a request to delete, withdraw consent, restrict or object.",
-            "type": "boolean"
+          "refuses": {
+            "description": "The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -14877,7 +14888,7 @@
           "label",
           "description",
           "purpose",
-          "refusal",
+          "refuses",
           "basis"
         ],
         "type": "object"
@@ -24280,7 +24291,7 @@
                   "type": "string"
                 },
                 "refusal_basis": {
-                  "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                  "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
                   "type": [
                     "string",
                     "null"
@@ -27755,6 +27766,12 @@
       "PublicNoticeResponse": {
         "description": "The notice of a purpose, to read before consenting.",
         "properties": {
+          "legal_basis": {
+            "description": "What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for\ninformation (consent is refused with `409 privacy.consent_not_basis`).",
+            "example": "consent",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "purpose": {
             "description": "Key of the purpose.",
             "example": "marketing.email",
@@ -27780,7 +27797,8 @@
           "purpose",
           "version",
           "text",
-          "sensitive"
+          "sensitive",
+          "legal_basis"
         ],
         "type": "object"
       },
@@ -28877,7 +28895,7 @@
             "type": "string"
           },
           "refusal_basis": {
-            "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+            "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
             "type": [
               "string",
               "null"
@@ -81365,6 +81383,16 @@
             },
             "description": "A service account has no birth date; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You were erased as a data subject; code `privacy.subject_not_found`."
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -82145,7 +82173,7 @@
     },
     "/api/v1/privacy/notices/{key}": {
       "get": {
-        "description": "What a person reads before consenting, including people without an account (a form, a link in a mail): the text,\nits version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.",
+        "description": "What a person reads before consenting, including people without an account (a form, a link in a mail): the text,\nits version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent\nonly under `consent`). Nothing else about the purpose.",
         "operationId": "privacy_get_public_notice",
         "parameters": [
           {
@@ -82342,7 +82370,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.",
+        "description": "Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI\nagent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for\neveryone.",
         "operationId": "privacy_create_purpose",
         "parameters": [
           {
@@ -82400,6 +82428,16 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -82443,6 +82481,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
@@ -82459,6 +82507,7 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.purposes.manage"
         ]
@@ -82836,7 +82885,7 @@
         "x-permissions": []
       },
       "post": {
-        "description": "Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless\n`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)\nuntil the person consents again.",
+        "description": "Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a\nchange of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new\nversion. Unless\n`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)\nuntil the person consents again.",
         "operationId": "privacy_publish_purpose_notice",
         "parameters": [
           {
@@ -82904,6 +82953,16 @@
               }
             }
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -82934,6 +82993,16 @@
             },
             "description": "No purpose with this id; code `privacy.purpose_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -82946,6 +83015,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -82963,6 +83042,7 @@
         "tags": [
           "privacy"
         ],
+        "x-approval": "agent",
         "x-permissions": [
           "privacy.purposes.manage"
         ]
