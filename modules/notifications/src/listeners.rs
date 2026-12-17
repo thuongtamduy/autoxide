@@ -1,7 +1,8 @@
 //! Tin cho event của module khác mà người nhận phải biết dù không mở ứng dụng:
 //!
 //! - `auth.password_changed`: mail bảo mật tới chính chủ tài khoản.
-//! - `privacy.request_deadline`, `privacy.breach_deadline`: nhắc hạn luật định tới người xử lý việc đó.
+//! - `privacy.request_deadline`, `privacy.breach_deadline`, `privacy.dossier_deadline`: nhắc hạn luật định tới người xử lý việc đó.
+//! - `privacy.request_outcome`: báo chủ thể (có tài khoản) yêu cầu của họ được gia hạn / đóng.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
 //! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
 //!
@@ -9,7 +10,7 @@
 //! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
 //!
 //! Người nhận nhắc hạn `privacy` chọn theo permission, không theo role (luật kiến trúc 7): người giữ
-//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) qua
+//! `privacy.requests.manage` (hạn yêu cầu của chủ thể dữ liệu) hay `privacy.breaches.manage` (hạn báo vi phạm) hay `privacy.dossiers.manage` (hạn cập nhật hồ sơ) qua
 //! membership ở chính nút gốc của khách (`HolderQuery::not_inherited`, kèm role toàn quyền) — `privacy` đòi các
 //! permission này ở gốc (`require_at_root`), grant ở chi nhánh không đủ, nên đúng những người xử lý được việc đó.
 //! Tra qua trait kernel `PermissionHolders` (`auth` cung cấp), gửi từng người ngay trong lượt nhận event (không qua job
@@ -51,6 +52,11 @@ pub(crate) const REQUEST_DEADLINE: &str = "privacy.request_deadline";
 /// Event của module `privacy`: việc báo vi phạm dữ liệu cá nhân sắp / đã quá hạn.
 pub(crate) const BREACH_DEADLINE: &str = "privacy.breach_deadline";
 
+/// Event của module `privacy`: hồ sơ đánh giá tác động đã nộp phải cập nhật, hạn sắp tới / đã qua.
+pub(crate) const DOSSIER_DEADLINE: &str = "privacy.dossier_deadline";
+/// Event của module `privacy`: yêu cầu của chủ thể được gia hạn hay đóng.
+pub(crate) const REQUEST_OUTCOME: &str = autoxide_privacy::api::REQUEST_OUTCOME;
+
 /// Event của module `privacy`: chủ thể không tài khoản xin lại link yêu cầu bằng email.
 pub(crate) const REQUEST_LINK_REQUESTED: &str = autoxide_privacy::api::REQUEST_LINK_REQUESTED;
 
@@ -59,6 +65,8 @@ pub(crate) const REQUEST_LINK_REQUESTED: &str = autoxide_privacy::api::REQUEST_L
 const REQUESTS_MANAGE: &str = "privacy.requests.manage";
 /// Permission của module `privacy` cho người ghi nhận và báo vi phạm dữ liệu cá nhân.
 const BREACHES_MANAGE: &str = "privacy.breaches.manage";
+/// Permission của module `privacy` cho người soạn và cập nhật hồ sơ đánh giá tác động.
+const DOSSIERS_MANAGE: &str = "privacy.dossiers.manage";
 /// Trần số người giữ quyền nhận một nhắc hạn (thấp hơn nữa nếu `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` thấp hơn).
 /// Gửi ngay trong lượt nhận event, mà mọi bên nhận một event dùng chung quỹ thời gian của bộ phát: giữ nhỏ để không
 /// làm trễ webhook / audit. Người xử lý dữ liệu cá nhân của một khách thường chỉ vài người.
@@ -191,6 +199,12 @@ impl EventHandler for PrivacyDeadlineListener {
                 (BREACH_DEADLINE, true) => {
                     (registry::PRIVACY_BREACH_OVERDUE, "breach", BREACHES_MANAGE)
                 }
+                (DOSSIER_DEADLINE, false) => {
+                    (registry::PRIVACY_DOSSIER_DUE_SOON, "dossier", DOSSIERS_MANAGE)
+                }
+                (DOSSIER_DEADLINE, true) => {
+                    (registry::PRIVACY_DOSSIER_OVERDUE, "dossier", DOSSIERS_MANAGE)
+                }
                 _ => return Ok(()),
             };
         let mut params = serde_json::Map::new();
@@ -206,6 +220,63 @@ impl EventHandler for PrivacyDeadlineListener {
         if to_holders(&self.0, &event.tenant, permission, &notification).await? {
             return Ok(());
         }
+        self.0.notify(&event.tenant, notification).await?;
+        Ok(())
+    }
+}
+
+/// Yêu cầu của chủ thể dữ liệu được gia hạn hay đóng (`privacy.request_outcome`): báo chính người đó — luật bắt báo lý do
+/// gia hạn (Nghị định 356/2025/NĐ-CP Điều 5) và kết quả. Event chỉ mang ID, hạn, giờ đóng, không mang lý do hay chữ
+/// tự do: tin trỏ về yêu cầu, người nhận đọc lý do / căn cứ ở đó (sau đăng nhập). Khoá chống trùng theo yêu cầu + kết
+/// quả, không theo ID event: giao lại, hay hai event cùng kết quả, không gửi hai lần.
+///
+/// Chủ thể không tài khoản (`user_id` null): `privacy` chưa công bố địa chỉ của họ cho bên gửi tin nên chưa báo được;
+/// họ xem ở trang trạng thái yêu cầu. Người giám hộ (`guardian_relation`) cũng chưa có địa chỉ để báo. Cả hai ghi log
+/// (không kèm địa chỉ hay tên) rồi bỏ qua.
+pub(crate) struct PrivacyOutcomeListener(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyOutcomeListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let payload = &event.payload;
+        let Some(request) = payload["request_id"].as_str().and_then(|id| id.parse::<Uuid>().ok())
+        else {
+            return Ok(());
+        };
+        let outcome = payload["outcome"].as_str().unwrap_or_default();
+        let kind = match outcome {
+            "extended" => registry::PRIVACY_OUTCOME_EXTENDED,
+            "completed" => registry::PRIVACY_OUTCOME_COMPLETED,
+            "rejected" => registry::PRIVACY_OUTCOME_REJECTED,
+            _ => return Ok(()),
+        };
+        let Some(user) = payload["user_id"].as_str().and_then(|id| id.parse::<Uuid>().ok()) else {
+            tracing::info!(%request, outcome, "request outcome not sent: the person has no account");
+            return Ok(());
+        };
+        if payload["guardian_relation"].is_string() {
+            tracing::info!(%request, outcome, "request outcome: the guardian has no address to tell");
+        }
+        // Tài khoản đã xoá (hay thuộc khách khác: tra theo đúng khách của event): không còn ai để báo. Chỉ bỏ trường hợp
+        // này; lỗi khác (loại tin, khoá, tham số sai) là lỗi lập trình và phải trả về, không để tin luật định mất lặng lẽ.
+        let Some(users) = &self.0.users else {
+            return Ok(());
+        };
+        if users.find(&event.tenant, user).await?.is_none() {
+            tracing::info!(%request, outcome, "request outcome not sent: the account is gone");
+            return Ok(());
+        }
+        let notification = Notification::new(
+            kind.key(),
+            Recipient::User(user),
+            json!({
+                "request": request,
+                "due_at": readable(&payload["due_at"]),
+                "closed_at": readable(&payload["closed_at"]),
+            }),
+            format!("{REQUEST_OUTCOME}:{request}:{outcome}"),
+        )
+        .reason(Reason::Security);
         self.0.notify(&event.tenant, notification).await?;
         Ok(())
     }
