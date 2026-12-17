@@ -472,10 +472,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ID nằm bất kỳ đâu trong `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành câu đếm — nên đọc qua
   từng lô 10 000 dòng, chỉ hai cột `sequence`, `subject`). Đo 17/12/2026 (bản release, 50 000 dòng audit): phần audit
   của `plan` tách 0,61 s SQLite / 0,82 s Postgres (đọc cả dòng: 1,56 s / 1,45 s); câu đếm của lượt gộp 2,4 ms / 10 ms.
-  Dòng của nguồn trùng `id` với dòng của khách KHÁC ở database đích (bản gốc ở lại khách nguồn của lượt tách trước;
-  khoá chính `audit_entry` chỉ là `id`) → lượt dừng với lỗi rõ, không bỏ qua im lặng.
-  Giới hạn: khách rất lớn (2 triệu dòng) `plan` tách mất cỡ 25–35 s; gộp nhánh đã tách vào khách khác cùng database
-  với khách nguồn cũ không chạy được.
+  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`, dựng lại bảng trên cả hai database): tách
+  ghi lại dòng với cùng `id` cho khách mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ
+  nhật ký ở cả hai khách; `down` từ chối khi đã có hai dòng cùng `id`.
+  Giới hạn: `plan` tách của khách rất lớn (2 triệu dòng audit) mất cỡ 25–35 s (đọc dòng qua lớp `db`, không có cách
+  đơn giản hơn); ghi ở `docs/OPERATIONS.md`.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất

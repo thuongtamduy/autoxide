@@ -449,10 +449,10 @@ async fn gop_khi_chuoi_nguon_bi_sua_dung_truoc_khi_ghi() {
 }
 
 /// Tách nhánh của `a` sang database `spare` (dòng audit về nhánh ghi lại với cùng `id`, bản gốc ở lại `a`), rồi gộp khách
-/// mới vào khách `b` cùng database với `a`: `id` đã thuộc `a` ở database đích nên không ghi lại được cho `b` — lượt dừng ở
-/// bước kiểm, TRƯỚC khi kernel ghi gì vào `b` (không bỏ qua im lặng rồi xoá bản ở nguồn).
+/// mới vào khách `b` cùng database với `a`: khoá chính (`tenant_id`, `id`) nên `b` nhận bản của mình dù `a` có cùng `id` —
+/// không bỏ qua im lặng rồi xoá bản ở nguồn; chuỗi mọi khách kiểm xanh.
 #[tokio::test]
-async fn gop_vao_khach_thu_ba_trung_id_audit_dung_truoc_khi_ghi() {
+async fn gop_vao_khach_thu_ba_cung_database_giu_du_audit() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
@@ -499,16 +499,12 @@ async fn gop_vao_khach_thu_ba_trung_id_audit_dung_truoc_khi_ghi() {
         )
         .into(Some("b".to_owned()))
         .under_org(Some(root_of(b.id()).as_uuid()));
-        let service = app.api::<TenantRelocations>().unwrap();
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        let failed = service.run(started.id, "test").await.unwrap_err();
-        let detail = format!("{failed:?}");
-        assert!(detail.contains("already exists at the target database"), "{detail}");
-        assert!(rows(&main, b.id().as_uuid()).await.iter().all(|row| row.id != delivered.id));
-        assert_eq!(
-            rows(&main, a.id().as_uuid()).await.iter().filter(|row| row.id == delivered.id).count(),
-            1
-        );
+        relocate(&app, &merge).await;
+        let at_b = rows(&main, b.id().as_uuid()).await;
+        assert_eq!(at_b.iter().filter(|row| row.id == delivered.id).count(), 1);
+        let at_a = rows(&main, a.id().as_uuid()).await;
+        assert_eq!(at_a.iter().filter(|row| row.id == delivered.id).count(), 1);
+        chain_intact(&app).await;
     })
     .await
     .unwrap();

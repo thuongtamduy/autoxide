@@ -140,14 +140,12 @@ impl AuditAnchor for DirectoryAnchor {
             match linked {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let existing: Checkpoint = serde_json::from_slice(&std::fs::read(&path)?)
-                        .map_err(std::io::Error::other)?;
+                    let existing: Checkpoint =
+                        serde_json::from_slice(&std::fs::read(&path)?).map_err(invalid)?;
                     if existing.chain_hash == wanted.chain_hash {
                         Ok(())
                     } else {
-                        Err(std::io::Error::other(
-                            "a different checkpoint already exists for this sequence",
-                        ))
+                        Err(invalid("a different checkpoint already exists for this sequence"))
                     }
                 }
                 Err(error) => Err(error),
@@ -195,7 +193,7 @@ impl AuditAnchor for DirectoryAnchor {
             match newest {
                 Some(name) => serde_json::from_slice(&std::fs::read(dir.join(name))?)
                     .map(Some)
-                    .map_err(std::io::Error::other),
+                    .map_err(invalid),
                 None => Ok(None),
             }
         })
@@ -215,8 +213,8 @@ impl AuditAnchor for DirectoryAnchor {
                 let path = entry?.path();
                 // Cùng bộ lọc với `latest`: chỉ file `<số thứ tự 20 chữ số>.json` (bỏ file tạm của lần ghi đang dở).
                 if path.file_name().is_some_and(|name| numbered(&name.to_string_lossy())) {
-                    let checkpoint: Checkpoint = serde_json::from_slice(&std::fs::read(&path)?)
-                        .map_err(std::io::Error::other)?;
+                    let checkpoint: Checkpoint =
+                        serde_json::from_slice(&std::fs::read(&path)?).map_err(invalid)?;
                     found.push(checkpoint);
                 }
             }
@@ -235,13 +233,26 @@ fn numbered(name: &str) -> bool {
         && name.bytes().take(20).all(|byte| byte.is_ascii_digit())
 }
 
+/// Nội dung thư mục checkpoint không hợp lệ (xem [`blocking`]).
+fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
 ) -> Result<T, Error> {
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| Error::internal(format!("audit anchor task: {error}")))?
-        .map_err(|error| Error::internal(format!("audit anchor directory: {error}")))
+        .map_err(|error| {
+            // Nội dung thư mục sai (file checkpoint hỏng, checkpoint khác cùng số thứ tự): dấu hiệu bị sửa / rẽ nhánh,
+            // không phải nơi lưu hỏng.
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                chain_broken(format!("audit anchor directory: {error}"))
+            } else {
+                Error::internal(format!("audit anchor directory: {error}"))
+            }
+        })
 }
 
 /// Job `audit.anchor` của một database: ký checkpoint cho mọi khách có dòng mới từ checkpoint trước.

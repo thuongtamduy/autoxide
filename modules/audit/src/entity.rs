@@ -8,6 +8,8 @@ use uuid::Uuid;
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "audit_entry", scope = tenant)]
 pub(crate) struct AuditEntry {
+    // Khoá chính của bảng là (`tenant_id`, `id`): `id` (ID của event) chỉ duy nhất trong một khách — dòng ghi lại khi
+    // tách / gộp giữ cùng `id` ở khách khác. Mọi câu theo `id` đi qua handle của khách hay lọc `tenant_id`.
     #[record(primary_key)]
     pub id: Uuid,
     /// Khách của event: mỗi khách một chuỗi băm.
