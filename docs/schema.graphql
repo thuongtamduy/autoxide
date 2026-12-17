@@ -3800,8 +3800,8 @@ One call in the log of the tenant.
 """
 type LoggedRequest {
 	"""
-	How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
-	staff under a support grant) or `automation`.
+	How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+	staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
 	"""
 	access: String
 	"""
@@ -3814,7 +3814,7 @@ type LoggedRequest {
 	"""
 	actor_kind: String
 	"""
-	The API key used, when the call came with one.
+	The API key used, when the call came with one; for an OAuth client, its grant.
 	"""
 	api_key_id: ID
 	"""

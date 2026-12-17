@@ -1,4 +1,4 @@
-//! Reading the request log: `GET /api/v1/devtools/requests` and the MCP tool `kernel.request_log`, one service.
+//! Reading the request log: `GET /api/v1/kernel/devtools/requests` and the MCP tool `kernel.request_log`, one service.
 
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ pub(crate) struct LoggedRequest {
     #[schema(example = "agent")]
     pub actor_kind: String,
     pub user_id: Option<Uuid>,
-    /// The API key used, when the call came with one.
+    /// The API key used, when the call came with one; for an OAuth client, its grant.
     pub api_key_id: Option<Uuid>,
     /// HTTP method, or `MCP` for a tool call.
     #[schema(example = "POST")]
@@ -50,8 +50,8 @@ pub(crate) struct LoggedRequest {
     pub request_id: Option<String>,
     /// OpenTelemetry trace id, when traces are exported.
     pub trace_id: Option<String>,
-    /// How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
-    /// staff under a support grant) or `automation`.
+    /// How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+    /// staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
     #[schema(example = "support")]
     pub access: String,
     /// The delegation or support grant the caller entered through; filter by it to see every call made under

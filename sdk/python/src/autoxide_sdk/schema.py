@@ -3962,8 +3962,8 @@ class LinkStartRequest(TypedDict):
 class LoggedRequest(TypedDict):
     """One call in the log of the tenant."""
 
-    #: How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
-    #: staff under a support grant) or `automation`.
+    #: How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+    #: staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
     access: str
 
     #: The delegation or support grant the caller entered through; filter by it to see every call made under
@@ -3973,7 +3973,7 @@ class LoggedRequest(TypedDict):
     #: `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
     actor_kind: str
 
-    #: The API key used, when the call came with one.
+    #: The API key used, when the call came with one; for an OAuth client, its grant.
     api_key_id: NotRequired[str | None]
 
     #: The approval request the call created (`202`) or used (`Autoxide-Approval`).

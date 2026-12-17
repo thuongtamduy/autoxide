@@ -5496,8 +5496,8 @@ export type LinkStartRequest = {
 /** One call in the log of the tenant. */
 export type LoggedRequest = {
   /**
-   * How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
-   * staff under a support grant) or `automation`.
+   * How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+   * staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
    */
   access: string;
   /**
@@ -5507,7 +5507,7 @@ export type LoggedRequest = {
   access_id?: string | null;
   /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
   actor_kind: string;
-  /** The API key used, when the call came with one. */
+  /** The API key used, when the call came with one; for an OAuth client, its grant. */
   api_key_id?: string | null;
   /** The approval request the call created (`202`) or used (`Autoxide-Approval`). */
   approval_id?: string | null;
@@ -7925,8 +7925,8 @@ export type Page_LoggedRequest = {
   /** The items of this page, in the requested order. */
   data: {
     /**
-     * How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
-     * staff under a support grant) or `automation`.
+     * How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+     * staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
      */
     access: string;
     /**
@@ -7936,7 +7936,7 @@ export type Page_LoggedRequest = {
     access_id?: string | null;
     /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
     actor_kind: string;
-    /** The API key used, when the call came with one. */
+    /** The API key used, when the call came with one; for an OAuth client, its grant. */
     api_key_id?: string | null;
     /** The approval request the call created (`202`) or used (`Autoxide-Approval`). */
     approval_id?: string | null;

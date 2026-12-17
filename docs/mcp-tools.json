@@ -26368,7 +26368,7 @@
             "description": "One call in the log of the tenant.",
             "properties": {
               "access": {
-                "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform\nstaff under a support grant) or `automation`.",
+                "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform\nstaff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.",
                 "example": "support",
                 "type": "string"
               },
@@ -26386,7 +26386,7 @@
                 "type": "string"
               },
               "api_key_id": {
-                "description": "The API key used, when the call came with one.",
+                "description": "The API key used, when the call came with one; for an OAuth client, its grant.",
                 "format": "uuid",
                 "type": [
                   "string",

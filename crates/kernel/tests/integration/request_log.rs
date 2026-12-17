@@ -407,3 +407,108 @@ async fn truy_theo_lan_cap_ho_tro_va_phien_xem_nhu() {
     .await
     .unwrap();
 }
+
+/// Tool MCP gọi dưới lần cấp hỗ trợ / phiên xem ghi đúng đường vào; uỷ quyền cũng luôn ghi lần đọc; người xem mà module
+/// xác thực chưa đặt phiên vẫn được ghi (không header). Lần vào giữ kín không bao giờ vào nhật ký, kể cả với `all`.
+#[tokio::test]
+async fn mcp_uy_quyen_va_giu_kin_trong_nhat_ky() {
+    TestDatabase::run(async |test| {
+        let grant = Uuid::from_u128(0x6b);
+        let hidden = Uuid::from_u128(0x6c);
+        let delegation = Uuid::from_u128(0x6d);
+        let session = Uuid::from_u128(0x5f);
+        let support = Principal::new(Uuid::from_u128(7), Vec::<String>::new())
+            .with_access(AccessPath::Support(grant));
+        let viewing = Principal::new(Uuid::from_u128(8), Vec::<String>::new())
+            .viewed_by(Uuid::from_u128(9))
+            .in_view_session(session);
+        let unnamed = Principal::new(Uuid::from_u128(10), Vec::<String>::new())
+            .viewed_by(Uuid::from_u128(11));
+        let delegate = Principal::new(Uuid::from_u128(12), Vec::<String>::new())
+            .with_access(AccessPath::Delegation(delegation));
+        let concealed = Principal::new(Uuid::from_u128(13), Vec::<String>::new())
+            .with_access(AccessPath::Support(hidden))
+            .concealed();
+        // Hai vòng chung một database: số dòng mốc tăng theo vòng.
+        for (round, reads) in ["none", "all"].into_iter().enumerate() {
+            let app = TestApp::builder(test)
+                .user("admin", 1, &["kernel.devtools.read"])
+                .principal("support", support.clone())
+                .principal("viewing", viewing.clone())
+                .principal("unnamed", unnamed.clone())
+                .principal("delegate", delegate.clone())
+                .principal("concealed", concealed.clone())
+                .module(Shop)
+                .setting("AUTOXIDE_REQUEST_LOG_READS", reads)
+                .build()
+                .await
+                .unwrap();
+            for who in ["support", "viewing"] {
+                let client = app.mcp(who).await.unwrap();
+                client.call_tool(tool("shop.echo", json!({"secret": "x"}))).await.unwrap();
+                client.cancel().await.unwrap();
+            }
+            let unnamed_read = app.get("/api/v1/me/flags").token("unnamed").send().await.unwrap();
+            assert_eq!(unnamed_read.status_code(), StatusCode::OK);
+            assert_eq!(unnamed_read.header("autoxide-view-as"), "", "no session named");
+            app.get("/api/v1/me/flags").token("delegate").send().await.unwrap();
+            // Giữ kín: đọc, ghi bị từ chối, tool MCP — không dòng nào.
+            app.get("/api/v1/me/flags").token("concealed").send().await.unwrap();
+            app.get("/api/v1/kernel/devtools/requests").token("concealed").send().await.unwrap();
+            let client = app.mcp("concealed").await.unwrap();
+            client.call_tool(tool("shop.echo", json!({"secret": "fail"}))).await.unwrap();
+            client.cancel().await.unwrap();
+
+            let support_rows =
+                logged(&app, &format!("access_id={grant}&path=mcp:shop.echo"), round + 1).await;
+            assert_eq!(support_rows[0]["access"], "support", "{reads}");
+            let viewed = logged(&app, &format!("view_session_id={session}"), round + 1).await;
+            assert_eq!(viewed[0]["path"], "mcp:shop.echo", "{reads}");
+            assert_eq!(viewed[0]["user_id"], Uuid::from_u128(9).to_string());
+            let delegated = logged(&app, &format!("access_id={delegation}"), round + 1).await;
+            assert_eq!(delegated[0]["access"], "delegation", "{reads}");
+            // Dòng của người xem không có phiên: ghi theo người xem (đọc thành công vẫn ghi với `none`). Dòng này đứng
+            // trước dòng uỷ quyền trong hàng, nên đã có khi dòng uỷ quyền có.
+            let all = logged(&app, "path=/api/v1/me/flags", 1).await;
+            assert!(
+                all.iter().any(|row| row["user_id"] == Uuid::from_u128(11).to_string()
+                    && row["view_session_id"].is_null()),
+                "{reads}: {all:?}"
+            );
+            // Hàng ghi theo thứ tự: mọi dòng của lần vào giữ kín (gửi trước) đã được xử lý.
+            let marker = app
+                .get("/api/v1/kernel/devtools/requests?status_class=6xx")
+                .token("admin")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(marker.status_code(), StatusCode::UNPROCESSABLE_ENTITY);
+            logged(&app, "status=422", round + 1).await;
+            let leaked = app
+                .get(&format!("/api/v1/kernel/devtools/requests?access_id={hidden}"))
+                .token("admin")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            assert_eq!(leaked["data"], json!([]), "{reads}: {leaked}");
+            let leaked = app
+                .get("/api/v1/kernel/devtools/requests?limit=200")
+                .token("admin")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            assert!(
+                leaked["data"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|row| row["user_id"] != Uuid::from_u128(13).to_string()),
+                "{reads}: {leaked}"
+            );
+        }
+    })
+    .await
+    .unwrap();
+}

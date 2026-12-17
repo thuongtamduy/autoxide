@@ -18,7 +18,8 @@
 //!   rows still in the queue may be lost; this is a log, not business data.
 //! - Successful reads (`GET`, `HEAD`, `OPTIONS`) follow `AUTOXIDE_REQUEST_LOG_READS`: by default (`auto`) they are not
 //!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors,
-//!   MCP tool calls and every call under a delegation, a support grant or a "view as" session are always logged.
+//!   MCP tool calls and every REST call or MCP tool call under a delegation, a support grant or a "view as" session
+//!   are always logged. MCP resource and prompt reads are not logged (they hold no tenant data).
 //!   A call kept from the tenant ([`Principal::is_concealed`]) is never logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
 //!   writer task deletes the expired rows of every database at startup and then every hour, whether or not the
@@ -109,6 +110,8 @@ struct Caller {
     /// Access kept from the tenant: not logged.
     concealed: bool,
     access: AccessPath,
+    /// Someone is viewing as the caller ([`Principal::is_viewing`]), with or without a named session.
+    viewing: bool,
     view_session: Option<Uuid>,
 }
 
@@ -130,6 +133,7 @@ impl CallerSlot {
             caller.actor_kind = Some(principal.actor_kind());
             caller.concealed = principal.is_concealed();
             caller.access = principal.access();
+            caller.viewing = principal.is_viewing();
             caller.view_session = principal.view_session();
         }
     }
@@ -232,9 +236,11 @@ impl RequestLog {
         let read = matches!(finished.method.as_str(), "GET" | "HEAD" | "OPTIONS");
         let Some(entry) = slot.0.lock().ok().and_then(|caller| {
             // Thao tác của người vào bằng đường khác người vào thẳng (uỷ quyền, lần cấp hỗ trợ, "xem như") luôn ghi, kể
-            // cả lần đọc: khách phải truy được từng thao tác của từng lần cấp. Những lần vào này hiếm nên không đáng kể
-            // với người ghi duy nhất của SQLite.
-            let traced = caller.access != AccessPath::Direct || caller.view_session.is_some();
+            // cả lần đọc: khách phải truy được từng thao tác của từng lần cấp. Lần cấp hỗ trợ và phiên xem hiếm; uỷ
+            // quyền dùng hằng ngày thì thêm dòng cho người ghi duy nhất của SQLite — chấp nhận, vì người được uỷ quyền
+            // làm thay người khác nên cần truy được như nhau. Bám `viewing` (không chỉ id phiên): module xác thực quên
+            // đặt phiên thì lần đọc của người xem vẫn được ghi.
+            let traced = caller.access != AccessPath::Direct || caller.viewing;
             if caller.concealed
                 || (read
                     && finished.status < 400

@@ -1376,8 +1376,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nhật ký request theo đường vào:** `kernel_request_log` ghi `access` (tên `AccessPath`), `access_id` (lần cấp hỗ
   trợ / uỷ quyền) và `view_session_id` (phiên "xem như", `Principal::in_view_session`); lọc `access_id` /
   `view_session_id` ở `GET /api/v1/kernel/devtools/requests` và tool `kernel.request_log`. Request có đường vào khác
-  `direct` hay phiên xem luôn ghi, kể cả lần đọc mà `AUTOXIDE_REQUEST_LOG_READS` bỏ; response của phiên xem mang
-  `Autoxide-View-As: <phiên>`.
+  `direct` hay đang xem như luôn ghi (REST và tool MCP), kể cả lần đọc mà `AUTOXIDE_REQUEST_LOG_READS` bỏ; response
+  đã xác thực của phiên xem mang `Autoxide-View-As: <phiên>`. Client OAuth ghi `direct`, grant ở `api_key_id`.
   Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
   có cả hai.
   Giới hạn: nhật ký kỹ thuật — giữ `AUTOXIDE_REQUEST_LOG_DAYS` ngày, ghi bất đồng bộ, hàng đầy thì bỏ dòng; bằng chứng

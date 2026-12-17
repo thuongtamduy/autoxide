@@ -84,7 +84,8 @@ pub(super) async fn log_requests(
     let started = Instant::now();
     // `instrument`: mọi log phát ra trong lúc chạy phần còn lại đều thuộc span này.
     let mut response = next.run(request).instrument(span.clone()).await;
-    // Đang "xem như": mọi response (kể cả lỗi) nói rõ phiên xem, để giao diện luôn hiện "bạn đang xem như …".
+    // Đang "xem như": mọi response đã xác thực (kể cả lỗi) nói rõ phiên xem, để giao diện luôn hiện "bạn đang xem
+    // như …". Route không xác thực người gọi (404, công khai) không có header.
     if let Some(session) = caller.view_session()
         && let Ok(value) = axum::http::HeaderValue::from_str(&session.to_string())
     {
