@@ -78,7 +78,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | _Varies with the cause._ The request headers are too large. |
 | <a id="http_error"></a>`http_error` | — | _Varies with the cause._ |
 | <a id="idempotency_key_in_progress"></a>`idempotency_key_in_progress` | [409](#status-409) | A request with this `Idempotency-Key` is still running. Retry in a moment to get its result. |
-| <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters; a random UUID is a good choice. |
+| <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters, bare or quoted as a Structured Field string (`"…"`); a random UUID is a good choice. |
 | <a id="idempotency_key_required"></a>`idempotency_key_required` | [400](#status-400) | This request needs an `Idempotency-Key` header: send a new random UUID with each new request, and the same one when you retry it. |
 | <a id="idempotency_key_reused"></a>`idempotency_key_reused` | [422](#status-422) | This `Idempotency-Key` was already used for a different request. Use a new key for each distinct request. |
 | <a id="idempotency_key_used_streamed"></a>`idempotency_key_used_streamed` | [409](#status-409) | This `Idempotency-Key` was already used for a request whose body was too large to compare, so its stored response is not replayed. Check whether the earlier request took effect, or send it again with a new key. |

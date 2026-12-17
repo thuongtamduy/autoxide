@@ -130,6 +130,13 @@
                 ],
                 "x-autoxide-untrusted": true
               },
+              "request_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "subject": {
                 "type": [
                   "string",

@@ -548,6 +548,8 @@ class AuditEntryResponse(TypedDict):
     #: unit and the units below it.
     org_id: str
 
+    origin: NotRequired[RequestOriginResponse | None]
+
     #: When the audit log recorded it (shortly after).
     recorded_at: str
 
@@ -7027,6 +7029,19 @@ class RequestLinkBody(TypedDict):
 
     #: Your email address, the one the sender knows you by.
     email: str
+
+
+class RequestOriginResponse(TypedDict):
+    """The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months)."""
+
+    #: The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.
+    client_ip: NotRequired[str | None]
+
+    #: The client's source port; `null` when unknown or without `audit.read_origin`.
+    client_port: NotRequired[int | None]
+
+    #: The request id (`x-request-id`), as in the server's request log.
+    request_id: NotRequired[str | None]
 
 
 class RequestResponse(TypedDict):

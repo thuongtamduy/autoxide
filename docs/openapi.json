@@ -1214,6 +1214,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RequestOriginResponse",
+                "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "recorded_at": {
             "description": "When the audit log recorded it (shortly after).",
             "format": "date-time",
@@ -4295,6 +4306,17 @@
                 "description": "Unit of the organization tree the record belonged to when it changed (the tenant's root unit\nfor records that belong to no unit). `audit.read` granted at a unit shows the entries of that\nunit and the units below it.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "origin": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RequestOriginResponse",
+                    "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
@@ -19816,6 +19838,17 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "origin": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RequestOriginResponse",
+                      "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "recorded_at": {
                   "description": "When the audit log recorded it (shortly after).",
                   "format": "date-time",
@@ -28867,6 +28900,36 @@
         ],
         "type": "object"
       },
+      "RequestOriginResponse": {
+        "description": "The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).",
+        "properties": {
+          "client_ip": {
+            "description": "The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "client_port": {
+            "description": "The client's source port; `null` when unknown or without `audit.read_origin`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "request_id": {
+            "description": "The request id (`x-request-id`), as in the server's request log.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "type": "object"
+      },
       "RequestResponse": {
         "description": "A data subject request and its legal deadlines.",
         "properties": {
@@ -35714,6 +35777,15 @@
             }
           },
           {
+            "description": "Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.",
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "`actor`: add `actor_name`, the display name of who made each change, in the same answer.",
             "in": "query",
             "name": "include",
@@ -36038,6 +36110,15 @@
             "required": false,
             "schema": {
               "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.",
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
