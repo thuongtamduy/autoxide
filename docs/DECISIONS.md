@@ -369,8 +369,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khi cache sổ khách còn cũ — handler báo lỗi để giao lại) bỏ `before` / `after` / payload trong `details`, giữ `access`
   (loại + ID đường vào khách) và mọi cột "ai, làm gì, bản ghi nào, lúc nào". Vì: phần giữ lại theo NĐ 333 là nhật ký
   hoạt động; giá trị trước / sau là dữ liệu của bản ghi (có dữ liệu cá nhân của khách hàng của khách) mà mục đích xử lý
-  đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý, trừ khi
-  luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
+  đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 khoản 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý,
+  trừ trường hợp pháp luật có quy định khác; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf). Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
   Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`); event tới muộn ở khách `merged` /
   `deleted` không được ghi (bộ ghi bỏ qua, có log). Chi tiết: `modules/audit/src/erased.rs`.
   Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
@@ -661,8 +661,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   của module đích, áp qua handler. Người thấy lượt: người tạo và người có `kernel.imports.manage` cùng khách.
 - **Lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` (30)** (`Manifest::retention` `kernel.imports`, loại `basic` —
   lỗi dòng có thể trích giá trị trong file), dọn bằng job theo khách tự hoãn mỗi ngày.
-  Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026), nguyên tắc chỉ lưu trong thời gian
-  cần cho mục đích xử lý; do AI rà 10/12/2026, chưa đối chiếu điều khoản cụ thể.
+  Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
+  thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
 - **Tách / gộp khách:** ba bảng nhập là `ephemeral`; lượt đang chạy khi gộp thì dừng, phần thiếu nhập lại ở khách nhận.
 
 ### GraphQL
@@ -1660,8 +1660,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Hạn mức gửi theo khách** (`Throttle`, phút + giờ): trần từ gói hay máy chủ, khách chỉ HẠ được; thư vượt mức chờ
   FIFO trong ngân sách của nó (thư tài khoản có ngân sách riêng, mục dưới).
 - **Nhật ký từng thư** (`mail_messages`) không lưu tiêu đề / thân; người nhận che bớt + HMAC khoá riêng từng khách.
-  Vì sao: nguyên tắc tối thiểu hoá dữ liệu cá nhân của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (thay Nghị định 13/2023)
-  — giữ đủ để tra soát giao thư, không giữ nội dung.
+  Vì sao: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 Điều 3 khoản 2 (xử lý đúng phạm vi, mục đích cụ thể) và khoản 3
+  (lưu trong thời gian phù hợp mục đích) — giữ đủ để tra soát giao thư, không giữ nội dung. NĐ 13/2023/NĐ-CP hết hiệu
+  lực từ 01/01/2026 theo NĐ 356/2025/NĐ-CP Điều 42 khoản 2. Do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf và NĐ 356 bản ký số
+  datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -1744,7 +1746,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     cáo") là nghĩa vụ của "doanh nghiệp cung cấp dịch vụ thư điện tử" (Điều 2 khoản 3, Điều 10) — bên cấp hộp thư / dịch
     vụ thư cho người sử dụng (khoản 1–3 nói hướng dẫn, công cụ chặn thư rác cho người sử dụng). Người vận hành Autoxide
     tự gửi thư giao dịch cho người dùng của mình là người gửi, không phải bên đó: core không lưu header 180 ngày, nhật ký
-    thư giữ `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90) theo nguyên tắc tối thiểu hoá. Vùng xám: người vận hành cho nhiều
+    thư giữ `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90) theo Luật 91/2025 Điều 3 khoản 3 (lưu phù hợp mục đích). Vùng xám: người vận hành cho nhiều
     khách dùng chung SMTP của mình giống dịch vụ gửi thư cho bên thứ ba (NĐ 91 không định nghĩa "dịch vụ thư điện tử");
     người vận hành muốn phòng thì đặt hạn giữ nhật ký ≥ 180 ngày (nhật ký có `Message-ID`, người nhận che, thời điểm,
     kết quả, không thân thư).
@@ -2519,8 +2521,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Event mang dữ liệu cá nhân** khai `EventInfo::personal(…)`: bên nhận ngoài module (webhook, audit) đòi thêm quyền
   đó; không bao giờ qua luồng thời gian thực. Bản xuất cho chính chủ không che (cố ý).
 - **Căn cứ của quyền theo trường.**
-  Căn cứ: Luật 91/2025/QH15 — biện pháp bảo vệ, phân quyền truy cập và ghi nhật ký xử lý dữ liệu cá nhân nhạy cảm; NĐ
-  356/2025/NĐ-CP hướng dẫn (do AI rà, điều khoản cụ thể chưa xác nhận).
+  Căn cứ (do AI rà 17/12/2026; đọc Luật 91/2025/QH15 bản Công báo số 971+972 và NĐ 356/2025/NĐ-CP bản ký số
+  datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf): NĐ 356 Điều 4 khoản 2 (dữ liệu nhạy cảm: phân quyền
+  giới hạn truy cập, quy trình xử lý, biện pháp bảo mật); Luật 91 Điều 3 khoản 4 (biện pháp kỹ thuật bảo vệ), Điều 30
+  khoản 3 (phân quyền truy cập), Điều 31 khoản 4 điểm a (sinh trắc học: hạn chế truy cập). Ghi nhật ký mọi lần xử lý
+  chỉ bắt buộc với tài chính, ngân hàng, thông tin tín dụng (NĐ 356 Điều 8 khoản 1); event đọc dữ liệu nhạy cảm ở đây
+  là chọn chặt hơn.
 
 ### Lưu, nơi lưu, bên xử lý
 - **Hạn lưu theo module** qua `Manifest::retention()` — mặc định thận trọng, không phải số của luật.
