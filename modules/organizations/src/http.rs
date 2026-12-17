@@ -70,6 +70,8 @@ pub(crate) struct UnitResponse {
     status: String,
     /// Why the status was last changed, when given.
     status_reason: Option<String>,
+    /// Postal address of the unit, checked against the official administrative units; `null` when none.
+    address: Option<autoxide_address::api::Address>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -106,6 +108,7 @@ impl From<UnitRow> for UnitResponse {
             code: row.code,
             status: row.status,
             status_reason: row.status_reason,
+            address: crate::service::stored_address(row.address.as_deref()),
             created_at: row.created_at,
             updated_at: row.updated_at,
         }
@@ -182,6 +185,10 @@ pub(crate) struct CreateUnitRequest {
     pub name: String,
     /// Internal code, 1 to 64 characters, unique in the tenant.
     pub code: Option<String>,
+    /// Postal address; the commune must be in force today and in the province. Needs the `address` module
+    /// (`organizations.address_unsupported` otherwise).
+    #[schema(inline)]
+    pub address: Option<autoxide_address::api::AddressInput>,
 }
 
 impl From<CreateUnitRequest> for NewUnit {
@@ -191,6 +198,7 @@ impl From<CreateUnitRequest> for NewUnit {
             unit_type: input.unit_type,
             name: input.name,
             code: input.code.filter(|code| !code.trim().is_empty()),
+            address: input.address,
         }
     }
 }
@@ -206,6 +214,11 @@ pub(crate) struct UpdateUnitRequest {
     /// New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
     /// Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
     pub unit_type: Option<String>,
+    /// New postal address (checked as on create).
+    #[schema(inline)]
+    pub address: Option<autoxide_address::api::AddressInput>,
+    /// `true` removes the address; not together with `address`.
+    pub remove_address: Option<bool>,
 }
 
 impl From<UpdateUnitRequest> for UnitChanges {
@@ -214,6 +227,8 @@ impl From<UpdateUnitRequest> for UnitChanges {
             name: input.name,
             code: input.code.map(|code| Some(code).filter(|code| !code.trim().is_empty())),
             unit_type: input.unit_type,
+            address: input.address,
+            remove_address: input.remove_address.unwrap_or(false),
         }
     }
 }

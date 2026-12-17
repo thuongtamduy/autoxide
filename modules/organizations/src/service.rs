@@ -26,6 +26,8 @@ use autoxide_kernel::unstable::tenancy::root_immutable;
 
 use uuid::Uuid;
 
+use autoxide_address::api::AddressInput;
+
 use crate::api::{Unit, UnitStatus};
 use crate::config::OrganizationsConfig;
 use crate::entity::{Unit as UnitRecord, UnitType};
@@ -33,12 +35,14 @@ use crate::events::{self, UnitPlacement, UnitSnapshot};
 use crate::permissions::{UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 
 // Phần của `OrgService` tách ra file riêng cho file ngắn (module con thấy được phần riêng tư ở đây).
+mod address;
 mod directory;
 mod quota;
 mod status;
 mod types;
 mod widening;
 
+pub(crate) use address::stored as stored_address;
 pub(crate) use directory::UnitCounter;
 pub(crate) use quota::UNITS_LIMIT;
 
@@ -69,6 +73,7 @@ pub(crate) struct NewUnit {
     pub unit_type: String,
     pub name: String,
     pub code: Option<String>,
+    pub address: Option<AddressInput>,
 }
 
 /// Thay đổi cho một nút; `None` giữ nguyên. `code: Some(None)` xoá mã.
@@ -78,6 +83,10 @@ pub(crate) struct UnitChanges {
     pub code: Option<Option<String>>,
     /// Mã loại nút mới.
     pub unit_type: Option<String>,
+    /// Địa chỉ mới.
+    pub address: Option<AddressInput>,
+    /// Bỏ địa chỉ (không cùng `address`).
+    pub remove_address: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -97,6 +106,8 @@ pub(crate) struct OrgService {
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
     pub(crate) settings: Option<autoxide_kernel::unstable::tenancy::SettingSystem>,
+    /// Kiểm địa chỉ của nút (module `address`); `None`: app không có module đó, nút không nhận địa chỉ.
+    pub(crate) addresses: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Khách đã biết chắc có nút gốc. Gốc không bao giờ bị xoá nên chỉ cần hỏi database một lần mỗi
     /// khách mỗi lần chạy; mọi lượt list/get sau đó khỏi tốn thêm một query. Cố ý không giới hạn cỡ: mỗi khách
     /// chỉ thêm một UUID (16 byte), nên tập lớn dần theo số khách chứ không theo lưu lượng.
@@ -115,6 +126,7 @@ impl OrgService {
             catalog,
             entitlements: Default::default(),
             settings: None,
+            addresses: None,
             rooted: Default::default(),
         }
     }
@@ -198,6 +210,7 @@ impl OrgService {
             updated_at: now,
             quota_slot: None,
             type_slot: None,
+            address: None,
         };
         transaction.insert(row.clone()).exec().await?;
         let event = events::UnitCreated(Change::created(snapshot(&row)));
@@ -310,7 +323,9 @@ impl OrgService {
         input: NewUnit,
         id: OrgId,
     ) -> Result<UnitRow, Error> {
-        let checked = check_unit(Some(&input.name), Some(input.code.as_deref()), None)?;
+        let (address, problems) = self.check_address(input.address, false).await?;
+        let checked =
+            check_unit(Some(&input.name), Some(input.code.as_deref()), None, address, problems)?;
         let name = checked.name.unwrap_or_default();
         let code = checked.code.flatten();
         self.ensure_root_cached(tenant).await?;
@@ -350,6 +365,7 @@ impl OrgService {
             // Chỗ giữ lúc tạo: mã `organizations.unit:<id>` (xem `quota`).
             quota_slot: None,
             type_slot: None,
+            address: checked.address.flatten(),
         };
         transaction
             .insert(row.clone())
@@ -383,10 +399,14 @@ impl OrgService {
         changes: UnitChanges,
         expected: Option<Timestamp>,
     ) -> Result<UnitRow, Error> {
+        let (address, problems) =
+            self.check_address(changes.address, changes.remove_address).await?;
         let checked = check_unit(
             changes.name.as_deref(),
             changes.code.as_ref().map(|code| code.as_deref()),
             changes.unit_type.as_deref(),
+            address,
+            problems,
         )?;
         let held = match &checked.unit_type {
             Some(unit_type) => self.hold_retype(tenant, principal, id, unit_type).await?,
@@ -411,7 +431,7 @@ impl OrgService {
         expected: Option<Timestamp>,
         held: Option<&quota::Held>,
     ) -> Result<(UnitRow, UnitRow), Error> {
-        let CheckedUnit { name, code, unit_type } = checked;
+        let CheckedUnit { name, code, unit_type, address } = checked;
         let transaction = tenant.db().begin_write().await?;
         // Thứ tự khoá như mọi lệnh đổi cây: dòng gốc của khách TRƯỚC, dòng nút sau. Khoá dòng nút trước rồi mới khoá
         // (chia sẻ) dòng gốc trong `require_write_at` thì trên Postgres lệnh đổi tên và lệnh đổi loại (khoá gốc độc quyền
@@ -459,6 +479,9 @@ impl OrgService {
         }
         if let Some(code) = &code {
             update = update.set(UnitRow::CODE, code.clone());
+        }
+        if let Some(address) = address {
+            update = update.set(UnitRow::ADDRESS, address);
         }
         if name.is_some() || code.is_some() {
             let new_name = name.as_deref().unwrap_or(&before.name);
@@ -666,16 +689,20 @@ struct CheckedUnit {
     name: Option<String>,
     code: Option<Option<String>>,
     unit_type: Option<String>,
+    /// JSON của địa chỉ đã kiểm; `Some(None)`: bỏ địa chỉ; `None`: không đổi.
+    address: Option<Option<String>>,
 }
 
 /// Kiểm tên (1–200 ký tự), mã (1–64 ký tự, hay `None` để xoá) và loại (không phải loại của gốc); trường `None` bỏ qua.
-/// Mọi lỗi báo một lần. Trả giá trị đã bỏ khoảng trắng hai đầu.
+/// `address` (đã kiểm ở `check_address`) và `problems` (lỗi địa chỉ) đi cùng để mọi lỗi báo một lần. Trả giá trị đã bỏ
+/// khoảng trắng hai đầu.
 fn check_unit(
     name: Option<&str>,
     code: Option<Option<&str>>,
     unit_type: Option<&str>,
+    address: Option<Option<String>>,
+    mut problems: Vec<FieldError>,
 ) -> Result<CheckedUnit, Error> {
-    let mut problems = Vec::new();
     let name = name.map(str::trim);
     if name.is_some_and(|name| !(1..=NAME_MAX).contains(&name.chars().count())) {
         problems.push(length("name", NAME_MAX));
@@ -699,6 +726,7 @@ fn check_unit(
         name: name.map(str::to_owned),
         code: code.map(|code| code.map(str::to_owned)),
         unit_type: unit_type.map(str::to_owned),
+        address,
     })
 }
 
@@ -719,6 +747,7 @@ fn snapshot(row: &UnitRow) -> UnitSnapshot {
         name: row.name.clone(),
         code: row.code.clone(),
         status: row.status.clone(),
+        address: address::stored(row.address.as_deref()),
     }
 }
 

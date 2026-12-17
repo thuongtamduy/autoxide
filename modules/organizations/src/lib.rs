@@ -76,6 +76,8 @@ impl Module for OrganizationsModule {
             "The organization tree inside each tenant (head office, regions, stores, sellers…), its \
              unit types, life cycle and settings.",
         )
+        // Kiểm địa chỉ của nút qua module `address` khi app có nó (`service/address.rs`).
+        .optional::<dyn autoxide_address::api::AdministrativeUnits>()
         // Module nền: không gói nào tắt được.
         .always_enabled()
         .navigation(navigation)
@@ -122,6 +124,9 @@ impl Module for OrganizationsModule {
         let settings = context.require::<autoxide_kernel::unstable::tenancy::SettingSystem>()?;
         settings.use_org_store(Arc::new(settings::Store))?;
         service.settings = Some(settings.as_ref().clone());
+        // Kiểm địa chỉ của nút nếu app có module `address` (đăng ký trước `organizations`); không có thì nút không nhận
+        // địa chỉ.
+        service.addresses = context.optional::<dyn autoxide_address::api::AdministrativeUnits>()?;
         context.usage_counter(&service::UNITS_LIMIT, Arc::new(service::UnitCounter))?;
         let service = Arc::new(service);
         context.resource_type(unit_resource::UNIT, Arc::new(unit_resource::UnitResolver))?;

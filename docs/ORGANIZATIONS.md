@@ -24,6 +24,10 @@ branch, or only what the caller made ([`ACCESS.md`](ACCESS.md)); other modules t
 - **Moving** never widens your own access (`403 organizations.move_widens_access`), and needs the permission that
   guards a setting whose inherited value the move changes.
 - **Depth:** at most `AUTOXIDE_ORGANIZATIONS_MAX_DEPTH` levels below the root (default 8, 2 to 32).
+- **Address** (optional): `address` `{country, province_code, commune_code, line}` on create / update is checked against
+  the official administrative units ([`ADDRESS.md`](ADDRESS.md)); the unit keeps the codes, the names at the time and
+  the line. Errors come with the other fields (`address.commune_code`…); `remove_address: true` removes it. A server
+  without the `address` module refuses an address (`422 organizations.address_unsupported`).
 
 ## Life cycle
 

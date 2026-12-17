@@ -60,6 +60,11 @@ pub(crate) struct UpdateUnitInput {
     code: Option<String>,
     /// New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.
     unit_type: Option<String>,
+    /// New postal address, checked against the official administrative units.
+    #[schema(inline)]
+    address: Option<autoxide_address::api::AddressInput>,
+    /// `true` removes the address; not together with `address`.
+    remove_address: Option<bool>,
 }
 
 /// Where to move a unit.
@@ -154,8 +159,8 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
         .requires(UNITS_WRITE),
         Tool::new(
             "update_unit",
-            "Rename an organization unit, change its internal code or its unit type (the new type \
-             must exist; the unit then counts against the new type's limit).",
+            "Rename an organization unit, change its internal code, its unit type (the new type \
+             must exist; the unit then counts against the new type's limit) or its postal address.",
             move |tenant: TenantContext, principal: Principal, input: UpdateUnitInput| {
                 let service = update.clone();
                 async move {
@@ -165,6 +170,8 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                             .code
                             .map(|code| Some(code).filter(|code| !code.trim().is_empty())),
                         unit_type: input.unit_type,
+                        address: input.address,
+                        remove_address: input.remove_address.unwrap_or(false),
                     };
                     let row = service.update(&tenant, &principal, input.id, changes, None).await?;
                     Ok::<_, Error>(UnitResponse::from(row))

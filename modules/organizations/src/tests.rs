@@ -589,6 +589,7 @@ async fn xoa_loai_cho_lenh_them_nut_dang_giu_khoa() {
             updated_at: now,
             quota_slot: None,
             type_slot: None,
+            address: None,
         };
         holder.insert(row).exec().await.unwrap();
         let commit_later = async {
@@ -707,6 +708,7 @@ async fn tim_toan_van_khong_lan_khach_va_xep_theo_muc_khop() {
     .unwrap();
 }
 
+mod address;
 mod ancestors;
 mod archive_tree;
 mod groups;

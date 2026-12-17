@@ -1529,6 +1529,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gọi được xem. Giá trị cài đặt hiệu lực ở nút người gọi xem được (kể cả phần kế thừa và `source_unit_id`) là của chính
   nút đó, không tính là lộ; `OrgDirectory` không lọc theo quyền nên bên gọi chỉ đưa ra id / tên / loại của nút người xem
   không đọc được.
+- **Địa chỉ của nút qua `AdministrativeUnits`** (`organizations`, tuỳ chọn): kiểm bằng trait của module `address`
+  (khai `optional`), lưu JSON của `Address` (mã, tên lúc ghi, dòng) trong `organizations_unit.address`, không foreign
+  key; lỗi địa chỉ báo cùng các trường khác. App không có module `address` → 422 `organizations.address_unsupported`
+  ở trường `address` (không lưu địa chỉ chưa kiểm).
 - **Lưu trữ theo cây** (`organizations`): lưu trữ nút còn nút con chưa lưu trữ → 409 `organizations.unit_has_children`;
   bỏ lưu trữ nút dưới cha đang lưu trữ → 409 `organizations.parent_archived`. Không lưu trữ cả nhánh một lần.
   Vì: nút con `active` dưới nút lưu trữ vẫn tính hạn mức mà không ghi được; chặn đơn giản hơn và không lặng lẽ đổi

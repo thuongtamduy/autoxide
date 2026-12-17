@@ -52,6 +52,9 @@ pub(crate) struct UnitSnapshot {
     pub code: Option<String>,
     /// `pending`, `active`, `suspended` or `archived`.
     pub status: String,
+    /// Its postal address; absent when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<autoxide_address::api::Address>,
 }
 
 /// Where a unit sits in the tree.
@@ -202,6 +205,7 @@ mod tests {
             name: "S1".into(),
             code: None,
             status: "active".into(),
+            address: None,
         }));
         assert_eq!(
             serde_json::to_value(&created).unwrap(),
