@@ -15,6 +15,19 @@
 // Như `unstable.rs`: mô-đun gốc ở nhóm riêng (`data/`), ở đây chỉ mở đường. Trong kernel vẫn viết `crate::backup::…`.
 pub use crate::data::{backup, transfer};
 
+/// Opening a database: its error, and what only the binary and the test kit ask of it (whether a SQLite file is still
+/// empty, counting the statements a piece of work runs).
+pub mod database {
+    pub use crate::data::database::connect::sqlite_file_has_no_tables;
+    pub use crate::data::database::error::DatabaseError;
+    pub use crate::data::database::observe::{in_statement_scope, statement_scope};
+}
+
+/// Trace export settings the binary applies: whether a caller's `traceparent` becomes the parent of the request span.
+pub mod telemetry {
+    pub use crate::ops::telemetry::trust_caller_trace;
+}
+
 /// The binary's own configuration: where logs and traces go, and the generated `.env.example` / configuration manifest.
 pub mod config {
     pub use crate::config::env_example::render_env_example;

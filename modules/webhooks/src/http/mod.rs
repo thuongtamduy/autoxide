@@ -76,7 +76,7 @@ pub(crate) struct EndpointResponse {
     url: String,
     #[schema(example = "Sync users to the CRM")]
     description: String,
-    /// Event names it receives; `*` means every event.
+    /// Event names it receives; `<module>.*` means every event of that module, `*` every event.
     #[schema(example = json!(["auth.user_created", "auth.user_deleted"]))]
     events: Vec<String>,
     /// When it was turned off; `null` while it receives events.
@@ -85,7 +85,8 @@ pub(crate) struct EndpointResponse {
     /// send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     /// for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     /// `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    /// is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    /// is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    /// receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     /// (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     /// the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     /// the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -199,8 +200,8 @@ pub(crate) struct CreateEndpointRequest {
     /// What the endpoint is for, up to 200 characters.
     #[serde(default)]
     description: String,
-    /// Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-    /// event.
+    /// Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+    /// `auth.*`, including ones added later), or `["*"]` for every event.
     #[schema(example = json!(["auth.user_created"]))]
     events: Vec<String>,
     /// The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
@@ -393,7 +394,8 @@ async fn endpoint_page(
 /// Create a webhook endpoint.
 ///
 /// The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
-/// past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+/// past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
+/// (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 ///
 /// Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
 /// and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -403,7 +405,9 @@ async fn endpoint_page(
 /// `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 /// `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 /// (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-/// Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
+/// Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or
+/// 503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the
+/// endpoint off (`paused_reason` `endpoint_gone`) without retrying. The response
 /// carries the signing secret, shown only once.
 #[endpoint(
     post,
@@ -414,7 +418,7 @@ async fn endpoint_page(
     responses(
         (status = 201, description = "Created; store `secret` now.", body = Data<CreatedEndpointResponse>),
         (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`.", body = Problem),
+        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`; or the tenant already keeps the server's maximum (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`), code `webhooks.endpoint_cap_reached` with `max`.", body = Problem),
         (status = 422, description = "A value is invalid — e.g. the address is not `https://`, an event name is unknown (`errors` lists every problem); or `org_id` is missing while you manage webhooks in several units (`org_required`).", body = Problem),
     )
 )]

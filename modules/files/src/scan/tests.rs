@@ -543,3 +543,54 @@ async fn quet_sach_moi_dung_anh_nhiem_thi_thu_hoi_link() {
     .await
     .unwrap();
 }
+
+/// Quét bù: file tải lên khi chưa có máy quét mang `unscanned` (tải được mãi). Bật máy quét rồi quét lại hàng loạt theo
+/// trạng thái: job lô đưa mọi file đó về `pending_scan` (một job quét mỗi file), rồi `clean`.
+#[tokio::test]
+async fn quet_bu_hang_loat_file_chua_quet() {
+    TestDatabase::run(async |test| {
+        let (mut files, database) =
+            service_on(test, no_limits(), Arc::new(MemoryStorage::new())).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let mut ids = Vec::new();
+        for index in 0..3 {
+            let name = format!("{index}.txt");
+            let file =
+                crate::testing::upload(&files, &tenant, &ada, &name, "text/plain", b"hello").await;
+            assert_eq!(file.scan_status, "unscanned");
+            ids.push(file.id);
+        }
+        let unscanned = || vec!["unscanned".to_owned(), "unscanned".to_owned()];
+        let error = files.rescan_files(&tenant, &manager(), unscanned()).await.unwrap_err();
+        assert_eq!(error.code(), "files.scan_unavailable");
+
+        let fake = Fake::new(Mode::Clean);
+        Arc::get_mut(&mut files).unwrap().scanning = Some(Scanning {
+            scanner: fake.clone(),
+            timeout: std::time::Duration::from_millis(200),
+        });
+        let wrong = vec!["clean".to_owned(), "pending_scan".to_owned()];
+        let error = files.rescan_files(&tenant, &manager(), wrong).await.unwrap_err();
+        assert_eq!(error.fields()[0].field, "scan_status[1]");
+        let error = files.rescan_files(&tenant, &ada, unscanned()).await.unwrap_err();
+        assert_eq!(error.code(), "permission_denied");
+        let taken = files.rescan_files(&tenant, &manager(), unscanned()).await.unwrap();
+        assert_eq!(taken, ["unscanned"]);
+        let rescans = "SELECT COUNT(*) FROM files_jobs WHERE kind = 'files.rescan_files'";
+        assert_eq!(count(&database, rescans).await, 1);
+
+        let payload = json!({"status": "unscanned", "after": null});
+        let job = JobContext::for_tenant(tenant.clone(), bulk::RESCAN_FILES, payload, 1);
+        bulk::RescanFiles { service: files.clone() }.run(&job).await.unwrap();
+        assert_eq!(scan_jobs(&database).await, 3);
+        for id in &ids {
+            assert_eq!(status(&files, &tenant, *id).await.scan_status, "pending_scan");
+            run(&files, &tenant, *id).await.unwrap();
+            assert_eq!(status(&files, &tenant, *id).await.scan_status, "clean");
+        }
+        assert_eq!(fake.calls.load(Ordering::SeqCst), 3);
+    })
+    .await
+    .unwrap();
+}

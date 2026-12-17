@@ -49,13 +49,18 @@ pub(crate) use data::{backup, transfer};
 pub use data::rows;
 #[cfg(not(feature = "testing"))]
 pub(crate) use data::rows;
-pub use ops::telemetry;
+// `telemetry`: nối trace W3C. `propagate` ở hạng thử nghiệm (`unstable::telemetry`), `trust_caller_trace` ở hạng nội
+// bộ (`host::telemetry`); trong kernel vẫn viết `crate::telemetry::…`.
+pub(crate) use ops::telemetry;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{doctor, task};
-pub use security::{access, secret, tls};
+pub use security::{access, secret};
+// `tls`: cài provider của rustls trước khi dựng HTTP client — hạng thử nghiệm (`unstable::tls`).
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use security::tls;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
 pub use values::{currency, time};

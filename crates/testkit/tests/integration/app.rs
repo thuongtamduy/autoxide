@@ -4,6 +4,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[cfg(feature = "unstable")]
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
@@ -256,8 +257,10 @@ async fn unchecked_bo_qua_kiem() {
 }
 
 /// Module whose write runs one SQL statement: with an `Idempotency-Key`, the kernel runs it in a detached task.
+#[cfg(feature = "unstable")]
 struct Counter;
 
+#[cfg(feature = "unstable")]
 impl Module for Counter {
     fn manifest(&self) -> Manifest {
         Manifest::new("counter", "")
@@ -269,6 +272,7 @@ impl Module for Counter {
 }
 
 /// Count the request log rows of the caller's tenant.
+#[cfg(feature = "unstable")]
 #[autoxide_kernel::http::endpoint(
     post,
     path = "/",
@@ -289,6 +293,8 @@ async fn count_logged(
 }
 
 /// Lệnh có `Idempotency-Key` chạy (và lưu kết quả) trong task kernel tách ra: câu SQL của nó vẫn tính cho request.
+// `MemoryIdempotencyStore`: hạng thử nghiệm của testkit (feature `unstable`).
+#[cfg(feature = "unstable")]
 #[tokio::test]
 async fn dem_cau_cua_lenh_chay_trong_task_tach_ra() {
     TestDatabase::run(async |test| {

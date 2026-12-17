@@ -380,7 +380,7 @@ impl RoleService {
         let next_cursor = has_more
             .then(|| {
                 orgs.last().map(|org| {
-                    autoxide_kernel::pagination::text_key_cursor(
+                    autoxide_kernel::unstable::pagination::text_key_cursor(
                         ORG_CURSOR,
                         &org.to_string(),
                         page.order(),

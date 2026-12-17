@@ -79,6 +79,22 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
             .find(|line| line.starts_with(needle))
             .unwrap_or_else(|| panic!("{needle}\n{text}"))
     };
+    // Bản đang chạy và số đo tiến trình (đọc `/proc`, chỉ Linux).
+    assert!(
+        line(&format!(r#"autoxide_build_info{{version="{}"}}"#, env!("CARGO_PKG_VERSION")))
+            .ends_with(" 1")
+    );
+    assert!(text.contains("process_start_time_seconds "), "{text}");
+    #[cfg(target_os = "linux")]
+    for name in [
+        "process_resident_memory_bytes",
+        "process_virtual_memory_bytes",
+        "process_cpu_seconds_total",
+        "process_open_fds",
+    ] {
+        assert!(text.lines().any(|line| line.starts_with(&format!("{name} "))), "{name}\n{text}");
+    }
+
     assert!(
         line(r#"http_requests_total{method="GET",route="/api/v1/notes/{id}",status="200"}"#)
             .ends_with(" 3")

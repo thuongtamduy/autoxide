@@ -6,8 +6,9 @@
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::currency::Currency;
-use autoxide_kernel::pagination::{Order, text_key_cursor};
+use autoxide_kernel::pagination::Order;
 use autoxide_kernel::unstable::email;
+use autoxide_kernel::unstable::pagination::text_key_cursor;
 use divan::black_box;
 use uuid::Uuid;
 

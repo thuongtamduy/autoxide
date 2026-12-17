@@ -152,6 +152,7 @@ impl Module for WebhooksModule {
             )
             .with_translations(context.translations().clone())
             .with_keep_bodies_days(config.keep_bodies_days)
+            .with_max_endpoints(config.max_endpoints)
             .with_entitlements(context.kernel()?),
         );
         context.usage_counter(

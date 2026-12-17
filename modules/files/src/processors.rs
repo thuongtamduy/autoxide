@@ -61,15 +61,17 @@ mod tests {
     use crate::config::{Backend, S3Config};
 
     fn s3(endpoint: Option<&str>, region: &str, country: Option<&str>) -> Backend {
-        Backend::S3(S3Config {
+        Backend::S3(Box::new(S3Config {
             bucket: "files".to_owned(),
             prefix: None,
             region: region.to_owned(),
             endpoint: endpoint.map(str::to_owned),
             access_key_id: Some("key".to_owned()),
             secret_access_key: Some("secret".to_owned()),
+            session_token: None,
+            ambient: Default::default(),
             country: country.map(str::to_owned),
-        })
+        }))
     }
 
     #[test]

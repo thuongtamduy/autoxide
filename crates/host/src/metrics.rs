@@ -11,11 +11,16 @@
 //! of labels is a separate series in memory, so do NOT use an ID, email or raw
 //! path as a label.
 //!
+//! Besides the HTTP measurements, `/metrics` carries `autoxide_build_info{version}` (always 1), `process_start_time_seconds`
+//! and, on Linux, `process_resident_memory_bytes`, `process_virtual_memory_bytes`, `process_cpu_seconds_total`,
+//! `process_open_fds` and `process_max_fds`, refreshed every 5 seconds.
+//!
 //! Until [`Metrics::install`] is called, the macros above do nothing. [`router`] serves what was collected at
 //! `/metrics` on a port of its own (`AUTOXIDE_HTTP_METRICS_ADDRESS`); the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`. When
 //! given an OpenTelemetry meter, the same measurements are also exported over OTLP.
 
 mod otlp;
+mod process;
 
 use std::fmt;
 use std::time::Duration;
@@ -69,6 +74,8 @@ impl Metrics {
             }
         };
         installed.map_err(MetricsError)?;
+        process::describe_once();
+        process::refresh();
         Ok(Metrics { handle })
     }
 
@@ -87,6 +94,8 @@ impl Metrics {
             loop {
                 ticks.tick().await;
                 handle.run_upkeep();
+                // Đọc `/proc` là việc nhanh nhưng chặn: nhịp 5 giây là đủ cho số đo tiến trình.
+                process::refresh();
             }
         });
     }

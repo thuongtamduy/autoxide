@@ -6,11 +6,11 @@
 //!
 //! Theo khách: nội dung của khách mặc định ở `files/<id>`, của khách khác ở
 //! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
-//! (tra qua sổ database): một khoá không bao giờ bị coi là mồ côi chỉ vì job đang chạy trên database
+//! (mở qua `TenantDirectory::open_other_tenant`, lý do `files.clean_orphans`): một khoá không bao giờ bị coi là mồ côi chỉ vì job đang chạy trên database
 //! khác. Khoá của khách không còn trong sổ thì để nguyên.
 //!
 //! Job quét mọi nơi lưu: nơi lưu chung và nơi lưu riêng của từng placement
-//! ([`DatabaseRegistry::file_stores`]); ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót
+//! (`TenantDirectory::every_file_store`); ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót
 //! sau khi dời khách không phải việc của job này — `autoxide tenant purge-copy`). Chạy một lần mỗi
 //! ngày trên database điều khiển.
 
@@ -24,7 +24,7 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use uuid::Uuid;
 
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, FileStore};
+use autoxide_kernel::unstable::tenancy::{FileStore, TenantDirectory};
 
 use crate::entity::{FileRow, UPLOAD_COMPLETING, UPLOAD_PENDING, UploadRow};
 use crate::service::FileService;
@@ -68,13 +68,13 @@ impl Candidate {
 
 pub(crate) struct CleanOrphans {
     pub service: Arc<FileService>,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for CleanOrphans {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        self.service.clean_orphans(&self.databases, Timestamp::now()).await.map(|_| ())
+        self.service.clean_orphans(&self.tenants, Timestamp::now()).await.map(|_| ())
     }
 }
 
@@ -105,12 +105,13 @@ impl FileService {
     /// Xoá nội dung mồ côi (của mọi khách) cũ hơn `now - GRACE_HOURS`. Trả số khoá đã xoá.
     pub(crate) async fn clean_orphans(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         now: Timestamp,
     ) -> Result<u64, Error> {
         let mut removed = 0;
-        for store in databases.file_stores(self.storage().clone()).await? {
-            removed += self.clean_store(databases, &store, now).await?;
+        let reason = &crate::CLEAN_ORPHANS_REASON;
+        for store in tenants.every_file_store(self.storage().clone(), reason).await? {
+            removed += self.clean_store(tenants, &store, now).await?;
         }
         if removed > 0 {
             tracing::info!(keys = removed, "orphaned file content removed");
@@ -121,7 +122,7 @@ impl FileService {
     /// Như [`clean_orphans`](Self::clean_orphans), ở một nơi lưu.
     async fn clean_store(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         store: &FileStore,
         now: Timestamp,
     ) -> Result<u64, Error> {
@@ -151,7 +152,8 @@ impl FileService {
         }
         let mut removed = 0;
         for (tenant_id, candidates) in by_tenant {
-            let Ok(tenant) = databases.tenant(tenant_id).await else {
+            let opened = tenants.open_other_tenant(tenant_id, &crate::CLEAN_ORPHANS_REASON).await;
+            let Ok(tenant) = opened else {
                 // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
                 continue;
             };
@@ -271,27 +273,14 @@ mod tests {
             // Mới: chưa đụng tới. Một ngày sau: chỉ nội dung mồ côi bị xoá.
             assert_eq!(
                 files
-                    .clean_orphans(
-                        &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
-                            database.clone()
-                        ),
-                        Timestamp::now()
-                    )
+                    .clean_orphans(&crate::testing::tenants(&database), Timestamp::now())
                     .await
                     .unwrap(),
                 0
             );
             let later = Timestamp::now() + Duration::from_hours(25);
             assert_eq!(
-                files
-                    .clean_orphans(
-                        &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
-                            database.clone()
-                        ),
-                        later
-                    )
-                    .await
-                    .unwrap(),
+                files.clean_orphans(&crate::testing::tenants(&database), later).await.unwrap(),
                 1
             );
             assert!(storage.get(&orphan).await.unwrap().is_none());

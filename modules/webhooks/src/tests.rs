@@ -30,6 +30,7 @@ type Headers = HashMap<String, String>;
 use crate::service::{EndpointChanges, NewEndpoint, WebhookService};
 
 mod advanced;
+mod answers;
 mod api;
 mod contract;
 mod extras;
@@ -58,6 +59,8 @@ struct Receiver {
     answers: Arc<Mutex<Vec<u16>>>,
     /// Thân của mọi câu trả lời (mặc định rỗng).
     reply: Arc<Mutex<String>>,
+    /// Header thêm vào mọi câu trả lời, mỗi dòng kết thúc bằng `\r\n` (mặc định không có).
+    head: Arc<Mutex<String>>,
 }
 
 impl Receiver {
@@ -96,8 +99,9 @@ impl Receiver {
                     if answers.is_empty() { 200 } else { answers.remove(0) }
                 };
                 let reply = receiver.reply.lock().unwrap().clone();
+                let head = receiver.head.lock().unwrap().clone();
                 let answer = format!(
-                    "HTTP/1.1 {} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                    "HTTP/1.1 {} X\r\ncontent-length: {}\r\nconnection: close\r\n{head}\r\n{reply}",
                     status,
                     reply.len()
                 );

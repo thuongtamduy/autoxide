@@ -165,7 +165,8 @@ pub(crate) struct UpdateEndpointInput {
     url: Option<String>,
     /// New description, up to 200 characters.
     description: Option<String>,
-    /// Event names to receive (see `list_event_types`), or `["*"]` for every event; replaces the list.
+    /// Event names to receive (see `list_event_types`), `<module>.*` for every event of a module, or `["*"]` for every
+    /// event; replaces the list.
     events: Option<Vec<String>>,
     /// `true` stops sending to it (pending retries are dropped); `false` starts again.
     disabled: Option<bool>,
