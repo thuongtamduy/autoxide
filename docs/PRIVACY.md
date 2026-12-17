@@ -349,9 +349,9 @@ events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier
 (`overdue: true`); they reach the audit log, webhooks and
 other listeners, and `notifications` sends the request and breach ones to the holders of `privacy.requests.manage` /
 `privacy.breaches.manage`, or to tenant admins when nobody holds them
-([built-in notifications](NOTIFICATIONS.md#built-in-notifications)). `privacy.dossier_deadline` and
-`privacy.request_outcome` are not sent as notifications yet: subscribe to them (webhook, your own module) until
-`notifications` does.
+([built-in notifications](NOTIFICATIONS.md#built-in-notifications)). `privacy.dossier_deadline` goes to the holders of `privacy.dossiers.manage`, or to tenant admins when nobody holds it.
+`privacy.request_outcome` (a request extended or closed) goes to the data subject when they have an account; a person without an account is not told yet: subscribe to the event
+(webhook, your own module) to reach them.
 
 ## Permissions
 

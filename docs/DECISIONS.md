@@ -2012,6 +2012,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
   `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
   event dùng chung quỹ thời gian của bộ phát.
+- **Báo chủ thể khi yêu cầu được gia hạn / đóng** (`privacy.request_outcome`): `notifications` gửi chính người có tài
+  khoản (`user_id`) một tin bảo mật (trong ứng dụng và email, không tắt được) cho mỗi kết quả `extended` /
+  `completed` / `rejected`, khoá chống trùng theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi
+  hai lần). Event không mang chữ tự do nên tin chỉ nêu ID yêu cầu, hạn mới hay giờ đóng và trỏ về yêu cầu: lý do gia hạn
+  / căn cứ từ chối đọc ở chính yêu cầu sau đăng nhập, không đi qua email. Căn cứ: Nghị định 356/2025/NĐ-CP Điều 5 (hiệu
+  lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải thông báo lý do cần gia hạn cho chủ thể), Luật
+  91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn
+  (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được từ máy này, thuvienphapluat.vn trả 403 — chưa đối
+  chiếu văn bản gốc. Giới hạn: người không tài khoản (`user_id` null) và người giám hộ (`guardian_relation`) chưa được
+  báo, vì `privacy` chưa công bố địa chỉ của họ cho bên gửi tin (cần trait kiểu `RequestLinks` cho kết quả yêu cầu);
+  chỉ ghi log không kèm địa chỉ hay tên. Người không tài khoản xem ở trang trạng thái yêu cầu. Email chưa xác minh thì chỉ có tin trong ứng dụng (như mọi tin của `notifications`).
+- **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
+  `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
   không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp
