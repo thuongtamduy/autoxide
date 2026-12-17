@@ -340,6 +340,7 @@ async fn dang_ky_dong_thoi_khong_vuot_tran() {
             register(&fx, "alice", "apns-token-101"),
         );
         assert_eq!((a.0, b.0), (StatusCode::CREATED, StatusCode::CREATED), "{a:?} {b:?}");
+        // `register` tự kiểm 201; hai token khác nhau là hai dòng khác nhau.
         assert_ne!(c, d);
         let browsers = all_tenants(fx.app.database())
             .read_latest()

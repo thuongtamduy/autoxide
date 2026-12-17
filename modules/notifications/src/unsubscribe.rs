@@ -62,8 +62,9 @@ impl NotificationsService {
         user: Option<Uuid>,
         mail: Mail,
     ) -> Result<Mail, Error> {
-        let (Some(user), Some(base), Some(secret)) =
-            (user, self.links.server_url(), self.secret.as_ref())
+        // Không có module tài khoản: endpoint không có ai để tắt, nên không hứa link.
+        let (Some(user), Some(base), Some(secret), Some(_)) =
+            (user, self.links.server_url(), self.secret.as_ref(), self.users.as_ref())
         else {
             return Ok(mail);
         };

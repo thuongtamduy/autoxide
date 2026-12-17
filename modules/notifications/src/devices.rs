@@ -38,7 +38,8 @@ impl NotificationsService {
     /// Khoá các đăng ký web push của `user` (lệnh ghi không đổi gì) — gọi đầu transaction đăng ký, TRƯỚC khi thêm dòng.
     /// Hai lần đăng ký cùng lúc của một người thì lần sau chờ lần trước commit, rồi mới đọc để gỡ phần vượt trần: không
     /// vượt trần (Postgres READ COMMITTED; SQLite đã chỉ một bên ghi một lúc). Người chưa có dòng nào thì không có gì để
-    /// khoá, nhưng hai lần đăng ký đầu không thể vượt trần.
+    /// khoá, nhưng hai lần đăng ký đầu không thể vượt trần. Hiếm: hai người đăng ký chéo endpoint của nhau cùng lúc
+    /// (một trình duyệt dùng chung đổi chủ) thì Postgres có thể báo deadlock và huỷ một bên (5xx, client gửi lại).
     pub(crate) async fn lock_push_subscriptions(
         &self,
         transaction: &TenantTx,
