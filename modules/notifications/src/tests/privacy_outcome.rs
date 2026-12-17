@@ -268,6 +268,50 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
         for who in ["admin", "dpo"] {
             assert!(inbox(&app, who).await.is_empty(), "{who}");
         }
+
+        // Người đọc nhật ký gửi (`notifications.messages.read`), qua REST và MCP, ngay sau khi gửi (trước khi job dọn
+        // xoá cột): không thấy địa chỉ người không tài khoản / người giám hộ, vẫn thấy địa chỉ của tài khoản.
+        let leaked = ["walkin@example.com", "parent@example.com", "mum@example.com"];
+        let (status, page) =
+            call(&app, "GET", "/messages?channel=email&limit=50", "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let mcp = app.mcp("auditor").await.unwrap();
+        let answer = mcp
+            .call_tool(autoxide_testkit::tool(
+                "notifications.list_messages",
+                json!({"channel": "email", "limit": 50}),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        let tool = answer.structured_content.clone().unwrap();
+        for listed in [&page, &tool] {
+            let rows = listed["data"].as_array().unwrap();
+            assert_eq!(rows.len(), 5, "{listed}");
+            let text = listed.to_string();
+            for address in leaked {
+                assert!(!text.contains(address), "{address}: {text}");
+            }
+            let walk_row = rows.iter().find(|row| row["user_id"].is_null()).unwrap();
+            assert!(walk_row["address"].is_null(), "{walk_row}");
+            assert_eq!(walk_row["status"], "sent", "{walk_row}");
+            let alice_rows: Vec<_> =
+                rows.iter().filter(|row| row["address"] == "alice@example.com").collect();
+            assert_eq!(alice_rows.len(), 2, "{listed}");
+        }
+        // Một tin: cũng che.
+        let id = page["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["user_id"].is_null())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (status, one) = call(&app, "GET", &format!("/messages/{id}"), "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert!(one["data"]["address"].is_null(), "{one}");
     })
     .await
     .unwrap();

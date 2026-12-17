@@ -33905,7 +33905,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request\noutcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the\nrequest.",
                 "type": [
                   "string",
                   "null"
@@ -34509,7 +34509,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request\noutcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the\nrequest.",
                 "type": [
                   "string",
                   "null"
@@ -35700,7 +35700,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request\noutcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the\nrequest.",
                 "type": [
                   "string",
                   "null"

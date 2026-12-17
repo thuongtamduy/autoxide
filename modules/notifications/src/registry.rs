@@ -298,13 +298,18 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
     ),
 ).server_only();
 
-/// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
-/// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
-/// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
 /// Loại tin kết quả yêu cầu của chủ thể dữ liệu (gửi được tới địa chỉ thô của người không tài khoản / người giám hộ).
 pub(crate) const OUTCOME_KINDS: [NotificationKind; 3] =
     [PRIVACY_OUTCOME_EXTENDED, PRIVACY_OUTCOME_COMPLETED, PRIVACY_OUTCOME_REJECTED];
 
+/// `kind` là một loại trong [`OUTCOME_KINDS`].
+pub(crate) fn is_outcome_kind(kind: &str) -> bool {
+    OUTCOME_KINDS.iter().any(|outcome| outcome.key() == kind)
+}
+
+/// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
+/// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
+/// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
 pub(crate) const BUILT_IN: [NotificationKind; 21] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,

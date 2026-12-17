@@ -5210,7 +5210,9 @@ class NotificationKindSchema(TypedDict):
 class NotificationMessage(TypedDict):
     """One message of the send log (one notification on one channel)."""
 
-    #: Email or phone number; `null` for push and in-app, and after the retention time.
+    #: Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request
+    #: outcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the
+    #: request.
     address: NotRequired[str | None]
 
     #: Ids of the files attached to an email sent with `POST /messages/email`.

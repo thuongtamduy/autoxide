@@ -10294,7 +10294,9 @@ One message of the send log (one notification on one channel).
 """
 type NotificationMessage {
 	"""
-	Email or phone number; `null` for push and in-app, and after the retention time.
+	Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request
+	outcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the
+	request.
 	"""
 	address: String
 	"""

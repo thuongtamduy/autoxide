@@ -2090,8 +2090,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (người có tài khoản sau đăng nhập; người không tài khoản ở trang trạng thái theo token), không đi qua email. Căn cứ:
   Nghị định 356/2025/NĐ-CP Điều 5 (hiệu lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải
   thông báo lý do cần gia hạn cho chủ thể), Luật 91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI
-  rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được
-  từ máy này, thuvienphapluat.vn trả 403 — chưa đối chiếu văn bản gốc. Người nhận:
+  rà 17/12/2026; đã đọc bản ký số gốc datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 4–5
+  (Điều 5 khoản 2–5: mỗi khoản "kéo dài thêm tối đa 01 lần gia hạn" và "thông báo cho chủ thể … lý do cần gia hạn"),
+  khớp hạn trong `modules/privacy/rules/vn.json`. Người nhận:
   - chủ thể có tài khoản (`user_id`): tin vào tài khoản; tài khoản đã xoá thì bỏ;
   - chủ thể không tài khoản và cha mẹ / người giám hộ gửi thay (`guardian_relation`; trẻ có tài khoản thì báo cả tài
     khoản và người giám hộ): thư tới địa chỉ họ để lại cùng yêu cầu. Địa chỉ KHÔNG nằm trong event; `notifications` hỏi
@@ -2103,11 +2104,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   email trong sổ chủ thể, người giám hộ chỉ có tên và quan hệ — không có địa chỉ nào để báo, mà luật bắt báo. Thu thập ít
   nhất có thể: chỉ lưu khi có người cần (có `guardian` hay chủ thể không tài khoản; người dùng được báo qua tài khoản nên
   địa chỉ bị bỏ, không lưu), chuẩn hoá và kiểm dạng email; không bao giờ ra API, event, log hay bản xuất. Giữ trên dòng
-  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`requests::CONTACT_KEEP_HOURS`, đủ cho
+  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`request_contact::CONTACT_KEEP_HOURS`, đủ cho
   bên gửi thư nhận event kể cả giao lại), job nhắc hạn hằng giờ xoá; xoá ngay khi chủ thể bị xoá hay tài khoản bị xoá.
   Yêu cầu bị huỷ không phát event nên địa chỉ cũng xoá theo hạn đó. Yêu cầu còn mở giữ địa chỉ đến khi đóng (cần cho
   tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Bản sao trong
-  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký.
+  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký,
+  và không bao giờ ra API đọc nhật ký gửi (REST, MCP: `address` luôn `null` với tin kết quả không gắn tài khoản).
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
   nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Với người giám
   hộ, hay nhân sự ghi thay (nhân sự được tin), địa chỉ không được xác minh (double opt-in là việc sau): thư chỉ mang ID

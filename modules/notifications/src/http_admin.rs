@@ -252,7 +252,9 @@ pub(crate) struct MessageResponse {
     reason: String,
     channel: String,
     user_id: Option<Uuid>,
-    /// Email or phone number; `null` for push and in-app, and after the retention time.
+    /// Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request
+    /// outcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the
+    /// request.
     address: Option<String>,
     locale: String,
     /// `queued`, `batched` (an email held for the recipient's digest), `sent`, `failed`, `skipped` or
@@ -281,6 +283,14 @@ impl From<Message> for MessageResponse {
     fn from(row: Message) -> Self {
         // Chỉ cc và ID file; bcc và bản chụp quyền người gọi không bao giờ ra ngoài.
         let (cc, attachments) = MailExtras::visible(row.mail_extras.as_deref());
+        // Địa chỉ người không tài khoản / người giám hộ để lại cùng yêu cầu dữ liệu chỉ để báo kết quả cho họ: người đọc
+        // nhật ký gửi (`notifications.messages.read`) không cần và không được thấy — kể cả trong 2 ngày trước khi job
+        // dọn xoá cột. REST và tool MCP cùng đi qua đây.
+        let address = if row.user_id.is_none() && crate::registry::is_outcome_kind(&row.kind) {
+            None
+        } else {
+            row.address
+        };
         MessageResponse {
             id: row.id,
             kind: row.kind,
@@ -288,7 +298,7 @@ impl From<Message> for MessageResponse {
             reason: row.reason,
             channel: row.channel,
             user_id: row.user_id,
-            address: row.address,
+            address,
             locale: row.locale,
             status: row.status,
             skip_reason: row.skip_reason,

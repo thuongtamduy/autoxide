@@ -2906,7 +2906,11 @@ export type Data_NotificationKindSchema = {
 export type Data_NotificationMessage = {
   /** One message of the send log (one notification on one channel). */
   data: {
-    /** Email or phone number; `null` for push and in-app, and after the retention time. */
+    /**
+     * Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request
+     * outcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the
+     * request.
+     */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
     attachments: string[];
@@ -6506,7 +6510,11 @@ export type NotificationKindSchema = {
 
 /** One message of the send log (one notification on one channel). */
 export type NotificationMessage = {
-  /** Email or phone number; `null` for push and in-app, and after the retention time. */
+  /**
+   * Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request
+   * outcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the
+   * request.
+   */
   address?: string | null;
   /** Ids of the files attached to an email sent with `POST /messages/email`. */
   attachments: string[];
@@ -8339,7 +8347,11 @@ export type Page_NotificationKindPreference = {
 export type Page_NotificationMessage = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Email or phone number; `null` for push and in-app, and after the retention time. */
+    /**
+     * Email or phone number; `null` for push and in-app, after the retention time, and always for a data-request
+     * outcome (`privacy.request_*`) sent to the address a person without an account or a guardian left with the
+     * request.
+     */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
     attachments: string[];
