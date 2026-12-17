@@ -117,6 +117,10 @@ jobs:
     needs: [verify, ci-result]
     if: ${{ !github.event.repository.private && needs.ci-result.outputs.reuse != 'true' }}
     uses: ./.github/workflows/gate.yml
+    # Job của gate.yml huỷ cả lần chạy khi đỏ (`actions: write`); workflow được gọi không xin được nhiều quyền hơn bên gọi.
+    permissions:
+      contents: read
+      actions: write
     with:
       postgres-newer: false
 

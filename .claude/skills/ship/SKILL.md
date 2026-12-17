@@ -97,6 +97,8 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   Chi tiết bước bỏ ở từng mức và lý do: `docs/DECISIONS.md`, mục "CI (GitHub Actions)". Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
   -f 'inputs[databases]=all'`. Xanh ở mức 1 KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database"
   vẫn nguyên, chỉ dời lúc kiểm.
+- Một job đỏ thì cả lần chạy `ci.yml` bị huỷ ngay (job khác hiện `cancelled`, `ci-ok` vẫn đỏ): lỗi thật là job đầu tiên
+  đỏ, đừng sửa các job `cancelled`. Sửa xong thì chạy lại cả run; "re-run failed jobs" cũng chạy lại các job bị huỷ.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
 
 ## Xong một việc

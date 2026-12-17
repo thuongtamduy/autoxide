@@ -2492,6 +2492,17 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   `scripts/codeql-drop-test-results.py`, không chắc thì giữ). PR không chạm Rust tải SARIF rỗng cho Rust (chủ dự án).
 - **Workflow theo lịch** (`property.yml`, `audit.yml`, `fuzz.yml`, lần chạy đêm của `ci.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
 - **Cache** `rust-cache` chỉ `main` ghi; `cancel-in-progress` cho PR và `develop`.
+- **Một job đỏ thì huỷ cả lần chạy** (chủ dự án, 17/12/2026; `ci.yml`, `gate.yml`): job rời không tự kéo nhau, nên mỗi
+  job (kể cả mỗi phần tử ma trận; job gọi `gate.yml` cấp `actions: write` cho bên trong) có bước cuối `if: failure()` chạy
+  `gh run cancel "$GITHUB_RUN_ID"`, quyền `actions: write` đặt ở chính job đó. Cùng một bước ở mọi job, viết thẳng
+  (không composite action: job đỏ ngay ở checkout vẫn huỷ được); job tổng hợp (`gate`, `semver`, `ci-ok`,
+  `nightly-report`) không có bước này. Ma trận bỏ `fail-fast: false` (`semver-shards`, `upgrade`, shard test của gate).
+  Vì: bản đủ trên `main` rất lâu, chờ hết mới thấy lỗi thì phí máy và thời gian. Run tự huỷ vẫn ĐỎ: `superseded()` của
+  `gate`, `semver`, `ci-ok` chỉ cho xanh khi đầu PR / `develop` đã là commit khác; huỷ mà đầu nhánh vẫn là commit này
+  (kể cả huỷ vì job đỏ) thì báo đỏ, và push `main` không bao giờ được coi là bị thay. Run bị huỷ có kết luận `cancelled`,
+  không `success`, nên `plan` (lần xanh gần nhất), `auto-release` và `release.yml` không dùng nó.
+  Hệ quả: chỉ thấy lỗi đầu tiên; "re-run failed jobs" chạy lại cả các job bị huỷ (không chỉ job đỏ); PR từ fork có token
+  chỉ đọc nên không huỷ được (bước cảnh báo rồi thôi, run chạy hết như trước).
 - **Cache của đo tải** (`load.yml`): `rust-cache` ghi ở lần chạy theo lịch và chạy tay (workflow không phát hành gì, chỉ
   tải `results.jsonl`); lấy lại `~/.cargo/bin` nên `oha` không cài lại. Đo run 49276600851 (lạnh) → 49280843455 (ấm): job
   sqlite 1472 → 1203 s, postgres 1363 → 1131 s (build bản phát hành −120–150 s, `cargo install oha` ~120 s → 0).
