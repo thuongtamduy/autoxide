@@ -3962,6 +3962,14 @@ class LinkStartRequest(TypedDict):
 class LoggedRequest(TypedDict):
     """One call in the log of the tenant."""
 
+    #: How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
+    #: staff under a support grant) or `automation`.
+    access: str
+
+    #: The delegation or support grant the caller entered through; filter by it to see every call made under
+    #: one grant.
+    access_id: NotRequired[str | None]
+
     #: `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
     actor_kind: str
 
@@ -3999,6 +4007,10 @@ class LoggedRequest(TypedDict):
     trace_id: NotRequired[str | None]
 
     user_id: NotRequired[str | None]
+
+    #: The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
+    #: every call of one session.
+    view_session_id: NotRequired[str | None]
 
 
 class LoginLinkConfirmation(TypedDict):

@@ -5495,6 +5495,16 @@ export type LinkStartRequest = {
 
 /** One call in the log of the tenant. */
 export type LoggedRequest = {
+  /**
+   * How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
+   * staff under a support grant) or `automation`.
+   */
+  access: string;
+  /**
+   * The delegation or support grant the caller entered through; filter by it to see every call made under
+   * one grant.
+   */
+  access_id?: string | null;
   /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
   actor_kind: string;
   /** The API key used, when the call came with one. */
@@ -5521,6 +5531,11 @@ export type LoggedRequest = {
   /** OpenTelemetry trace id, when traces are exported. */
   trace_id?: string | null;
   user_id?: string | null;
+  /**
+   * The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
+   * every call of one session.
+   */
+  view_session_id?: string | null;
 };
 
 /** Finish signing in with the token from the mail. */
@@ -7909,6 +7924,16 @@ export type Page_JobRunView = {
 export type Page_LoggedRequest = {
   /** The items of this page, in the requested order. */
   data: {
+    /**
+     * How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform
+     * staff under a support grant) or `automation`.
+     */
+    access: string;
+    /**
+     * The delegation or support grant the caller entered through; filter by it to see every call made under
+     * one grant.
+     */
+    access_id?: string | null;
     /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
     actor_kind: string;
     /** The API key used, when the call came with one. */
@@ -7935,6 +7960,11 @@ export type Page_LoggedRequest = {
     /** OpenTelemetry trace id, when traces are exported. */
     trace_id?: string | null;
     user_id?: string | null;
+    /**
+     * The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
+     * every call of one session.
+     */
+    view_session_id?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -15560,7 +15590,7 @@ export interface paths {
   "/api/v1/kernel/devtools/requests": {
     /** List the calls made in this tenant. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; actor_kind?: string; api_key_id?: string; path?: string; status?: number; status_class?: string; from?: string; to?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; actor_kind?: string; api_key_id?: string; access_id?: string; view_session_id?: string; path?: string; status?: number; status_class?: string; from?: string; to?: string }; };
       responses: {
         200: Page_LoggedRequest;
         401: Problem;

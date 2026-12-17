@@ -24,17 +24,19 @@ use opentelemetry::trace::TraceContextExt;
 /// The `http.route` value of a request that matches no route.
 const UNMATCHED: &str = "unmatched";
 
+/// Response header naming the "view as" session the request ran in ([`crate::access::Principal::view_session`]).
+pub(crate) const VIEW_AS_HEADER: &str = "autoxide-view-as";
+
 pub(super) async fn log_requests(
     request_log: Option<RequestLog>,
     mut request: Request,
     next: Next,
 ) -> Response {
     let method = request.method().clone();
-    // Ô người gọi: extractor `Principal` / `TenantContext` điền khi giải ra.
+    // Ô người gọi: extractor `Principal` / `TenantContext` điền khi giải ra. Luôn đặt (kể cả khi tắt nhật ký): header
+    // `Autoxide-View-As` cũng đọc từ đây.
     let caller = CallerSlot::default();
-    if request_log.is_some() {
-        request.extensions_mut().insert(caller.clone());
-    }
+    request.extensions_mut().insert(caller.clone());
     let idempotency_key = header_text(request.headers().get("idempotency-key"), 255);
     let approval_header = request
         .headers()
@@ -81,7 +83,13 @@ pub(super) async fn log_requests(
     crate::telemetry::join_caller(&span, request.headers());
     let started = Instant::now();
     // `instrument`: mọi log phát ra trong lúc chạy phần còn lại đều thuộc span này.
-    let response = next.run(request).instrument(span.clone()).await;
+    let mut response = next.run(request).instrument(span.clone()).await;
+    // Đang "xem như": mọi response (kể cả lỗi) nói rõ phiên xem, để giao diện luôn hiện "bạn đang xem như …".
+    if let Some(session) = caller.view_session()
+        && let Ok(value) = axum::http::HeaderValue::from_str(&session.to_string())
+    {
+        response.headers_mut().insert(VIEW_AS_HEADER, value);
+    }
 
     let status = response.status().as_u16();
     let elapsed = started.elapsed();

@@ -4615,6 +4615,8 @@ class Operations:
         count: bool | None = None,
         actor_kind: str | None = None,
         api_key_id: str | None = None,
+        access_id: str | None = None,
+        view_session_id: str | None = None,
         path: str | None = None,
         status: int | None = None,
         status_class: str | None = None,
@@ -4624,13 +4626,14 @@ class Operations:
         """`GET /api/v1/kernel/devtools/requests`: List the calls made in this tenant.
 
         Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
-        newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). Paths are route templates
-        without real ids; bodies, tokens and query strings are never logged. Calls are written a
-        moment after they finish.
+        newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
+        call made under one support grant or delegation, `view_session_id` every call of one "view as"
+        session. Paths are route templates without real ids; bodies, tokens and query strings are
+        never logged. Calls are written a moment after they finish.
         """
         return cast(
             'Page_LoggedRequest',
-            self._call('get', '/api/v1/kernel/devtools/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'actor_kind': actor_kind, 'api_key_id': api_key_id, 'path': path, 'status': status, 'status_class': status_class, 'from': from_, 'to': to}),
+            self._call('get', '/api/v1/kernel/devtools/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'actor_kind': actor_kind, 'api_key_id': api_key_id, 'access_id': access_id, 'view_session_id': view_session_id, 'path': path, 'status': status, 'status_class': status_class, 'from': from_, 'to': to}),
         )
 
     def kernel_list_modules(

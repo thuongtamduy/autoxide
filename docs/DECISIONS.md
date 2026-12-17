@@ -1361,7 +1361,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gỡ; `Principal::concealed` bỏ qua nhật ký request, `kernel.sensitive_data_read`, "online / đang gõ". Chỉ dựng cơ chế,
   không mặc định giữ kín.
   Căn cứ: do AI rà 03/12/2026, chưa tra được văn bản quy định trường hợp được giữ kín và thời hạn.
-  Chưa làm: nhật ký request theo lần cấp.
   Giới hạn: `auth.support_access_requested` báo mọi quản trị viên của khách (`TenantAdmins`, mục `notifications`), không
   lọc theo người duyệt được: chỉ người giữ role toàn quyền mới duyệt được (người duyệt phải có mọi permission của role
   được xin), người khác chỉ nhận tin.
@@ -1372,8 +1371,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thường. Chi tiết: doc `modules/auth/src/view_as.rs`.
   Người bị xem nhận thư bảo mật lúc phiên mở (người xem là nhân sự nền tảng thì thư nói "bộ phận hỗ trợ"), vì nhân
   viên bị xem không cần đồng ý.
-  Chưa làm (cần kernel): header `Autoxide-View-As`, cột phiên xem trong `kernel_request_log`, chặn ghi phụ.
+  Chưa làm (auth): gọi `Principal::in_view_session` để kernel ghi phiên xem và trả header; báo người bị xem từng thao tác.
   Giới hạn: step-up khách đánh dấu cho GET không đòi lại trong phiên xem.
+- **Nhật ký request theo đường vào:** `kernel_request_log` ghi `access` (tên `AccessPath`), `access_id` (lần cấp hỗ
+  trợ / uỷ quyền) và `view_session_id` (phiên "xem như", `Principal::in_view_session`); lọc `access_id` /
+  `view_session_id` ở `GET /api/v1/kernel/devtools/requests` và tool `kernel.request_log`. Request có đường vào khác
+  `direct` hay phiên xem luôn ghi, kể cả lần đọc mà `AUTOXIDE_REQUEST_LOG_READS` bỏ; response của phiên xem mang
+  `Autoxide-View-As: <phiên>`.
+  Vì: khách truy được từng thao tác của từng lần cấp / phiên xem; hai cột vì nhân sự "xem như" qua lần cấp `support`
+  có cả hai.
+  Giới hạn: nhật ký kỹ thuật — giữ `AUTOXIDE_REQUEST_LOG_DAYS` ngày, ghi bất đồng bộ, hàng đầy thì bỏ dòng; bằng chứng
+  lâu dài là event của lần cấp. Lần vào giữ kín không ghi.
+- **Chặn ghi khi "xem như" / chỉ đọc ở kernel, ghi phụ ở service:** kernel từ chối mọi method ghi REST và tool MCP không
+  `read_only` (`read_only_access`) trước handler. Ghi phụ trong một lần đọc (đánh dấu đã đọc, lần thấy cuối, đang
+  online) do service bỏ khi `Principal::is_viewing()`; event kiểm toán (`kernel.sensitive_data_read`…) vẫn ghi, với
+  người xem là người thật.
+  Vì: kernel không phân biệt được ghi phụ với ghi cần cho lần đọc (vd event kiểm toán) ở tầng database.
 - **Quyền tạm không tự kéo dài bằng chia sẻ bản ghi:** chia cho chính mình / role / nút của mình thì hạn không vượt
   hạn kích hoạt; membership có điều kiện IP / giờ → 403 `kernel.share_self_temporary`. Giới hạn hạn thay vì cấm để người
   đang kích hoạt vẫn làm việc được.
@@ -2702,7 +2715,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `opentelemetry-appender-tracing`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành
   công khi database của khách là SQLite (`AUTOXIDE_REQUEST_LOG_READS=auto`), vì trên SQLite mỗi dòng nhật ký xếp hàng
-  chung một bên ghi với lệnh ghi thật.
+  chung một bên ghi với lệnh ghi thật; lần đọc của người vào qua uỷ quyền, lần cấp hỗ trợ hay "xem như" vẫn ghi (mục
+  "Nhật ký request theo đường vào").
 - **Phạm vi nhật ký hệ thống (luật):** `kernel_request_log` là nhật ký chẩn đoán API (14 ngày mặc định, tối đa 365), không
   phải "nhật ký hệ thống" theo luật. Thứ luật đòi giữ ≥ 12 tháng là bản ghi đăng nhập / đăng xuất (tài khoản, thời gian,
   IP, cổng nguồn) và nhật ký xử lý thông tin đăng tải: audit giữ phần đó (≥ 12 tháng); cổng nguồn chỉ proxy biết, nên

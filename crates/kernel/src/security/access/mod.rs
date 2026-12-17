@@ -113,6 +113,8 @@ pub struct Principal {
     concealed: bool,
     /// "View as": the person who looks through this caller's eyes, read-only.
     viewer: Option<Uuid>,
+    /// "View as": the view-as session the request belongs to (request log, `Autoxide-View-As`).
+    view_session: Option<Uuid>,
     /// The OAuth grant when the request arrived with an OAuth access token.
     oauth: Option<Arc<OAuthAccess>>,
     /// Rebuilt from a [`PrincipalSnapshot`] (a job or an approved command running later): the credential is
@@ -199,6 +201,7 @@ impl Principal {
             read_only: false,
             concealed: false,
             viewer: None,
+            view_session: None,
             oauth: None,
             restored: false,
             session: None,

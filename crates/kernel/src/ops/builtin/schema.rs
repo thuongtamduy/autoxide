@@ -175,6 +175,53 @@ impl Migration for TenantPath {
     }
 }
 
+/// The route into the tenant of each logged request (`kernel_request_log.access`, `access_id`) and its "view as"
+/// session (`view_session_id`), with the indexes that list every call of one support grant / delegation or one
+/// session by keyset.
+pub(crate) struct RequestLogAccess;
+
+impl Migration for RequestLogAccess {
+    fn name(&self) -> &'static str {
+        "m0006_request_log_access"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        // Dòng cũ không ghi đường vào: mặc định `direct` (dòng của nhân sự hỗ trợ vẫn nhận ra qua `actor_kind`, và nhật
+        // ký chỉ giữ vài ngày nên dòng cũ sớm hết hạn).
+        // SQLite đổi mỗi câu một cột: mỗi cột một `Alter`.
+        plan.alter_table(
+            Alter::table("kernel_request_log")
+                .add_column(schema::string_len("access", 16).default("direct")),
+        );
+        plan.alter_table(
+            Alter::table("kernel_request_log").add_column(schema::uuid_null("access_id")),
+        );
+        plan.alter_table(
+            Alter::table("kernel_request_log").add_column(schema::uuid_null("view_session_id")),
+        );
+        // Chỉ mục từng phần: gần hết dòng là người vào thẳng (cột NULL), nên chỉ mục nhỏ và không làm chậm việc ghi.
+        // Cả hai database dùng được chỉ mục với điều kiện `cột = giá trị` (suy ra `IS NOT NULL`).
+        plan.create_index(
+            Index::new("kernel_request_log_access_idx")
+                .on("kernel_request_log", ["tenant_id", "access_id", "id"])
+                .filter("\"access_id\" IS NOT NULL"),
+        );
+        plan.create_index(
+            Index::new("kernel_request_log_view_session_idx")
+                .on("kernel_request_log", ["tenant_id", "view_session_id", "id"])
+                .filter("\"view_session_id\" IS NOT NULL"),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_request_log_view_session_idx", "kernel_request_log");
+        plan.drop_index("kernel_request_log_access_idx", "kernel_request_log");
+        plan.alter_table(Alter::table("kernel_request_log").drop_column("view_session_id"));
+        plan.alter_table(Alter::table("kernel_request_log").drop_column("access_id"));
+        plan.alter_table(Alter::table("kernel_request_log").drop_column("access"));
+    }
+}
+
 /// Fills `kernel_tenants.path` from `parent_id`. A parent that is missing (or a loop in old data) ends the chain there:
 /// the tenant counts as a top tenant rather than being left without a path.
 struct FillTenantPaths;
@@ -417,7 +464,15 @@ mod tests {
             )])
             .unwrap();
             migrator.up(&database).await.unwrap();
-            migrator.down(&database, "kernel", 1).await.unwrap();
+            // Lùi tới trước m0005 (mọi migration sau nó lùi theo).
+            let steps = crate::ops::builtin::migrations()
+                .iter()
+                .rev()
+                .position(|migration| migration.name() == "m0005_tenant_path")
+                .unwrap()
+                + 1;
+            let steps = u32::try_from(steps).unwrap();
+            migrator.down(&database, "kernel", steps).await.unwrap();
             let (top, mid, low, orphan, loop_a, loop_b, gone) = (
                 Uuid::now_v7(),
                 Uuid::now_v7(),
@@ -496,6 +551,76 @@ mod tests {
             assert_eq!(found[&deep[31]], deep_path(&deep[..32]), "tầng 32: đủ chuỗi");
             assert_eq!(found[&deep[32]], hex(deep[32]), "tầng 33: gốc của khúc mới");
             assert_eq!(found[&deep[33]], deep_path(&deep[32..]));
+        })
+        .await
+        .unwrap();
+    }
+    // m0006 lùi rồi tiến lại được trên cả hai database; dòng ghi trước khi nâng cấp thành `direct`, không lần cấp,
+    // không phiên xem.
+    #[tokio::test]
+    async fn nang_cap_nhat_ky_request_ghi_duong_vao() {
+        TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let database = Database::connect(&config.database).await.unwrap();
+            let migrator = Migrator::new(vec![ModuleMigrations::new(
+                "kernel",
+                crate::ops::builtin::migrations(),
+            )])
+            .unwrap();
+            migrator.up(&database).await.unwrap();
+            let steps = crate::ops::builtin::migrations()
+                .iter()
+                .rev()
+                .position(|migration| migration.name() == "m0006_request_log_access")
+                .unwrap()
+                + 1;
+            migrator.down(&database, "kernel", u32::try_from(steps).unwrap()).await.unwrap();
+            let write = database.write();
+            let backend = write.get_database_backend();
+            let id = Uuid::now_v7();
+            let insert = Query::insert()
+                .into_table(Alias::new("kernel_request_log"))
+                .columns(
+                    [
+                        "id",
+                        "tenant_id",
+                        "at",
+                        "expires_at",
+                        "actor_kind",
+                        "method",
+                        "path",
+                        "status",
+                        "duration_ms",
+                    ]
+                    .map(Alias::new),
+                )
+                .values_panic([
+                    id.into(),
+                    DEFAULT_TENANT.as_uuid().into(),
+                    Timestamp::now().into(),
+                    Timestamp::now().into(),
+                    "user".into(),
+                    "GET".into(),
+                    "/api/v1/me".into(),
+                    200.into(),
+                    1i64.into(),
+                ])
+                .to_owned();
+            write.execute_raw(backend.build(&insert)).await.unwrap();
+            migrator.up(&database).await.unwrap();
+            let select = Query::select()
+                .columns(["access", "access_id", "view_session_id"].map(Alias::new))
+                .from(Alias::new("kernel_request_log"))
+                .to_owned();
+            let rows = write.query_all_raw(backend.build(&select)).await.unwrap();
+            assert_eq!(rows.len(), 1);
+            let access: String = rows[0].try_get("", "access").unwrap();
+            let access_id: Option<Uuid> = rows[0].try_get("", "access_id").unwrap();
+            let session: Option<Uuid> = rows[0].try_get("", "view_session_id").unwrap();
+            assert_eq!((access.as_str(), access_id, session), ("direct", None, None));
         })
         .await
         .unwrap();

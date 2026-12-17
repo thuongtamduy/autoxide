@@ -15113,6 +15113,20 @@
       "LoggedRequest": {
         "description": "One call in the log of the tenant.",
         "properties": {
+          "access": {
+            "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform\nstaff under a support grant) or `automation`.",
+            "example": "support",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "access_id": {
+            "description": "The delegation or support grant the caller entered through; filter by it to see every call made under\none grant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "actor_kind": {
             "description": "`user`, `agent`, `service`, `system`, `support`, `app` or `scim`.",
             "example": "agent",
@@ -15202,6 +15216,14 @@
               "string",
               "null"
             ]
+          },
+          "view_session_id": {
+            "description": "The \"view as\" session the call was made in (`user_id` is then the person viewing); filter by it to see\nevery call of one session.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -15211,7 +15233,8 @@
           "method",
           "path",
           "status",
-          "duration_ms"
+          "duration_ms",
+          "access"
         ],
         "type": "object"
       },
@@ -22154,6 +22177,20 @@
             "items": {
               "description": "One call in the log of the tenant.",
               "properties": {
+                "access": {
+                  "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user), `support` (platform\nstaff under a support grant) or `automation`.",
+                  "example": "support",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "access_id": {
+                  "description": "The delegation or support grant the caller entered through; filter by it to see every call made under\none grant.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "actor_kind": {
                   "description": "`user`, `agent`, `service`, `system`, `support`, `app` or `scim`.",
                   "example": "agent",
@@ -22243,6 +22280,14 @@
                     "string",
                     "null"
                   ]
+                },
+                "view_session_id": {
+                  "description": "The \"view as\" session the call was made in (`user_id` is then the person viewing); filter by it to see\nevery call of one session.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -22252,7 +22297,8 @@
                 "method",
                 "path",
                 "status",
-                "duration_ms"
+                "duration_ms",
+                "access"
               ],
               "type": "object"
             },
@@ -60532,7 +60578,7 @@
     },
     "/api/v1/kernel/devtools/requests": {
       "get": {
-        "description": "Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),\nnewest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). Paths are route templates\nwithout real ids; bodies, tokens and query strings are never logged. Calls are written a\nmoment after they finish.",
+        "description": "Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),\nnewest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every\ncall made under one support grant or delegation, `view_session_id` every call of one \"view as\"\nsession. Paths are route templates without real ids; bodies, tokens and query strings are\nnever logged. Calls are written a moment after they finish.",
         "operationId": "kernel_list_logged_requests",
         "parameters": [
           {
@@ -60595,6 +60641,26 @@
             "description": "Only calls made with this API key.",
             "in": "query",
             "name": "api_key_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made under this delegation or support grant.",
+            "in": "query",
+            "name": "access_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only calls made in this \"view as\" session.",
+            "in": "query",
+            "name": "view_session_id",
             "required": false,
             "schema": {
               "format": "uuid",
