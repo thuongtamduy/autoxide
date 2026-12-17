@@ -33,7 +33,25 @@ impl Sealing {
         let sequence = row.try_get::<Option<i64>>("", "retired_sequence")?;
         Ok(if retired { Sealing::Retired(sequence) } else { Sealing::Active })
     }
+
+    /// The key that wraps a row of `kernel_data_keys` of `tenant` and `kind`: the installation key when the row says so
+    /// (`wrapped_with`, a key of a retained table wrapped again when its tenant was erased), else the one `kind`
+    /// decides. Editing the column only makes the key unreadable: the other key cannot open what one wrapped.
+    pub(super) fn wrap_of(
+        row: &sea_orm::QueryResult,
+        kind: KeyKind,
+        tenant: TenantId,
+    ) -> Result<WrapKey, Error> {
+        match row.try_get::<Option<String>>("", "wrapped_with")?.as_deref() {
+            None => Ok(kind.wrapped_with(tenant)),
+            Some(INSTALLATION) => Ok(WrapKey::Installation),
+            Some(other) => Err(Error::internal(format!("unknown data key wrapping `{other}`"))),
+        }
+    }
 }
+
+/// `kernel_data_keys.wrapped_with` of a key wrapped again with the installation key (see [`Sealing::wrap_of`]).
+pub(super) const INSTALLATION: &str = "installation";
 
 /// AAD of a data key sealed as `sealing`.
 pub(super) fn aad(
@@ -60,11 +78,11 @@ impl DataKeys {
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
+        with: WrapKey,
         sealing: Sealing,
         sealed: &str,
     ) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), Error> {
         let provider = self.provider().await?;
-        let with = kind.wrapped_with(tenant);
         let claimed = aad(id, tenant, purpose, kind, sealing);
         match provider.unwrap(with, &claimed, sealed).await {
             Ok(key) => Ok((key, claimed)),
@@ -93,12 +111,13 @@ impl DataKeys {
     ) -> Result<Vec<UpdateStatement>, Error> {
         let rows = database.write().query_all(&select(tenant, purpose, kind, true)).await?;
         let provider = self.provider().await?;
-        let with: WrapKey = kind.wrapped_with(tenant);
         let mut updates = Vec::with_capacity(rows.len());
         for row in rows {
             let id: Uuid = row.try_get("", "id")?;
             let sealed: String = row.try_get("", "sealed_key")?;
-            let (key, _) = self.unseal(id, tenant, purpose, kind, Sealing::Active, &sealed).await?;
+            let with = Sealing::wrap_of(&row, kind, tenant)?;
+            let (key, _) =
+                self.unseal(id, tenant, purpose, kind, with, Sealing::Active, &sealed).await?;
             let retired = aad(id, tenant, purpose, kind, Sealing::Retired(last_sequence));
             let resealed = provider.wrap(with, &retired, &key).await?;
             updates.push(

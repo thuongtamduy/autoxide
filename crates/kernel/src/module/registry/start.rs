@@ -189,6 +189,23 @@ impl Modules {
         // đi cùng module đang bật.
         let every = || self.modules.iter().chain(&self.dormant);
         let retained = every().flat_map(|module| module.manifest().retained_tables).collect();
+        // Khoá của bảng giữ lại: đúng dạng purpose, và module khai nó phải có bảng giữ lại (khoá giữ mà không có dữ liệu
+        // nào cần mở là phá việc huỷ khoá khi xoá khách).
+        let mut retained_keys = Vec::new();
+        for module in every() {
+            let manifest = module.manifest();
+            for purpose in manifest.retained_keys {
+                if manifest.retained_tables.is_empty() {
+                    return Err(ModuleError(format!(
+                        "module `{}` retains the data keys `{purpose}` but declares no retained table",
+                        module.name()
+                    )));
+                }
+                crate::security::keys::check_purpose(purpose)
+                    .map_err(|error| ModuleError(error.to_string()))?;
+                retained_keys.push(purpose);
+            }
+        }
         // Cột secret khai thêm: chỉ trên bảng của chính module (`<module>_…`).
         let mut secret_columns = Vec::new();
         for module in every() {
@@ -245,6 +262,7 @@ impl Modules {
             backup_migrator,
             placements,
             retained,
+            retained_keys,
             secret_columns,
             policies,
             dormant,

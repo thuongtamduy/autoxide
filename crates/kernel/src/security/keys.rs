@@ -24,15 +24,19 @@ mod errors;
 mod local;
 mod probe;
 mod provider;
+mod retain;
 pub(crate) mod schema;
 mod sealing;
 mod store;
 
 pub use anchor::{AuditAnchor, Checkpoint};
+pub(crate) use errors::data_key_changed;
 pub use local::LocalKeyProvider;
 pub(crate) use local::{KEK_PURPOSE, LOCAL_PROVIDER, file_name as key_file_name, kek_marker};
 pub(crate) use probe::KeysProbe;
 pub use provider::{KeyCheck, KeyProvider, WrapKey};
+pub(crate) use retain::{delete_unretained, unretained_count};
+pub(crate) use store::check_purpose;
 pub use store::{ACTIVE_TTL, DataKey, DataKeys, DataKeysOn, KeyCount, KeyKind, TenantKeyState};
 
 use crate::config::{ConfigReader, Invalid, Setting};

@@ -655,3 +655,18 @@
     index kernel_tenants_placement_idx (placement_id)
     index kernel_tenants_sandbox_expiry_idx (kind, sandbox_expires_at)
     index kernel_tenants_sandbox_of_idx (sandbox_of)
+
+## m0006_retained_data_keys
+~ table kernel_data_keys
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column purpose character varying(120) NOT NULL
+    column kind character varying(16) NOT NULL
+    column sealed_key text NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column retired_at timestamp with time zone NULL
+    column retired_sequence bigint NULL
+    column wrapped_with character varying(16) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
+    index kernel_data_keys_lookup (tenant_id, purpose, kind, id)

@@ -31,3 +31,12 @@ pub(crate) fn tenant_key_not_initialized(tenant: TenantId) -> Error {
     )
     .with_param("tenant", tenant)
 }
+
+/// A data key row changed while it was being retired or wrapped again.
+pub(crate) fn data_key_changed() -> Error {
+    Error::conflict(
+        "kernel.data_key_changed",
+        "A data key changed while it was being retired or wrapped again (another server or `autoxide keys \
+         rotate-kek`); retry.",
+    )
+}
