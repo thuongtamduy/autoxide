@@ -2029,9 +2029,28 @@ input CreateShareLinkRequestInput {
 }
 
 """
+Postal address; the commune must be in force today and in the province. Needs the `address` module
+(`organizations.address_unsupported` otherwise).
+"""
+input CreateUnitRequestAddressInput {
+	commune_code: String
+	country: String
+	"""
+	House number, street, village… (1 to 300 characters).
+	"""
+	line: String
+	province_code: String
+}
+
+"""
 A new unit.
 """
 input CreateUnitRequestInput {
+	"""
+	Postal address; the commune must be in force today and in the province. Needs the `address` module
+	(`organizations.address_unsupported` otherwise).
+	"""
+	address: CreateUnitRequestAddressInput
 	"""
 	Internal code, 1 to 64 characters, unique in the tenant.
 	"""
@@ -4674,6 +4693,22 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: AddressInputInput!
 	): Address
+	"""
+	Start a check of the audit log.
+	
+	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+	records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+	while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+	result with `GET /api/v1/audit/verification` once `pending` is `false`.
+	
+	REST: `POST /api/v1/audit/verification`. Permission: `audit.verify`.
+	"""
+	audit_verify_chain(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): VerificationResponse
 	"""
 	Accept an invitation with the token from its mail.
 	
@@ -8243,7 +8278,8 @@ type Mutation {
 	
 	Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
 	`active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-	not active, nothing can be written to it or to any unit below it.
+	not active, nothing can be written to it or to any unit below it. A unit is archived only once
+	every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 	
 	REST: `POST /api/v1/organizations/units/{id}/status`. Permission: `organizations.units.manage`.
 	"""
@@ -11666,6 +11702,17 @@ type Query {
 		id: ID!
 	): AuditEntryResponse
 	"""
+	Get the result of the latest audit log check.
+	
+	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+	records). A check recomputes the tenant's whole hash chain and compares it with the latest
+	checkpoint kept outside the database (when one is configured): `intact` means no entry was
+	changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+	
+	REST: `GET /api/v1/audit/verification`. Permission: `audit.verify`.
+	"""
+	audit_get_verification: VerificationResponse
+	"""
 	List recent activity.
 	
 	Any signed-in user. Readable sentences ("Ada published …") for the events modules mark as
@@ -11755,18 +11802,6 @@ type Query {
 		"""
 		count: Boolean
 	): AuditEntryResponseConnection
-	"""
-	Check the audit log.
-	
-	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-	records). Recomputes the tenant's whole hash chain and compares it with the
-	latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-	was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-	while on a large tenant; changes nothing.
-	
-	REST: `GET /api/v1/audit/verification`. Permission: `audit.verify`.
-	"""
-	audit_verify_chain: VerificationResponse
 	"""
 	See the guardrails that limit this tenant.
 	
@@ -15126,6 +15161,10 @@ type Query {
 		Only the units directly below this unit.
 		"""
 		parent_id: ID,
+		"""
+		Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.
+		"""
+		under: ID,
 		"""
 		Only units of this type (code).
 		"""
@@ -18985,6 +19024,7 @@ type UnitMappingEdge {
 A unit of the organization tree of the tenant (head office, region, store, warehouse…).
 """
 type UnitResponse {
+	address: Address
 	"""
 	Internal code, unique in the tenant when set.
 	"""
@@ -19296,9 +19336,26 @@ input UpdateServiceAccountRequestInput {
 }
 
 """
+New postal address (checked as on create).
+"""
+input UpdateUnitRequestAddressInput {
+	commune_code: String
+	country: String
+	"""
+	House number, street, village… (1 to 300 characters).
+	"""
+	line: String
+	province_code: String
+}
+
+"""
 Changes to a unit; omitted fields stay as they are.
 """
 input UpdateUnitRequestInput {
+	"""
+	New postal address (checked as on create).
+	"""
+	address: UpdateUnitRequestAddressInput
 	"""
 	New internal code, 1 to 64 characters; an empty string removes the code.
 	"""
@@ -19307,6 +19364,10 @@ input UpdateUnitRequestInput {
 	New name, 1 to 200 characters.
 	"""
 	name: String
+	"""
+	`true` removes the address; not together with `address`.
+	"""
+	remove_address: Boolean
 	"""
 	New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
 	Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -19668,7 +19729,7 @@ input VerificationConfirmationInput {
 }
 
 """
-Result of checking the audit log.
+Result of the latest check of the audit log, and whether a check waits or runs.
 """
 type VerificationResponse {
 	"""
@@ -19680,7 +19741,7 @@ type VerificationResponse {
 	"""
 	broken_sequence: Int64
 	"""
-	When the check ran.
+	When the latest check finished; `null` when `unchecked`.
 	"""
 	checked_at: String
 	"""
@@ -19694,6 +19755,10 @@ type VerificationResponse {
 	"""
 	entries: Int64
 	"""
+	`true` while a requested check waits or runs: read this again later for its result.
+	"""
+	pending: Boolean
+	"""
 	Why it is `broken`, in English, e.g. `its data was changed`.
 	"""
 	reason: String
@@ -19704,7 +19769,12 @@ type VerificationResponse {
 	"""
 	removed_before: Int64
 	"""
-	`intact` (nothing was changed, removed or inserted) or `broken`.
+	When the check that waits or runs was requested.
+	"""
+	requested_at: String
+	"""
+	Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+	`unchecked` (no check ran yet).
 	"""
 	status: String
 }

@@ -1469,6 +1469,10 @@ class CreateShareLinkRequest(TypedDict):
 class CreateUnitRequest(TypedDict):
     """A new unit."""
 
+    #: Postal address; the commune must be in force today and in the province. Needs the `address` module
+    #: (`organizations.address_unsupported` otherwise).
+    address: NotRequired[AddressInput | None]
+
     #: Internal code, 1 to 64 characters, unique in the tenant.
     code: NotRequired[str | None]
 
@@ -2673,7 +2677,7 @@ class Data_Vec_RoleResponse(TypedDict):
 class Data_VerificationResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Result of checking the audit log.
+    #: Result of the latest check of the audit log, and whether a check waits or runs.
     data: VerificationResponse
 
 
@@ -8705,6 +8709,8 @@ class UnitMapping(TypedDict):
 class UnitResponse(TypedDict):
     """A unit of the organization tree of the tenant (head office, region, store, warehouse…)."""
 
+    address: NotRequired[Address | None]
+
     #: Internal code, unique in the tenant when set.
     code: NotRequired[str | None]
 
@@ -8918,11 +8924,17 @@ class UpdateServiceAccountRequest(TypedDict):
 class UpdateUnitRequest(TypedDict):
     """Changes to a unit; omitted fields stay as they are."""
 
+    #: New postal address (checked as on create).
+    address: NotRequired[AddressInput | None]
+
     #: New internal code, 1 to 64 characters; an empty string removes the code.
     code: NotRequired[str | None]
 
     #: New name, 1 to 200 characters.
     name: NotRequired[str | None]
+
+    #: `true` removes the address; not together with `address`.
+    remove_address: NotRequired[bool | None]
 
     #: New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
     #: Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -9138,7 +9150,7 @@ class VerificationConfirmation(TypedDict):
 
 
 class VerificationResponse(TypedDict):
-    """Result of checking the audit log."""
+    """Result of the latest check of the audit log, and whether a check waits or runs."""
 
     #: Id of that entry, when it still exists.
     broken_entry_id: NotRequired[str | None]
@@ -9146,8 +9158,8 @@ class VerificationResponse(TypedDict):
     #: Position of the first entry that does not match, when `broken`.
     broken_sequence: NotRequired[int | None]
 
-    #: When the check ran.
-    checked_at: str
+    #: When the latest check finished; `null` when `unchecked`.
+    checked_at: NotRequired[str | None]
 
     #: Position of the latest checkpoint kept outside the database that was compared; `null` when
     #: none is configured or none was written yet.
@@ -9157,6 +9169,9 @@ class VerificationResponse(TypedDict):
     #: `broken_sequence` when `broken`.
     entries: int
 
+    #: `true` while a requested check waits or runs: read this again later for its result.
+    pending: bool
+
     #: Why it is `broken`, in English, e.g. `its data was changed`.
     reason: NotRequired[str | None]
 
@@ -9165,7 +9180,11 @@ class VerificationResponse(TypedDict):
     #: was removed.
     removed_before: NotRequired[int | None]
 
-    #: `intact` (nothing was changed, removed or inserted) or `broken`.
+    #: When the check that waits or runs was requested.
+    requested_at: NotRequired[str | None]
+
+    #: Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+    #: `unchecked` (no check ran yet).
     status: str
 
 

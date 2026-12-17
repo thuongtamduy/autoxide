@@ -223,6 +223,21 @@ class Operations:
             self._call('get', '/api/v1/audit/{id}', path_params={'id': id}),
         )
 
+    def audit_get_verification(
+        self,
+    ) -> VerificationResponse:
+        """`GET /api/v1/audit/verification`: Get the result of the latest audit log check.
+
+        Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+        records). A check recomputes the tenant's whole hash chain and compares it with the latest
+        checkpoint kept outside the database (when one is configured): `intact` means no entry was
+        changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+        """
+        return cast(
+            'VerificationResponse',
+            self._call('get', '/api/v1/audit/verification'),
+        )
+
     def audit_list_activity(
         self,
         *,
@@ -274,18 +289,19 @@ class Operations:
 
     def audit_verify_chain(
         self,
+        *,
+        idempotency_key: str | None = None,
     ) -> VerificationResponse:
-        """`GET /api/v1/audit/verification`: Check the audit log.
+        """`POST /api/v1/audit/verification`: Start a check of the audit log.
 
         Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-        records). Recomputes the tenant's whole hash chain and compares it with the
-        latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-        was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-        while on a large tenant; changes nothing.
+        records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+        while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+        result with `GET /api/v1/audit/verification` once `pending` is `false`.
         """
         return cast(
             'VerificationResponse',
-            self._call('get', '/api/v1/audit/verification'),
+            self._call('post', '/api/v1/audit/verification', headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_accept_invitation(
@@ -6433,7 +6449,8 @@ class Operations:
 
         Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
         `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-        not active, nothing can be written to it or to any unit below it.
+        not active, nothing can be written to it or to any unit below it. A unit is archived only once
+        every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
         """
         return cast(
             'UnitResponse',
@@ -6687,6 +6704,7 @@ class Operations:
         self,
         *,
         parent_id: str | None = None,
+        under: str | None = None,
         type: str | None = None,
         status: Literal["pending", "active", "suspended", "archived"] | None = None,
         q: str | None = None,
@@ -6702,7 +6720,7 @@ class Operations:
         """
         return cast(
             'Page_UnitResponse',
-            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'under': under, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def organizations_move_unit(

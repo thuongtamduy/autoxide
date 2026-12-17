@@ -10632,12 +10632,71 @@
       "name": "organizations.unit_created",
       "payload": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "Change_UnitSnapshot": {
             "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
             "properties": {
               "after": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -10684,6 +10743,17 @@
               "before": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -10964,12 +11034,71 @@
       "name": "organizations.unit_updated",
       "payload": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "Change_UnitSnapshot": {
             "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
             "properties": {
               "after": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -11016,6 +11145,17 @@
               "before": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
