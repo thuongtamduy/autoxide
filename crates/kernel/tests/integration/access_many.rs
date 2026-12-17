@@ -126,6 +126,7 @@ async fn trang_nhieu_nut_nhieu_chu_so_cau_co_dinh() {
                 "subtree root, fence B" => {
                     grants(reader, &[("crowd.read", root, Scope::Subtree)]).with_fence(b)
                 }
+                "root + share" => grants(reader, &[("crowd.read", root, Scope::Subtree)]),
                 _ => grants(reader, &[("crowd.read", b, Scope::Subtree)]).with_fence(a),
             }
         };
@@ -137,6 +138,7 @@ async fn trang_nhieu_nut_nhieu_chu_so_cau_co_dinh() {
             "subtree B + share",
             "subtree root, fence B",
             "share, fence A",
+            "root + share",
         ];
         let tenant = app.default_tenant();
         let read = tenant.db().read();
@@ -180,6 +182,21 @@ async fn trang_nhieu_nut_nhieu_chu_so_cau_co_dinh() {
                     let one =
                         principal(label).access_on(&read, &READ, &ITEMS, *id, *at).await.unwrap();
                     assert_eq!(one, *answer, "{label}: record {id}");
+                }
+                if label == "root + share" {
+                    // Phạm vi phủ cả cây VÀ được chia sẻ: chia sẻ thắng (thấy như chủ đã chọn); chỉ phạm vi: `Scope`.
+                    let shared = |n: u128| n.is_multiple_of(7);
+                    for (n, answer) in many.iter().take(usize::try_from(rows).unwrap()).enumerate()
+                    {
+                        let n = u128::try_from(n).unwrap();
+                        let in_tree = n % 10 != 6;
+                        let expected = match (shared(n), in_tree) {
+                            (true, _) => Some(RecordAccess::Share),
+                            (false, true) => Some(RecordAccess::Scope),
+                            (false, false) => None,
+                        };
+                        assert_eq!(*answer, expected, "root + share: record {n}");
+                    }
                 }
                 if label == "subtree B + share" {
                     assert!(many.contains(&Some(RecordAccess::Share)), "{label}: {many:?}");

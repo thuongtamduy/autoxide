@@ -253,3 +253,19 @@ pub trait AccountRecovery: Send + Sync {
         secret: &str,
     ) -> Result<User, Error>;
 }
+
+/// Verified phone numbers of accounts: the number an account owner proved is theirs by typing a one-time code sent
+/// to it by SMS (`POST /api/v1/auth/me/phone/confirm`), or that an administrator set. Modules use it to send SMS to a
+/// user (the `notifications` module for its `sms` channel). Published by `auth` in `start`; get it with
+/// `context.require::<dyn VerifiedPhones>()?` from a module registered after `auth`.
+#[autoxide_kernel::async_trait]
+pub trait VerifiedPhones: Send + Sync {
+    /// The verified phone number (E.164) of user `user_id` of tenant `tenant`; `None` when the account has none or
+    /// does not exist. A number still waiting for its code is never returned. Does not look at whether the account is
+    /// disabled: the caller decides whether to send.
+    async fn verified_phone(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<autoxide_kernel::unstable::phone::PhoneNumber>, Error>;
+}

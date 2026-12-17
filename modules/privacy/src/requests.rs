@@ -275,6 +275,7 @@ impl PrivacyService {
             contact_locale: None,
             contact_confirm_by: None,
             contact_confirmed_at: None,
+            contact_counted_at: None,
         };
         // Địa chỉ chỉ giữ khi có ai cần nó: người gửi thay, hay chủ thể không có tài khoản (người dùng được báo qua tài
         // khoản). Thu thập ít nhất có thể.

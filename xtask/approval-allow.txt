@@ -26,12 +26,14 @@ mcp-approval TOOL auth.revoke_delegation # thu hồi uỷ quyền xuống khách
 mcp-approval TOOL auth.revoke_scim_token # thu hồi token SCIM, như REST
 mcp-approval TOOL auth.end_user_sessions # đăng xuất một người khỏi mọi nơi (thu hồi phiên), như REST
 mcp-approval TOOL auth.revoke_oauth_grant # thu hồi phép của client OAuth, như REST
+mcp-approval TOOL auth.remove_phone # số điện thoại của chính mình, chỉ phiên đăng nhập, như REST
 
 # Chỉ phiên đăng nhập gọi được (handler trả `auth.session_required` với API key và client OAuth): agent không tới.
 api-approval DELETE /api/v1/auth/me # xoá tài khoản: chỉ phiên đăng nhập, kèm mật khẩu
 api-approval DELETE /api/v1/auth/me/email # chỉ phiên đăng nhập
 api-approval DELETE /api/v1/auth/me/identities/{id} # chỉ phiên đăng nhập
 api-approval DELETE /api/v1/auth/me/passkeys/{id} # chỉ phiên đăng nhập
+api-approval DELETE /api/v1/auth/me/phone # số điện thoại của chính mình, chỉ phiên đăng nhập
 api-approval POST /api/v1/auth/oidc-providers # chỉ phiên đăng nhập làm được (service gọi require_session)
 api-approval PATCH /api/v1/auth/oidc-providers/{id} # chỉ phiên đăng nhập làm được (service gọi require_session)
 api-approval POST /api/v1/auth/all-api-keys/{id}/approve # API key bị từ chối (`auth.api_key_cannot_approve_keys`): chỉ phiên đăng nhập

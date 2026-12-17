@@ -129,6 +129,7 @@ impl PrivacyService {
                 .set(Request::CONTACT_EMAIL, None::<String>)
                 .set(Request::CONTACT_LOCALE, None::<String>)
                 .set(Request::CONTACT_CONFIRMED_AT, None::<Timestamp>)
+                .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
                 .filter(Request::CLOSED_AT.lte(Some(cutoff)))
                 .filter(Request::CONTACT_EMAIL.is_not_null())
                 .filter(Request::CONTACT_CONFIRM_BY.is_null());
@@ -144,6 +145,7 @@ impl PrivacyService {
             .set(Request::CONTACT_EMAIL, None::<String>)
             .set(Request::CONTACT_LOCALE, None::<String>)
             .set(Request::CONTACT_CONFIRM_BY, None::<Timestamp>)
+            .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
             .filter(Request::CONTACT_CONFIRM_BY.lte(Some(at)))
             .exec()
             .await?;
@@ -201,12 +203,11 @@ impl PrivacyService {
         }
         // Hạn mức cho yêu cầu người ngoài tự gửi (qua link, hay tài khoản tự gửi thay trẻ: ai cũng làm được, kể cả người
         // muốn dội thư vào hộp thư người khác); yêu cầu nhân sự ghi (người được tin) không bị đếm, để người ngoài không
-        // đốt được hạn mức của địa chỉ thật. Quá hạn mức thì im lặng: không thư, địa chỉ hết hạn rồi bị xoá.
+        // đốt được hạn mức của địa chỉ thật. Mỗi yêu cầu chỉ đếm một lần: event giao lại (bên gửi chống trùng theo ID
+        // yêu cầu) không tốn thêm lượt.
         if !crate::consent::STAFF_CHANNELS.contains(&request.channel.as_str())
-            && !per_email()?
-                .hit(tenant, &format!("contact-confirm-email:{email}"))
-                .await?
-                .is_allowed()
+            && request.contact_counted_at.is_none()
+            && !self.count_confirmation(tenant, request_id, &email).await?
         {
             tracing::warn!(%request_id, "privacy contact confirmation not sent: daily limit for the address");
             return Ok(None);
@@ -223,6 +224,33 @@ impl PrivacyService {
             deadline,
             link,
         )))
+    }
+
+    /// Tính thư xác nhận của yêu cầu `request_id` vào hạn mức của `email`: đếm trước, chỉ được phép mới ghi dấu
+    /// `contact_counted_at` (lần giao lại sau đó không đếm nữa). Lỗi ở bất kỳ bước nào thì dấu không có và lần giao lại
+    /// đếm lại — nghiêng về phía chặn thư; hai lần giao chạy song song có thể cùng đếm (tốn hai lượt), không bao giờ
+    /// vượt hạn mức. Quá hạn mức: `false` (im lặng: không thư, địa chỉ hết hạn rồi bị xoá).
+    async fn count_confirmation(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+        email: &str,
+    ) -> Result<bool, Error> {
+        // Đếm NGOÀI transaction ghi (ô đếm của kernel có lưu trữ riêng).
+        if !per_email()?.hit(tenant, &format!("contact-confirm-email:{email}")).await?.is_allowed()
+        {
+            return Ok(false);
+        }
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Request>()
+            .set(Request::CONTACT_COUNTED_AT, Some(now()))
+            .filter(Request::ID.eq(request_id))
+            .filter(Request::CONTACT_COUNTED_AT.is_null())
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(true)
     }
 
     /// Token xác nhận `email` cho yêu cầu `request_id`, hết hạn lúc `expires` (giây Unix). Tách riêng để test ký được

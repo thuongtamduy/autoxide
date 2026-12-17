@@ -734,6 +734,7 @@
     column contact_locale varchar(8) NULL
     column contact_confirm_by timestamp_with_timezone_text NULL
     column contact_confirmed_at timestamp_with_timezone_text NULL
+    column contact_counted_at timestamp_with_timezone_text NULL
     UNIQUE index (auto) (id)
     index privacy_request_assignee_idx (tenant_id, assignee_id, id)
     index privacy_request_closed_sweep_idx (closed_at, id)

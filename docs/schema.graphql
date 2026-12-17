@@ -5080,6 +5080,20 @@ type Mutation {
 		idempotency_key: String,		input: ResetConfirmationInput!
 	): Boolean
 	"""
+	Confirm your phone number with the code sent by SMS.
+	
+	Needs a session (not an API key or an app's token). The number waiting for the code becomes your verified number.
+	At most 10 tries per hour for an account.
+	
+	REST: `POST /api/v1/auth/me/phone/confirm`.
+	"""
+	auth_confirm_phone(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: PhoneCodeRequestInput!
+	): PhoneResponse
+	"""
 	Confirm two-step sign-in with the first code from the app.
 	
 	From now on, signing in asks for a code. The response holds ten one-time
@@ -5868,6 +5882,20 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Remove your phone number.
+	
+	Needs a session (not an API key or an app's token). Removes the verified number and any number waiting for its
+	code; no SMS goes to your account afterwards. Succeeds also when you have none.
+	
+	REST: `DELETE /api/v1/auth/me/phone`.
+	"""
+	auth_remove_phone(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Stop a role from being activated.
 	
 	Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
@@ -5932,6 +5960,29 @@ type Mutation {
 	REST: `DELETE /api/v1/auth/users/{id}/passkeys`. Permission: `auth.passkeys.manage`.
 	"""
 	auth_remove_user_passkeys(
+		"""
+		Id of the user.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
+	Remove a user's phone number.
+	
+	Requires `auth.users.manage`, and every permission the user has. Removes the verified number and any number
+	waiting for its code. Succeeds also when the user has none. An AI agent's call waits for a person's approval (202,
+	see `x-approval`).
+	
+	REST: `DELETE /api/v1/auth/users/{id}/phone`. Permission: `auth.users.manage`.
+	"""
+	auth_remove_user_phone(
 		"""
 		Id of the user.
 		"""
@@ -6522,6 +6573,30 @@ type Mutation {
 		approval: ID,		input: SetPasswordRequestInput!
 	): Boolean
 	"""
+	Set a user's verified phone number.
+	
+	Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
+	you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
+	with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
+	`auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `PUT /api/v1/auth/users/{id}/phone`. Permission: `auth.users.manage`.
+	"""
+	auth_set_user_phone(
+		"""
+		Id of the user.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: PhoneRequestInput!
+	): PhoneResponse
+	"""
 	Start linking a provider to your account.
 	
 	Needs a session (not an API key) and your current password or a `reauth_token`. Then open
@@ -6585,6 +6660,23 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartPasskeyRegistrationRequestInput!
 	): CeremonyResponse
+	"""
+	Add or change your phone number.
+	
+	Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
+	your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
+	Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
+	most 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells
+	you.
+	
+	REST: `PUT /api/v1/auth/me/phone`.
+	"""
+	auth_start_phone_verification(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: PhoneRequestInput!
+	): PhoneResponse
 	"""
 	Start turning on two-step sign-in with an authenticator app.
 	
@@ -11164,6 +11256,55 @@ type PermissionResponseEdge {
 }
 
 """
+The code sent by SMS.
+"""
+input PhoneCodeRequestInput {
+	"""
+	The 6-digit code.
+	"""
+	code: String!
+}
+
+"""
+A phone number for an account.
+"""
+input PhoneRequestInput {
+	"""
+	The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets
+	a default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.
+	"""
+	phone: String!
+}
+
+"""
+The phone number of an account.
+"""
+type PhoneResponse {
+	"""
+	When the code sent to `pending_phone` expires.
+	"""
+	code_expires_at: String
+	"""
+	The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+	confirmed with `POST /api/v1/auth/me/phone/confirm`.
+	"""
+	pending_phone: String
+	"""
+	The verified number, E.164; `null` when the account has none. SMS to the account go to this number.
+	"""
+	phone: String
+	"""
+	When `phone` was verified; `null` when there is none.
+	"""
+	verified_at: String
+	"""
+	How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+	administrator); `null` when there is none.
+	"""
+	verified_by: String
+}
+
+"""
 Where tenants' data is kept: one database. Connection URLs are never shown.
 """
 type Placement {
@@ -12215,6 +12356,14 @@ type Query {
 		id: ID!
 	): ProviderResponse
 	"""
+	Your phone number.
+	
+	Any signed-in user, for their own account: the verified number and the one waiting for its code.
+	
+	REST: `GET /api/v1/auth/me/phone`.
+	"""
+	auth_get_phone: PhoneResponse
+	"""
 	Get a role.
 	
 	Requires `auth.roles.read`.
@@ -12331,6 +12480,19 @@ type Query {
 		"""
 		count: Boolean
 	): MembershipResponseConnection
+	"""
+	A user's phone number.
+	
+	Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+	
+	REST: `GET /api/v1/auth/users/{id}/phone`. Permission: `auth.users.read`.
+	"""
+	auth_get_user_phone(
+		"""
+		Id of the user.
+		"""
+		id: ID!
+	): PhoneResponse
 	"""
 	List the roles of a user.
 	

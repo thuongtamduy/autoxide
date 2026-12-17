@@ -149,9 +149,10 @@ pub trait ShareTarget: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RecordAccess {
-    /// Their own permissions reach the record's unit (or they own it, at depth `own`).
+    /// Only their own permissions reach the record's unit (or they own it, at depth `own`); no share.
     Scope,
-    /// Only a share of the record: with them, a role they hold, their unit, or the API key they call with.
+    /// A share of the record: with them, a role they hold, their unit, or the API key they call with — whether or not
+    /// their own permissions also reach it (the owner chose to open it to them).
     Share,
 }
 
@@ -386,11 +387,11 @@ impl Principal {
     }
 
     /// How the caller READS one shareable record `id` of kind `kind` (unit and owner `target`) with `permission`:
-    /// [`RecordAccess::Scope`] through their own permissions at the record's unit, [`RecordAccess::Share`] only because
-    /// the record is shared with them (or, for an API key for selected records, with the key); `None` when they may
-    /// not read it — the same decision as [`check_on`](Self::check_on). A module uses it to treat a reader the record
-    /// was shared with as its owner chose, e.g. show fields it hides from people who only reach it by scope without a
-    /// further permission.
+    /// [`RecordAccess::Share`] when the record is shared with them (or, for an API key for selected records, with the
+    /// key), even if their own permissions also reach it; [`RecordAccess::Scope`] when only their own permissions at
+    /// the record's unit reach it; `None` when they may not read it — the same decision as
+    /// [`check_on`](Self::check_on). A module uses it to treat a reader the record was shared with as its owner chose,
+    /// e.g. show fields it hides from people who only reach it by scope without a further permission.
     #[autoxide_macros::unstable_pub]
     pub async fn access_on<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
@@ -401,7 +402,22 @@ impl Principal {
         target: OrgTarget,
     ) -> Result<Option<RecordAccess>, Error> {
         let permission = permission.as_ref();
-        Ok(self.source_on(db, permission, (kind, id), target, Purpose::Read).await?.ok().flatten())
+        let source =
+            self.source_on(db, permission, (kind, id), target, Purpose::Read).await?.ok().flatten();
+        // Chia sẻ thắng phạm vi: người vừa có phạm vi vừa được chia sẻ được đối xử như người chủ bản ghi chọn (thấy
+        // bản đủ). Chỉ ở đây, không ở `source_on`: `check_on` / `require_on` chỉ cần "được hay không", khỏi tốn câu.
+        // Bản ghi phạm vi phủ đã nằm trong rào nhánh của key (`Reach::covers` áp rào), nên không kiểm rào lại.
+        if source == Some(RecordAccess::Scope) {
+            let relations = kind.relations_giving(permission);
+            let db = &crate::db::Via::of(db);
+            if !relations.is_empty()
+                && is_shared(db, self.tenant_id(), kind, id, &relations, &self.share_subjects())
+                    .await?
+            {
+                return Ok(Some(RecordAccess::Share));
+            }
+        }
+        Ok(source)
     }
 
     /// [`access_on`](Self::access_on) for a page of records of one kind at once, each given as `(id, target)`: the
@@ -433,16 +449,12 @@ impl Principal {
             .into_iter()
             .map(|yes| yes.then_some(RecordAccess::Scope))
             .collect();
-        // Chia sẻ: một câu cho mọi bản ghi phạm vi không phủ.
-        let rest: Vec<Uuid> = records
-            .iter()
-            .zip(&sources)
-            .filter(|(_, source)| source.is_none())
-            .map(|((id, _), _)| *id)
-            .collect();
-        if !rest.is_empty() && !relations.is_empty() {
+        // Chia sẻ: một câu cho mọi bản ghi của trang — cả bản ghi phạm vi đã phủ, vì chia sẻ thắng phạm vi (như
+        // `access_on`).
+        let all: Vec<Uuid> = records.iter().map(|(id, _)| *id).collect();
+        if !relations.is_empty() {
             let shared =
-                shared_object_ids(db, tenant, kind, &rest, &relations, &self.share_subjects())
+                shared_object_ids(db, tenant, kind, &all, &relations, &self.share_subjects())
                     .await?;
             // Rào nhánh của key: một câu cho mọi nút của các bản ghi được chia.
             let inside = match self.fence() {
@@ -460,10 +472,12 @@ impl Principal {
                 None => None,
             };
             for ((id, target), source) in records.iter().zip(sources.iter_mut()) {
-                if source.is_some() || !shared.contains(id) {
+                if !shared.contains(id) {
                     continue;
                 }
-                let allowed = inside.as_ref().is_none_or(|inside| inside.contains(&target.org));
+                // Phạm vi đã phủ: đã trong rào nhánh (`covers_read_many` áp rào).
+                let allowed = source.is_some()
+                    || inside.as_ref().is_none_or(|inside| inside.contains(&target.org));
                 *source = allowed.then_some(RecordAccess::Share);
             }
         }
