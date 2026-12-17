@@ -1403,6 +1403,13 @@ class CreateScimGroupMappingRequest(TypedDict):
 class CreateScimTokenRequest(TypedDict):
     """A new SCIM token."""
 
+    #: Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+    #: from elsewhere gets 401. Empty or left out: any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: Days until the token stops working, 1 to 365 (default 365). Rotate before then.
+    expires_in_days: NotRequired[int | None]
+
     #: 1–100 characters, e.g. the identity provider it is for.
     name: str
 
@@ -1658,6 +1665,9 @@ class CreatedScimGroupMappingResponse(TypedDict):
 class CreatedScimTokenResponse(TypedDict):
     """A SCIM token just created: the only time its secret is shown."""
 
+    #: Addresses or ranges the identity provider may call from; empty: any.
+    allowed_ips: list[str]
+
     created_at: str
 
     #: The user who created it.
@@ -1669,6 +1679,10 @@ class CreatedScimTokenResponse(TypedDict):
     #: new token from an account with the needed roles and revoke this one. `active` does not mean the
     #: creator still holds every role your group mappings give.
     creator_status: ScimTokenCreatorStatus
+
+    #: When the token stops working; the identity provider then gets 401 until it holds a new
+    #: token.
+    expires_at: NotRequired[str | None]
 
     id: str
 
@@ -4129,9 +4143,10 @@ class MeResponse(TypedDict):
     #: request. Change it with `PATCH /api/v1/auth/me`.
     locale: NotRequired[str | None]
 
-    #: `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-    #: are left out of `permissions` until you turn on an authenticator app
-    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+    #: `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+    #: role's permissions are left out of `permissions` until you turn on an authenticator app
+    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+    #: delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
     mfa_required: bool
 
     #: Display name.
@@ -4641,6 +4656,11 @@ class MyTenantResponse(TypedDict):
 
     #: Send it in the header `Autoxide-Tenant` to work there.
     id: str
+
+    #: `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+    #: passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+    #: (`support`, which cannot be entered until then) are held back.
+    mfa_required: bool
 
     name: str
 
@@ -7481,6 +7501,9 @@ ScimTokenCreatorStatus: TypeAlias = 'Literal["active", "disabled", "deleted", "m
 class ScimTokenResponse(TypedDict):
     """A SCIM token of the tenant, without its secret."""
 
+    #: Addresses or ranges the identity provider may call from; empty: any.
+    allowed_ips: list[str]
+
     created_at: str
 
     #: The user who created it.
@@ -7492,6 +7515,10 @@ class ScimTokenResponse(TypedDict):
     #: new token from an account with the needed roles and revoke this one. `active` does not mean the
     #: creator still holds every role your group mappings give.
     creator_status: ScimTokenCreatorStatus
+
+    #: When the token stops working; the identity provider then gets 401 until it holds a new
+    #: token.
+    expires_at: NotRequired[str | None]
 
     id: str
 

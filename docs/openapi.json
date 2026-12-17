@@ -3027,6 +3027,22 @@
         "additionalProperties": false,
         "description": "A new SCIM token.",
         "properties": {
+          "allowed_ips": {
+            "description": "Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call\nfrom elsewhere gets 401. Empty or left out: any address.",
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "expires_in_days": {
+            "description": "Days until the token stops working, 1 to 365 (default 365). Rotate before then.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "description": "1–100 characters, e.g. the identity provider it is for.",
             "example": "Microsoft Entra ID",
@@ -6900,7 +6916,7 @@
                 "x-autoxide-untrusted": true
               },
               "mfa_required": {
-                "description": "`true` when a role of yours needs two-step sign-in and it is off: that role's permissions\nare left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.",
+                "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the\ndelegated roles and the `auth.require_mfa` setting of your own tenant or of this one.",
                 "type": "boolean"
               },
               "name": {
@@ -15253,7 +15269,7 @@
             "x-autoxide-untrusted": true
           },
           "mfa_required": {
-            "description": "`true` when a role of yours needs two-step sign-in and it is off: that role's permissions\nare left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.",
+            "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the\ndelegated roles and the `auth.require_mfa` setting of your own tenant or of this one.",
             "type": "boolean"
           },
           "name": {
@@ -16434,6 +16450,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "mfa_required": {
+            "description": "`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a\npasskey) before your roles there work: some of them (`direct`, `delegation`) or all of them\n(`support`, which cannot be entered until then) are held back.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string",
             "x-autoxide-untrusted": true
@@ -16448,7 +16468,8 @@
           "id",
           "slug",
           "name",
-          "access"
+          "access",
+          "mfa_required"
         ],
         "type": "object"
       },
@@ -22639,6 +22660,10 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "mfa_required": {
+                  "description": "`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a\npasskey) before your roles there work: some of them (`direct`, `delegation`) or all of them\n(`support`, which cannot be entered until then) are held back.",
+                  "type": "boolean"
+                },
                 "name": {
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -22653,7 +22678,8 @@
                 "id",
                 "slug",
                 "name",
-                "access"
+                "access",
+                "mfa_required"
               ],
               "type": "object"
             },
@@ -24616,6 +24642,17 @@
             "items": {
               "description": "A SCIM token of the tenant, without its secret.",
               "properties": {
+                "allowed_ips": {
+                  "description": "Addresses or ranges the identity provider may call from; empty: any.",
+                  "example": [
+                    "203.0.113.0/24"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -24628,6 +24665,14 @@
                 "creator_status": {
                   "$ref": "#/components/schemas/ScimTokenCreatorStatus",
                   "description": "State of the token's creator. A SCIM token can do only what its creator can do now. In every\ncase other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost\n`auth.scim.manage`), every request with the token is refused with 403, reads included: create a\nnew token from an account with the needed roles and revoke this one. `active` does not mean the\ncreator still holds every role your group mappings give."
+                },
+                "expires_at": {
+                  "description": "When the token stops working; the identity provider then gets 401 until it holds a new\ntoken.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "id": {
                   "format": "uuid",
@@ -24660,6 +24705,7 @@
                 "prefix",
                 "created_by",
                 "created_at",
+                "allowed_ips",
                 "creator_status"
               ],
               "type": "object"
@@ -29670,6 +29716,17 @@
       "ScimTokenResponse": {
         "description": "A SCIM token of the tenant, without its secret.",
         "properties": {
+          "allowed_ips": {
+            "description": "Addresses or ranges the identity provider may call from; empty: any.",
+            "example": [
+              "203.0.113.0/24"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -29682,6 +29739,14 @@
           "creator_status": {
             "$ref": "#/components/schemas/ScimTokenCreatorStatus",
             "description": "State of the token's creator. A SCIM token can do only what its creator can do now. In every\ncase other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost\n`auth.scim.manage`), every request with the token is refused with 403, reads included: create a\nnew token from an account with the needed roles and revoke this one. `active` does not mean the\ncreator still holds every role your group mappings give."
+          },
+          "expires_at": {
+            "description": "When the token stops working; the identity provider then gets 401 until it holds a new\ntoken.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -29714,6 +29779,7 @@
           "prefix",
           "created_by",
           "created_at",
+          "allowed_ips",
           "creator_status"
         ],
         "type": "object"
@@ -39223,7 +39289,7 @@
                 }
               }
             },
-            "description": "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`)."
+            "description": "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`."
           },
           "422": {
             "content": {
@@ -39435,7 +39501,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), the tenant is read-only and the link would claim an account whose email is not verified yet (code `tenant_read_only`; the link keeps working once the tenant can be written again), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in)."
+            "description": "The account is disabled (code `auth.user_disabled`), the tenant is read-only and the link would claim an account whose email is not verified yet (code `tenant_read_only`; the link keeps working once the tenant can be written again), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`."
           },
           "404": {
             "content": {
@@ -39639,7 +39705,7 @@
                 }
               }
             },
-            "description": "The account is disabled (`auth.user_disabled`), or passkeys are off (`auth.passkeys_disabled`)."
+            "description": "The account is disabled (`auth.user_disabled`), passkeys are off (`auth.passkeys_disabled`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`."
           },
           "422": {
             "content": {
@@ -41364,7 +41430,7 @@
                 }
               }
             },
-            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`), or this is the first second factor of an account whose role needs two-step sign-in and whose email is verified: prove the mailbox with a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`; code `auth.mfa_enrollment_mailbox_required`)."
           },
           "409": {
             "content": {
@@ -42194,7 +42260,7 @@
                 }
               }
             },
-            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+            "description": "Called with an API key (`auth.session_required`), passkeys are off (`auth.passkeys_disabled`), the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`), or this is the first second factor of an account whose role needs two-step sign-in and whose email is verified: prove the mailbox with a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`; code `auth.mfa_enrollment_mailbox_required`)."
           },
           "409": {
             "content": {
@@ -45892,6 +45958,16 @@
             },
             "description": "The token is unknown, expired or used; code `auth.invalid_reset_token`, with `reason` (`expired`, `used` or `unknown`). Ask for a new mail with `POST /api/v1/auth/password-reset`."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account, so a password is no way in; code `auth.sso_required`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -48504,7 +48580,7 @@
                 }
               }
             },
-            "description": "`name` is empty or longer than 100 characters; code `validation_failed`."
+            "description": "`name` is empty or longer than 100 characters, `expires_in_days` is not 1 to 365, or an `allowed_ips` entry is not an address or range; code `validation_failed`, see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

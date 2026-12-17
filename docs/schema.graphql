@@ -1950,6 +1950,15 @@ A new SCIM token.
 """
 input CreateScimTokenRequestInput {
 	"""
+	Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+	from elsewhere gets 401. Empty or left out: any address.
+	"""
+	allowed_ips: [String]
+	"""
+	Days until the token stops working, 1 to 365 (default 365). Rotate before then.
+	"""
+	expires_in_days: Int64
+	"""
 	1–100 characters, e.g. the identity provider it is for.
 	"""
 	name: String!
@@ -3998,9 +4007,10 @@ type MeResponse {
 	"""
 	locale: String
 	"""
-	`true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-	are left out of `permissions` until you turn on an authenticator app
-	(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+	`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+	role's permissions are left out of `permissions` until you turn on an authenticator app
+	(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+	delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
 	"""
 	mfa_required: Boolean
 	"""
@@ -9458,6 +9468,12 @@ type MyTenantResponse {
 	Send it in the header `Autoxide-Tenant` to work there.
 	"""
 	id: ID
+	"""
+	`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+	passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+	(`support`, which cannot be entered until then) are held back.
+	"""
+	mfa_required: Boolean
 	name: String
 	slug: String
 }
@@ -17161,6 +17177,10 @@ type ScimSyncFailure {
 A SCIM token of the tenant, without its secret.
 """
 type ScimTokenResponse {
+	"""
+	Addresses or ranges the identity provider may call from; empty: any.
+	"""
+	allowed_ips: [String]
 	created_at: String
 	"""
 	The user who created it.
@@ -17174,6 +17194,11 @@ type ScimTokenResponse {
 	creator still holds every role your group mappings give.
 	"""
 	creator_status: String
+	"""
+	When the token stops working; the identity provider then gets 401 until it holds a new
+	token.
+	"""
+	expires_at: String
 	id: ID
 	"""
 	Last time the identity provider used it (to within 5 minutes); `null`: never.
