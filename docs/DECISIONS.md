@@ -893,12 +893,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   số. Module khác đọc qua `autoxide_auth::api::VerifiedPhones`.
   Đổi / xoá số có thư bảo mật tới chủ; số chờ hết hạn do job dọn bỏ; `verified_by` ghi `sms` hay `administrator`.
   Vì: SMS OTP dễ bị chiếm (đổi SIM), nên không dùng để đăng nhập, đặt lại mật khẩu hay làm yếu tố thứ hai.
-  Giới hạn: hạn mức đếm theo khách (như mọi `Throttle`); máy chủ nhiều khách tự tạo được thì mỗi khách thêm 5 mã/giờ
-  tới cùng một số; không có trần SMS chung mỗi khách.
-  Căn cứ: NĐ 147/2024/NĐ-CP (ban hành 09/11/2024, hiệu lực 25/12/2024, sửa đổi bởi NĐ 116/2026/NĐ-CP) Điều 23 khoản 3
-  điểm e buộc nhà cung cấp mạng xã hội xác thực tài khoản bằng số di động tại Việt Nam — core không phải mạng xã hội,
-  chỉ cung cấp số đã xác minh để sản phẩm như vậy dùng (do AI rà 17/12/2026; nguồn: bản đăng trên luatvietnam.vn và
-  thuvienphapluat.vn, chưa đọc được bản gốc trên vbpl.moj.gov.vn vì máy không kết nối được).
+  Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
+  `auth.platform`): nhiều khách không nhân được SMS tới một số; sandbox (SMS giả lập) không đếm bậc này. Bậc sau từ
+  chối thì hoàn bậc trước. Gửi SMS lỗi thì bỏ số chờ; `Validation` (tin chắc không đi) hoàn mọi bậc, lỗi khác chỉ hoàn
+  bậc tài khoản (tin có thể đã đi và tính tiền).
+  Giới hạn: chưa có trần SMS tổng mỗi khách; người dùng ở khách này làm số hết trần chung thì số đó bị chặn ở mọi khách
+  tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số điện thoại của mọi khách (~25 giờ, không vào xuất /
+  xoá dữ liệu khách); database của khách nền tảng hỏng thì không khách nào gửi được mã.
+  Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
+  tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
+  khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh
+  (`verified_by = sms`) cho sản phẩm như vậy dùng. NĐ 116/2026/NĐ-CP (hiệu lực 08/04/2026) sửa NĐ 147 nhưng không sửa
+  hai điểm này. Do AI rà 17/12/2026: đọc bản gốc ký số của NĐ 147 trên datafiles.chinhphu.vn (trang 1, 31–33, 45,
+  106); danh sách điều NĐ 116/2026 sửa đọc qua bản tóm tắt của luatvietnam.vn, chưa đọc được bản gốc.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
   đăng nhập.
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
@@ -1862,6 +1869,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (lưu trong thời gian phù hợp mục đích) — giữ đủ để tra soát giao thư, không giữ nội dung. NĐ 13/2023/NĐ-CP hết hiệu
   lực từ 01/01/2026 theo NĐ 356/2025/NĐ-CP Điều 42 khoản 2. Do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf và NĐ 356 bản ký số
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
+- **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
+  phụ thuộc module gửi): dòng nhật ký không có người nhận (API `recipient: null`), mã băm theo khoá dẫn xuất khác và gồm
+  mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng; địa
+  chỉ thô không vào payload job (bảng job giữ 7 ngày sau khi xong) mà ở `mail_private_recipients`, xoá khi job xong hay
+  bỏ cuộc, lịch dọn nhật ký xoá dòng sót quá 7 ngày (job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi);
+  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả
+  `address: null`, xoá địa chỉ sau 2 ngày) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
+  91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn
+  lên sổ dội. Còn lại: dội cứng / khiếu nại vẫn vào sổ dội (cần để không gửi lại), giờ của nó trùng giờ đổi trạng thái
+  dòng nhật ký — chỉ người giữ thêm `mail.bounces.read` ghép được.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -2336,10 +2353,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Số điện thoại không đoán nước:** `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` (mã gọi, vd `84`) cho số dạng trong
   nước; không đặt thì chỉ nhận số quốc tế (`+…`, `00…`), số dạng trong nước → 422 `recipient.phone`. Vì: core trung lập,
   không gắn một nước. Địa chỉ đã lưu là E.164 nên lúc gửi đọc lại không cần mã nước.
-- **SMS tới tài khoản không có số:** `Recipient::User` không có số điện thoại (`autoxide_auth::api::User` không mang số,
-  kể cả tài khoản đăng ký bằng số điện thoại), nên kênh `sms` của tin gửi theo tài khoản luôn `no_address`; SMS chỉ tới
-  `Recipient::Phone`. Tài khoản không email (passkey / SCIM / chỉ số điện thoại) nhận tin bảo mật qua hộp thư trong ứng
-  dụng và push. Mở rộng cần `auth` công bố số đã xác minh qua `api` (việc của module `auth`).
+- **SMS tới tài khoản chỉ tới số đã xác minh:** kênh `sms` của tin gửi theo tài khoản dùng số `auth` công bố qua
+  trait `autoxide_auth::api::VerifiedPhones` (lấy bằng `context.require` tuỳ chọn; tra chỉ khi loại tin có kênh `sms`).
+  Không có số đã xác minh, tài khoản bị khoá, hay không có `auth` → `no_address`. Job gửi hỏi lại ngay trước khi gửi
+  (tài khoản còn hoạt động, số vẫn là số đã chụp): số bị gỡ / đổi trong lúc tin chờ thì `no_address`, không gửi tới số
+  cũ. Vì: như email — số chưa xác minh có thể là của người khác. Tài khoản không email cũng nhận được SMS khi có số đã
+  xác minh.
 - **Huỷ nhận một chạm** (`unsubscribe.rs`, RFC 8058): email của loại tin `transactional` gửi tới tài khoản mang
   `List-Unsubscribe: <AUTOXIDE_HTTP_PUBLIC_URL/api/v1/notifications/public/unsubscribe/{token}>` +
   `List-Unsubscribe-Post`; `POST` công khai lưu `kind:<khoá>` / `email` / `false` cho người đó (cùng đường lưu với

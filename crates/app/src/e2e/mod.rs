@@ -3,6 +3,7 @@
 //! phần bên trong của binary, như danh sách module ở `modules.rs`.
 
 pub(crate) mod access;
+mod account_sms;
 pub(crate) mod agent_eval;
 pub(crate) mod agents;
 pub(crate) mod bearer_only;

@@ -26,6 +26,8 @@ mod api_key_approval_tests;
 #[cfg(test)]
 mod api_key_scope_tests;
 #[cfg(test)]
+mod api_reads_tests;
+#[cfg(test)]
 mod background_principal_tests;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
@@ -277,6 +279,8 @@ impl Module for AuthModule {
             outbox: outbox.clone(),
             translations: context.translations().clone(),
             country: config.phone_country_code.clone(),
+            tenants: tenants.clone(),
+            server_per_number: config.phone_codes_per_number,
         });
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;

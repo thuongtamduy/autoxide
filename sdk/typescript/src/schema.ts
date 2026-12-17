@@ -2576,15 +2576,20 @@ export type Data_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+     * before the mail could be sent); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
     provider_code?: string | null;
-    /** The recipient, masked: the first letter and the domain. */
-    recipient: string;
+    /**
+     * The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+     * (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+     * an address, not even through the `email` filter.
+     */
+    recipient?: string | null;
     /** When the receiving server accepted the mail. */
     sent_at?: string | null;
     /**
@@ -5664,15 +5669,20 @@ export type MailMessageResponse = {
   created_at: string;
   /**
    * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-   * the sender may no longer view it); `null` otherwise.
+   * the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+   * before the mail could be sent); `null` otherwise.
    */
   failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
   id: string;
   /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
   provider_code?: string | null;
-  /** The recipient, masked: the first letter and the domain. */
-  recipient: string;
+  /**
+   * The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+   * (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+   * an address, not even through the `email` filter.
+   */
+  recipient?: string | null;
   /** When the receiving server accepted the mail. */
   sent_at?: string | null;
   /**
@@ -8040,15 +8050,20 @@ export type Page_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+     * before the mail could be sent); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
     id: string;
     /** The status the receiving server or the mail provider gave, e.g. `550 5.1.1`; `null` when none was given. */
     provider_code?: string | null;
-    /** The recipient, masked: the first letter and the domain. */
-    recipient: string;
+    /**
+     * The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+     * (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+     * an address, not even through the `email` filter.
+     */
+    recipient?: string | null;
     /** When the receiving server accepted the mail. */
     sent_at?: string | null;
     /**

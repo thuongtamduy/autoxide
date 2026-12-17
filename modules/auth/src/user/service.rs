@@ -641,15 +641,20 @@ impl Accounts for UserService {
 
 #[autoxide_kernel::async_trait]
 impl Users for UserService {
+    // Bản vừa commit (`read_latest`): module khác dùng kết quả để quyết định (gửi thư / SMS ngay lúc này, kiểm tài khoản
+    // còn hoạt động); bản sao trễ thì tài khoản vừa khoá hay vừa xoá vẫn nhận.
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<User>, Error> {
-        self.get(tenant, id).await
+        let row =
+            tenant.db().read_latest().find::<UserRow>().filter(UserRow::ID.eq(id)).one().await?;
+        Ok(row.map(User::from))
     }
 }
 
 #[autoxide_kernel::async_trait]
 impl crate::api::TenantAdmins for UserService {
+    // Bản vừa commit: danh sách quyết định ai nhận thông báo của nền tảng (người vừa mất role admin thì không).
     async fn admins(&self, tenant: &TenantContext) -> Result<Vec<User>, Error> {
-        let read = tenant.db().read();
+        let read = tenant.db().read_latest();
         let ids = crate::role::active_admin_ids(&read).await?;
         if ids.is_empty() {
             return Ok(Vec::new());

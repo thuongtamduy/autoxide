@@ -441,12 +441,15 @@ impl Bounces {
         Ok(Bounce { row })
     }
 
-    /// `address` đang bị chặn ở khách `tenant`: ghi một thư bị bỏ (nguồn `dedupe_key`) và trả `true`.
+    /// `address` đang bị chặn ở khách `tenant`: ghi một thư bị bỏ (nguồn `dedupe_key`) và trả `true`. `private`: thư có
+    /// người nhận riêng tư (`crate::private`) — không ghi gì lên dòng sổ dội (lúc bỏ và nguồn trùng với dòng nhật ký thì
+    /// lộ ra địa chỉ của dòng đó), chỉ trả `true`.
     pub(crate) async fn skip_if_suppressed(
         &self,
         tenant: &TenantContext,
         address: &str,
         dedupe_key: Option<&str>,
+        private: bool,
     ) -> Result<bool, Error> {
         // `read_latest()`: quyết định gửi hay bỏ thư dẫn tới một lần ghi (job gửi); bản sao đọc trễ có thể chưa thấy
         // một lệnh chặn vừa ghi (chặn tay theo yêu cầu của chủ địa chỉ, khiếu nại). Vẫn không chiếm kết nối ghi.
@@ -460,6 +463,10 @@ impl Bounces {
             .await?;
         if !suppressed {
             return Ok(false);
+        }
+        if private {
+            metrics::counter!("mail_skipped_suppressed_total").increment(1);
+            return Ok(true);
         }
         let at = now();
         let transaction = tenant.db().begin_write().await?;

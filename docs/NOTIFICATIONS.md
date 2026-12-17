@@ -66,7 +66,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 | Channel | Provider (kernel trait) | Address |
 |---|---|---|
 | `email` | `Mailer` (module `mail`) | the account's email once verified (unverified: `no_address`, security kinds too; checked again right before sending), or the email given. An admin must verify their email to get notifications by email |
-| `sms` | `SmsSender` | the phone number given (`Recipient::Phone`), international (`+84912345678`, `0084…`); a national number (`0912…`) only with `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` set. A notification to a **user** has no phone number (the account API carries none): its `sms` channel is `no_address` |
+| `sms` | `SmsSender` | the phone number given (`Recipient::Phone`), international (`+84912345678`, `0084…`); a national number (`0912…`) only with `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` set. For a **user**: their verified phone number from module `auth` (unverified, none, account disabled, or `auth` off: `no_address`; checked again right before sending) |
 | `web_push` | `WebPushSender` | browsers registered with `POST /me/push-subscriptions` (key: `GET /public/web-push-key`) |
 | `mobile_push` | `MobilePushSender` | FCM / APNs tokens registered with `POST /me/device-tokens` (`platform`, `token`, `app_id`) |
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |

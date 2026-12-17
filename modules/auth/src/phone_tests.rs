@@ -573,3 +573,166 @@ async fn job_don_bo_so_cho_het_han() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn tran_chung_toan_may_chu_theo_so() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let sms = Arc::new(FakeSmsSender::new());
+        let mut phones = phones(&services, Some(sms.clone()), None);
+        phones.server_per_number = 2;
+        let ada = person(&services, "ada@example.com").await;
+        let bob = person(&services, "bob@example.com").await;
+        phones.start(tenant, ada, NUMBER, Language::En).await.unwrap();
+        phones.start(tenant, bob, NUMBER, Language::En).await.unwrap();
+        // Hạn mức của khách (5 mỗi số) còn, nhưng trần chung của máy chủ (2) đã hết.
+        let refused = phones.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.phone_code_throttled");
+        assert_eq!(sms.sent.lock().unwrap().len(), 2);
+        phones.start(tenant, ada, "+84987654321", Language::En).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Bên gửi SMS luôn lỗi: `permanent` — nhà cung cấp từ chối số (`Validation`); không thì lỗi tạm.
+struct BrokenSms {
+    permanent: bool,
+}
+
+#[autoxide_kernel::async_trait]
+impl SmsSender for BrokenSms {
+    fn provider(&self) -> &'static str {
+        "broken"
+    }
+
+    async fn send(
+        &self,
+        _: autoxide_kernel::unstable::sms::SmsMessage,
+    ) -> Result<autoxide_kernel::unstable::sms::SmsReceipt, autoxide_kernel::error::Error> {
+        if self.permanent {
+            Err(autoxide_kernel::error::Error::validation(vec![
+                autoxide_kernel::error::FieldError::new(
+                    "phone",
+                    "phone",
+                    "must be an international phone number of 8 to 15 digits, like `+84912345678`",
+                ),
+            ]))
+        } else {
+            Err(autoxide_kernel::error::Error::internal("the SMS gateway timed out"))
+        }
+    }
+}
+
+fn broken(services: &Services, permanent: bool) -> PhoneService {
+    let sender: Arc<dyn SmsSender> = Arc::new(BrokenSms { permanent });
+    crate::testing::phone_service(services, Some(sender), None)
+}
+
+#[tokio::test]
+async fn sms_bi_tu_choi_khong_de_so_cho_va_hoan_moi_luot() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let ada = person(&services, "ada@example.com").await;
+        let failing = broken(&services, true);
+        for _ in 0..crate::phone::SENDS_PER_HOUR + 1 {
+            let refused = failing.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
+            assert_eq!(refused.kind(), autoxide_kernel::error::ErrorKind::Validation);
+        }
+        let status = failing.status(tenant, ada).await.unwrap();
+        assert!(status.pending_number.is_none() && status.number.is_none());
+        assert_eq!(crate::testing::count_rows(&services.database, "auth_user_phone").await, 0);
+
+        // Tin chắc không đi: không tốn lượt nào, kể cả của số.
+        let sms = Arc::new(FakeSmsSender::new());
+        let working = phones(&services, Some(sms.clone()), None);
+        for _ in 0..crate::phone::SENDS_PER_HOUR {
+            working.start(tenant, ada, NUMBER, Language::En).await.unwrap();
+        }
+        // Số đã xác minh giữ nguyên khi lần đổi sau gửi lỗi.
+        working.confirm(tenant, ada, &last_code(&sms, NUMBER)).await.unwrap();
+        failing.start(tenant, ada, "+84987654321", Language::En).await.unwrap_err();
+        let status = failing.status(tenant, ada).await.unwrap();
+        assert_eq!(status.number.as_deref(), Some(NUMBER));
+        assert!(status.pending_number.is_none());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sms_loi_tam_chi_hoan_luot_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let ada = person(&services, "ada@example.com").await;
+        let failing = broken(&services, false);
+        // Lỗi tạm: tin có thể đã tới, nên lượt của số vẫn tính — cổng chập chờn không mở đường gửi vô hạn.
+        for _ in 0..crate::phone::SENDS_PER_NUMBER_PER_HOUR {
+            let refused = failing.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
+            assert_eq!(refused.kind(), autoxide_kernel::error::ErrorKind::Internal);
+        }
+        assert!(failing.status(tenant, ada).await.unwrap().pending_number.is_none());
+        let refused = failing.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.phone_code_throttled");
+        // Lượt của tài khoản được hoàn: gửi tới số khác vẫn được.
+        let working = phones(&services, Some(Arc::new(FakeSmsSender::new())), None);
+        working.start(tenant, ada, "+84987654321", Language::En).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tran_chung_dem_chung_giua_cac_khach_va_bo_qua_sandbox() {
+    use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let sms = Arc::new(FakeSmsSender::new());
+        let mut phones = phones(&services, Some(sms.clone()), None);
+        phones.server_per_number = 2;
+        let other = |slug: &str| {
+            TenantContext::new(
+                TenantId::from_uuid(Uuid::now_v7()),
+                slug,
+                slug,
+                TenantStatus::Active,
+                MAIN_PLACEMENT,
+                services.database.clone(),
+            )
+        };
+        let (b, c) = (other("b"), other("c"));
+        let in_tenant = async |tenant: &TenantContext, email: &str| {
+            let input = NewUser {
+                email: email.to_owned(),
+                name: "Someone".to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            services.users.create(tenant, Actor::system(), input).await.unwrap().id
+        };
+        // Sandbox (kernel giả lập SMS): không đếm ở bậc toàn máy chủ, nên không khoá được số thật.
+        let sandbox = other("sandbox").with_sandbox_of(services.tenant.id(), None);
+        let tester = in_tenant(&sandbox, "tester@example.com").await;
+        for _ in 0..3 {
+            phones.start(&sandbox, tester, NUMBER, Language::En).await.unwrap();
+        }
+        let ada = in_tenant(&b, "ada@b.example").await;
+        let bob = in_tenant(&c, "bob@c.example").await;
+        phones.start(&b, ada, NUMBER, Language::En).await.unwrap();
+        phones.start(&c, bob, NUMBER, Language::En).await.unwrap();
+        // Mỗi khách mới gửi 1 (hạn mức khách là 5), nhưng trần chung (2) đếm cả hai khách.
+        let refused = phones.start(&b, ada, NUMBER, Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.phone_code_throttled");
+        // Bị trần chung từ chối thì lượt tài khoản / số của khách được trả lại: Ada vẫn đủ 4 lượt cho số khác.
+        for round in 0..crate::phone::SENDS_PER_HOUR - 1 {
+            let number = format!("+8498765432{round}");
+            let sent = phones.start(&b, ada, &number, Language::En).await;
+            assert!(sent.is_ok(), "lần {round}: {sent:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
