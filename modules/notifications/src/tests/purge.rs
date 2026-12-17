@@ -176,3 +176,49 @@ async fn module_tat_van_don_theo_han() {
     .await
     .unwrap();
 }
+
+/// Tin kết quả yêu cầu tới địa chỉ thô (người không tài khoản / người giám hộ): địa chỉ và tham số bị xoá sau 2 ngày (không
+/// đợi hạn 90 ngày của nhật ký), vì `privacy` chỉ giữ địa chỉ một ngày sau khi yêu cầu đóng. Tin gửi tới tài khoản, tin
+/// còn chờ gửi và tin loại khác không bị đụng.
+#[tokio::test]
+async fn tin_ket_qua_yeu_cau_bi_xoa_dia_chi_sau_hai_ngay() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let now = Timestamp::now();
+        let tenant = DEFAULT_TENANT.as_uuid();
+        let outcome = |key: &str, age_days: i64| {
+            let mut row = message(tenant, key, now - Span::from_days(age_days));
+            row.kind = crate::registry::PRIVACY_OUTCOME_COMPLETED.key().to_owned();
+            row
+        };
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction.insert(outcome("old", 3)).exec().await.unwrap();
+        transaction.insert(outcome("recent", 1)).exec().await.unwrap();
+        let mut pending = outcome("pending", 3);
+        pending.status = "queued".to_owned();
+        transaction.insert(pending).exec().await.unwrap();
+        let mut account = outcome("account", 3);
+        account.user_id = Some(Uuid::from_u128(2));
+        transaction.insert(account).exec().await.unwrap();
+        transaction
+            .insert(message(tenant, "other-kind", now - Span::from_days(3)))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        run_jobs(&fx.app).await;
+
+        let read = all_tenants(fx.app.database()).read();
+        let rows = read.find::<Message>().all().await.unwrap();
+        let address =
+            |key: &str| rows.iter().find(|row| row.dedupe_key == key).unwrap().address.is_some();
+        assert!(!address("old"), "address blanked after two days");
+        assert!(address("recent"));
+        assert!(address("pending"), "a message still to send keeps its address");
+        assert!(address("account"));
+        assert!(address("other-kind"), "other kinds follow the normal retention");
+    })
+    .await
+    .unwrap();
+}

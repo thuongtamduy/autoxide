@@ -254,7 +254,10 @@ pub(super) async fn twice(app: &TestApp, event: &Delivered) {
     let handler: Box<dyn EventHandler> = match event.name.as_str() {
         "auth.password_changed" => Box::new(listeners::PasswordChangedListener(service)),
         "auth.support_access_requested" => Box::new(listeners::SupportRequestListener(service)),
-        "privacy.request_outcome" => Box::new(listeners::PrivacyOutcomeListener(service)),
+        "privacy.request_outcome" => Box::new(listeners::PrivacyOutcomeListener {
+            service,
+            recipients: autoxide_kernel::module::Later::ready(None),
+        }),
         _ => Box::new(listeners::PrivacyDeadlineListener(service)),
     };
     handler.handle(event).await.unwrap();
