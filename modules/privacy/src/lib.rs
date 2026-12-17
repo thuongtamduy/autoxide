@@ -221,6 +221,7 @@ impl Module for PrivacyModule {
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::SubjectConsents>(service.clone())?;
         context.provide::<dyn api::RequestLinks>(service.clone())?;
+        context.provide::<dyn api::OutcomeRecipients>(service.clone())?;
         context.provide::<dyn api::Consents>(service)
     }
 
@@ -232,6 +233,11 @@ impl Module for PrivacyModule {
     ) -> Result<(), Error> {
         let part = Arc::new(service::DormantPrivacy);
         context.personal_data(part.clone())?;
-        context.on_user_deleted(part)
+        context.on_user_deleted(part)?;
+        // Địa chỉ giữ tạm (thư link, nhận tin về yêu cầu) vẫn bị dọn đúng hạn khi module tắt.
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            reminders::REMIND,
+            Arc::new(reminders::DormantSweep),
+        ))
     }
 }

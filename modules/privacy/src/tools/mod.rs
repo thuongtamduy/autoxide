@@ -47,6 +47,9 @@ pub(crate) struct SubmitRequestInput {
     guardian_relation: Option<String>,
     /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
     guardian_name: Option<String>,
+    /// Email address to tell how the request stands; kept only with `guardian_relation`. Deleted a day after the
+    /// request closes.
+    contact_email: Option<String>,
 }
 
 /// Người gửi thay trẻ em từ hai trường phẳng của tool (MCP không lồng kiểu): thiếu cả hai là chính chủ thể; thiếu một
@@ -280,6 +283,9 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         details: input.details,
                         purpose_id: input.purpose_id,
                         guardian: guardian(input.guardian_relation, input.guardian_name),
+                        contact: input
+                            .contact_email
+                            .map(|email| crate::requests::Contact { email, locale: None }),
                     };
                     let request = service.submit_own_request(&tenant, &principal, request).await?;
                     Ok::<_, Error>(RequestResponse::from(request))

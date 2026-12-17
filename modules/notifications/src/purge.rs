@@ -45,6 +45,9 @@ impl NotificationsService {
     }
 }
 
+/// Số ngày giữ địa chỉ trong tin kết quả yêu cầu gửi tới địa chỉ thô (xem [`purge`]).
+const OUTCOME_ADDRESS_DAYS: i64 = 2;
+
 /// Dọn theo hạn lưu trên cả database (mọi khách). `sweep` là handle quét mọi khách
 /// (`JobContext::sweep_all_tenants`): việc nền chủ ý không lọc khách, chỉ so cột thời gian của từng dòng. Dùng chung cho
 /// module bật (service) và tắt ([`DormantPurgeJob`]).
@@ -64,6 +67,23 @@ async fn purge(
             // khác (xoá tài khoản) xoá cả cột trong cùng câu lệnh.
             .set(Message::MAIL_EXTRAS, None)
             .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
+            .filter(Message::ADDRESS.is_not_null())
+            .exec()
+            .await?;
+        // Địa chỉ người không tài khoản / người giám hộ trong tin kết quả yêu cầu: `privacy` chỉ giữ địa chỉ đó một ngày sau
+        // khi yêu cầu đóng, nên bản trong nhật ký gửi cũng không nằm lâu hơn [`OUTCOME_ADDRESS_DAYS`] ngày (tin đã xong).
+        let outcome_kinds: Vec<String> =
+            crate::registry::OUTCOME_KINDS.iter().map(|kind| kind.key().to_owned()).collect();
+        let finished: Vec<String> =
+            ["sent", "failed", "skipped", "canceled"].map(str::to_owned).into();
+        transaction
+            .update::<Message>()
+            .set(Message::ADDRESS, None)
+            .set(Message::PARAMS, "{}".to_owned())
+            .filter(Message::KIND.is_in(outcome_kinds))
+            .filter(Message::USER_ID.is_null())
+            .filter(Message::STATUS.is_in(finished))
+            .filter(Message::CREATED_AT.lt(at - Duration::from_days(OUTCOME_ADDRESS_DAYS)))
             .filter(Message::ADDRESS.is_not_null())
             .exec()
             .await?;

@@ -272,11 +272,15 @@ impl Module for NotificationsModule {
                 ))?;
             }
         }
-        // Yêu cầu của chủ thể được gia hạn / đóng (module `privacy`): báo chính chủ thể.
+        // Yêu cầu của chủ thể được gia hạn / đóng (module `privacy`): báo chủ thể và người gửi thay.
         if context.events().contains(listeners::REQUEST_OUTCOME) {
+            let recipients = context.later::<dyn autoxide_privacy::api::OutcomeRecipients>();
             context.subscribe(Subscription::new(
                 listeners::REQUEST_OUTCOME,
-                Arc::new(listeners::PrivacyOutcomeListener(service.clone())),
+                Arc::new(listeners::PrivacyOutcomeListener {
+                    service: service.clone(),
+                    recipients,
+                }),
             ))?;
         }
         // Chủ thể không tài khoản xin lại link yêu cầu (module `privacy`): thư tới đúng địa chỉ người đó gõ.

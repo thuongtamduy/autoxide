@@ -12,6 +12,7 @@
   "field:must be a phone number in international format: `+`, then the country code and number (8 to 15 digits)": "phải là số điện thoại dạng quốc tế: `+`, rồi mã nước và số (8 đến 15 chữ số)",
   "field:must be a text": "phải là chữ",
   "field:must be an email address": "phải là địa chỉ email",
+  "field:must be the email address of the person the link was sent to": "phải là địa chỉ email của người nhận link",
   "field:must be an id (UUID)": "phải là một ID (UUID)",
   "field:must be at most 30 names of lowercase letters, digits, `_` or `.`, 1 to 40 characters each": "tối đa 30 tên gồm chữ thường, chữ số, `_` hay `.`, mỗi tên 1 đến 40 ký tự",
   "field:must be at most {count} lines of text, each at most {max} characters long": "tối đa {count} dòng chữ, mỗi dòng tối đa {max} ký tự",
