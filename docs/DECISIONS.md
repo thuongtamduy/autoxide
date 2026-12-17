@@ -2125,8 +2125,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   cần đồng thời đồng ý của trẻ và người đại diện, dưới 7 chỉ người đại diện). Đồng ý thay ghi `party = guardian`, quan
   hệ (`parent` / `guardian` / `court_appointed`), tên, bằng chứng (bắt buộc); chỉ nhận khi chủ thể là trẻ em theo ngày
   sinh đã ghi. Rút của bất kỳ ai (trẻ, người đại diện, link) đặt cả hai về `false`; hạn chế / phản đối chỉ gỡ khi MỌI
-  bên bắt buộc đồng ý lại sau nó. 16–17 tuổi tính là thành niên với dữ liệu cá nhân: Luật 91 dùng "trẻ em" (Luật Trẻ em
-  Điều 1: dưới 16), không dùng "người chưa thành niên" của Bộ luật Dân sự Điều 21.
+  bên bắt buộc đồng ý lại sau nó. Người 16–17 tuổi (chưa thành niên theo Bộ luật Dân sự nhưng không còn là trẻ em) tự
+  đồng ý: Luật 91 Điều 24 dùng "trẻ em" (Luật Trẻ em Điều 1: dưới 16), không dùng "người chưa thành niên".
+  Ngày sinh ghi được bằng ba đường: nhân sự (`PUT /subjects/{id}/birth-date`), module khác
+  (`SubjectConsents::record_birth_date`, được ghi đè — module đã tự kiểm tuổi), chính người dùng (`PUT /me/birth-date`)
+  chỉ MỘT lần: ngày khác đã ghi thì `409 privacy.birth_date_recorded`, vì trẻ em tự sửa thành người lớn sẽ bỏ qua đồng
+  ý của cha mẹ.
   Giới hạn (thêm): tách khách thì `privacy_subject` ở lại khách nguồn — khách mới phải ghi lại ngày sinh của trẻ
   (`copy_on_split` chép cả chủ thể email của khách nguồn, không hợp); người giám hộ RÚT đồng ý của người thành niên vẫn
   được ghi (chỉ đồng ý bị chặn) — hướng an toàn cho chủ thể.
@@ -2148,11 +2152,51 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   cầu biện pháp bảo vệ) và khoản 5 (thực hiện trong thời hạn Chính phủ quy định); Điều 9 (đồng ý theo từng mục đích,
   biết rõ loại dữ liệu / mục đích / bên kiểm soát / quyền, kiểm chứng được, im lặng không là đồng ý); Điều 10 (rút đồng
   ý, hạn chế; không áp cho xử lý trước đó); Điều 23 khoản 1 (báo cơ quan chuyên trách chậm nhất 72 giờ từ khi phát
-  hiện). NĐ 356 Điều 5 khoản 2–5 (phản hồi 02 ngày làm việc; thực hiện 15 / 10 / 20 / 15 ngày; có bên xử lý / bên thứ
+  hiện), khoản 2 (bên kiểm soát lập biên bản xác nhận vi phạm); Điều 13 khoản 3, Điều 14 khoản 5 (không sửa / không xoá
+  được vì lý do chính đáng thì báo chủ thể); Điều 10 khoản 1, Điều 14 khoản 2 (từ chối rút đồng ý, hạn chế, xoá chỉ
+  trong các trường hợp Điều 19 — xoá thêm trường hợp vi phạm Điều 4 khoản 3); Điều 19 khoản 1 (xử lý không cần đồng ý,
+  điểm a–đ), khoản 2 (cơ chế giám sát); Điều 22 (cập nhật hồ sơ đánh giá tác động). NĐ 356 Điều 5 khoản 2–5 (phản hồi
+  02 ngày làm việc; thực hiện 15 / 10 / 20 / 15 ngày; có bên xử lý / bên thứ
   ba 20 / 15 / 30 ngày; gia hạn tối đa một lần 15 / 10 / 20 / 15 ngày, báo lý do); Điều 6 (cách xin đồng ý kiểm chứng
   được, lưu sự đồng ý, bên kiểm soát chứng minh, không mặc định đồng ý, báo khi là dữ liệu nhạy cảm); Điều 28 (nội
   dung thông báo vi phạm, Mẫu số 08); Điều 29 (dữ liệu vị trí / sinh trắc học: báo chủ thể trong 72 giờ, công khai khi
-  không gửi kịp, giữ hồ sơ tối thiểu 5 năm).
+  không gửi kịp, giữ hồ sơ sự cố có dữ liệu vị trí / sinh trắc học tối thiểu 5 năm kể từ ngày khắc phục xong); Điều 42
+  khoản 2 (NĐ 13/2023/NĐ-CP hết hiệu lực từ 01/01/2026). Rà lại 17/12/2026 (AI, đọc toàn văn: Luật bản PDF Công báo
+  congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf; NĐ 356 bản ký số quét, nhận
+  dạng chữ trang 1–40, đối chiếu ảnh trang 5, 28; NĐ 392 bản Công báo số 566): Luật thông qua 26/6/2025, hiệu lực
+  01/01/2026; NĐ 356 ký 31/12/2025, hiệu lực 01/01/2026; không thấy văn bản nào khác sửa NĐ 356; Phụ lục mẫu chưa đối
+  chiếu lại.
+- **Căn cứ xử lý theo mục đích.** Mỗi phiên bản thông báo ghi `legal_basis` (`consent` mặc định, hay một trường hợp
+  Điều 19 khoản 1: `vital_interest`, `emergency`, `state_function`, `contract`, `legal_obligation`) kèm `basis_detail`
+  bắt buộc với căn cứ khác `consent`; danh sách là dữ liệu có ngày hiệu lực (`legal_bases` trong `rules/vn.json`, mỗi
+  căn cứ đánh dấu dùng cho mục đích và / hay để từ chối). Mục đích không dựa trên đồng ý: không nhận đồng ý
+  (`409 privacy.consent_not_basis`), `has_consent` trả "được xử lý" = mục đích còn hiệu lực và không đang hạn chế /
+  phản đối (một hàm cho module khác, thay vì bắt chúng biết căn cứ). Đổi căn cứ phải xin lại (`consent_from_version`
+  tăng) để đồng ý cũ không sống lại khi quay về `consent`. Hồ sơ điền sẵn mục đồng ý / căn cứ (`prefill: legal_bases`).
+  Agent AI khai mục đích / đăng thông báo phải chờ người duyệt (`approval = "agent"`, tool
+  `requires_approval_for_agent`): một căn cứ khác `consent` mở xử lý cho mọi người. `GET /notices/{key}` và
+  `current_notice` trả `legal_basis` để giao diện chỉ hỏi đồng ý khi cần.
+  Giới hạn: cơ chế giám sát của Điều 19 khoản 2 (quy trình, đánh giá rủi ro, kiểm tra định kỳ, kênh phản ánh) là tổ
+  chức của khách, core không đo được.
+- **Từ chối có căn cứ.** Đóng `rejected` yêu cầu xoá, rút đồng ý, hạn chế, phản đối bắt `refusal_basis` (căn cứ có
+  `refusal`: các trường hợp Điều 19, hay `others_rights` — Điều 4 khoản 3); loại khác không bắt (sửa: "lý do chính đáng"
+  không có danh sách). Gia hạn và đóng (`completed` / `rejected`) ghi event `privacy.request_outcome` (chỉ ID, loại,
+  kết quả, hạn) để module gửi tin báo chủ thể; lý do đọc cùng yêu cầu (`GET /me/requests/{id}`, trang trạng thái theo
+  token — trả `extension_reason`, `resolution`, `refusal_basis`). `privacy` không phụ thuộc `notifications` (chiều phụ
+  thuộc có sẵn: `notifications` nghe event của `privacy`).
+  Căn cứ: NĐ 356/2025 Điều 5 khoản 2–5 (gia hạn phải thông báo lý do cho chủ thể); Luật 91/2025 Điều 13 khoản 3, Điều 14
+  khoản 5 (do AI rà 17/12/2026, nguồn ở mục "Căn cứ của module").
+  Giới hạn: người không có tài khoản không được báo chủ động (module không giữ email thô) — họ xem bằng link; yêu cầu
+  đóng vì tài khoản / chủ thể đã xoá không phát event (không còn ai để báo); `notifications` chưa nghe event này.
+- **Rút đồng ý không nêu mục đích** đóng `completed` thì rút mọi đồng ý còn giữ của người đó mà đã có TRƯỚC lúc ghi
+  yêu cầu, cùng transaction — đóng "đã làm" mà không rút gì là sai với điều họ xin; đồng ý đưa ra sau yêu cầu là ý chí
+  mới hơn, giữ.
+- **Danh sách yêu cầu cho nhân sự** lọc `kind`, `assignee_id`, `due_before` (chỉ yêu cầu còn mở), sắp `sort=due`.
+  Index (`m0012_request_lists`) cho các cách dùng hằng ngày: sắp theo hạn (cả khi lọc `status` hay `due_before`), lọc
+  người xử lý, lọc chủ thể + trạng thái. Lọc `kind` (8 giá trị) và các tổ hợp hiếm khác chạy trong thứ tự của index
+  đã chọn, không thêm index riêng: bảng ít dòng mỗi khách, thêm index cho mọi tổ hợp chỉ làm chậm lần ghi.
+- **Hỏi đồng ý theo lô** (`Consents::has_consent_many`): cùng quy tắc, bốn câu mỗi 1000 người; hàm mặc định của trait
+  hỏi từng người (bản giả của module khác trong test không phải sửa).
 - **Người thành niên có người đại diện theo pháp luật**: nhân sự (`privacy.consents.record`) ghi căn cứ
   (`privacy_subject.representative_basis`, 1–500 ký tự, vd. số quyết định của Toà án; `PUT /privacy/subjects/{id}/
   representative`, tool `set_subject_representative`), gỡ bằng `null`. Có căn cứ thì `requires = guardian` như trẻ dưới
@@ -2168,11 +2212,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   biệt; người đại diện tự xưng ở đường link không được máy xác minh (như với trẻ em); cờ không có lịch sử — yêu cầu
   ghi lùi ngày nhận áp cờ hiện tại; cùng `privacy.consents.record` đặt cờ và ghi đồng ý thay (như ghi ngày sinh).
 - **Thông báo đọc được không cần đăng nhập**: `GET /privacy/notices/{key}` công khai (khách của request) chỉ trả
-  `purpose`, `version`, `text`, `sensitive`; mục đích tắt, không có, hay thông báo chưa đồng ý được (khách đã gộp
+  `purpose`, `version`, `text`, `sensitive`, `legal_basis`; mục đích tắt, không có, hay thông báo chưa đồng ý được (khách đã gộp
   đăng, khoá đổi sau khi đăng) cùng `404 privacy.purpose_not_found`; module khác
   đọc qua `SubjectConsents::current_notice`. Danh sách mục đích / lịch sử thông báo vẫn đòi đăng nhập.
-  Căn cứ (do AI rà 16/12/2026): Luật 91/2025/QH15 Điều 9 khoản 2 (thông báo cho chủ thể trước khi xử lý) — người không
-  có tài khoản phải đọc được điều họ đồng ý.
+  Căn cứ (do AI rà 17/12/2026, bản Công báo số 971+972): Luật 91/2025/QH15 Điều 9 khoản 2 (đồng ý chỉ có hiệu lực khi
+  chủ thể biết rõ loại dữ liệu, mục đích, bên kiểm soát, quyền) và Điều 4 khoản 1 điểm a (quyền được biết) — người
+  không có tài khoản phải đọc được điều họ đồng ý.
 - **Đồng ý chỉ tính khi còn hiệu lực.** `has_consent`, `effective` (REST / MCP) cùng một quy tắc (`consent::counts`):
   câu trả lời gần nhất là đồng ý, mục đích bật, thông báo do chính khách đăng, phiên bản đã đồng ý ≥
   `consent_from_version`. Thông báo mới mặc định đòi xin lại (`reconsent`); `false` chỉ cho sửa câu chữ, bị chặn khi
@@ -2194,6 +2239,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   "cung cấp" có bên thứ ba giữ 10 ngày (khoản 3 chỉ cho thêm hạn khi cần bên thứ ba CHỈNH SỬA; khoản 4 nêu 30 ngày cho
   "cung cấp, xóa, hạn chế" qua bên thứ ba); "hạn chế" có bên thứ ba 20 ngày theo khoản 2 (thay vì 30 của khoản 4); "xem"
   có bên thứ ba giữ 10 ngày.
+  Trường mới (`legal_bases`, `update_months` / `update_days`, `reminders.dossier_hours_before`) thêm vào cả hai phiên
+  bản vì luật đã có từ 01/01/2026; không đổi hạn nào đã tính.
   Giới hạn: ngày làm việc chỉ bỏ thứ Bảy / Chủ nhật, không biết ngày lễ — hạn tính ra không bao giờ muộn hơn hạn thật.
   Mức phạt và mẫu biểu không có trong module (khách tự dùng Mẫu số 08).
 - **Yêu cầu dùng đường có sẵn**: "xem" / "cung cấp" bằng `PersonalDataExport`, "xoá" bằng xoá tài khoản (`privacy` nghe
@@ -2241,7 +2288,12 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Index một phần cho sổ dội của `mail`** (`suppressed_at IS NULL` / `IS NOT NULL`, migration `m0003`): lọc
   `?suppressed=` đi theo index, chạy được cả SQLite và Postgres (cả hai có index một phần).
 - **Sổ sự cố luôn có hạn báo cơ quan**: Điều 23 khoản 3 bắt báo khi phát hiện vi phạm — áp 72 giờ cho mọi sự cố, chặt
-  hơn. Ngành tài chính (NĐ 356 Điều 8) là nghiệp vụ, không vào core.
+  hơn. Ngành tài chính (NĐ 356 Điều 8) là nghiệp vụ, không vào core. Đóng sự cố cần biên bản xác nhận vi phạm
+  (`confirmation_reference`, `confirmed_at`; Luật 91 Điều 23 khoản 2 — văn bản không quy định mẫu, nên chỉ ghi số và lúc
+  lập; nội dung theo các mục NĐ 356 Điều 28 khoản 1 đã có trong sổ). Sổ sự cố giữ sau khi xoá khách, job nhắc xoá hồ sơ
+  đã đóng quá `keep_years_after_closed` (5 năm, tính mỗi năm 366 ngày; hạn lưu `privacy.breaches`): luật chỉ đặt 5 năm
+  cho sự cố dữ liệu vị trí / sinh trắc học (NĐ 356 Điều 29 khoản 1 điểm c), áp chung cho mọi sự cố cho đơn giản và đủ
+  cho thanh tra (Luật Điều 3 khoản 3: lưu trong thời gian phù hợp mục đích).
 - **Báo công khai chưa xong nghĩa vụ báo chủ thể**: sau `method: public` vẫn phải ghi một lần `individual`
   (`privacy_breach.subjects_individually_notified_at`, migration `m0010_breach_individual_notice`); chưa có thì không
   đóng được sự cố (`privacy.breach_notification_pending`). Lần báo đầu (đúng hạn) giữ nguyên; báo từng người trước thì
@@ -2257,7 +2309,11 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `transfer_impact`) trong `modules/privacy/rules/vn.json` mục `dossiers`: trường, bắt buộc hay không, căn cứ, nguồn điền
   sẵn (mục đích của chính module, `DataProcessorRegistry`, `RetentionCatalog`). Phiên bản không sửa: bản đã lập / đã nộp
   giữ nguyên, cập nhật là lập bản mới; nháp luôn theo bộ quy định đang hiệu lực. Chỉ ghi việc đã nộp, không nộp tự
-  động (không gọi mạng ra ngoài). Không tự nhắc hạn nộp 60 ngày / cập nhật 6 tháng: core không biết ngày bắt đầu xử lý.
+  động (không gọi mạng ra ngoài). Không nhắc hạn nộp 60 ngày: core không biết ngày bắt đầu xử lý. Hạn CẬP NHẬT bản đã
+  nộp thì tính khi core thấy thay đổi (`update_months` / `update_days` trong `vn.json`, `dossier_updates.rs`): khai mục
+  đích mới → mốc 6 tháng kế tiếp từ lần nộp đầu; đổi bộ phận / liên lạc bảo vệ dữ liệu trong hồ sơ pháp nhân → 10
+  ngày; hạn sớm hơn thắng; job nhắc (`privacy.dossier_deadline`); lập xong bản mới thì thôi. Tổ chức lại / tách gộp
+  khách, đổi ngành nghề, đổi bên xử lý: core chưa thấy (kernel không phát event tách / gộp) — nhân sự tự theo dõi.
   Hồ sơ bị xoá cùng khách (không nằm trong `retained_tables`, khác sổ sự cố) là có chủ đích: văn bản không nêu thời hạn
   giữ hồ sơ sau khi thôi xử lý — chỉ đòi "luôn có sẵn để kiểm tra" khi còn xử lý.
   Căn cứ (do AI rà 11/12/2026, đối chiếu từng điều / mẫu trong `vn.json` với ba văn bản gốc ở mục "Căn cứ của module"

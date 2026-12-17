@@ -605,6 +605,10 @@ export type BreachResponse = {
   authority_notified_at?: string | null;
   authority_reference?: string | null;
   closed_at?: string | null;
+  /** Number or code of the report confirming the breach, drawn up by the controller. */
+  confirmation_reference?: string | null;
+  /** When that report was drawn up; required before closing. */
+  confirmed_at?: string | null;
   consequences: string;
   /** Contact of the personal data protection staff. */
   contact: string;
@@ -826,6 +830,13 @@ export type ClientConfigResponse = {
 export type CloseRequest = {
   /** `completed` (done) or `rejected` (not done, for a reason the law allows). */
   outcome: string;
+  /**
+   * For `rejected`: the legal ground it is refused on, one of `legal_bases` with `refusal: true` in
+   * `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`, `others_rights`). Required to refuse a
+   * `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused only on such a
+   * ground. Not allowed with `completed`.
+   */
+  refusal_basis?: string | null;
   /** What was done, or why not; 1 to 5000 characters. */
   resolution: string;
 };
@@ -1695,6 +1706,10 @@ export type Data_BreachResponse = {
     authority_notified_at?: string | null;
     authority_reference?: string | null;
     closed_at?: string | null;
+    /** Number or code of the report confirming the breach, drawn up by the controller. */
+    confirmation_reference?: string | null;
+    /** When that report was drawn up; required before closing. */
+    confirmed_at?: string | null;
     consequences: string;
     /** Contact of the personal data protection staff. */
     contact: string;
@@ -2088,6 +2103,16 @@ export type Data_DossierResponse = {
     /** The newer version that replaced this one, once that one is completed. */
     superseded_by?: string | null;
     title: string;
+    /**
+     * For a filed version still in force: the deadline to file an update after a change the law names (Decree
+     * 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+     */
+    update_due_at?: string | null;
+    /**
+     * What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+     * or `protection_contact` (the data protection unit or contact changed: 10 days).
+     */
+    update_reason?: string | null;
     updated_at: string;
     /** Starts at 1; updating a completed dossier drafts the next version. */
     version: number;
@@ -2719,10 +2744,17 @@ export type Data_NavigationView = {
 export type Data_NoticeResponse = {
   /** One version of the notice of a purpose: what the person reads before consenting. */
   data: {
+    /** For a basis other than `consent`: the agreement, the law or the reason. */
+    basis_detail?: string | null;
     created_at: string;
     /** Kinds of personal data processed, e.g. `email`, `phone`. */
     data_kinds: string[];
     id: string;
+    /**
+     * What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+     * `GET /api/v1/privacy/rules`).
+     */
+    legal_basis: string;
     purpose_id: string;
     /**
      * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -3378,6 +3410,11 @@ export type Data_RequestResponse = {
     lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
+    /**
+     * For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+     * `GET /api/v1/privacy/rules`).
+     */
+    refusal_basis?: string | null;
     resolution?: string | null;
     /** Deadline for the first answer to the subject. */
     respond_by: string;
@@ -4713,6 +4750,16 @@ export type DossierResponse = {
   /** The newer version that replaced this one, once that one is completed. */
   superseded_by?: string | null;
   title: string;
+  /**
+   * For a filed version still in force: the deadline to file an update after a change the law names (Decree
+   * 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+   */
+  update_due_at?: string | null;
+  /**
+   * What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+   * or `protection_contact` (the data protection unit or contact changed: 10 days).
+   */
+  update_reason?: string | null;
   updated_at: string;
   /** Starts at 1; updating a completed dossier drafts the next version. */
   version: number;
@@ -4730,6 +4777,16 @@ export type DossierRule = {
   obligations: string;
   /** Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed. */
   submit_within_days?: number | null;
+  /**
+   * Once filed, days to update it after a reorganisation, a change of the party providing data protection services,
+   * or of the business lines; `null`: no update duty.
+   */
+  update_days?: number | null;
+  /**
+   * Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;
+   * `null`: not filed, no update duty.
+   */
+  update_months?: number | null;
 };
 
 /** The filing of a completed dossier with the personal data protection authority. */
@@ -5324,6 +5381,22 @@ export type LastDelivery = {
    * (kept in the sandbox message box) — the same values as a delivery's `status`.
    */
   status: string;
+};
+
+/** A legal basis to process personal data for a purpose, or a ground to refuse a data subject request. */
+export type LegalBasis = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** What it covers, in English. */
+  description: string;
+  /** Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request). */
+  key: string;
+  /** The basis as the legal text names it (Vietnamese). */
+  label: string;
+  /** `true`: a purpose may rest on it. Every basis but `consent` processes data without consent. */
+  purpose: boolean;
+  /** `true`: a ground to refuse a request to delete, withdraw consent, restrict or object. */
+  refusal: boolean;
 };
 
 /** Why a completed restriction or objection is lifted. */
@@ -6062,13 +6135,17 @@ export type NewTenantDomain = {
 
 /** A new version of the notice of a purpose. */
 export type NoticeRequest = {
+  /** See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays. */
+  basis_detail?: string | null;
   data_kinds?: string[];
+  /** See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use. */
+  legal_basis?: string | null;
   /**
    * `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
    * consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
    * consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
    * `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-   * merged tenant.
+   * merged tenant, or changes `legal_basis`.
    */
   reconsent?: boolean | null;
   sensitive?: boolean;
@@ -6078,10 +6155,17 @@ export type NoticeRequest = {
 
 /** One version of the notice of a purpose: what the person reads before consenting. */
 export type NoticeResponse = {
+  /** For a basis other than `consent`: the agreement, the law or the reason. */
+  basis_detail?: string | null;
   created_at: string;
   /** Kinds of personal data processed, e.g. `email`, `phone`. */
   data_kinds: string[];
   id: string;
+  /**
+   * What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+   * `GET /api/v1/privacy/rules`).
+   */
+  legal_basis: string;
   purpose_id: string;
   /**
    * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -7119,6 +7203,10 @@ export type Page_BreachResponse = {
     authority_notified_at?: string | null;
     authority_reference?: string | null;
     closed_at?: string | null;
+    /** Number or code of the report confirming the breach, drawn up by the controller. */
+    confirmation_reference?: string | null;
+    /** When that report was drawn up; required before closing. */
+    confirmed_at?: string | null;
     consequences: string;
     /** Contact of the personal data protection staff. */
     contact: string;
@@ -7393,6 +7481,16 @@ export type Page_DossierResponse = {
     /** The newer version that replaced this one, once that one is completed. */
     superseded_by?: string | null;
     title: string;
+    /**
+     * For a filed version still in force: the deadline to file an update after a change the law names (Decree
+     * 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+     */
+    update_due_at?: string | null;
+    /**
+     * What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+     * or `protection_contact` (the data protection unit or contact changed: 10 days).
+     */
+    update_reason?: string | null;
     updated_at: string;
     /** Starts at 1; updating a completed dossier drafts the next version. */
     version: number;
@@ -8033,10 +8131,17 @@ export type Page_MyTenantResponse = {
 export type Page_NoticeResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** For a basis other than `consent`: the agreement, the law or the reason. */
+    basis_detail?: string | null;
     created_at: string;
     /** Kinds of personal data processed, e.g. `email`, `phone`. */
     data_kinds: string[];
     id: string;
+    /**
+     * What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+     * `GET /api/v1/privacy/rules`).
+     */
+    legal_basis: string;
     purpose_id: string;
     /**
      * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -8462,6 +8567,11 @@ export type Page_RequestResponse = {
     lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
+    /**
+     * For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+     * `GET /api/v1/privacy/rules`).
+     */
+    refusal_basis?: string | null;
     resolution?: string | null;
     /** Deadline for the first answer to the subject. */
     respond_by: string;
@@ -8550,6 +8660,11 @@ export type Page_RuleVersion = {
     };
     /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
     effective_from: string;
+    /**
+     * The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+     * a request.
+     */
+    legal_bases: LegalBasis[];
     reminders: Reminders;
     /** Deadlines by request kind. */
     requests: {
@@ -8825,6 +8940,8 @@ export type Page_SubjectRequestStatus = {
     /** See `kind` of `POST /api/v1/privacy/me/requests`. */
     kind: string;
     received_at: string;
+    /** For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`). */
+    refusal_basis?: string | null;
     /** What was done, or why it was refused, as written for the person when it was closed. */
     resolution?: string | null;
     /** Legal deadline for the first answer. */
@@ -9645,12 +9762,20 @@ export type PublicProviderResponse = {
 
 /** A new processing purpose and the first version of its notice. */
 export type PurposeRequest = {
+  /** Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason. */
+  basis_detail?: string | null;
   /** Kinds of personal data processed (up to 30), e.g. `email`. */
   data_kinds?: string[];
   /** Up to 5000 characters. */
   description?: string;
   /** Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`. */
   key: string;
+  /**
+   * What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+   * `legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+   * not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+   */
+  legal_basis?: string | null;
   /** 1 to 200 characters. */
   name: string;
   /**
@@ -10000,6 +10125,8 @@ export type RelocationWarning = {
 /** How long before a deadline the reminder event is sent. */
 export type Reminders = {
   breach_hours_before: number;
+  /** Before the deadline to update a filed dossier. */
+  dossier_hours_before: number;
   request_hours_before: number;
 };
 
@@ -10059,6 +10186,11 @@ export type RequestResponse = {
   lifted_by?: string | null;
   purpose_id?: string | null;
   received_at: string;
+  /**
+   * For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in
+   * `GET /api/v1/privacy/rules`).
+   */
+  refusal_basis?: string | null;
   resolution?: string | null;
   /** Deadline for the first answer to the subject. */
   respond_by: string;
@@ -10306,6 +10438,11 @@ export type RuleVersion = {
   };
   /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
   effective_from: string;
+  /**
+   * The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+   * a request.
+   */
+  legal_bases: LegalBasis[];
   reminders: Reminders;
   /** Deadlines by request kind. */
   requests: {
@@ -10807,6 +10944,8 @@ export type SubjectRequestStatus = {
   /** See `kind` of `POST /api/v1/privacy/me/requests`. */
   kind: string;
   received_at: string;
+  /** For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`). */
+  refusal_basis?: string | null;
   /** What was done, or why it was refused, as written for the person when it was closed. */
   resolution?: string | null;
   /** Legal deadline for the first answer. */
@@ -11573,6 +11712,13 @@ export type UnitTypeResponse = {
 
 /** Changes to an open breach record; omitted fields stay as they are. */
 export type UpdateBreachBody = {
+  /**
+   * Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+   * Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+   */
+  confirmation_reference?: string | null;
+  /** When that report was drawn up; not in the future, not before `detected_at`. */
+  confirmed_at?: string | null;
   consequences?: string | null;
   contact?: string | null;
   data_kinds?: string[] | null;
@@ -11582,7 +11728,10 @@ export type UpdateBreachBody = {
   sensitive?: boolean | null;
   severity?: string | null;
   special_data?: boolean | null;
-  /** `open`, `contained` or `closed`. Closing needs every required notification recorded first. */
+  /**
+   * `open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+   * recorded first.
+   */
   status?: string | null;
   subjects_affected?: number | null;
   title?: string | null;

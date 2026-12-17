@@ -22,8 +22,10 @@ mod bench_seed;
 mod breaches;
 mod children;
 mod consent;
+mod consent_batch;
 mod controller;
 mod dossier_prefill;
+mod dossier_updates;
 mod dossiers;
 mod entity;
 mod events;
@@ -100,7 +102,8 @@ impl Module for PrivacyModule {
         .tenant_settings([request_links::REQUEST_LINK_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
-        // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn.
+        // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn; job nhắc xoá hồ sơ đã đóng quá hạn đó
+        // (`breaches::purge_expired`, hạn lưu `privacy.breaches`).
         // `privacy_controller` cũng không giữ: thông tin pháp nhân của chính khách, không phải hồ sơ luật bắt phải lưu.
         // `privacy_dossier` cố ý KHÔNG giữ: văn bản không nêu thời hạn giữ hồ sơ sau khi thôi xử lý (docs/DECISIONS.md).
         .retained_tables(["privacy_breach"])
@@ -154,6 +157,15 @@ impl Module for PrivacyModule {
                  person's id.",
                 DataCategory::Accounting,
                 Keep::UntilDeleted,
+            ),
+            RetentionPolicy::new(
+                "privacy.breaches",
+                "The register of personal data breaches: what happened, the notifications and the report confirming \
+                 it. Kept after the tenant is deleted, then deleted this many days after the breach was closed \
+                 (Decree 356/2025/ND-CP, Article 29: at least five years after it was remedied for location or \
+                 biometric data; every breach is kept the same way).",
+                DataCategory::Basic,
+                Keep::Days(rules::breach_keep_days()),
             ),
             RetentionPolicy::new(
                 "privacy.requests",

@@ -22,6 +22,9 @@ pub(crate) struct PurposeSnapshot {
     /// stop processing for them until the person consents again.
     pub consent_from_version: i32,
     pub active: bool,
+    /// `consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or
+    /// objection stops the processing.
+    pub legal_basis: String,
 }
 
 impl From<&Purpose> for PurposeSnapshot {
@@ -33,6 +36,7 @@ impl From<&Purpose> for PurposeSnapshot {
             version: purpose.version,
             consent_from_version: purpose.consent_from_version,
             active: purpose.active,
+            legal_basis: purpose.legal_basis.clone(),
         }
     }
 }
@@ -133,6 +137,8 @@ pub(crate) struct RequestSnapshot {
     pub channel: String,
     /// `parent`, `guardian` or `court_appointed` when a parent or guardian made it for a child; `null`: the person.
     pub guardian_relation: Option<String>,
+    /// For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).
+    pub refusal_basis: Option<String>,
 }
 
 impl From<&Request> for RequestSnapshot {
@@ -156,6 +162,7 @@ impl From<&Request> for RequestSnapshot {
             lifted_by: request.lifted_by,
             channel: request.channel.clone(),
             guardian_relation: request.guardian_relation.clone(),
+            refusal_basis: request.refusal_basis.clone(),
         }
     }
 }
@@ -179,6 +186,9 @@ pub(crate) struct OutcomeSnapshot {
     pub due_at: Timestamp,
     /// When it was closed; `null` for `extended`.
     pub closed_at: Option<Timestamp>,
+    /// `parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child or a person
+    /// they represent: tell them, not only the person (`user_id`); `null`: the person themselves.
+    pub guardian_relation: Option<String>,
 }
 
 /// Processing for a purpose must pause: a person asked to restrict it or objected to it.
@@ -211,6 +221,8 @@ pub(crate) struct BreachSnapshot {
     /// When the subjects were notified one by one (after a public notice, or as the notice itself).
     pub subjects_individually_notified_at: Option<Timestamp>,
     pub closed_at: Option<Timestamp>,
+    /// When the report confirming the breach was drawn up.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 impl From<&Breach> for BreachSnapshot {
@@ -227,6 +239,7 @@ impl From<&Breach> for BreachSnapshot {
             subjects_notified_at: breach.subjects_notified_at,
             subjects_individually_notified_at: breach.subjects_individually_notified_at,
             closed_at: breach.closed_at,
+            confirmed_at: breach.confirmed_at,
         }
     }
 }
@@ -244,6 +257,8 @@ pub(crate) struct DossierSnapshot {
     pub superseded_by: Option<Uuid>,
     pub finalized_at: Option<Timestamp>,
     pub submitted_at: Option<Timestamp>,
+    /// For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.
+    pub update_due_at: Option<Timestamp>,
 }
 
 impl From<&Dossier> for DossierSnapshot {
@@ -258,6 +273,7 @@ impl From<&Dossier> for DossierSnapshot {
             superseded_by: dossier.superseded_by,
             finalized_at: dossier.finalized_at,
             submitted_at: dossier.submitted_at,
+            update_due_at: dossier.update_due_at,
         }
     }
 }
@@ -329,6 +345,7 @@ event!(BreachUpdated, Change<BreachSnapshot>, "privacy.breach_updated");
 event!(BreachDeadline, Deadline, "privacy.breach_deadline");
 event!(DossierCreated, Change<DossierSnapshot>, "privacy.dossier_created");
 event!(DossierUpdated, Change<DossierSnapshot>, "privacy.dossier_updated");
+event!(DossierDeadline, Deadline, "privacy.dossier_deadline");
 event!(DossierDeleted, Change<DossierSnapshot>, "privacy.dossier_deleted");
 event!(ControllerUpdated, Change<ControllerSnapshot>, "privacy.controller_updated");
 event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered");
@@ -423,6 +440,11 @@ pub(crate) fn all() -> Vec<EventInfo> {
         )
         .about_tenant(),
         EventInfo::of::<DossierDeleted>("A dossier draft was discarded.").about_tenant(),
+        EventInfo::of::<DossierDeadline>(
+            "A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the \
+             deadline is near, or past it (`overdue`).",
+        )
+        .about_tenant(),
         EventInfo::of::<ControllerUpdated>(
             "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already \
              completed keep the copy they were made with.",

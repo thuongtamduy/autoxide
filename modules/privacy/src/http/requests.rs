@@ -100,6 +100,12 @@ pub(crate) struct CloseRequest {
     pub outcome: String,
     /// What was done, or why not; 1 to 5000 characters.
     pub resolution: String,
+    /// For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+    /// `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+    /// Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+    /// only on such a ground. Not allowed with `completed` or another kind.
+    #[schema(example = "legal_obligation")]
+    pub refusal_basis: Option<String>,
 }
 
 /// Why a completed restriction or objection is lifted.
@@ -418,8 +424,16 @@ pub(super) async fn close_privacy_request(
     ValidJson(input): ValidJson<CloseRequest>,
 ) -> Result<Data<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request =
-        service.close_request(&tenant, &principal, id, input.outcome, input.resolution).await?;
+    let request = service
+        .close_request(
+            &tenant,
+            &principal,
+            id,
+            input.outcome,
+            input.resolution,
+            input.refusal_basis,
+        )
+        .await?;
     Ok(Data { data: request.into() })
 }
 

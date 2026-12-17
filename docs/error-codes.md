@@ -546,9 +546,11 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.birth_date_recorded"></a>`privacy.birth_date_recorded` | [409](#status-409) | A birth date is already recorded for you. Ask the staff handling personal data to correct it. |
 | <a id="privacy.breach_already_notified"></a>`privacy.breach_already_notified` | [409](#status-409) | The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
+| <a id="privacy.breach_confirmation_missing"></a>`privacy.breach_confirmation_missing` | [409](#status-409) | Breach `{id}` cannot be closed before the report confirming it is recorded (`confirmation_reference`, `confirmed_at`). |
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too. |
+| <a id="privacy.consent_not_basis"></a>`privacy.consent_not_basis` | [409](#status-409) | The purpose `{key}` rests on `{basis}`, not on consent: do not ask for consent to it. |
 | <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |

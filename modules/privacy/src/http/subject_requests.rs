@@ -178,6 +178,8 @@ pub(crate) struct SubjectRequestStatus {
     pub extension_reason: Option<String>,
     /// What was done, or why it was refused, as written for the person when it was closed.
     pub resolution: Option<String>,
+    /// For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).
+    pub refusal_basis: Option<String>,
 }
 
 impl From<Request> for SubjectRequestStatus {
@@ -192,6 +194,7 @@ impl From<Request> for SubjectRequestStatus {
             extension_days: request.extension_days,
             extension_reason: request.extension_reason,
             resolution: request.resolution,
+            refusal_basis: request.refusal_basis,
         }
     }
 }

@@ -97,7 +97,7 @@ async fn xem_trang_thai_yeu_cau_bang_token() {
         assert_eq!(status, StatusCode::CREATED);
         // Nhân sự từ chối yêu cầu giấy: có ngày xong.
         let paper_id = paper["data"]["id"].as_str().unwrap();
-        let close = json!({"outcome": "rejected", "resolution": "Not enough to identify you."});
+        let close = json!({"outcome": "rejected", "resolution": "Not enough to identify you.", "refusal_basis": "others_rights"});
         let (status, closed) =
             rest(&app, "POST", &format!("/requests/{paper_id}/close"), "dpo", Some(close)).await;
         assert_eq!(status, StatusCode::OK, "{closed}");
@@ -125,6 +125,7 @@ async fn xem_trang_thai_yeu_cau_bang_token() {
                     "extension_reason",
                     "kind",
                     "received_at",
+                    "refusal_basis",
                     "resolution",
                     "respond_by",
                     "status"

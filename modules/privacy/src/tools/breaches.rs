@@ -52,8 +52,14 @@ pub(crate) struct UpdateBreachInput {
     measures: Option<String>,
     /// Contact of the personal data protection staff.
     contact: Option<String>,
-    /// `open`, `contained` or `closed`. Closing needs every required notification recorded first.
+    /// `open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+    /// recorded first.
     status: Option<String>,
+    /// Number or code of the report confirming the breach that the controller must draw up, 1 to 200 characters; with
+    /// `confirmed_at`.
+    confirmation_reference: Option<String>,
+    /// When that report was drawn up; not in the future, not before `detected_at`.
+    confirmed_at: Option<autoxide_kernel::time::Timestamp>,
 }
 
 /// One dossier version.
@@ -99,6 +105,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         measures: input.measures,
                         contact: input.contact,
                         status: input.status,
+                        confirmation_reference: input.confirmation_reference,
+                        confirmed_at: input.confirmed_at,
                     };
                     let breach = service.update_breach(&tenant, &principal, input.id, changes).await?;
                     Ok::<_, Error>(BreachResponse::from(breach))

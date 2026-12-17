@@ -49,6 +49,11 @@ pub(crate) const LIFTED: &str = "lifted";
 pub(crate) const STATUSES: [&str; 6] =
     [RECEIVED, IN_PROGRESS, COMPLETED, REJECTED, CANCELLED, LIFTED];
 
+/// Loại yêu cầu chỉ được từ chối với một căn cứ luật nêu rõ (Luật 91/2025/QH15 Điều 10 khoản 1: rút đồng ý, hạn chế;
+/// Điều 14 khoản 2: xoá; phản đối theo cùng ngoại lệ của Điều 19 — Nghị định 356/2025/NĐ-CP Điều 5 khoản 2).
+pub(crate) const REFUSAL_NEEDS_BASIS: [&str; 4] =
+    ["delete", "withdraw_consent", "restrict", "object"];
+
 /// Loại yêu cầu mà bản xuất dữ liệu trả lời.
 const EXPORT_KINDS: [&str; 2] = ["access", "provide"];
 
@@ -236,6 +241,7 @@ impl PrivacyService {
             subject_deleted_at: None,
             guardian_relation: input.guardian.as_ref().map(|guardian| guardian.relation.clone()),
             guardian_name: input.guardian.map(|guardian| guardian.name.trim().to_owned()),
+            refusal_basis: None,
         };
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -448,11 +454,23 @@ impl PrivacyService {
         id: Uuid,
         outcome: String,
         resolution: String,
+        refusal_basis: Option<String>,
     ) -> Result<Request, Error> {
         staff(principal, &REQUESTS_MANAGE)?;
+        // Loại yêu cầu không bao giờ đổi: đọc trước để kiểm căn cứ từ chối cùng các trường khác, báo mọi lỗi một lần.
+        let kind = tenant
+            .db()
+            .read_latest()
+            .find::<Request>()
+            .filter(Request::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| request_not_found(id))?
+            .kind;
         let mut problems = Vec::new();
         one_of(&mut problems, "outcome", &outcome, &[COMPLETED, REJECTED]);
         let resolution = text(&mut problems, "resolution", &resolution, 1, 5000);
+        self.check_refusal(&mut problems, &kind, &outcome, refusal_basis.as_deref());
         invalid(problems)?;
         // Yêu cầu xoá đóng tay là `completed`: kiểm bản xuất dữ liệu của chủ thể NGOÀI transaction ghi (đọc mọi module,
         // có thể lâu) và ghi kết quả làm bằng chứng.
@@ -465,6 +483,7 @@ impl PrivacyService {
         let before = open_request(&transaction, id).await?;
         let at = now();
         let mut after = before.clone();
+        after.refusal_basis = refusal_basis;
         if after.kind == "delete" && outcome == COMPLETED {
             // Loại đã kiểm ở trên (đọc trước khi khoá; loại không bao giờ đổi): bằng chứng luôn có ở đây.
             after.evidence = evidence;
@@ -477,8 +496,13 @@ impl PrivacyService {
         after.remind_at = None;
         after.updated_at = at;
         if after.status == COMPLETED && after.kind == "withdraw_consent" {
-            // Không nêu mục đích: rút mọi đồng ý còn giữ (của chính người đó hay của cha mẹ / người giám hộ) — đóng
-            // `completed` mà không rút gì thì sai với điều người đó xin.
+            // Không nêu mục đích: rút mọi đồng ý còn giữ (của chính người đó hay của cha mẹ / người giám hộ) mà đã có
+            // TỪ TRƯỚC lúc ghi yêu cầu — đóng `completed` mà không rút gì thì sai với điều người đó xin; đồng ý đưa ra
+            // sau yêu cầu là ý chí mới hơn, giữ (như hạn chế / phản đối: ý chí mới nhất thắng).
+            let recorded = crate::restrictions::recorded_millis(&before);
+            let before_request = |at: Option<autoxide_kernel::time::Timestamp>| {
+                at.is_some_and(|at| at.as_unix_millis() < recorded)
+            };
             let purposes = match after.purpose_id {
                 Some(purpose_id) => vec![purpose_id],
                 None => transaction
@@ -487,7 +511,10 @@ impl PrivacyService {
                     .all()
                     .await?
                     .into_iter()
-                    .filter(|state| state.granted || state.guardian_granted)
+                    .filter(|state| {
+                        (state.granted && before_request(Some(state.updated_at)))
+                            || (state.guardian_granted && before_request(state.guardian_updated_at))
+                    })
                     .map(|state| state.purpose_id)
                     .collect(),
             };
@@ -517,6 +544,54 @@ impl PrivacyService {
         .await?;
         transaction.commit().await?;
         Ok(after)
+    }
+
+    /// `refusal_basis` của lần đóng: chỉ với `rejected`; bắt buộc khi từ chối xoá, rút đồng ý, hạn chế, phản đối (Luật
+    /// 91/2025/QH15 Điều 10 khoản 1: rút đồng ý, hạn chế chỉ từ chối theo Điều 19; Điều 14 khoản 2: xoá, thêm trường
+    /// hợp vi phạm Điều 4 khoản 3), và phải là căn cứ đang hiệu lực từ chối được loại này (`refuses`).
+    fn check_refusal(
+        &self,
+        problems: &mut Vec<FieldError>,
+        kind: &str,
+        outcome: &str,
+        basis: Option<&str>,
+    ) {
+        let Some(basis) = basis else {
+            if outcome == REJECTED && REFUSAL_NEEDS_BASIS.contains(&kind) {
+                problems.push(FieldError::new(
+                    "refusal_basis",
+                    "required",
+                    "is required to refuse this kind of request: name the legal ground (`legal_bases` whose \
+                     `refuses` lists it, in `GET /privacy/rules`)",
+                ));
+            }
+            return;
+        };
+        if outcome != REJECTED {
+            problems.push(FieldError::new(
+                "refusal_basis",
+                "forbidden",
+                "is only for a request closed as `rejected`",
+            ));
+            return;
+        }
+        let allowed: Vec<&str> = self
+            .rules
+            .at(now())
+            .legal_bases
+            .iter()
+            .filter(|basis| basis.refuses.iter().any(|refused| refused == kind))
+            .map(|basis| basis.key.as_str())
+            .collect();
+        if allowed.is_empty() {
+            problems.push(FieldError::new(
+                "refusal_basis",
+                "forbidden",
+                "is only for refusing a request to delete, withdraw consent, restrict or object",
+            ));
+            return;
+        }
+        one_of(problems, "refusal_basis", basis, &allowed);
     }
 
     /// Bản xuất dữ liệu cá nhân của chủ thể một yêu cầu "xem" / "cung cấp", để gửi cho họ — đúng bản
@@ -561,7 +636,7 @@ impl PrivacyService {
 
     /// Bằng chứng khi nhân sự đóng `completed` một yêu cầu xoá: ai xác nhận, lúc nào, và phần dữ liệu còn lại trong bản
     /// xuất của chủ thể (module → số mục; bỏ phần của chính `privacy`: sổ đồng ý và yêu cầu là bằng chứng phải giữ).
-    /// Không chặn khi còn dữ liệu: người đó có thể chỉ xin xoá một phần (Luật 91/2025 Điều 4 khoản 1), nên phần còn lại
+    /// Không chặn khi còn dữ liệu: phần còn lại có thể có căn cứ giữ (Luật 91/2025 Điều 14 khoản 2, 5), nên phần còn lại
     /// được ghi rõ để bên kiểm soát chứng minh được đã làm gì. `None` với yêu cầu loại khác.
     async fn deletion_evidence(
         &self,
@@ -621,6 +696,7 @@ impl PrivacyService {
             .set(Request::LIFTED_AT, after.lifted_at)
             .set(Request::LIFTED_BY, after.lifted_by)
             .set(Request::LIFT_REASON, after.lift_reason.clone())
+            .set(Request::REFUSAL_BASIS, after.refusal_basis.clone())
             .filter(Request::ID.eq(after.id))
             .exec()
             .await?;
@@ -657,6 +733,7 @@ impl PrivacyService {
             outcome: outcome.to_owned(),
             due_at: after.due_at,
             closed_at: after.closed_at,
+            guardian_relation: after.guardian_relation.clone(),
         });
         self.outbox.record(transaction, tenant, actor, subject, &event).await
     }

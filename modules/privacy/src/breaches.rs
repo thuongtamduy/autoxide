@@ -63,6 +63,10 @@ pub(crate) struct BreachChanges {
     pub measures: Option<String>,
     pub contact: Option<String>,
     pub status: Option<String>,
+    /// Số / ký hiệu biên bản xác nhận vi phạm; đặt cùng `confirmed_at`.
+    pub confirmation_reference: Option<String>,
+    /// Lúc lập biên bản; không ở tương lai.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 /// Một lần báo.
@@ -133,6 +137,8 @@ impl PrivacyService {
             created_at: at,
             updated_at: at,
             closed_at: None,
+            confirmation_reference: None,
+            confirmed_at: None,
         };
         plan(&mut breach, rules, at);
         let lead = Duration::from_hours(rules.reminders.breach_hours_before);
@@ -214,6 +220,8 @@ impl PrivacyService {
         let measures =
             changes.measures.map(|value| text(&mut problems, "measures", &value, 0, 20_000));
         let contact = changes.contact.map(|value| text(&mut problems, "contact", &value, 1, 500));
+        let confirmation =
+            check_confirmation(&mut problems, changes.confirmation_reference, changes.confirmed_at);
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = open_breach(&transaction, id).await?;
@@ -243,6 +251,17 @@ impl PrivacyService {
         after.measures = measures.unwrap_or(after.measures);
         after.contact = contact.unwrap_or(after.contact);
         after.status = changes.status.unwrap_or(after.status);
+        if let Some((reference, confirmed_at)) = confirmation {
+            if confirmed_at < after.detected_at {
+                return Err(Error::validation(vec![FieldError::new(
+                    "confirmed_at",
+                    "range",
+                    "must not be before `detected_at`",
+                )]));
+            }
+            after.confirmation_reference = Some(reference);
+            after.confirmed_at = Some(confirmed_at);
+        }
         // Hạn báo chủ thể đổi theo `special_data`: tính lại TRƯỚC khi xem còn hạn nào chưa báo.
         let rules = self.rules.at(after.detected_at);
         plan(&mut after, rules, at);
@@ -258,6 +277,15 @@ impl PrivacyService {
                     "privacy.breach_notification_pending",
                     "Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, \
                      and after a public notice, before each subject is notified too.",
+                )
+                .with_param("id", id));
+            }
+            // Bên kiểm soát phải lập biên bản xác nhận vi phạm (Luật 91/2025/QH15 Điều 23 khoản 2).
+            if after.confirmed_at.is_none() {
+                return Err(Error::conflict(
+                    "privacy.breach_confirmation_missing",
+                    "Breach `{id}` cannot be closed before the report confirming it is recorded \
+                     (`confirmation_reference`, `confirmed_at`).",
                 )
                 .with_param("id", id));
             }
@@ -388,6 +416,8 @@ impl PrivacyService {
             .set(Breach::REMIND_AT, after.remind_at)
             .set(Breach::UPDATED_AT, after.updated_at)
             .set(Breach::CLOSED_AT, after.closed_at)
+            .set(Breach::CONFIRMATION_REFERENCE, after.confirmation_reference.clone())
+            .set(Breach::CONFIRMED_AT, after.confirmed_at)
             .filter(Breach::ID.eq(after.id))
             .exec()
             .await?;
@@ -430,6 +460,52 @@ pub(crate) fn pending(breach: &Breach) -> Vec<Timestamp> {
 pub(crate) fn awaiting_individual(breach: &Breach) -> bool {
     breach.subjects_notice_method.as_deref() == Some("public")
         && breach.subjects_individually_notified_at.is_none()
+}
+
+/// Biên bản xác nhận: số / ký hiệu (1 tới 200 ký tự) và lúc lập (không ở tương lai) đi cùng nhau.
+fn check_confirmation(
+    problems: &mut Vec<FieldError>,
+    reference: Option<String>,
+    confirmed_at: Option<Timestamp>,
+) -> Option<(String, Timestamp)> {
+    match (reference, confirmed_at) {
+        (None, None) => None,
+        (Some(reference), Some(confirmed_at)) => {
+            let reference = text(problems, "confirmation_reference", &reference, 1, 200);
+            // Cho lệch đồng hồ 5 phút như các mốc khác.
+            if confirmed_at > now() + Duration::from_mins(5) {
+                problems.push(FieldError::new(
+                    "confirmed_at",
+                    "range",
+                    "must not be in the future",
+                ));
+            }
+            Some((reference, confirmed_at))
+        }
+        (reference, _) => {
+            let field = if reference.is_some() { "confirmed_at" } else { "confirmation_reference" };
+            problems.push(FieldError::new(
+                field,
+                "required",
+                "is required with the other field of the confirmation report",
+            ));
+            None
+        }
+    }
+}
+
+/// Xoá hồ sơ sự cố đã đóng quá hạn lưu, ở mọi khách (cả khách đã xoá hẳn: sổ sự cố được giữ lại sau khi xoá khách).
+/// Hạn: [`crate::rules::Rules::breach_keep_days`]. Trả số dòng đã xoá.
+pub(crate) async fn purge_expired(
+    sweep: &autoxide_kernel::db::AllTenants<'_>,
+    rules: &crate::rules::Rules,
+) -> Result<u64, Error> {
+    let cutoff = now() - Duration::from_days(i64::from(rules.breach_keep_days()));
+    let transaction = sweep.begin_write().await?;
+    let deleted =
+        transaction.delete::<Breach>().filter(Breach::CLOSED_AT.lte(Some(cutoff))).exec().await?;
+    transaction.commit().await?;
+    Ok(deleted)
 }
 
 fn counts(problems: &mut Vec<FieldError>, subjects: Option<i64>, records: Option<i64>) {

@@ -1691,6 +1691,22 @@
               "null"
             ]
           },
+          "confirmation_reference": {
+            "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "confirmed_at": {
+            "description": "When that report was drawn up; required before closing.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "consequences": {
             "type": "string",
             "x-autoxide-untrusted": true
@@ -2275,6 +2291,15 @@
             "description": "`completed` (done) or `rejected` (not done, for a reason the law allows).",
             "example": "completed",
             "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "refusal_basis": {
+            "description": "For `rejected`: the legal ground it is refused on, one of `legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`, `others_rights`). Required to refuse a\n`delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused only on such a\nground. Not allowed with `completed`.",
+            "example": "legal_obligation",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "resolution": {
@@ -4470,6 +4495,22 @@
                   "null"
                 ]
               },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "consequences": {
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -5542,6 +5583,22 @@
               },
               "title": {
                 "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "x-autoxide-untrusted": true
               },
               "updated_at": {
@@ -7315,6 +7372,14 @@
           "data": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -7330,6 +7395,12 @@
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "purpose_id": {
                 "format": "uuid",
@@ -7362,6 +7433,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -9252,6 +9324,14 @@
               "received_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "resolution": {
                 "type": [
@@ -12933,6 +13013,22 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "update_due_at": {
+            "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "update_reason": {
+            "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -12985,6 +13081,22 @@
           },
           "submit_within_days": {
             "description": "Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "update_days": {
+            "description": "Once filed, days to update it after a reorganisation, a change of the party providing data protection services,\nor of the business lines; `null`: no update duty.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "update_months": {
+            "description": "Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;\n`null`: not filed, no update duty.",
             "format": "int64",
             "type": [
               "integer",
@@ -14693,6 +14805,50 @@
           "event_name",
           "status",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "LegalBasis": {
+        "additionalProperties": false,
+        "description": "A legal basis to process personal data for a purpose, or a ground to refuse a data subject request.",
+        "properties": {
+          "basis": {
+            "description": "The legal basis (Vietnamese citation).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "description": {
+            "description": "What it covers, in English.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "key": {
+            "description": "Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).",
+            "example": "contract",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "label": {
+            "description": "The basis as the legal text names it (Vietnamese).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "purpose": {
+            "description": "`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.",
+            "type": "boolean"
+          },
+          "refusal": {
+            "description": "`true`: a ground to refuse a request to delete, withdraw consent, restrict or object.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "purpose",
+          "refusal",
+          "basis"
         ],
         "type": "object"
       },
@@ -16685,6 +16841,14 @@
         "additionalProperties": false,
         "description": "A new version of the notice of a purpose.",
         "properties": {
+          "basis_detail": {
+            "description": "See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "data_kinds": {
             "items": {
               "type": "string",
@@ -16692,8 +16856,16 @@
             },
             "type": "array"
           },
+          "legal_basis": {
+            "description": "See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "reconsent": {
-            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a\nmerged tenant.",
+            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a\nmerged tenant, or changes `legal_basis`.",
             "type": [
               "boolean",
               "null"
@@ -16716,6 +16888,14 @@
       "NoticeResponse": {
         "description": "One version of the notice of a purpose: what the person reads before consenting.",
         "properties": {
+          "basis_detail": {
+            "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -16731,6 +16911,12 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "legal_basis": {
+            "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+            "example": "consent",
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "purpose_id": {
             "format": "uuid",
@@ -16763,6 +16949,7 @@
           "data_kinds",
           "sensitive",
           "reconsent",
+          "legal_basis",
           "created_at"
         ],
         "type": "object"
@@ -19732,6 +19919,22 @@
                     "null"
                   ]
                 },
+                "confirmation_reference": {
+                  "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "confirmed_at": {
+                  "description": "When that report was drawn up; required before closing.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "consequences": {
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -20582,6 +20785,22 @@
                 },
                 "title": {
                   "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "update_due_at": {
+                  "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "update_reason": {
+                  "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "x-autoxide-untrusted": true
                 },
                 "updated_at": {
@@ -22653,6 +22872,14 @@
             "items": {
               "description": "One version of the notice of a purpose: what the person reads before consenting.",
               "properties": {
+                "basis_detail": {
+                  "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -22668,6 +22895,12 @@
                 "id": {
                   "format": "uuid",
                   "type": "string"
+                },
+                "legal_basis": {
+                  "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                  "example": "consent",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "purpose_id": {
                   "format": "uuid",
@@ -22700,6 +22933,7 @@
                 "data_kinds",
                 "sensitive",
                 "reconsent",
+                "legal_basis",
                 "created_at"
               ],
               "type": "object"
@@ -24015,6 +24249,14 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "refusal_basis": {
+                  "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "resolution": {
                   "type": [
                     "string",
@@ -24264,6 +24506,13 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "legal_bases": {
+                  "description": "The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse\na request.",
+                  "items": {
+                    "$ref": "#/components/schemas/LegalBasis"
+                  },
+                  "type": "array"
+                },
                 "reminders": {
                   "$ref": "#/components/schemas/Reminders"
                 },
@@ -24293,6 +24542,7 @@
                 "breach",
                 "reminders",
                 "children",
+                "legal_bases",
                 "dossiers"
               ],
               "type": "object"
@@ -25106,6 +25356,14 @@
                 "received_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "refusal_basis": {
+                  "description": "For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "resolution": {
                   "description": "What was done, or why it was refused, as written for the person when it was closed.",
@@ -27531,6 +27789,14 @@
         "additionalProperties": false,
         "description": "A new processing purpose and the first version of its notice.",
         "properties": {
+          "basis_detail": {
+            "description": "Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "data_kinds": {
             "description": "Kinds of personal data processed (up to 30), e.g. `email`.",
             "items": {
@@ -27548,6 +27814,15 @@
             "description": "Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.",
             "example": "marketing.email",
             "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "legal_basis": {
+            "description": "What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,\n`legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose\nnot resting on consent takes no consent, and `has_consent` answers whether processing may go on.",
+            "example": "consent",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "name": {
@@ -28411,6 +28686,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "dossier_hours_before": {
+            "description": "Before the deadline to update a filed dossier.",
+            "format": "int64",
+            "type": "integer"
+          },
           "request_hours_before": {
             "format": "int64",
             "type": "integer"
@@ -28418,7 +28698,8 @@
         },
         "required": [
           "request_hours_before",
-          "breach_hours_before"
+          "breach_hours_before",
+          "dossier_hours_before"
         ],
         "type": "object"
       },
@@ -28564,6 +28845,14 @@
           "received_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "refusal_basis": {
+            "description": "For a rejected request: the legal ground it was refused on (`legal_bases` with `refusal: true` in\n`GET /api/v1/privacy/rules`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "resolution": {
             "type": [
@@ -29134,6 +29423,13 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "legal_bases": {
+            "description": "The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse\na request.",
+            "items": {
+              "$ref": "#/components/schemas/LegalBasis"
+            },
+            "type": "array"
+          },
           "reminders": {
             "$ref": "#/components/schemas/Reminders"
           },
@@ -29163,6 +29459,7 @@
           "breach",
           "reminders",
           "children",
+          "legal_bases",
           "dossiers"
         ],
         "type": "object"
@@ -30505,6 +30802,14 @@
           "received_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "refusal_basis": {
+            "description": "For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "resolution": {
             "description": "What was done, or why it was refused, as written for the person when it was closed.",
@@ -32543,6 +32848,23 @@
         "additionalProperties": false,
         "description": "Changes to an open breach record; omitted fields stay as they are.",
         "properties": {
+          "confirmation_reference": {
+            "description": "Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15\nArticle 23 clause 2); 1 to 200 characters, given with `confirmed_at`.",
+            "example": "BB-2026-014",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "confirmed_at": {
+            "description": "When that report was drawn up; not in the future, not before `detected_at`.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "consequences": {
             "type": [
               "string",
@@ -32608,7 +32930,7 @@
             ]
           },
           "status": {
-            "description": "`open`, `contained` or `closed`. Closing needs every required notification recorded first.",
+            "description": "`open`, `contained` or `closed`. Closing needs every required notification and the confirmation report\nrecorded first.",
             "type": [
               "string",
               "null"
@@ -79230,7 +79552,7 @@
                 }
               }
             },
-            "description": "Closed (`privacy.breach_closed`), or closing before the required notifications are recorded (`privacy.breach_notification_pending`)."
+            "description": "Closed (`privacy.breach_closed`), or closing before the required notifications (`privacy.breach_notification_pending`) or the confirmation report (`privacy.breach_confirmation_missing`) are recorded."
           },
           "422": {
             "content": {

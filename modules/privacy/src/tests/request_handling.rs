@@ -223,3 +223,35 @@ async fn bao_chu_the_khi_gia_han_va_dong() {
     .await
     .unwrap();
 }
+
+/// Rút đồng ý không nêu mục đích chỉ rút đồng ý có TRƯỚC lúc ghi yêu cầu: đồng ý đưa ra sau đó (ý chí mới hơn) giữ.
+#[tokio::test]
+async fn rut_moi_dong_y_khong_cuon_dong_y_dua_ra_sau_yeu_cau() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let grant = json!({"granted": true, "notice_version": 1});
+        let old = purpose(&app, "marketing.email").await["id"].as_str().unwrap().to_owned();
+        rest(&app, "PUT", &format!("/me/consents/{old}"), "ada", Some(grant.clone())).await;
+        let (_, created) =
+            rest(&app, "POST", "/me/requests", "ada", Some(json!({"kind": "withdraw_consent"})))
+                .await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let later = purpose(&app, "newsletter").await["id"].as_str().unwrap().to_owned();
+        rest(&app, "PUT", &format!("/me/consents/{later}"), "ada", Some(grant)).await;
+        let close = json!({"outcome": "completed", "resolution": "Withdrawn."});
+        let (status, _) =
+            rest(&app, "POST", &format!("/requests/{id}/close"), "dpo", Some(close)).await;
+        assert_eq!(status, StatusCode::OK);
+        let consents = app.api::<dyn Consents>().unwrap();
+        let tenant = app.default_tenant();
+        let ada = Uuid::from_u128(ADA);
+        assert!(!consents.has_consent(&tenant, ada, "marketing.email").await.unwrap());
+        assert!(
+            consents.has_consent(&tenant, ada, "newsletter").await.unwrap(),
+            "đồng ý sau yêu cầu được giữ"
+        );
+    })
+    .await
+    .unwrap();
+}

@@ -138,6 +138,26 @@ pub trait Consents: Send + Sync {
         purpose: &str,
     ) -> Result<bool, Error>;
 
+    /// [`has_consent`](Consents::has_consent) for many users at once: the ids among `user_ids` whose consent to the
+    /// purpose with key `purpose` counts NOW, in input order, without repeats. The same rule and errors; a few queries
+    /// per thousand ids instead of a few per user — ask it before a run over many people (a mailing, an export).
+    /// The default asks [`has_consent`](Consents::has_consent) for each id.
+    async fn has_consent_many(
+        &self,
+        tenant: &TenantContext,
+        user_ids: &[Uuid],
+        purpose: &str,
+    ) -> Result<Vec<Uuid>, Error> {
+        let mut counted = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in user_ids {
+            if seen.insert(*id) && self.has_consent(tenant, *id, purpose).await? {
+                counted.push(*id);
+            }
+        }
+        Ok(counted)
+    }
+
     /// Whether user `user_id` of tenant `tenant` asked to restrict, or objected to, the processing of their data for
     /// the purpose with key `purpose`, and that request is in force NOW: a request of kind `restrict` or `object` for
     /// this purpose (or for every purpose) that is open or was completed — not rejected, not cancelled — and that was
@@ -194,6 +214,9 @@ pub struct CurrentNotice {
     pub text: String,
     /// Sensitive personal data is processed; the person must be told.
     pub sensitive: bool,
+    /// What the processing rests on: ask for consent only when it is `consent`; for another basis show the notice for
+    /// information — recording a consent is refused (`privacy.consent_not_basis`).
+    pub legal_basis: String,
 }
 
 /// One consent or withdrawal to record for a [`Subject`].

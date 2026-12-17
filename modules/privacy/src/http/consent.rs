@@ -40,6 +40,13 @@ pub(crate) struct PurposeRequest {
     /// Sensitive personal data is processed.
     #[serde(default)]
     pub sensitive: bool,
+    /// What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+    /// `legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+    /// not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+    #[schema(example = "consent")]
+    pub legal_basis: Option<String>,
+    /// Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.
+    pub basis_detail: Option<String>,
 }
 
 /// Changes to a purpose; omitted fields stay as they are. A new notice text is a new version:
@@ -74,8 +81,12 @@ pub(crate) struct NoticeRequest {
     /// consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
     /// consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
     /// `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-    /// merged tenant.
+    /// merged tenant, or changes `legal_basis`.
     pub reconsent: Option<bool>,
+    /// See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.
+    pub legal_basis: Option<String>,
+    /// See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.
+    pub basis_detail: Option<String>,
 }
 
 /// A consent or a withdrawal.
@@ -167,12 +178,17 @@ pub(crate) struct PublicNoticeResponse {
     pub text: String,
     /// Sensitive personal data is processed.
     pub sensitive: bool,
+    /// What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+    /// information (consent is refused with `409 privacy.consent_not_basis`).
+    #[schema(example = "consent")]
+    pub legal_basis: String,
 }
 
 /// Read the notice of a purpose without signing in.
 ///
 /// What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-/// its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+/// its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+/// only under `consent`). Nothing else about the purpose.
 #[endpoint(
     get,
     path = "/notices/{key}",
@@ -195,17 +211,21 @@ pub(super) async fn get_public_notice(
             version: notice.version,
             text: notice.text,
             sensitive: notice.sensitive,
+            legal_basis: notice.legal_basis,
         },
     })
 }
 
 /// Declare a processing purpose.
 ///
-/// Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+/// Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+/// agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+/// everyone.
 #[endpoint(
     post,
     path = "/purposes",
     permission = "privacy.purposes.manage",
+    approval = "agent",
     request_body = PurposeRequest,
     responses(
         (status = 201, description = "Created.", body = Data<PurposeResponse>),
@@ -230,6 +250,8 @@ pub(super) async fn create_purpose(
             data_kinds: input.data_kinds,
             sensitive: input.sensitive,
             reconsent: None,
+            legal_basis: input.legal_basis,
+            basis_detail: input.basis_detail,
         },
     };
     let created = service.create_purpose(&tenant, &principal, purpose).await?;
@@ -298,13 +320,16 @@ pub(super) async fn update_purpose(
 
 /// Publish a new version of the notice of a purpose.
 ///
-/// Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+/// Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+/// change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+/// version. Unless
 /// `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
 /// until the person consents again.
 #[endpoint(
     post,
     path = "/purposes/{id}/notices",
     permission = "privacy.purposes.manage",
+    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the purpose.")),
     request_body = NoticeRequest,
     responses(
@@ -327,6 +352,8 @@ pub(super) async fn publish_purpose_notice(
         data_kinds: input.data_kinds,
         sensitive: input.sensitive,
         reconsent: input.reconsent,
+        legal_basis: input.legal_basis,
+        basis_detail: input.basis_detail,
     };
     let purpose = service.publish_notice(&tenant, &principal, id, notice).await?;
     let version = purpose.0.version;

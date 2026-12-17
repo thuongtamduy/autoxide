@@ -36,6 +36,12 @@ pub(crate) struct NewNotice {
     /// câu chữ: không được khi bản mới thêm loại dữ liệu, thêm dữ liệu nhạy cảm hay đổi bên kiểm soát; sau một lần
     /// đổi khoá thì đồng ý cũ đã thôi tính sẵn, nên bản lưu vẫn là `reconsent = true`. Bỏ qua với phiên bản 1.
     pub reconsent: Option<bool>,
+    /// Căn cứ xử lý (`legal_bases` có `purpose` trong `rules/vn.json`). `None`: `consent` với phiên bản 1, căn cứ của
+    /// bản đang dùng với bản sau.
+    pub legal_basis: Option<String>,
+    /// Bắt buộc với căn cứ khác `consent` (1 tới 1000 ký tự): thoả thuận, văn bản luật hay lý do cụ thể. `None` ở bản
+    /// sau giữ chi tiết của bản đang dùng khi căn cứ không đổi.
+    pub basis_detail: Option<String>,
 }
 
 /// Thay đổi một mục đích; trường `None` giữ nguyên.
@@ -65,6 +71,7 @@ impl PrivacyService {
         let name = text(&mut problems, "name", &input.name, 1, 200);
         let description = text(&mut problems, "description", &input.description, 0, 5000);
         let (notice_text, kinds) = check_notice(&mut problems, &input.notice);
+        let (legal_basis, basis_detail) = self.check_basis(&mut problems, &input.notice, None);
         invalid(problems)?;
         let at = now();
         let purpose = Purpose {
@@ -79,6 +86,7 @@ impl PrivacyService {
             controller_id: tenant.id().as_uuid(),
             created_at: at,
             updated_at: at,
+            legal_basis: legal_basis.clone(),
         };
         let notice = Notice {
             id: Uuid::now_v7(),
@@ -91,6 +99,8 @@ impl PrivacyService {
             reconsent: false,
             created_at: at,
             created_by: Some(principal.user_id()),
+            legal_basis,
+            basis_detail,
         };
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -103,6 +113,9 @@ impl PrivacyService {
         let actor = Actor::from(principal);
         let subject = events::purpose_subject(purpose.id);
         self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        // Mục đích mới: hồ sơ đánh giá tác động đã nộp phải cập nhật ở mốc định kỳ kế tiếp.
+        let reason = crate::dossier_updates::UpdateReason::NewPurpose;
+        self.dossiers_need_update(&transaction, tenant, actor, reason, at).await?;
         transaction.commit().await?;
         Ok((purpose, notice))
     }
@@ -261,14 +274,23 @@ impl PrivacyService {
         staff(principal, &PURPOSES_MANAGE)?;
         let mut problems = Vec::new();
         let (notice_text, kinds) = check_notice(&mut problems, &input);
-        // Lỗi nội dung báo ngay, trước khi mở transaction; lỗi `reconsent` cần bản đang dùng nên kiểm sau.
+        // Lỗi nội dung báo ngay, trước khi mở transaction; lỗi `reconsent` và căn cứ (mặc định theo bản đang dùng) cần
+        // bản đang dùng nên kiểm sau.
         invalid(problems)?;
         let transaction = tenant.db().begin_write().await?;
         let before = purpose_for_update(&transaction, id).await?;
         let previous = current_notice(&transaction, &before).await?;
+        let mut problems = Vec::new();
+        let (legal_basis, basis_detail) = self.check_basis(&mut problems, &input, Some(&previous));
+        invalid(problems)?;
         let controller = tenant.id().as_uuid();
-        let material =
-            material_change(&previous, &kinds, input.sensitive, before.controller_id != controller);
+        let material = material_change(
+            &previous,
+            &kinds,
+            input.sensitive,
+            before.controller_id != controller,
+            previous.legal_basis != legal_basis,
+        );
         let reconsent = match (input.reconsent, material) {
             (Some(false), Some(problem)) => return Err(Error::validation(vec![problem])),
             (Some(reconsent), _) => reconsent,
@@ -281,6 +303,7 @@ impl PrivacyService {
         }
         // Khách đăng thông báo thì là bên kiểm soát nêu trong đó (cả với mục đích chuyển sang từ khách đã gộp).
         after.controller_id = controller;
+        after.legal_basis = legal_basis.clone();
         after.updated_at = now();
         let notice = Notice {
             id: Uuid::now_v7(),
@@ -294,6 +317,8 @@ impl PrivacyService {
             reconsent: after.consent_from_version == after.version,
             created_at: after.updated_at,
             created_by: Some(principal.user_id()),
+            legal_basis,
+            basis_detail,
         };
         transaction.insert(notice.clone()).exec().await?;
         transaction
@@ -301,6 +326,7 @@ impl PrivacyService {
             .set(Purpose::VERSION, after.version)
             .set(Purpose::CONSENT_FROM_VERSION, after.consent_from_version)
             .set(Purpose::CONTROLLER_ID, after.controller_id)
+            .set(Purpose::LEGAL_BASIS, after.legal_basis.clone())
             .set(Purpose::UPDATED_AT, after.updated_at)
             .filter(Purpose::ID.eq(id))
             .exec()
@@ -395,6 +421,59 @@ fn key_conflict(error: Error, key: &str) -> Error {
     }
 }
 
+impl PrivacyService {
+    /// Căn cứ xử lý và chi tiết của một phiên bản thông báo (xem [`NewNotice::legal_basis`]); `previous`: bản đang dùng.
+    fn check_basis(
+        &self,
+        problems: &mut Vec<FieldError>,
+        notice: &NewNotice,
+        previous: Option<&Notice>,
+    ) -> (String, Option<String>) {
+        let basis = notice
+            .legal_basis
+            .clone()
+            .or_else(|| previous.map(|previous| previous.legal_basis.clone()))
+            .unwrap_or_else(|| crate::rules::CONSENT_BASIS.to_owned());
+        let allowed: Vec<&str> = self
+            .rules
+            .at(now())
+            .legal_bases
+            .iter()
+            .filter(|basis| basis.purpose)
+            .map(|basis| basis.key.as_str())
+            .collect();
+        crate::service::one_of(problems, "legal_basis", &basis, &allowed);
+        if basis == crate::rules::CONSENT_BASIS {
+            if notice.basis_detail.is_some() {
+                problems.push(FieldError::new(
+                    "basis_detail",
+                    "forbidden",
+                    "is only for a legal basis other than `consent`",
+                ));
+            }
+            return (basis, None);
+        }
+        // Cùng căn cứ với bản đang dùng: giữ chi tiết của nó khi không nêu lại.
+        let kept = previous
+            .filter(|previous| previous.legal_basis == basis)
+            .and_then(|previous| previous.basis_detail.clone());
+        match notice.basis_detail.clone().or(kept) {
+            Some(detail) => {
+                let detail = text(problems, "basis_detail", &detail, 1, 1000);
+                (basis, Some(detail))
+            }
+            None => {
+                problems.push(FieldError::new(
+                    "basis_detail",
+                    "required",
+                    "is required for a legal basis other than `consent`: name the agreement, the law or the reason",
+                ));
+                (basis, None)
+            }
+        }
+    }
+}
+
 fn check_notice(problems: &mut Vec<FieldError>, notice: &NewNotice) -> (String, String) {
     let notice_text = text(problems, "notice", &notice.text, 1, 20_000);
     let kinds = data_kinds(problems, &notice.data_kinds);
@@ -410,7 +489,15 @@ pub(crate) fn material_change(
     kinds: &str,
     sensitive: bool,
     new_controller: bool,
+    new_basis: bool,
 ) -> Option<FieldError> {
+    if new_basis {
+        return Some(FieldError::new(
+            "reconsent",
+            "required",
+            "must be true: the new version changes the legal basis",
+        ));
+    }
     let known = split_kinds(&previous.data_kinds);
     if split_kinds(kinds).iter().any(|kind| !known.contains(kind)) {
         return Some(FieldError::new(

@@ -11147,6 +11147,14 @@
                       "null"
                     ]
                   },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "detected_at": {
                     "format": "date-time",
                     "type": "string"
@@ -11214,6 +11222,14 @@
                     ]
                   },
                   "closed_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -11317,6 +11333,14 @@
                       "null"
                     ]
                   },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "detected_at": {
                     "format": "date-time",
                     "type": "string"
@@ -11384,6 +11408,14 @@
                     ]
                   },
                   "closed_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -11737,6 +11769,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -11797,6 +11837,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -11819,6 +11867,49 @@
         "$ref": "#/$defs/Change_DossierSnapshot",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "DossierCreated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the deadline is near, or past it (`overdue`).",
+      "module": "privacy",
+      "name": "privacy.dossier_deadline",
+      "payload": {
+        "$defs": {
+          "Deadline": {
+            "description": "A deadline is near or passed.",
+            "properties": {
+              "due_at": {
+                "description": "The nearest deadline not yet met.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the request or breach.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "overdue": {
+                "description": "`true`: the deadline has passed.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "due_at",
+              "overdue"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Deadline",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "DossierDeadline"
       },
       "recipient": false,
       "scope": "tenant",
@@ -11881,6 +11972,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -11936,6 +12035,14 @@
                   },
                   "superseded_by": {
                     "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
                     "type": [
                       "string",
                       "null"
@@ -12025,6 +12132,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -12080,6 +12195,14 @@
                   },
                   "superseded_by": {
                     "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
                     "type": [
                       "string",
                       "null"
@@ -12263,6 +12386,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12279,7 +12407,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               },
@@ -12302,6 +12431,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12318,7 +12452,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               }
@@ -12365,6 +12500,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12381,7 +12521,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               },
@@ -12404,6 +12545,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12420,7 +12566,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               }
@@ -12527,6 +12674,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -12645,6 +12800,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -12941,6 +13104,14 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "respond_by": {
                     "format": "date-time",
                     "type": "string"
@@ -13058,6 +13229,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -13201,6 +13380,14 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "respond_by": {
                     "format": "date-time",
                     "type": "string"
@@ -13318,6 +13505,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",

@@ -307,6 +307,7 @@ pub(crate) struct OwnBirthDateRequest {
         (status = 200, description = "You as a data subject, with whose consent counts now (`requires`).", body = Data<SubjectResponse>),
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "A service account has no birth date; code `privacy.not_a_person`.", body = Problem),
+        (status = 404, description = "You were erased as a data subject; code `privacy.subject_not_found`.", body = Problem),
         (status = 409, description = "Another birth date is already recorded; code `privacy.birth_date_recorded`.", body = Problem),
         (status = 422, description = "The date is invalid, in the future or before 1900; see `errors`.", body = Problem),
     )

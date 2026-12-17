@@ -111,6 +111,9 @@ pub(crate) struct CloseRequestInput {
     outcome: String,
     /// What was done, or why not; 1 to 5000 characters.
     resolution: String,
+    /// For `rejected`: the legal ground (`legal_bases` whose `refuses` lists the kind, in `list_privacy_rules`); required to refuse
+    /// `delete`, `withdraw_consent`, `restrict` or `object`.
+    refusal_basis: Option<String>,
 }
 
 /// Which breaches to list.
@@ -338,6 +341,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             input.id,
                             input.outcome,
                             input.resolution,
+                            input.refusal_basis,
                         )
                         .await?;
                     Ok::<_, Error>(RequestResponse::from(request))

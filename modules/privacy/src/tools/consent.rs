@@ -39,6 +39,10 @@ pub(crate) struct CreatePurposeInput {
     /// Sensitive personal data is processed.
     #[serde(default)]
     sensitive: bool,
+    /// `consent` (the default), or a case where the law needs no consent (`legal_bases` of `list_privacy_rules`).
+    legal_basis: Option<String>,
+    /// Required for a basis other than `consent`: the agreement, the law or the reason, 1 to 1000 characters.
+    basis_detail: Option<String>,
 }
 
 /// One purpose.
@@ -80,8 +84,12 @@ pub(crate) struct PublishNoticeInput {
     #[serde(default)]
     sensitive: bool,
     /// `true` (default): consents to earlier versions stop counting. `false`: a wording fix only; refused when the
-    /// version adds data kinds or sensitive data.
+    /// version adds data kinds or sensitive data, or changes the legal basis.
     reconsent: Option<bool>,
+    /// The legal basis; omitted: that of the notice in use.
+    legal_basis: Option<String>,
+    /// Required for a basis other than `consent`; omitted: kept when the basis stays.
+    basis_detail: Option<String>,
 }
 
 /// One version of the notice of a purpose.
@@ -184,6 +192,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             data_kinds: input.data_kinds,
                             sensitive: input.sensitive,
                             reconsent: None,
+                            legal_basis: input.legal_basis,
+                            basis_detail: input.basis_detail,
                         },
                     };
                     let created = service.create_purpose(&tenant, &principal, purpose).await?;
@@ -191,7 +201,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PURPOSES_MANAGE),
+        .requires(PURPOSES_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "get_purpose",
             "Get a purpose and the notice in use.",
@@ -238,6 +249,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         data_kinds: input.data_kinds,
                         sensitive: input.sensitive,
                         reconsent: input.reconsent,
+                        legal_basis: input.legal_basis,
+                        basis_detail: input.basis_detail,
                     };
                     let purpose =
                         service.publish_notice(&tenant, &principal, input.id, notice).await?;
@@ -245,7 +258,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PURPOSES_MANAGE),
+        .requires(PURPOSES_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "list_purpose_notices",
             "List every version of the notice of a purpose: what each said, as proof of what a person consented to.",

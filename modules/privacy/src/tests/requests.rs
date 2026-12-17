@@ -317,7 +317,7 @@ async fn tool_mcp_yeu_cau() {
         let dpo = app.mcp("dpo").await.unwrap();
         let listed = dpo.call_tool(tool("privacy.list_requests", json!({"status": "received"}))).await.unwrap();
         assert_eq!(listed.structured_content.unwrap()["data"][0]["id"], id.as_str());
-        let close = json!({"id": id, "outcome": "rejected", "resolution": "Processing is required by law."});
+        let close = json!({"id": id, "outcome": "rejected", "resolution": "Processing is required by law.", "refusal_basis": "legal_obligation"});
         let closed = dpo.call_tool(tool("privacy.close_request", close)).await.unwrap();
         assert_eq!(closed.structured_content.unwrap()["data"]["status"], "rejected");
         dpo.cancel().await.unwrap();

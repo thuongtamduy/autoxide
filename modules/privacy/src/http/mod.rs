@@ -113,6 +113,12 @@ pub(crate) struct NoticeResponse {
     /// This version changed what the person must know (data, purpose, controller or rights): consents to earlier
     /// versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
     pub reconsent: bool,
+    /// What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+    /// `GET /api/v1/privacy/rules`).
+    #[schema(example = "consent")]
+    pub legal_basis: String,
+    /// For a basis other than `consent`: the agreement, the law or the reason.
+    pub basis_detail: Option<String>,
     pub created_at: Timestamp,
 }
 
@@ -126,6 +132,8 @@ impl From<Notice> for NoticeResponse {
             text: notice.text,
             sensitive: notice.sensitive,
             reconsent: notice.reconsent,
+            legal_basis: notice.legal_basis,
+            basis_detail: notice.basis_detail,
             created_at: notice.created_at,
         }
     }
@@ -323,6 +331,9 @@ pub(crate) struct RequestResponse {
     pub guardian_relation: Option<String>,
     /// Name of the parent or guardian who made it.
     pub guardian_name: Option<String>,
+    /// For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+    /// `GET /api/v1/privacy/rules`).
+    pub refusal_basis: Option<String>,
 }
 
 impl From<Request> for RequestResponse {
@@ -355,6 +366,7 @@ impl From<Request> for RequestResponse {
             subject_deleted_at: request.subject_deleted_at,
             guardian_relation: request.guardian_relation,
             guardian_name: request.guardian_name,
+            refusal_basis: request.refusal_basis,
         }
     }
 }
@@ -399,6 +411,10 @@ pub(crate) struct BreachResponse {
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub closed_at: Option<Timestamp>,
+    /// Number or code of the report confirming the breach, drawn up by the controller.
+    pub confirmation_reference: Option<String>,
+    /// When that report was drawn up; required before closing.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 impl From<Breach> for BreachResponse {
@@ -430,6 +446,8 @@ impl From<Breach> for BreachResponse {
             created_at: breach.created_at,
             updated_at: breach.updated_at,
             closed_at: breach.closed_at,
+            confirmation_reference: breach.confirmation_reference,
+            confirmed_at: breach.confirmed_at,
         }
     }
 }

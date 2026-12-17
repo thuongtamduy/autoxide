@@ -73,18 +73,106 @@
       },
       "reminders": {
         "request_hours_before": 48,
-        "breach_hours_before": 24
+        "breach_hours_before": 24,
+        "dossier_hours_before": 72
       },
       "children": {
         "child_under_age": 16,
         "own_consent_from_age": 7,
         "basis": "Áp từ 01/01/2026 theo hướng chặt (trước khi Nghị định 330/2026/NĐ-CP có hiệu lực 19/8/2026: Luật 91/2025 Điều 24 khoản 2 chỉ đòi đồng ý kép khi công bố đời tư; chọn đồng ý kép cho mọi việc xử lý). Luật Trẻ em 102/2016/QH13 Điều 1 (trẻ em là người dưới 16 tuổi), Điều 6 khoản 11; Luật 91/2025/QH15 Điều 24 khoản 2, 3 (người đại diện theo pháp luật thay mặt thực hiện quyền; đồng ý của trẻ em từ đủ 07 tuổi; ngừng xử lý khi người đã đồng ý rút); Nghị định 330/2026/NĐ-CP Điều 60 khoản 1 điểm b, c (hiệu lực 19/8/2026: dưới 07 tuổi cần đồng ý của người đại diện theo pháp luật; từ đủ 07 tuổi cần đồng thời đồng ý của trẻ em và người đại diện, cho mọi việc xử lý); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2 (cha, mẹ; người giám hộ)"
       },
+      "legal_bases": [
+        {
+          "key": "consent",
+          "label": "Sự đồng ý của chủ thể dữ liệu",
+          "description": "The person's consent, recorded per notice version. The only basis that needs consent.",
+          "purpose": true,
+          "refuses": [],
+          "basis": "Luật 91/2025/QH15 Điều 9"
+        },
+        {
+          "key": "vital_interest",
+          "label": "Bảo vệ tính mạng, sức khoẻ, danh dự, nhân phẩm, quyền, lợi ích hợp pháp trong trường hợp cấp bách; bảo vệ quyền, lợi ích chính đáng trước hành vi xâm phạm",
+          "description": "Urgent protection of life, health, dignity or lawful interests of the person or others, or the necessary defence of a legitimate interest against an infringement. The controller must be able to prove it.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm a"
+        },
+        {
+          "key": "emergency",
+          "label": "Giải quyết tình trạng khẩn cấp; nguy cơ đe doạ an ninh quốc gia; phòng, chống bạo loạn, khủng bố, tội phạm và vi phạm pháp luật",
+          "description": "An emergency, a threat to national security, or preventing riots, terrorism, crime and violations of the law.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm b"
+        },
+        {
+          "key": "state_function",
+          "label": "Phục vụ hoạt động của cơ quan nhà nước, hoạt động quản lý nhà nước theo quy định của pháp luật",
+          "description": "The activities of a state agency or state management, as the law provides.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm c"
+        },
+        {
+          "key": "contract",
+          "label": "Thực hiện thoả thuận của chủ thể dữ liệu cá nhân với cơ quan, tổ chức, cá nhân có liên quan theo quy định của pháp luật",
+          "description": "Carrying out an agreement the person made with the tenant or another party (a sale, a service, employment).",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm d"
+        },
+        {
+          "key": "legal_obligation",
+          "label": "Trường hợp khác theo quy định của pháp luật",
+          "description": "Another case a law provides (e.g. keeping accounting records); name the law in the detail.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm đ"
+        },
+        {
+          "key": "others_rights",
+          "label": "Việc thực hiện yêu cầu gây ảnh hưởng, cản trở quyền và lợi ích hợp pháp của cơ quan, tổ chức, cá nhân khác",
+          "description": "Carrying out the request would harm or obstruct the lawful rights and interests of others. Only a ground to refuse a request to delete, not a basis for processing.",
+          "purpose": false,
+          "refuses": [
+            "delete"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 4 khoản 3; Điều 14 khoản 2"
+        }
+      ],
       "dossiers": {
         "processing_activities": {
           "name": "Sổ hoạt động xử lý dữ liệu cá nhân",
           "obligations": "Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP không đặt nghĩa vụ chung lập sổ riêng; sổ này gom các mục của Mẫu số 10 Phần A mục II để làm nguồn cho hồ sơ đánh giá tác động, không nộp. Riêng lĩnh vực tài chính, ngân hàng, thông tin tín dụng phải ghi nhật ký toàn bộ hoạt động xử lý (Nghị định 356/2025/NĐ-CP Điều 8 khoản 1).",
           "submit_within_days": null,
+          "update_months": null,
+          "update_days": null,
           "fields": [
             {
               "key": "role",
@@ -146,7 +234,7 @@
               "description": "How consent is asked, or the legal ground used.",
               "required": false,
               "list": false,
-              "prefill": null,
+              "prefill": "legal_bases",
               "basis": "Mẫu số 10 Phần A mục II.4"
             },
             {
@@ -192,6 +280,8 @@
           "name": "Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân",
           "obligations": "Bên kiểm soát, bên kiểm soát và xử lý, bên xử lý lập và lưu giữ từ khi bắt đầu xử lý, luôn sẵn sàng cho kiểm tra; một bộ cho cả tổ chức, đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 02a/02b trực tuyến, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Bộ Công an) trong 60 ngày kể từ ngày tiến hành xử lý; cơ quan trả kết quả đạt / không đạt trong 15 ngày, hồ sơ chưa đầy đủ hoàn thiện trong 30 ngày. Cập nhật định kỳ 06 tháng kể từ lần nộp đầu khi có mục đích xử lý mới hay phát sinh / thay đổi bên kiểm soát, bên xử lý, bên thứ ba; cập nhật trong 10 ngày khi tổ chức lại, chấm dứt, giải thể, phá sản, đổi bên cung cấp dịch vụ bảo vệ dữ liệu, hay phát sinh / thay đổi ngành nghề liên quan (Mẫu số 03a/03b). Doanh nghiệp nhỏ, khởi nghiệp được chọn không làm trong 05 năm từ 01/01/2026; hộ kinh doanh, doanh nghiệp siêu nhỏ không phải làm — trừ khi kinh doanh dịch vụ xử lý dữ liệu, trực tiếp xử lý dữ liệu nhạy cảm, hay từ khi xử lý dữ liệu của từ 100.000 chủ thể trở lên, tính cộng dồn (Luật 91/2025/QH15 Điều 38 khoản 2, 3; Nghị định 356/2025/NĐ-CP Điều 41).",
           "submit_within_days": 60,
+          "update_months": 6,
+          "update_days": 10,
           "fields": [
             {
               "key": "parties",
@@ -271,7 +361,7 @@
               "description": "How and when consent is asked and recorded, or the legal ground used without consent.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "legal_bases",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm d; Mẫu số 10 Phần A mục II.4"
             },
             {
@@ -380,6 +470,8 @@
           "name": "Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới",
           "obligations": "Mọi bên chuyển dữ liệu cá nhân ra nước ngoài (lưu trên máy chủ, đám mây ở nước ngoài; chuyển cho bên nhận ở nước ngoài; dùng nền tảng ở nước ngoài) lập, luôn sẵn sàng cho kiểm tra; đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 01a/01b trực tuyến, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Bộ Công an) trong 60 ngày kể từ ngày tiến hành chuyển; cơ quan trả kết quả đạt / không đạt trong 15 ngày, hồ sơ chưa đầy đủ hoàn thiện trong 30 ngày. Cập nhật như hồ sơ đánh giá tác động xử lý (06 tháng / 10 ngày, Mẫu số 03a/03b). Không có miễn trừ cho doanh nghiệp nhỏ; miễn cho cơ quan nhà nước có thẩm quyền, dữ liệu người lao động của chính tổ chức lưu trên đám mây, chủ thể tự chuyển dữ liệu của mình và các trường hợp ở Nghị định 356/2025/NĐ-CP Điều 17 khoản 3.",
           "submit_within_days": 60,
+          "update_months": 6,
+          "update_days": 10,
           "fields": [
             {
               "key": "parties",
@@ -468,7 +560,7 @@
               "description": "How consent to the transfer is asked and recorded, or the legal ground used.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "legal_bases",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm d"
             },
             {
@@ -630,18 +722,106 @@
       },
       "reminders": {
         "request_hours_before": 48,
-        "breach_hours_before": 24
+        "breach_hours_before": 24,
+        "dossier_hours_before": 72
       },
       "children": {
         "child_under_age": 16,
         "own_consent_from_age": 7,
         "basis": "Luật Trẻ em 102/2016/QH13 Điều 1 (trẻ em là người dưới 16 tuổi), Điều 6 khoản 11; Luật 91/2025/QH15 Điều 24 khoản 2, 3 (người đại diện theo pháp luật thay mặt thực hiện quyền; đồng ý của trẻ em từ đủ 07 tuổi; ngừng xử lý khi người đã đồng ý rút); Nghị định 330/2026/NĐ-CP Điều 60 khoản 1 điểm b, c (hiệu lực 19/8/2026: dưới 07 tuổi cần đồng ý của người đại diện theo pháp luật; từ đủ 07 tuổi cần đồng thời đồng ý của trẻ em và người đại diện, cho mọi việc xử lý); Bộ luật Dân sự 2015 Điều 136 khoản 1, 2 (cha, mẹ; người giám hộ)"
       },
+      "legal_bases": [
+        {
+          "key": "consent",
+          "label": "Sự đồng ý của chủ thể dữ liệu",
+          "description": "The person's consent, recorded per notice version. The only basis that needs consent.",
+          "purpose": true,
+          "refuses": [],
+          "basis": "Luật 91/2025/QH15 Điều 9"
+        },
+        {
+          "key": "vital_interest",
+          "label": "Bảo vệ tính mạng, sức khoẻ, danh dự, nhân phẩm, quyền, lợi ích hợp pháp trong trường hợp cấp bách; bảo vệ quyền, lợi ích chính đáng trước hành vi xâm phạm",
+          "description": "Urgent protection of life, health, dignity or lawful interests of the person or others, or the necessary defence of a legitimate interest against an infringement. The controller must be able to prove it.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm a"
+        },
+        {
+          "key": "emergency",
+          "label": "Giải quyết tình trạng khẩn cấp; nguy cơ đe doạ an ninh quốc gia; phòng, chống bạo loạn, khủng bố, tội phạm và vi phạm pháp luật",
+          "description": "An emergency, a threat to national security, or preventing riots, terrorism, crime and violations of the law.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm b"
+        },
+        {
+          "key": "state_function",
+          "label": "Phục vụ hoạt động của cơ quan nhà nước, hoạt động quản lý nhà nước theo quy định của pháp luật",
+          "description": "The activities of a state agency or state management, as the law provides.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm c"
+        },
+        {
+          "key": "contract",
+          "label": "Thực hiện thoả thuận của chủ thể dữ liệu cá nhân với cơ quan, tổ chức, cá nhân có liên quan theo quy định của pháp luật",
+          "description": "Carrying out an agreement the person made with the tenant or another party (a sale, a service, employment).",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm d"
+        },
+        {
+          "key": "legal_obligation",
+          "label": "Trường hợp khác theo quy định của pháp luật",
+          "description": "Another case a law provides (e.g. keeping accounting records); name the law in the detail.",
+          "purpose": true,
+          "refuses": [
+            "delete",
+            "withdraw_consent",
+            "restrict",
+            "object"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 19 khoản 1 điểm đ"
+        },
+        {
+          "key": "others_rights",
+          "label": "Việc thực hiện yêu cầu gây ảnh hưởng, cản trở quyền và lợi ích hợp pháp của cơ quan, tổ chức, cá nhân khác",
+          "description": "Carrying out the request would harm or obstruct the lawful rights and interests of others. Only a ground to refuse a request to delete, not a basis for processing.",
+          "purpose": false,
+          "refuses": [
+            "delete"
+          ],
+          "basis": "Luật 91/2025/QH15 Điều 4 khoản 3; Điều 14 khoản 2"
+        }
+      ],
       "dossiers": {
         "processing_activities": {
           "name": "Sổ hoạt động xử lý dữ liệu cá nhân",
           "obligations": "Luật 91/2025/QH15 và Nghị định 356/2025/NĐ-CP không đặt nghĩa vụ chung lập sổ riêng; sổ này gom các mục của Mẫu số 10 Phần A mục II để làm nguồn cho hồ sơ đánh giá tác động, không nộp. Riêng lĩnh vực tài chính, ngân hàng, thông tin tín dụng phải ghi nhật ký toàn bộ hoạt động xử lý (Nghị định 356/2025/NĐ-CP Điều 8 khoản 1).",
           "submit_within_days": null,
+          "update_months": null,
+          "update_days": null,
           "fields": [
             {
               "key": "role",
@@ -703,7 +883,7 @@
               "description": "How consent is asked, or the legal ground used.",
               "required": false,
               "list": false,
-              "prefill": null,
+              "prefill": "legal_bases",
               "basis": "Mẫu số 10 Phần A mục II.4"
             },
             {
@@ -749,6 +929,8 @@
           "name": "Hồ sơ đánh giá tác động xử lý dữ liệu cá nhân",
           "obligations": "Bên kiểm soát, bên kiểm soát và xử lý, bên xử lý lập và lưu giữ từ khi bắt đầu xử lý, luôn sẵn sàng cho kiểm tra; một bộ cho cả tổ chức, đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 02a/02b qua Cổng dịch vụ công quốc gia, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân thuộc Bộ Công an (Bộ chuyển Công an cấp tỉnh xử lý theo địa bàn, quy mô, lĩnh vực; kết quả trong 11 ngày làm việc: đạt, đạt cần bổ sung hay không đạt; hồ sơ chưa đạt hoàn thiện trong 30 ngày) trong 60 ngày kể từ ngày tiến hành xử lý. Cập nhật định kỳ 06 tháng kể từ lần nộp đầu khi có mục đích xử lý mới hay phát sinh / thay đổi bên kiểm soát, bên xử lý, bên thứ ba; cập nhật trong 10 ngày khi tổ chức lại, chấm dứt, giải thể, phá sản, đổi bên cung cấp dịch vụ bảo vệ dữ liệu, hay phát sinh / thay đổi ngành nghề liên quan (Mẫu số 03a/03b, qua Cổng dịch vụ công quốc gia, trực tiếp hoặc bưu chính). Doanh nghiệp nhỏ, khởi nghiệp được chọn không làm trong 05 năm từ 01/01/2026; hộ kinh doanh, doanh nghiệp siêu nhỏ không phải làm — trừ khi kinh doanh dịch vụ xử lý dữ liệu, trực tiếp xử lý dữ liệu nhạy cảm, hay từ khi xử lý dữ liệu của từ 100.000 chủ thể trở lên, tính cộng dồn (Luật 91/2025/QH15 Điều 38 khoản 2, 3; Nghị định 356/2025/NĐ-CP Điều 41).",
           "submit_within_days": 60,
+          "update_months": 6,
+          "update_days": 10,
           "fields": [
             {
               "key": "parties",
@@ -828,7 +1010,7 @@
               "description": "How and when consent is asked and recorded, or the legal ground used without consent.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "legal_bases",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 19 khoản 3 điểm d; Mẫu số 10 Phần A mục II.4"
             },
             {
@@ -937,6 +1119,8 @@
           "name": "Hồ sơ đánh giá tác động chuyển dữ liệu cá nhân xuyên biên giới",
           "obligations": "Mọi bên chuyển dữ liệu cá nhân ra nước ngoài (lưu trên máy chủ, đám mây ở nước ngoài; chuyển cho bên nhận ở nước ngoài; dùng nền tảng ở nước ngoài) lập, luôn sẵn sàng cho kiểm tra; đánh giá một lần cho suốt thời gian hoạt động. Nộp hồ sơ đầy đủ kèm Mẫu số 01a/01b qua phương thức trực tuyến, trực tiếp hoặc qua bưu chính về cơ quan chuyên trách bảo vệ dữ liệu cá nhân thuộc Bộ Công an (Bộ chuyển Công an cấp tỉnh xử lý theo địa bàn, quy mô, lĩnh vực; kết quả trong 11 ngày làm việc: đạt, đạt cần bổ sung hay không đạt; hồ sơ chưa đạt hoàn thiện trong 30 ngày) trong 60 ngày kể từ ngày tiến hành chuyển. Cập nhật như hồ sơ đánh giá tác động xử lý (06 tháng / 10 ngày, Mẫu số 03a/03b, qua Cổng dịch vụ công quốc gia, trực tiếp hoặc bưu chính). Không có miễn trừ cho doanh nghiệp nhỏ; miễn cho cơ quan nhà nước có thẩm quyền, dữ liệu người lao động của chính tổ chức lưu trên đám mây, chủ thể tự chuyển dữ liệu của mình và các trường hợp ở Nghị định 356/2025/NĐ-CP Điều 17 khoản 3.",
           "submit_within_days": 60,
+          "update_months": 6,
+          "update_days": 10,
           "fields": [
             {
               "key": "parties",
@@ -1025,7 +1209,7 @@
               "description": "How consent to the transfer is asked and recorded, or the legal ground used.",
               "required": true,
               "list": false,
-              "prefill": null,
+              "prefill": "legal_bases",
               "basis": "Nghị định 356/2025/NĐ-CP Điều 18 khoản 3 điểm d"
             },
             {
