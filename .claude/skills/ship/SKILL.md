@@ -90,13 +90,16 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      không ví dụ module ngoài; push mới huỷ lần cũ. Tên job `gate (SQLite only, NO PostgreSQL)` và
      `ci-ok (SQLite only, NO PostgreSQL)` nói rõ. Phiên điều phối xem kết quả bằng
      `gh api 'repos/<owner>/<repo>/actions/runs?branch=develop&per_page=3'`; không cần chạy tay.
-  2. PR lô vào `main`: thêm PostgreSQL 16 đủ shard; không 18/19, không image, không ví dụ module ngoài. `ci-ok` xanh
+  2. PR lô vào `main`: thêm PostgreSQL 16 đủ shard, và test nâng cấp (`previous` / `oldest`, cả hai database) khi PR chạm
+     dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không 18/19, không image, không ví dụ module ngoài. `ci-ok` xanh
      thì gộp được. Không còn nhãn `full-ci`.
   3. Push `main`, mỗi đêm và phát hành: đầy đủ (PostgreSQL 16, 18, 19, image, ví dụ module ngoài, test nâng cấp…).
      Đêm đỏ thì tự mở issue; lỗi ở mức này sửa trên `develop` như thường.
   Chi tiết bước bỏ ở từng mức và lý do: `docs/DECISIONS.md`, mục "CI (GitHub Actions)". Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
   -f 'inputs[databases]=all'`. Xanh ở mức 1 KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database"
   vẫn nguyên, chỉ dời lúc kiểm.
+- Một job đỏ thì cả lần chạy `ci.yml` bị huỷ ngay (job khác hiện `cancelled`, `ci-ok` vẫn đỏ): lỗi thật là job đầu tiên
+  đỏ, đừng sửa các job `cancelled`. Sửa xong thì chạy lại cả run; "re-run failed jobs" cũng chạy lại các job bị huỷ.
 - Lỗi CI: tìm nguyên nhân gốc và sửa; một job được chạy lại tối đa một lần; không bỏ qua test, không nới gate.
 
 ## Xong một việc

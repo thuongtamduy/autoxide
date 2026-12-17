@@ -4,8 +4,8 @@
 # Ba mức (chủ dự án, 10/12/2026):
 # 1. Push `develop`: bản nhanh — lint (fmt, clippy, `cargo xtask check`…) và MỌI test trên SQLite; không PostgreSQL, không
 #    dựng image, không ví dụ module ngoài, không job chỉ cần trước phát hành. Push mới huỷ lần chạy cũ của nhánh.
-# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL 16 (đủ shard), DCO, semver khi đổi API công khai; không
-#    PostgreSQL 18/19, không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
+# 2. Pull request (PR lô vào `main`): như mức 1 cộng PostgreSQL 16 (đủ shard), DCO, semver khi đổi API công khai, test
+#    nâng cấp khi PR chạm dạng dữ liệu đã lưu (migration, entity / Record, kernel data…); không PostgreSQL 18/19, không dựng image, không ví dụ module ngoài. Không còn nhãn `full-ci`.
 # 3. Push `main`, mỗi đêm (`schedule`) và chạy tay với `databases` = `all`: đầy đủ — PostgreSQL 16, 18, 19, dựng image,
 #    ví dụ module ngoài, test nâng cấp, MCP OAuth, MSRV… Phát hành (release.yml) chạy gate đầy đủ riêng và dùng lại CI
 #    xanh của đúng commit trên `main`. Lần chạy đêm đỏ thì tự mở issue (job `nightly-report`).
@@ -58,6 +58,52 @@ concurrency:
 # gate.yml (dùng chung với release.yml); job `gate (PostgreSQL …)` gộp
 # kết quả dưới tên check cũ. Cache: xem gate.yml.
 jobs:
+  # Một job đỏ thì huỷ cả lần chạy (chủ dự án, 17/12/2026), để không chờ hết bản đủ rồi mới sửa. Đây là job DUY NHẤT có
+  # `actions: write`: không checkout, không chạy code của repo, nên code trong PR (build script, test, npx…) không bao giờ
+  # chạm token này (token đó gọi được workflow_dispatch, re-run, xoá run / artifact). Job canh hỏi API jobs của chính lần
+  # chạy mỗi 30 giây (thấy cả job con của gate.yml, dạng `gate / …`, và từng phần tử ma trận) và huỷ khi có job
+  # `failure`. Nó không nằm trong `needs` của `ci-ok`; lần chạy tự huỷ vẫn đỏ vì chính job đỏ (hay `ci-ok` qua
+  # `superseded()`) báo đỏ, không phải job này. Job tổng hợp (`gate (…)`, `ci-ok`, semver, `nightly-report`) chỉ đỏ vì job
+  # khác đã đỏ nên bị bỏ qua khi canh. Chiếm một runner suốt lần chạy (chỉ ngủ giữa các lần hỏi).
+  cancel-on-failure:
+    name: cancel on failure
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run when another job fails
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ignore='^(cancel on failure|gate \(|ci-ok|Rust API compatibility|nightly-report)'
+          deadline=$((SECONDS + 7500))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | [.name, .status, (.conclusion // "")] | @tsv')"; then
+              failed=""
+              finished=false
+              while IFS=$'\t' read -r name status conclusion; do
+                # `ci-ok` chạy cuối cùng (`always()`): xong thì không còn gì để canh, kể cả khi lần chạy đã bị huỷ.
+                if [[ "$name" == ci-ok* && "$status" == completed ]]; then finished=true; fi
+                [[ "$name" =~ $ignore ]] && continue
+                if [ "$conclusion" = failure ]; then failed="$failed${failed:+, }$name"; fi
+              done <<<"$jobs"
+              if [ -n "$failed" ]; then
+                echo "::error title=CI run cancelled::job failed: $failed. Cancelling the rest; only the first failures show."
+                gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+                  || echo "::warning::could not cancel the run (read-only token?); the run continues"
+                # Đỏ thì "re-run failed jobs" chạy lại cả job canh này.
+                exit 1
+              fi
+              [ "$finished" = true ] && exit 0
+            else
+              echo "::warning::could not list the jobs of this run; retrying"
+            fi
+            sleep 30
+          done
+
   # Một job quyết định mọi phần "chỉ chạy khi file liên quan đổi". Job bị bỏ qua ở mức JOB
   # (`if:` dưới đây) không xin máy nào và được tính là đạt; trước đây mỗi job tự xin một máy, checkout cả lịch sử rồi mới
   # biết mình không cần chạy. So với đâu:
@@ -107,6 +153,7 @@ jobs:
           REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           PUBLISH_CHECK: ${{ inputs.publish-check }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           base=""
           case "$EVENT" in
@@ -191,7 +238,8 @@ jobs:
           # Chạy tay có thể bật riêng `publish-check` (thử job trên một nhánh mà không phải mở PR phát hành).
           [ "$EVENT" = workflow_dispatch ] && [ "$PUBLISH_CHECK" = true ] && release=true
           # PR thường chạy bản nhanh (chủ dự án quyết): bỏ các job chỉ cần trước phát hành —
-          # semver (chỉ cảnh báo khi còn 0.x), test nâng cấp, dựng image, MCP OAuth, chữ ký phần ổn định, MSRV. Push `main`
+          # semver (chỉ cảnh báo khi còn 0.x), dựng image, MCP OAuth, chữ ký phần ổn định, MSRV. Test nâng cấp thì PR vào
+          # `main` giữ kết quả theo mẫu file ở trên (chỉ khi chạm dạng dữ liệu đã lưu; chủ dự án, 17/12/2026). Push `main`
           # ngay sau khi merge vẫn chạy chúng (bản phát hành dùng lại CI xanh của commit trên `main`); PR phát hành hay PR
           # mang nhãn `full-ci` chạy đủ. Mẫu file ở trên vẫn áp khi chạy đủ.
           full="$(scripts/ci-full-run.sh "$EVENT" "$GITHUB_REF")"
@@ -201,8 +249,10 @@ jobs:
             # PR phát hành vẫn kiểm semver (rẻ, chỉ cảnh báo khi còn 0.x).
             [ "$release" = true ] || semver=skip
             msrv=false
+            # Test nâng cấp: chỉ pull request vào `main` (đã tính theo mẫu file ở trên); push `develop` không chạy.
+            if [ "$EVENT" != pull_request ] || [ "$BASE_REF" != main ]; then upgrade=false; fi
             {
-              echo "upgrade=false"
+              echo "upgrade=$upgrade"
               echo "image=false"
               echo "mcp=false"
               echo "signatures=false"
@@ -406,7 +456,6 @@ jobs:
     # Giới hạn chỉ để chặn job treo (ba crate: kernel, testkit, `autoxide`).
     timeout-minutes: 45
     strategy:
-      fail-fast: false
       matrix:
         shard: [1, 2, 3]
     env:
@@ -595,7 +644,7 @@ jobs:
     # chạy song song, nhiều khách có database riêng) và từ bản cũ nhất còn hỗ trợ (`OLDEST_UPGRADE_FROM`), trên cả hai
     # database. Không trong `./gate.sh`: cần tải hay build image của tag cũ.
     name: upgrade from the ${{ matrix.from }} release (${{ matrix.database }})
-    # Pull request: chỉ khi thay đổi có thể đổi dạng dữ liệu đã lưu; push `main` và chạy tay: luôn (job `plan`).
+    # Pull request vào `main`: chỉ khi thay đổi có thể đổi dạng dữ liệu đã lưu; push `main` và chạy tay: luôn; push `develop`: không (job `plan`).
     needs: plan
     if: ${{ needs.plan.outputs.upgrade == 'true' }}
     runs-on: ubuntu-24.04
@@ -605,7 +654,6 @@ jobs:
       # Tải image của bản trước từ ghcr.io.
       packages: read
     strategy:
-      fail-fast: false
       matrix:
         from: [previous, oldest]
         # Chạy tay chỉ SQLite (input `databases`): ma trận không có phần tử PostgreSQL.
