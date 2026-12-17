@@ -72,6 +72,13 @@ const QUOTED_NOT_KEYWORD: &[&str] = &[
     "end",
 ];
 
+// Tên trích dẫn trùng một từ khoá mà chốt chặn đọc (`QUOTED_NOT_KEYWORD`, hay từ không bao giờ là tên gắn
+// `NOT_ALIAS`, gồm mọi từ đứng được sau bảng): thành token lạ, không bao giờ khớp từ khoá nào — `"fetch"` là một tên
+// gắn thật mà chốt chặn lại tưởng là `FETCH`.
+fn quoted_keyword(name: &str) -> bool {
+    QUOTED_NOT_KEYWORD.contains(&name) || super::NOT_ALIAS.contains(&name)
+}
+
 // Tách câu thành token, bỏ chuỗi '…' và comment. `?` là tham số trên SQLite, `$n` trên Postgres (cả hai do
 // sea-query / `db.sql` sinh). Không phải bộ phân tích SQL: chỉ đủ để thấy tên bảng và `tenant_id = <tham số>`.
 pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
@@ -80,6 +87,8 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
     let mut question_marks = 0;
     let (mut numbered, mut bare) = (false, false);
     let mut index = 0;
+    // Số token lúc gặp `;`: token nào sau đó là một lệnh nữa.
+    let mut ended: Option<usize> = None;
     while index < characters.len() {
         let character = characters[index];
         let next = characters.get(index + 1).copied();
@@ -114,11 +123,9 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             }
             ';' => {
                 // Nhiều lệnh trong một câu: sqlx đánh số tham số nối tiếp qua các lệnh, database thì không — từ chối.
-                // `;` cuối câu thì được.
+                // `;` cuối câu thì được (sau đó chỉ còn khoảng trắng, comment: không token nào).
                 index += 1;
-                if characters[index..].iter().any(|c| !c.is_whitespace()) {
-                    tokens.push(Token::Unsafe);
-                }
+                ended = Some(tokens.len());
             }
             '/' if next == Some('*') => {
                 // Postgres lồng comment (`/* /* */ … */` là một comment); SQLite dừng ở `*/` đầu tiên.
@@ -155,10 +162,12 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                 index += 1;
                 // SQLite so tên không phân biệt hoa thường (`"KERNEL_T_LINE"` vẫn là bảng `kernel_t_line`): chữ thường.
                 // Postgres phân biệt (`"N"` khác `n`, `"NOTES_NOTE"` không phải bảng `notes_note`): giữ nguyên chữ.
-                let name = if backend == DbBackend::Postgres { name } else { name.to_lowercase() };
+                // SQLite chỉ hạ chữ ASCII (`"É"` khác `é`).
+                let name =
+                    if backend == DbBackend::Postgres { name } else { name.to_ascii_lowercase() };
                 // Tên trong ngoặc kép không bao giờ là từ khoá (`"from"` là một cột, hay một chuỗi khi SQLite bật DQS):
                 // không để nó cắt vùng `SET` hay giả làm `INTO` / `DO UPDATE`.
-                if QUOTED_NOT_KEYWORD.contains(&name.to_lowercase().as_str()) {
+                if quoted_keyword(&name.to_lowercase()) {
                     tokens.push(Token::Other);
                 } else {
                     tokens.push(Token::Name(name));
@@ -209,11 +218,13 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     tokens.push(Token::Unsafe);
                 }
             }
-            ':' | '@' | '$'
+            ':' | '@' | '$' | '#'
                 if backend != DbBackend::Postgres
-                    && next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') =>
+                    && next.is_some_and(|c| {
+                        c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii()
+                    }) =>
             {
-                // Tham số có tên của SQLite (`:a`, `@a`, `$a`): thứ tự gắn không đọc được từ chữ câu.
+                // Tham số có tên của SQLite (`:a`, `@a`, `$a`, `#a`): thứ tự gắn không đọc được từ chữ câu.
                 index += 1;
                 tokens.push(Token::Unsafe);
             }
@@ -235,8 +246,8 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     }
                     name.push(c);
                 }
-                let name = name.to_lowercase();
-                if QUOTED_NOT_KEYWORD.contains(&name.as_str()) {
+                let name = name.to_ascii_lowercase();
+                if quoted_keyword(&name) {
                     tokens.push(Token::Other);
                 } else {
                     tokens.push(Token::Name(name));
@@ -244,10 +255,9 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             }
             // Postgres cho `$` trong tên (`x$y$`): chỉ mở dollar-quote khi `$` không đứng ngay sau ký tự của tên.
             '$' if backend == DbBackend::Postgres
-                && !index
-                    .checked_sub(1)
-                    .and_then(|before| characters.get(before))
-                    .is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                && !index.checked_sub(1).and_then(|before| characters.get(before)).is_some_and(
+                    |c| c.is_ascii_alphanumeric() || !c.is_ascii() || *c == '_' || *c == '$',
+                )
                 && dollar_tag(&characters, index).is_some() =>
             {
                 // Chuỗi dollar-quote của Postgres (`$$…$$`, `$tag$…$tag$`): nội dung là dữ liệu, bỏ cả khối.
@@ -355,6 +365,9 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             }
         }
     }
+    if ended.is_some_and(|at| tokens.len() > at) {
+        tokens.push(Token::Unsafe);
+    }
     tokens
 }
 
@@ -367,7 +380,9 @@ fn dollar_tag(characters: &[char], start: usize) -> Option<Vec<char>> {
             return Some(characters[start..=end].to_vec());
         }
         let first = end == start + 1;
-        if !(c.is_alphabetic() || c == '_' || (!first && c.is_ascii_digit())) {
+        // Như Postgres: chữ ASCII, `_`, mọi ký tự ngoài ASCII; chữ số sau ký tự đầu.
+        if !(c.is_ascii_alphabetic() || c == '_' || !c.is_ascii() || (!first && c.is_ascii_digit()))
+        {
             return None;
         }
         end += 1;

@@ -176,12 +176,14 @@ const NOT_ALIAS: &[&str] = &[
     "end",
     "except",
     "exists",
+    "fetch",
     "for",
     "from",
     "full",
     "group",
     "having",
     "in",
+    "indexed",
     "inner",
     "insert",
     "intersect",
@@ -204,6 +206,7 @@ const NOT_ALIAS: &[&str] = &[
     "right",
     "select",
     "set",
+    "tablesample",
     "then",
     "union",
     "update",
@@ -213,6 +216,36 @@ const NOT_ALIAS: &[&str] = &[
     "where",
     "window",
     "with",
+];
+
+// Từ đứng được ngay sau một bảng (và tên gắn của nó).
+const AFTER_TABLE: &[&str] = &[
+    "cross",
+    "default",
+    "except",
+    "fetch",
+    "for",
+    "full",
+    "group",
+    "having",
+    "inner",
+    "intersect",
+    "join",
+    "left",
+    "limit",
+    "natural",
+    "offset",
+    "on",
+    "order",
+    "returning",
+    "right",
+    "select",
+    "set",
+    "union",
+    "using",
+    "values",
+    "where",
+    "window",
 ];
 
 /// One place a tenant table is used as a table (not as the qualifier of a column).
@@ -284,6 +317,11 @@ fn problem(
         if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot)) {
             return Some(name.clone());
         }
+        // Bảng đứng ngay sau `(` (`FROM (notes_note n) x`, `ONLY (notes_note) x`, phép nối trong ngoặc): tên gắn sau
+        // ngoặc che tên bên trong — không đọc chắc, từ chối.
+        if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Open)) {
+            return Some(name.clone());
+        }
         let into = index.checked_sub(1).and_then(name_at) == Some("into");
         let mut next = index + 1;
         if name_at(next) == Some("as") {
@@ -299,10 +337,27 @@ fn problem(
         // Sau bảng (và tên gắn) là thứ không đọc chắc — tên trích dẫn trùng từ khoá, chuỗi, `*` (Postgres: cả bảng
         // con), danh sách đổi tên cột `AS n(id, tid)` (đổi tên `tenant_id`) — thì tên gắn đọc được có thể sai: từ chối.
         // Bảng đích của `INSERT` thì `(` là danh sách cột.
+        // Chỉ nhận thứ đọc chắc: hết câu, dấu phẩy, ngoặc đóng, hay từ khoá mở mệnh đề / phép nối đã biết; từ khoá
+        // khác (`TABLESAMPLE`, SQLite `INDEXED BY` / `NOT INDEXED`) có thể đã bị đọc nhầm làm tên gắn.
         let unreadable = match tokens.get(next) {
-            Some(Token::Other | Token::Text(_)) => true,
+            None | Some(Token::Comma | Token::Close) => false,
             Some(Token::Open) => !into,
-            _ => false,
+            Some(Token::Name(word)) => {
+                // SQLite nhận `fetch`, `for`, `offset`, `default`, `window` làm tên gắn (`FROM t fetch, u`): thấy
+                // dấu hiệu tên gắn (theo sau là dấu phẩy, ngoặc đóng, hết câu, hay từ đứng sau bảng) thì từ chối.
+                let alias_like =
+                    matches!(word.as_str(), "fetch" | "for" | "offset" | "default" | "window")
+                        && match tokens.get(next + 1) {
+                            None | Some(Token::Comma | Token::Close) => true,
+                            Some(Token::Name(after)) => {
+                                AFTER_TABLE.contains(&after.as_str())
+                                    && !(word == "default" && after == "values")
+                            }
+                            _ => false,
+                        };
+                !AFTER_TABLE.contains(&word.as_str()) || alias_like
+            }
+            Some(_) => true,
         };
         if unreadable {
             return Some(name.clone());

@@ -62,13 +62,12 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     // Từ của `CLAUSE` thật sự mở mệnh đề: không phải `IS DISTINCT FROM`, hàm `left(…)` / `right(…)`.
     let opens_clause = |index: usize| opens_clause(tokens, index);
     // `WHERE` ngay sau `ON CONFLICT (…)` (trước `DO`) chọn index, không lọc dòng.
+    // Đích xung đột có thể có ngoặc lồng (`((id))`, `(lower(title))`): tìm đúng ngoặc mở khớp.
     let conflict_where = |index: usize| {
         name(index) == Some("where")
             && index.checked_sub(1).is_some_and(|close| {
                 tokens.get(close) == Some(&Token::Close)
-                    && (0..close)
-                        .rev()
-                        .find(|&open| tokens[open] == Token::Open)
+                    && matching_open(tokens, close)
                         .is_some_and(|open| open.checked_sub(1).and_then(name) == Some("conflict"))
             })
     };
@@ -211,8 +210,10 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     // đứng ngay sau `FROM` cùng tầng: tên gắn của nó (alias, hay tên bảng). `None` khi vế trái là phép nối khác, danh
     // sách bảng, tên có schema… (không đọc chắc được bảng nào bị lọc).
     let left_side = |join: usize, before: usize| -> Option<String> {
-        let from =
-            (0..before).rev().find(|&at| depth[at] == depth[join] && name(at) == Some("from"))?;
+        // `FROM` thật mở mệnh đề (không phải `IS DISTINCT FROM`).
+        let from = (0..before)
+            .rev()
+            .find(|&at| depth[at] == depth[join] && name(at) == Some("from") && opens_clause(at))?;
         let mut at = from + 1;
         let table = if tokens.get(at) == Some(&Token::Open) {
             at = close_of.get(&at)? + 1;
@@ -243,7 +244,10 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             && depth[at] >= depth[on]
             && !(depth[at] == depth[on] && opens_clause(at))
         {
-            outer_on[at] = Some(joined.clone());
+            // Subquery trong `ON` là khối riêng: vế lọc của nó lọc bảng của nó.
+            if block[at] == block[on] {
+                outer_on[at] = Some(joined.clone());
+            }
             at += 1;
         }
     };
@@ -361,4 +365,22 @@ pub(super) fn ends_filter(tokens: &[Token], index: usize) -> bool {
         }
         _ => false,
     }
+}
+
+/// The opening bracket that matches the closing bracket at `close`.
+fn matching_open(tokens: &[Token], close: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    for at in (0..=close).rev() {
+        match tokens[at] {
+            Token::Close => depth += 1,
+            Token::Open => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }

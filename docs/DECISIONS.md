@@ -1628,14 +1628,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; vế ép kiểu khác `::uuid` không
   tính (`::char` cắt uuid còn một ký tự); `ON` của `DISTINCT ON` không phải mệnh đề lọc; tên trong ngoặc kép giữ chữ
   hoa / thường trên Postgres (hạ chữ trên SQLite, như database); chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT JOIN mà vế trái không phải một bảng, nối lồng không ngoặc, `schema.bảng`, chuỗi
-  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua bảy lượt kiểm độc lập
+  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua chín lượt kiểm độc lập
   (17/12/2026).
   Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
   (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
   đã 9,9–35,6 µs/câu, gấp 2,7–3,6 lần, chưa kể phần duyệt cây để tìm vế lọc (vẫn phải viết, cỡ như phần đọc chữ) —
   thêm ngang một câu SELECT theo khoá trên SQLite vào mỗi câu. Thêm nữa: `sqlparser` còn 0.x (đổi cây cú pháp gần như mỗi
   bản), và cách nó đọc lệch với SQLite thật (chuỗi ở chỗ tên, `[tên]`, `?NNN`) mở đường lách mà phần đọc chữ đã chặn.
-  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá.
+  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá. Chưa đọc được (đã biết, chấp nhận): cột tên trùng từ khoá
+  mệnh đề không trích (`… AND set OR true`: `set` mở "mệnh đề" mới nên `OR` không bị thấy), số dính `or` (`0or`, chỉ
+  Postgres ≤ 14), tên bảng dài hơn 63 byte (Postgres cắt), `x BETWEEN a AND tenant_id = ?` (database báo lỗi / luôn
+  sai, không lộ), SQL ghép từ nhiều chuỗi lúc chạy; giả định Postgres `standard_conforming_strings = on`. Chặn nhầm
+  (viết lại câu): `INSERT … WITH … SELECT`, `CAST($1 AS uuid)`, `==`, `($1)`, `COLLATE` cạnh vế lọc, từ khoá lạ sau
+  bảng (`TABLESAMPLE`, SQLite `INDEXED BY`), bảng khách đứng ngay sau `(` (`FROM (bảng n) x`), tên trích dẫn trùng từ
+  khoá chốt chặn đọc (`"order"` cạnh bảng hay vế lọc).
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
 - **Control plane cấp khách**: bảng có `tenant_id` là record `scope = tenant`, đi qua `ControlPlane::tenant(id)`. Ghi
