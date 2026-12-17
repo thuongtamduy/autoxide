@@ -15,6 +15,7 @@ mod bench_seed;
 mod chain;
 mod cross_tenant;
 mod entity;
+mod erase_seal;
 mod erased;
 mod events;
 mod export;
@@ -109,6 +110,9 @@ impl Module for AuditModule {
         ])
         // Xoá hẳn khách: nhật ký giữ đủ thời hạn luật rồi job dọn mới xoá; phần dữ liệu bỏ ngay (`erased.rs`).
         .retained_tables(erased::RETAINED)
+        // Khoá chuỗi và khoá ký checkpoint (bọc bằng khoá bản cài) giữ cùng các bảng đó: phần giữ lại vẫn kiểm được sau
+        // khi xoá khách; job dọn bỏ chúng khi khách đã xoá hết dòng (`erased.rs`).
+        .retained_keys([chain::KEY_PURPOSE, anchor::SIGN_PURPOSE])
         // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
@@ -258,7 +262,14 @@ impl Module for AuditModule {
             // Đọc cả audit log: lâu hơn bước kiểm thường.
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
-        context.subscribe(erased::subscription(context.kernel()?))?;
+        context.subscribe(erased::subscription(context.kernel()?, keys.clone()))?;
+        // Niêm chuỗi (checkpoint cuối ra nơi lưu ngoài) trước khi khách bị xoá hẳn.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::BeforeTenantErased>(
+            std::sync::Arc::new(erase_seal::SealBeforeErase {
+                anchors: anchors.clone(),
+                keys: keys.clone(),
+            }),
+        )?;
         context.subscribe(Subscription::new(
             Subscription::ALL,
             Arc::new(Recorder::new(keys).with_catalog(context.events())),

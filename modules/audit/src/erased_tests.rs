@@ -88,6 +88,20 @@ async fn heads(app: &TestApp, tenant: Uuid) -> usize {
         .len()
 }
 
+/// Số dòng khoá dữ liệu của khách `tenant` (khoá chuỗi, khoá ký checkpoint).
+async fn key_rows(app: &TestApp, tenant: Uuid) -> i64 {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    // tenant-scope: test đếm khoá của một khách nêu rõ ở câu.
+    let found: Vec<(i64,)> = all_tenants(app.database())
+        .read_latest()
+        .sql("SELECT COUNT(id) FROM kernel_data_keys WHERE tenant_id = :t")
+        .bind("t", tenant)
+        .all()
+        .await
+        .unwrap();
+    found[0].0
+}
+
 async fn chain_check(app: &TestApp) -> autoxide_kernel::unstable::doctor::Finding {
     let (_, check) = app
         .modules()
@@ -183,12 +197,17 @@ async fn xoa_han_khach_giu_audit_den_het_han_roi_moi_xoa() {
         assert_eq!(left.len(), kept.len() - 1);
         assert!(left.iter().all(|row| row.sequence != Some(first)));
         assert_eq!(heads(&app, id).await, 1);
-        // Hết hạn cả: không còn dòng nào, đầu chuỗi cũng bỏ (lô một dòng: dọn lặp tới hết).
-        let removed =
-            crate::erased::prune(&a, Timestamp::now() + Duration::from_days(1), 1).await.unwrap();
+        // Khoá chuỗi của khách đã xoá còn giữ (cùng phần audit giữ lại; không có nơi lưu checkpoint nên không có khoá ký).
+        assert_eq!(key_rows(&app, id).await, 1);
+        // Hết hạn cả: không còn dòng nào, khoá và đầu chuỗi cũng bỏ (lô một dòng: dọn lặp tới hết).
+        let on = keys.for_tenant(&a);
+        let removed = crate::erased::prune(&a, &on, Timestamp::now() + Duration::from_days(1), 1)
+            .await
+            .unwrap();
         assert_eq!(removed, left.len() as u64);
         assert!(rows(&app, id).await.is_empty());
         assert_eq!(heads(&app, id).await, 0);
+        assert_eq!(key_rows(&app, id).await, 0);
         let finding = chain_check(&app).await;
         assert_eq!(finding.status, Status::Ok, "{finding:?}");
     })
@@ -293,7 +312,8 @@ async fn bo_du_lieu_khi_cache_cu_va_luoi_an_toan_cua_job() {
         .occurred_at(Timestamp::now());
         recorder.handle(&delivered).await.unwrap();
         let manifest = crate::module().manifest();
-        let handler = super::ErasedTenant { tenants: app.tenant_directory(&manifest) };
+        let handler =
+            super::ErasedTenant { tenants: app.tenant_directory(&manifest), keys: (*keys).clone() };
         let event = |tenant: Uuid| {
             Delivered::new(
                 app.default_tenant(),
@@ -314,6 +334,136 @@ async fn bo_du_lieu_khi_cache_cu_va_luoi_an_toan_cua_job() {
         assert!(kept.iter().all(|row| row.before.is_none() && row.after.is_none()), "{kept:?}");
         // Giao event lần nữa sau đó: vô hại.
         handler.handle(&event(id)).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Thư mục checkpoint tạm, xoá khi hết test.
+struct Scratch(std::path::PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Có nơi lưu checkpoint: ngay trước khi xoá hẳn khách, audit ký checkpoint cuối phủ tới dòng cuối của chuỗi; khoá ký
+/// giữ lại nên checkpoint đó kiểm được sau khi khách đã xoá. Checkpoint trước đó bị sửa (không kiểm được): niêm lỗi, kernel
+/// không xoá gì, khách vẫn `suspended`.
+#[tokio::test]
+async fn niem_chuoi_truoc_khi_xoa_khach() {
+    use crate::anchor::{DirectoryAnchor, SIGN_PURPOSE, sign_keys};
+    use autoxide_kernel::unstable::security::{AuditAnchor as _, KeyKind};
+
+    TestDatabase::run(async |test| {
+        let dir = Scratch(std::env::temp_dir().join(format!("autoxide-anchor-{}", Uuid::now_v7())));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_AUDIT_ANCHOR_DIR", dir.0.to_str().unwrap())
+            .tenant("a")
+            .tenant("b")
+            .user(
+                "platform",
+                1,
+                &["kernel.tenants.read", "kernel.tenants.manage", "kernel.tenants.delete"],
+            )
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let keys = app.api::<DataKeys>().unwrap();
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
+        let anchor = DirectoryAnchor { dir: dir.0.clone() };
+        for slug in ["a", "b"] {
+            let tenant = app.tenant(slug).await.unwrap();
+            let delivered = Delivered::new(
+                tenant,
+                "branch",
+                "branch.note_added",
+                json!({"after": {"name": "Ada"}}),
+            )
+            .occurred_at(Timestamp::now());
+            recorder.handle(&delivered).await.unwrap();
+        }
+        settle(&app).await;
+
+        // `a`: checkpoint cuối phủ tới đầu chuỗi lúc xoá, kiểm được bằng khoá ký giữ lại.
+        let a = app.tenant("a").await.unwrap();
+        let last = rows(&app, a.id().as_uuid()).await.iter().filter_map(|row| row.sequence).max();
+        suspend_and_erase(&app, a.id().as_uuid()).await;
+        let sealed = anchor.latest(a.id()).await.unwrap().unwrap();
+        assert_eq!(Some(sealed.sequence), last);
+        let on = keys.for_tenant(&a);
+        let signers = sign_keys(&on).await.unwrap();
+        assert!(signers.iter().any(|key| sealed.is_signed_by(key)));
+        assert_eq!(on.all(SIGN_PURPOSE, KeyKind::Sign).await.unwrap().len(), 1);
+
+        // `b`: checkpoint trước bị sửa (mã băm khác) → niêm lỗi, không xoá gì.
+        let b = app.tenant("b").await.unwrap();
+        let b_on = keys.for_tenant(&b);
+        let head = rows(&app, b.id().as_uuid()).await.iter().filter_map(|row| row.sequence).max();
+        crate::anchor::checkpoint(&anchor, &b_on, &b.db().read_latest()).await.unwrap();
+        let path =
+            dir.0.join(b.id().as_uuid().to_string()).join(format!("{:020}.json", head.unwrap()));
+        let mut forged: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        forged["chain_hash"] = json!("00");
+        std::fs::write(&path, serde_json::to_vec(&forged).unwrap()).unwrap();
+        let id = b.id().as_uuid();
+        let answer = app
+            .patch(&format!("/api/v1/kernel/tenants/{id}"))
+            .token("platform")
+            .json(json!({"status": "suspended", "reason": "Closing"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), 200, "{}", answer.text());
+        let answer = app
+            .post(&format!("/api/v1/kernel/tenants/{id}/erase"))
+            .token("platform")
+            .json(json!({"confirm": "b", "reason": "Asked to close the account"}))
+            .send()
+            .await
+            .unwrap();
+        assert!(answer.status_code().as_u16() >= 500, "{}", answer.text());
+        let answer = app
+            .get(&format!("/api/v1/kernel/tenants/{id}"))
+            .token("platform")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.json()["data"]["status"], "suspended");
+        assert!(rows(&app, id).await.iter().any(|row| row.after.is_some()), "không xoá gì");
+        assert_eq!(key_rows(&app, id).await, 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách không có dòng audit nào (chỉ đầu chuỗi trống gieo lúc tạo): xoá hẳn xong, `kernel.tenant_deleted` bỏ ngay khoá
+/// giữ lại và đầu chuỗi — job dọn không tìm lại khách không có dòng.
+#[tokio::test]
+async fn khach_khong_co_dong_audit_bo_khoa_ngay_khi_xoa() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let a = app.tenant("a").await.unwrap();
+        let id = a.id().as_uuid();
+        settle(&app).await;
+        // Bỏ mọi dòng (như khách đã gộp đi): chỉ còn đầu chuỗi và khoá chuỗi.
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        // tenant-scope: test xoá dòng audit của một khách nêu rõ.
+        write
+            .delete::<ChainedEntry>()
+            .filter(ChainedEntry::TENANT_ID.eq(TenantKey::new(a.id())))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(heads(&app, id).await, 1);
+        assert_eq!(key_rows(&app, id).await, 1);
+        suspend_and_erase(&app, id).await;
+        settle(&app).await;
+        assert_eq!(heads(&app, id).await, 0);
+        assert_eq!(key_rows(&app, id).await, 0);
     })
     .await
     .unwrap();
