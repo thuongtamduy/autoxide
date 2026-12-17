@@ -558,6 +558,7 @@ fn decode(
         subject: row.try_get("", "subject")?,
         payload: serde_json::from_str(&payload).map_err(Error::internal)?,
         occurred_at: row.try_get("", "occurred_at")?,
+        origin: super::origin::read(row)?,
         // Cột không có trong câu đọc (bảng chưa có cột): không có trace để nối.
         traceparent: row
             .try_get::<Option<String>>("", crate::telemetry::TRACEPARENT)
@@ -701,12 +702,15 @@ fn delivery_span(event: &Delivered) -> tracing::Span {
     span
 }
 
-/// The columns of an event row of `module` the dispatcher reads: [`EVENT_COLUMNS`], plus `traceparent` when the
-/// table has it.
+/// The columns of an event row of `module` the dispatcher reads: [`EVENT_COLUMNS`], plus `traceparent` and the
+/// request origin columns when the table has them.
 fn event_columns(module: &str) -> Vec<&'static str> {
     let mut columns = EVENT_COLUMNS.to_vec();
     if crate::telemetry::carries_trace(&table_name(module)) {
         columns.push(crate::telemetry::TRACEPARENT);
+    }
+    if super::origin::carries_origin(&table_name(module)) {
+        columns.extend(super::migration::ORIGIN_COLUMN_NAMES);
     }
     columns
 }

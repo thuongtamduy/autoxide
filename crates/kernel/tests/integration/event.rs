@@ -218,6 +218,8 @@ async fn event_chi_ton_tai_khi_transaction_commit_roi_duoc_giao_mot_lan() {
         assert_eq!(seen[0].actor, Actor::user(Uuid::nil()));
         assert_eq!(seen[0].subject.as_deref(), Some("notes.note:first"));
         assert_eq!(seen[0].payload, serde_json::json!({"title": "first"}));
+        // Ghi ngoài request: không có nguồn request.
+        assert_eq!(seen[0].origin, None);
     })
     .await
     .unwrap();

@@ -83,6 +83,34 @@
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (tenant_id, code)
 
+## h0002_events_request_origin
+~ table organizations_events
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(128) NOT NULL
+    column actor_user_id uuid NULL
+    column recipient_user_id uuid NULL
+    column actor_api_key_id uuid NULL
+    column subject character varying(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp with time zone NOT NULL
+    column claimed_until timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column actor_kind character varying(16) NULL
+    column actor_access character varying(16) NULL
+    column actor_access_id uuid NULL
+    column traceparent character varying(64) NULL
+    column request_id character varying(64) NULL
+    column client_ip character varying(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index organizations_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index organizations_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_unit_quota_slots
 ~ table organizations_unit
     column id uuid NOT NULL
@@ -99,6 +127,31 @@
     column updated_at timestamp with time zone NOT NULL
     column quota_slot uuid NULL
     column type_slot uuid NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index organizations_unit_code_unique (tenant_id, code)
+    index organizations_unit_list_idx (tenant_id, id)
+    index organizations_unit_parent_idx (tenant_id, parent_id, id)
+    index organizations_unit_search_text_text (search_text)
+    index organizations_unit_status_idx (tenant_id, status, id)
+    index organizations_unit_type_idx (tenant_id, unit_type, id)
+
+## m0003_unit_address
+~ table organizations_unit
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column parent_id uuid NULL
+    column unit_type character varying(32) NOT NULL
+    column name character varying(200) NOT NULL
+    column search_text character varying NOT NULL
+    column code character varying(64) NULL
+    column status character varying(16) NOT NULL
+    column status_reason character varying(500) NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column quota_slot uuid NULL
+    column type_slot uuid NULL
+    column address text NULL
     UNIQUE index (auto) (id)
     UNIQUE index organizations_unit_code_unique (tenant_id, code)
     index organizations_unit_list_idx (tenant_id, id)

@@ -120,3 +120,79 @@
     UNIQUE index (auto) (id)
     index audit_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
     index audit_events_recipient_idx (tenant_id, recipient_user_id, id)
+
+## h0002_events_request_origin
+~ table audit_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column recipient_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    column request_id varchar(64) NULL
+    column client_ip varchar(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index audit_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index audit_events_recipient_idx (tenant_id, recipient_user_id, id)
+
+## m0003_drop_occurred_index
+~ table audit_entry
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column module varchar(64) NOT NULL
+    column action varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column before text NULL
+    column after text NULL
+    column details text NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column recorded_at timestamp_with_timezone_text NOT NULL
+    column actor_kind varchar(16) NULL
+    column sequence integer NULL
+    column payload_hash varchar(64) NULL
+    column chain_hash varchar(64) NULL
+    column chain_key_id uuid_text NULL
+    column org_id uuid_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index audit_entry_sequence_idx (tenant_id, sequence)
+    index audit_entry_action_idx (tenant_id, action, id)
+    index audit_entry_actor_idx (tenant_id, actor_user_id, id)
+    index audit_entry_actor_kind_idx (tenant_id, actor_kind, id)
+    index audit_entry_module_idx (tenant_id, module, id)
+    index audit_entry_org_idx (tenant_id, org_id, id)
+    index audit_entry_subject_action_idx (tenant_id, subject, action)
+    index audit_entry_subject_idx (tenant_id, subject, id)
+    index audit_entry_tenant_list_idx (tenant_id, id)
+
+## m0004_verification
++ table audit_verification
+    column tenant_id uuid_text NOT NULL
+    column requested_at timestamp_with_timezone_text NULL
+    column requested_by uuid_text NULL
+    column checked_at timestamp_with_timezone_text NULL
+    column status varchar(16) NULL
+    column entries integer NOT NULL
+    column removed_before integer NULL
+    column broken_sequence integer NULL
+    column broken_entry_id uuid_text NULL
+    column reason varchar(200) NULL
+    column checkpoint_sequence integer NULL
+    column key_id uuid_text NULL
+    column mac varchar(64) NULL
+    UNIQUE index (auto) (tenant_id)
