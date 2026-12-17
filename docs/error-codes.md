@@ -283,6 +283,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
 | <a id="address.mapping_not_found"></a>`address.mapping_not_found` | [404](#status-404) | No old administrative unit matches the given codes. |
+| <a id="address.unavailable"></a>`address.unavailable` | [503](#status-503) | The list of administrative units cannot be read right now. Retry in a few seconds. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
 ## Module `audit`
@@ -484,6 +485,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |
 | <a id="mail.message_not_found"></a>`mail.message_not_found` | [404](#status-404) | There is no mail `{id}` in the log. |
+| <a id="mail.sender_missing"></a>`mail.sender_missing` | [503](#status-503) | This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set `mail.connection.smtp.from` to an address that server may send from. |
 | <a id="mail.smtp_unreachable"></a>`mail.smtp_unreachable` | [503](#status-503) | Cannot use the SMTP server: {reason}. |
 | <a id="mail.test_throttled"></a>`mail.test_throttled` | [429](#status-429) | Too many test mails; try again in {seconds} seconds. |
 
@@ -518,6 +520,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |
 | <a id="notifications.test_send_throttled"></a>`notifications.test_send_throttled` | [429](#status-429) | Too many test sends in the last hour; try again later. |
 | <a id="notifications.test_send_unsupported"></a>`notifications.test_send_unsupported` | [422](#status-422) | A test can only be sent on the `email` channel (to your verified email) or the `in_app` channel (to your inbox). |
+| <a id="notifications.unsubscribe_invalid"></a>`notifications.unsubscribe_invalid` | [400](#status-400) | This unsubscribe link is not valid. Turn notification emails off in your notification settings instead. |
 
 ## Module `organizations`
 
@@ -529,10 +532,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.group_too_large"></a>`organizations.group_too_large` | [422](#status-422) | A group can have at most {max} units. |
 | <a id="organizations.invalid_transition"></a>`organizations.invalid_transition` | [409](#status-409) | A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ suspended, active or suspended → archived, archived → active. |
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
+| <a id="organizations.parent_archived"></a>`organizations.parent_archived` | [409](#status-409) | The parent unit `{parent}` is archived. Reactivate it first. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
+| <a id="organizations.unit_has_children"></a>`organizations.unit_has_children` | [409](#status-409) | The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it). |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |
@@ -543,11 +548,14 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="privacy.birth_date_recorded"></a>`privacy.birth_date_recorded` | [409](#status-409) | A birth date is already recorded for you. Ask the staff handling personal data to correct it. |
 | <a id="privacy.breach_already_notified"></a>`privacy.breach_already_notified` | [409](#status-409) | The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
+| <a id="privacy.breach_confirmation_missing"></a>`privacy.breach_confirmation_missing` | [409](#status-409) | Breach `{id}` cannot be closed before the report confirming it is recorded (`confirmation_reference`, `confirmed_at`). |
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too. |
+| <a id="privacy.consent_not_basis"></a>`privacy.consent_not_basis` | [409](#status-409) | The purpose `{key}` rests on `{basis}`, not on consent: do not ask for consent to it. |
 | <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
@@ -561,6 +569,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.invalid_withdrawal_token"></a>`privacy.invalid_withdrawal_token` | [400](#status-400) | This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent. |
 | <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded and has no legal representative recorded: a parent or guardian cannot act for them. Record the birth date (`PUT /api/v1/privacy/subjects/{id}/birth-date`) or the legal representative (`PUT /api/v1/privacy/subjects/{id}/representative`) first. |
 | <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
+| <a id="privacy.notice_not_found"></a>`privacy.notice_not_found` | [404](#status-404) | Purpose `{id}` has no notice version {version}. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |
@@ -591,6 +600,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="webhooks.delivery_in_progress"></a>`webhooks.delivery_in_progress` | [409](#status-409) | Delivery `{id}` is still being sent or retried; wait until it succeeds or fails. |
 | <a id="webhooks.delivery_not_found"></a>`webhooks.delivery_not_found` | [404](#status-404) | No webhook delivery `{id}`. |
 | <a id="webhooks.delivery_skipped"></a>`webhooks.delivery_skipped` | [409](#status-409) | Delivery `{id}` was skipped while its endpoint was turned off; send the skipped deliveries again with `POST /api/v1/webhooks/{endpoint_id}/replay-skipped`. |
+| <a id="webhooks.endpoint_cap_reached"></a>`webhooks.endpoint_cap_reached` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most this server allows (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Delete one (paused and turned-off endpoints count too). |
 | <a id="webhooks.endpoint_disabled"></a>`webhooks.endpoint_disabled` | [409](#status-409) | Webhook `{id}` is turned off; turn it on (`PATCH` with `disabled: false`) first. |
 | <a id="webhooks.endpoint_limit_exceeded"></a>`webhooks.endpoint_limit_exceeded` | [403](#status-403) | The tenant already keeps {max} webhook endpoints, the most its plan allows. Delete one (paused and turned-off endpoints count too) or move to a bigger plan. |
 | <a id="webhooks.endpoint_not_found"></a>`webhooks.endpoint_not_found` | [404](#status-404) | There is no webhook `{id}`. |

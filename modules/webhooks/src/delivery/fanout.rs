@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx, is_unique_violation};
+use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
@@ -82,8 +82,10 @@ impl EventHandler for Fanout {
         }
         if !targets.is_empty() {
             let body = body(event)?;
-            for (target, disabled) in targets {
-                self.create(&target, event, &body, disabled).await?;
+            // Mọi đích của event ghi chung transaction (theo lô [`WRITE_BATCH`]): một khách nhiều endpoint không thành
+            // ngần ấy lần lấy quyền ghi (SQLite: một người ghi một lúc) cho mỗi event.
+            for batch in targets.chunks(WRITE_BATCH) {
+                self.create(batch, event, &body).await?;
             }
         }
         if let Some(error) = failed {
@@ -107,9 +109,11 @@ impl Fanout {
         if !endpoint.wants(&event.name) {
             return Ok(None);
         }
-        let read = tenant.db().read();
+        // `read_latest`: quyết định này dẫn tới một lần ghi (tạo lần gửi, hay tạm dừng endpoint) — bản sao đọc trễ
+        // chưa thấy nút con vừa tạo hay quyền vừa cấp thì event bị bỏ qua mà không ai thử lại.
+        let latest = tenant.db().read_latest();
         let verdict =
-            self.owners.decide(&read, tenant, &endpoint, &event.name, event.org_id()).await?;
+            self.owners.decide(&latest, tenant, &endpoint, &event.name, event.org_id()).await?;
         match verdict {
             Verdict::Deliver => Ok(Some(endpoint)),
             Verdict::Skip | Verdict::Pause(_) if disabled => Ok(None),
@@ -137,40 +141,42 @@ impl Fanout {
         ))
     }
 
+    /// Ghi lần gửi (hay lần gửi `skipped` khi endpoint đang tắt) của `event` tới từng đích của `targets`, một
+    /// transaction. Lần gửi đã có (lần giao trước của cùng event) thì bỏ qua đích đó.
     async fn create(
         &self,
-        target: &Endpoint,
+        targets: &[(Endpoint, bool)],
         event: &Delivered,
         body: &str,
-        disabled: bool,
     ) -> Result<(), Error> {
         let tenant = &event.tenant;
-        let decided = Decided {
-            event_org_id: event.org_id().map(|org| org.as_uuid()),
-            endpoint_version: Some(target.updated_at),
-        };
         let transaction = tenant.db().begin_write().await?;
-        let written = if disabled {
-            skip(&transaction, tenant, target.id, event, body, decided).await
-        } else {
-            queue(&transaction, tenant, target.id, event.id, &event.name, body, decided)
-                .await
-                .map(|_| ())
-        };
-        match written {
-            Ok(()) => {
-                transaction.commit().await?;
-                if disabled {
-                    metrics::counter!("webhooks_skipped_total").increment(1);
+        let mut skipped = 0u64;
+        for (target, disabled) in targets {
+            let decided = Decided {
+                event_org_id: event.org_id().map(|org| org.as_uuid()),
+                endpoint_version: Some(target.updated_at),
+            };
+            if *disabled {
+                if skip(&transaction, tenant, target.id, event, body, decided).await? {
+                    skipped += 1;
                 }
-                Ok(())
+            } else {
+                queue(&transaction, tenant, target.id, event.id, &event.name, body, decided)
+                    .await?;
             }
-            // Đã tạo ở lần giao trước của cùng event.
-            Err(error) if is_unique_violation(&error) => transaction.rollback().await,
-            Err(error) => Err(error),
         }
+        transaction.commit().await?;
+        if skipped > 0 {
+            metrics::counter!("webhooks_skipped_total").increment(skipped);
+        }
+        Ok(())
     }
 }
+
+/// Số đích ghi chung một transaction: đủ lớn để khách nhiều endpoint ít lần lấy quyền ghi, đủ nhỏ để transaction
+/// ghi vẫn ngắn.
+const WRITE_BATCH: usize = 100;
 
 /// Lần gửi được quyết định dựa trên gì (cột cùng tên của `webhooks_delivery`).
 #[derive(Debug, Default, Clone, Copy)]
@@ -182,7 +188,8 @@ pub(crate) struct Decided {
 }
 
 /// Ghi một lần gửi `pending` của event `event_id` tới endpoint `endpoint_id` và xếp job gửi nó, trên transaction của
-/// người gọi. Lần gửi đã có (cùng endpoint, cùng event) thì lỗi unique (`is_unique_violation`).
+/// người gọi. Lần gửi đã có (cùng endpoint, cùng event): không ghi gì, trả `None` (`ON CONFLICT DO NOTHING`, không
+/// làm hỏng transaction của Postgres như một lỗi unique).
 pub(crate) async fn queue(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -191,7 +198,7 @@ pub(crate) async fn queue(
     event_name: &str,
     body: &str,
     decided: Decided,
-) -> Result<DeliveryRow, Error> {
+) -> Result<Option<DeliveryRow>, Error> {
     let row = DeliveryRow {
         id: Uuid::now_v7(),
         tenant_id: TenantKey::new(tenant.id()),
@@ -212,16 +219,33 @@ pub(crate) async fn queue(
         event_org_id: decided.event_org_id,
         endpoint_version: decided.endpoint_version,
     };
-    transaction.insert(row.clone()).exec().await?;
+    if !insert_new(transaction, row.clone()).await? {
+        return Ok(None);
+    }
     enqueue(transaction, tenant, row.id).await?;
-    Ok(row)
+    Ok(Some(row))
+}
+
+/// Ghi `row` nếu chưa có lần gửi cùng endpoint, cùng event (index unique `webhooks_delivery_endpoint_event_unique`);
+/// `false`: đã có.
+async fn insert_new(transaction: &TenantTx, row: DeliveryRow) -> Result<bool, Error> {
+    let inserted = transaction
+        .insert(row)
+        .on_conflict_do_nothing([
+            DeliveryRow::TENANT_ID.key(),
+            DeliveryRow::ENDPOINT_ID.key(),
+            DeliveryRow::EVENT_ID.key(),
+        ])
+        .exec()
+        .await?;
+    Ok(inserted == 1)
 }
 
 /// Lý do ghi ở lần gửi bị bỏ qua.
 pub(crate) const SKIPPED_ERROR: &str = "not sent: the endpoint was turned off when the event happened; replay it once the endpoint is on";
 
 /// Ghi lần gửi `skipped` của `event` tới endpoint đang tắt `endpoint_id` (không xếp job), trên transaction của người
-/// gọi. Thân giữ như lần gửi đã xong (`body_kept_since`), để gửi lại được trong hạn giữ thân. Đã có thì lỗi unique.
+/// gọi. Thân giữ như lần gửi đã xong (`body_kept_since`), để gửi lại được trong hạn giữ thân. Đã có thì `false`.
 async fn skip(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -229,7 +253,7 @@ async fn skip(
     event: &Delivered,
     body: &str,
     decided: Decided,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let moment = now();
     let row = DeliveryRow {
         id: Uuid::now_v7(),
@@ -251,8 +275,7 @@ async fn skip(
         event_org_id: decided.event_org_id,
         endpoint_version: decided.endpoint_version,
     };
-    transaction.insert(row).exec().await?;
-    Ok(())
+    insert_new(transaction, row).await
 }
 
 /// Dùng trong `Arc<dyn …>`.

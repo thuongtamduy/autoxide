@@ -42,6 +42,8 @@ impl PrivacyService {
             let Some(source) = field.prefill.as_deref() else { continue };
             let lines = match source {
                 "purposes" => purposes.iter().map(|(purpose, _)| purpose_line(purpose)).collect(),
+                // Căn cứ xử lý của từng mục đích (đồng ý, hay trường hợp không cần đồng ý kèm chi tiết).
+                "legal_bases" => purposes.iter().map(|pair| self.basis_line(pair)).collect(),
                 "data_kinds" => {
                     let mut kinds = BTreeSet::new();
                     for (_, notice) in &purposes {
@@ -166,6 +168,24 @@ fn purpose_line(purpose: &Purpose) -> String {
         format!("{} ({})", purpose.name, purpose.key)
     } else {
         format!("{} ({}): {}", purpose.name, purpose.key, purpose.description)
+    }
+}
+
+impl PrivacyService {
+    /// "Tên (khoá): căn cứ (điều luật)" — đồng ý thì kèm phiên bản thông báo đang dùng; căn cứ khác thì kèm chi tiết.
+    fn basis_line(&self, (purpose, notice): &(Purpose, Notice)) -> String {
+        let rule = self.rules.legal_basis(crate::service::now(), &notice.legal_basis, |_| true);
+        let label = rule.map_or_else(
+            || notice.legal_basis.clone(),
+            |basis| format!("{} ({})", basis.label, basis.basis),
+        );
+        match &notice.basis_detail {
+            Some(detail) => format!("{} ({}): {label} — {detail}", purpose.name, purpose.key),
+            None => format!(
+                "{} ({}): {label}; thông báo phiên bản {}",
+                purpose.name, purpose.key, notice.version
+            ),
+        }
     }
 }
 

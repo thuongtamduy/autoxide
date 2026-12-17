@@ -343,6 +343,7 @@ pub(crate) struct ValidateRequest {
     responses(
         (status = 200, description = "The address with the names of its units.", body = Data<Address>),
         (status = 422, description = "The country is not supported, `as_of` is not a date, a unit does not exist, or the commune is not in the province (`address.commune_not_in_province`); see `errors`.", body = Problem),
+        (status = 503, description = "The list of administrative units cannot be read right now (`address.unavailable`); retry after `Retry-After` seconds.", body = Problem),
     )
 )]
 async fn validate_address(
@@ -352,7 +353,7 @@ async fn validate_address(
 ) -> Result<Data<Address>, Error> {
     let data = service
         .check(input.address, "", query.as_of.as_deref())
-        .await
+        .await?
         .map_err(Error::validation)?;
     Ok(Data { data })
 }

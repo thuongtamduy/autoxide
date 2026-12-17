@@ -8,6 +8,9 @@
 //! tracing::info!(user_id, "password changed");
 //! ```
 //!
+//! In the JSON format, an event inside a span that OpenTelemetry exports carries `trace_id` and `span_id`, so a log
+//! line joins its trace without `AUTOXIDE_OTEL_LOGS`.
+//!
 //! This file decides where logs go and what they look like: to **stderr** (stdout is reserved for
 //! command output, e.g. `autoxide openapi`), as text for people or JSON for
 //! collectors, filtered by the configured directives (a default level and levels per target).
@@ -16,12 +19,16 @@
 
 use std::fmt;
 
-use tracing::Subscriber;
+use opentelemetry::trace::TraceContextExt as _;
 use tracing::level_filters::LevelFilter;
+use tracing::{Event, Subscriber};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::fmt::format::{Format, Json, Writer};
+use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::registry::Registry;
 
 use autoxide_kernel::host::config::{LogConfig, LogFilter, LogFormat, LogLevel};
@@ -66,9 +73,13 @@ where
         LogFormat::Json => Box::new(
             tracing_subscriber::fmt::layer()
                 .json()
-                .flatten_event(true)
-                .with_current_span(true)
-                .with_span_list(false)
+                .event_format(WithTraceIds(
+                    Format::default()
+                        .json()
+                        .flatten_event(true)
+                        .with_current_span(true)
+                        .with_span_list(false),
+                ))
                 .with_writer(writer),
         ),
         // `LogFormat::Text`, và dạng kernel thêm sau này (enum `#[non_exhaustive]`) tới khi crate này biết nó.
@@ -86,6 +97,47 @@ fn targets(filter: &LogFilter) -> Targets {
     Targets::new().with_default(level_filter(filter.default)).with_targets(
         filter.targets.iter().map(|(target, level)| (target.clone(), level_filter(*level))),
     )
+}
+
+/// Dạng JSON của thư viện, thêm `trace_id` và `span_id` (hex, như trong trace gửi đi) vào đầu mỗi dòng khi sự kiện nằm
+/// trong một span của OpenTelemetry — nối được dòng log với trace mà không cần bật `AUTOXIDE_OTEL_LOGS`. Không có span
+/// OpenTelemetry (chưa cấu hình OTLP) thì dòng log giữ nguyên.
+struct WithTraceIds(Format<Json>);
+
+impl<S, N> FormatEvent<S, N> for WithTraceIds
+where
+    S: Subscriber + for<'a> LookupSpan<'a>,
+    N: for<'writer> FormatFields<'writer> + 'static,
+{
+    fn format_event(
+        &self,
+        ctx: &FmtContext<'_, S, N>,
+        mut writer: Writer<'_>,
+        event: &Event<'_>,
+    ) -> fmt::Result {
+        // Không dùng `tracing::Span::current()`: trong lúc `tracing` đang gọi lớp ghi log thì nó trả về "không có
+        // span". Lớp OpenTelemetry gắn context của span vào thread khi vào span (`with_context_activation`, mặc định
+        // bật), nên đọc context hiện tại của thread.
+        let span_context = opentelemetry::Context::current().span().span_context().clone();
+        if !span_context.is_valid() {
+            return self.0.format_event(ctx, writer, event);
+        }
+        // Dạng JSON của thư viện luôn mở bằng `{` và có ít nhất một trường (thời gian, mức): ghép hai id ngay sau
+        // dấu `{` thay vì tự dựng lại cả dòng.
+        let mut line = String::new();
+        self.0.format_event(ctx, Writer::new(&mut line), event)?;
+        match line.strip_prefix('{') {
+            Some(rest) => {
+                write!(
+                    writer,
+                    "{{\"trace_id\":\"{}\",\"span_id\":\"{}\",{rest}",
+                    span_context.trace_id(),
+                    span_context.span_id()
+                )
+            }
+            None => writer.write_str(&line),
+        }
+    }
 }
 
 fn level_filter(level: LogLevel) -> LevelFilter {
@@ -173,6 +225,33 @@ mod tests {
         assert_eq!(entry["attempts"], 3);
         assert_eq!(entry["span"]["request_id"], "abc");
         assert!(entry["timestamp"].is_string(), "{entry}");
+    }
+
+    #[test]
+    fn dang_json_co_trace_id_va_span_id_khop_span_opentelemetry() {
+        use opentelemetry::trace::TracerProvider as _;
+        let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
+        let layer: BoxedLayer =
+            Box::new(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        let buffer = Buffer::default();
+        let config = LogConfig::new(LogFilter::level(LogLevel::Info), LogFormat::Json);
+        let mut expected = None;
+        tracing::subscriber::with_default(subscriber(&config, buffer.clone(), vec![layer]), || {
+            let span = tracing::info_span!("request", request_id = "abc");
+            let _inside = span.enter();
+            use tracing_opentelemetry::OpenTelemetrySpanExt as _;
+            expected = Some(span.context().span().span_context().clone());
+            tracing::info!("handled");
+        });
+
+        let expected = expected.unwrap();
+        let output = buffer.text();
+        let entry: serde_json::Value = serde_json::from_str(output.trim()).unwrap();
+        assert!(expected.is_valid());
+        assert_eq!(entry["trace_id"], expected.trace_id().to_string(), "{output}");
+        assert_eq!(entry["span_id"], expected.span_id().to_string(), "{output}");
+        assert_eq!(entry["message"], "handled");
+        assert_eq!(entry["span"]["request_id"], "abc");
     }
 
     #[test]

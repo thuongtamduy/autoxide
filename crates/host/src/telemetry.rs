@@ -92,6 +92,9 @@ impl OtlpExport {
     /// shut it down. With metrics on, [`otlp_meter`] then returns the meter; a second start with metrics on
     /// is an error.
     ///
+    /// `instance_id` becomes `service.instance.id` of the traces, metrics and logs: unique per process (a UUIDv7
+    /// made at start), so several pods or restarts of one service never write over each other's series.
+    ///
     /// **Must be called OUTSIDE the tokio runtime** (before `block_on`), and so must [`shutdown`]: the senders
     /// use a synchronous-style HTTP client on threads of their own, which must not be created or dropped
     /// inside async code.
@@ -99,12 +102,13 @@ impl OtlpExport {
     /// [`shutdown`]: Self::shutdown
     pub fn start(
         config: &TraceConfig,
+        instance_id: &str,
     ) -> Result<Option<(Vec<BoxedLayer>, OtlpExport)>, TelemetryError> {
         let Some(endpoint) = &config.otlp_endpoint else {
             return Ok(None);
         };
         autoxide_kernel::unstable::tls::install_crypto_provider();
-        let resource = resource(config);
+        let resource = resource(config, instance_id);
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
         // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).
         let exporter = SpanExporter::builder()
@@ -195,8 +199,8 @@ impl OtlpExport {
 }
 
 /// The resource of everything exported: the SDK's own attributes (`telemetry.sdk.*`), then `OTEL_RESOURCE_ATTRIBUTES`,
-/// then `service.name` and `service.version`, a later one winning on the same key.
-fn resource(config: &TraceConfig) -> Resource {
+/// then `service.name`, `service.version` and `service.instance.id`, a later one winning on the same key.
+fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
     // `builder_empty()` + bộ dò `telemetry.sdk.*`: `Resource::builder()` tự đọc `OTEL_RESOURCE_ATTRIBUTES` và
     // `OTEL_SERVICE_NAME` thẳng từ biến môi trường, bỏ qua cấu hình đã kiểm (file cấu hình, lỗi rõ lúc khởi động).
     Resource::builder_empty()
@@ -210,6 +214,8 @@ fn resource(config: &TraceConfig) -> Resource {
         .with_service_name(config.service_name.clone())
         // `service.version` (semantic conventions): phiên bản của binary đang chạy.
         .with_attribute(KeyValue::new("service.version", env!("CARGO_PKG_VERSION")))
+        // `service.instance.id`: mỗi tiến trình một giá trị, để nhiều pod gửi số đo cộng dồn không đè nhau.
+        .with_attribute(KeyValue::new("service.instance.id", instance_id.to_owned()))
         .build()
 }
 
@@ -235,7 +241,7 @@ mod tests {
                 ("deployment.environment.name".to_owned(), "prod".to_owned()),
                 ("service.name".to_owned(), "ignored".to_owned()),
             ]);
-        let resource = resource(&config);
+        let resource = resource(&config, "instance-1");
         let get = |key: &'static str| {
             resource.get(&opentelemetry::Key::new(key)).map(|value| value.to_string())
         };
@@ -243,5 +249,6 @@ mod tests {
         assert_eq!(get("service.name").as_deref(), Some("shop-api"));
         assert_eq!(get("service.version").as_deref(), Some(env!("CARGO_PKG_VERSION")));
         assert_eq!(get("telemetry.sdk.language").as_deref(), Some("rust"));
+        assert_eq!(get("service.instance.id").as_deref(), Some("instance-1"));
     }
 }

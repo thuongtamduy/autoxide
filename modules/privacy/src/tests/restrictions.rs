@@ -34,7 +34,11 @@ async fn submit(app: &autoxide_testkit::TestApp, body: Value) -> String {
 }
 
 async fn close(app: &autoxide_testkit::TestApp, id: &str, outcome: &str) {
-    let body = json!({"outcome": outcome, "resolution": "Handled."});
+    let mut body = json!({"outcome": outcome, "resolution": "Handled."});
+    // Từ chối phản đối / hạn chế phải nêu căn cứ luật.
+    if outcome == "rejected" {
+        body["refusal_basis"] = json!("legal_obligation");
+    }
     let (status, answer) =
         rest(app, "POST", &format!("/requests/{id}/close"), "dpo", Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");

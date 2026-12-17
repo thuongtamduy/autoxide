@@ -1141,6 +1141,120 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Result of the latest audit log check: `status` `intact`, `broken` (with the first broken entry) or `unchecked`, and `pending` while a check started with `audit.verify_chain` waits or runs.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Nothing to give.",
+        "maxProperties": 1000,
+        "type": "object"
+      },
+      "name": "audit.get_verification",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "Result of the latest check of the audit log, and whether a check waits or runs.",
+            "properties": {
+              "broken_entry_id": {
+                "description": "Id of that entry, when it still exists.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "broken_sequence": {
+                "description": "Position of the first entry that does not match, when `broken`.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "checked_at": {
+                "description": "When the latest check finished; `null` when `unchecked`.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "checkpoint_sequence": {
+                "description": "Position of the latest checkpoint kept outside the database that was compared; `null` when\nnone is configured or none was written yet.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "entries": {
+                "description": "Entries found intact, from the first one kept: all of them when `intact`, those before\n`broken_sequence` when `broken`.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "pending": {
+                "description": "`true` while a requested check waits or runs: read this again later for its result.",
+                "type": "boolean"
+              },
+              "reason": {
+                "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_before": {
+                "description": "Position of the last entry removed by the retention period\n(`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry\nwas removed.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "requested_at": {
+                "description": "When the check that waits or runs was requested.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or\n`unchecked` (no check ran yet).",
+                "example": "intact",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "pending",
+              "entries"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "audit.verify"
+      ],
+      "stability": "official",
+      "title": "Get verification"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List recent activity as readable sentences (\"Ada published …\"), newest first — only the events whose module lets you see them; no before / after values. Needs no `audit.read`: any signed-in user. Same answer as `GET /api/v1/audit/activity`: personal data in a sentence is masked (`—`) unless you may read it, and an old sign-in then fails with `step_up_required`. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -1559,15 +1673,15 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
-        "read_only": true,
+        "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Check that the tenant's audit log was not changed, removed or inserted into after it was written: recomputes the hash chain and compares it with the latest outside checkpoint. `status` is `intact` or `broken` (with the first broken entry). Slow on a large log; changes nothing.",
+      "description": "Start a check that the tenant's audit log was not changed, removed or inserted into after it was written (recomputes the hash chain, compares it with the latest outside checkpoint). The check runs in the background; this returns the previous result with `pending: true`. Read the result with `audit.get_verification`. Changes no entry.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Nothing to give.",
@@ -1578,7 +1692,7 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "Result of checking the audit log.",
+            "description": "Result of the latest check of the audit log, and whether a check waits or runs.",
             "properties": {
               "broken_entry_id": {
                 "description": "Id of that entry, when it still exists.",
@@ -1597,9 +1711,12 @@
                 ]
               },
               "checked_at": {
-                "description": "When the check ran.",
+                "description": "When the latest check finished; `null` when `unchecked`.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "checkpoint_sequence": {
                 "description": "Position of the latest checkpoint kept outside the database that was compared; `null` when\nnone is configured or none was written yet.",
@@ -1614,6 +1731,10 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "pending": {
+                "description": "`true` while a requested check waits or runs: read this again later for its result.",
+                "type": "boolean"
               },
               "reason": {
                 "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
@@ -1630,16 +1751,24 @@
                   "null"
                 ]
               },
+              "requested_at": {
+                "description": "When the check that waits or runs was requested.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "status": {
-                "description": "`intact` (nothing was changed, removed or inserted) or `broken`.",
+                "description": "Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or\n`unchecked` (no check ran yet).",
                 "example": "intact",
                 "type": "string"
               }
             },
             "required": [
               "status",
-              "entries",
-              "checked_at"
+              "pending",
+              "entries"
             ],
             "type": "object"
           }
@@ -14972,6 +15101,76 @@
       ],
       "stability": "official",
       "title": "Rename file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Scan again, in the background, every file in some virus scan states (`scan_status`: `unscanned`, `scan_failed`, `clean`, `infected`): they are `pending_scan` (not downloadable) until scanned; follow them with `list_files` and `scan_status` `pending_scan`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which files to scan again.",
+        "maxProperties": 1000,
+        "properties": {
+          "scan_status": {
+            "description": "Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was\nset up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.",
+            "example": [
+              "unscanned",
+              "scan_failed"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "scan_status"
+        ],
+        "type": "object"
+      },
+      "name": "files.rescan_files",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The scan states whose files are being scanned again.",
+            "properties": {
+              "scan_status": {
+                "description": "The states taken on, sorted, without duplicates.",
+                "example": [
+                  "scan_failed",
+                  "unscanned"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scan_status"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Rescan files"
     },
     {
       "annotations": {
@@ -36364,6 +36563,48 @@
       "name": "organizations.change_unit_status",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -36379,6 +36620,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -36643,6 +36895,49 @@
         "description": "A new unit.",
         "maxProperties": 1000,
         "properties": {
+          "address": {
+            "description": "Postal address; the commune must be in force today and in the province. Needs the `address` module\n(`organizations.address_unsupported` otherwise).",
+            "maxItems": 1000,
+            "maxProperties": 1000,
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An address to check: codes only; names are filled in.",
+                "maxProperties": 1000,
+                "properties": {
+                  "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
+                    "example": "00004",
+                    "type": "string"
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
+                    "example": "VN",
+                    "type": "string"
+                  },
+                  "line": {
+                    "description": "House number, street, village… (1 to 300 characters).",
+                    "type": "string"
+                  },
+                  "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
+                    "example": "01",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "country",
+                  "province_code",
+                  "commune_code",
+                  "line"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "Internal code, 1 to 64 characters, unique in the tenant.",
             "type": [
@@ -36676,6 +36971,48 @@
       "name": "organizations.create_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -36691,6 +37028,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -37231,6 +37579,48 @@
       "name": "organizations.get_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -37246,6 +37636,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -38121,6 +38522,14 @@
               "null"
             ]
           },
+          "under": {
+            "description": "Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "unit_type": {
             "description": "Only units of this type (code).",
             "type": [
@@ -38134,6 +38543,48 @@
       "name": "organizations.list_units",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "Pagination": {
             "description": "How to get the next page.",
             "properties": {
@@ -38170,6 +38621,17 @@
           "UnitResponse": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -38302,6 +38764,48 @@
       "name": "organizations.move_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -38317,6 +38821,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -38650,12 +39165,55 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename an organization unit, change its internal code or its unit type (the new type must exist; the unit then counts against the new type's limit).",
+      "description": "Rename an organization unit, change its internal code, its unit type (the new type must exist; the unit then counts against the new type's limit) or its postal address.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
         "maxProperties": 1000,
         "properties": {
+          "address": {
+            "description": "New postal address, checked against the official administrative units.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An address to check: codes only; names are filled in.",
+                "maxProperties": 1000,
+                "properties": {
+                  "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
+                    "example": "00004",
+                    "type": "string"
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
+                    "example": "VN",
+                    "type": "string"
+                  },
+                  "line": {
+                    "description": "House number, street, village… (1 to 300 characters).",
+                    "type": "string"
+                  },
+                  "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
+                    "example": "01",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "country",
+                  "province_code",
+                  "commune_code",
+                  "line"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "New internal code, 1 to 64 characters; an empty string removes it.",
             "type": [
@@ -38675,6 +39233,13 @@
               "null"
             ]
           },
+          "remove_address": {
+            "description": "`true` removes the address; not together with `address`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "unit_type": {
             "description": "New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.",
             "type": [
@@ -38691,6 +39256,48 @@
       "name": "organizations.update_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -38706,6 +39313,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -38891,6 +39509,13 @@
             "description": "`completed` (done) or `rejected` (not done, for a reason the law allows).",
             "type": "string"
           },
+          "refusal_basis": {
+            "description": "For `rejected`: the legal ground (`legal_bases` whose `refuses` lists the kind, in `list_privacy_rules`); required to refuse\n`delete`, `withdraw_consent`, `restrict` or `object`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resolution": {
             "description": "What was done, or why not; 1 to 5000 characters.",
             "type": "string"
@@ -39009,6 +39634,13 @@
               "received_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "resolution": {
                 "type": [
@@ -39202,6 +39834,21 @@
               "title": {
                 "type": "string"
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -39244,7 +39891,7 @@
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
@@ -39255,6 +39902,13 @@
         "description": "A new processing purpose and the first version of its notice.",
         "maxProperties": 1000,
         "properties": {
+          "basis_detail": {
+            "description": "Required for a basis other than `consent`: the agreement, the law or the reason, 1 to 1000 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "data_kinds": {
             "description": "Kinds of personal data processed (up to 30), e.g. `email`.",
             "items": {
@@ -39270,6 +39924,13 @@
           "key": {
             "description": "Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.",
             "type": "string"
+          },
+          "legal_basis": {
+            "description": "`consent` (the default), or a case where the law needs no consent (`legal_bases` of `list_privacy_rules`).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "name": {
             "description": "1 to 200 characters.",
@@ -39297,6 +39958,13 @@
           "NoticeResponse": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -39310,6 +39978,11 @@
               },
               "id": {
                 "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
                 "type": "string"
               },
               "purpose_id": {
@@ -39342,6 +40015,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -40113,6 +40787,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resolution": {
                 "type": [
                   "string",
@@ -40290,6 +40971,21 @@
               "title": {
                 "type": "string"
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -40379,6 +41075,21 @@
                 ]
               },
               "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -40721,6 +41432,21 @@
               "title": {
                 "type": "string"
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -40891,6 +41617,13 @@
               "received_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "resolution": {
                 "type": [
@@ -41102,6 +41835,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resolution": {
                 "type": [
                   "string",
@@ -41213,6 +41953,13 @@
           "NoticeResponse": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -41226,6 +41973,11 @@
               },
               "id": {
                 "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
                 "type": "string"
               },
               "purpose_id": {
@@ -41258,6 +42010,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -41332,6 +42085,118 @@
       "permissions": [],
       "stability": "official",
       "title": "Get purpose"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get one version of the notice of a purpose: what it said, as proof of what a person consented to.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One version of the notice of a purpose.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the notice, from 1.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_purpose_notice",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "legal_basis",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get purpose notice"
     },
     {
       "annotations": {
@@ -41698,6 +42563,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resolution": {
                 "type": [
                   "string",
@@ -41857,6 +42729,21 @@
                 ]
               },
               "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -42195,6 +43082,21 @@
               },
               "title": {
                 "type": "string"
+              },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "updated_at": {
                 "format": "date-time",
@@ -42838,6 +43740,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resolution": {
                 "type": [
                   "string",
@@ -43118,12 +44027,71 @@
                   "integer",
                   "null"
                 ]
+              },
+              "update_days": {
+                "description": "Once filed, days to update it after a reorganisation, a change of the party providing data protection services,\nor of the business lines; `null`: no update duty.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "update_months": {
+                "description": "Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;\n`null`: not filed, no update duty.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
               "name",
               "obligations",
               "fields",
+              "basis"
+            ],
+            "type": "object"
+          },
+          "LegalBasis": {
+            "additionalProperties": false,
+            "description": "A legal basis to process personal data for a purpose, or a ground to refuse a data subject request.",
+            "properties": {
+              "basis": {
+                "description": "The legal basis (Vietnamese citation).",
+                "type": "string"
+              },
+              "description": {
+                "description": "What it covers, in English.",
+                "type": "string"
+              },
+              "key": {
+                "description": "Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).",
+                "example": "contract",
+                "type": "string"
+              },
+              "label": {
+                "description": "The basis as the legal text names it (Vietnamese).",
+                "type": "string"
+              },
+              "purpose": {
+                "description": "`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.",
+                "type": "boolean"
+              },
+              "refuses": {
+                "description": "The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "description",
+              "purpose",
+              "refuses",
               "basis"
             ],
             "type": "object"
@@ -43169,6 +44137,11 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "dossier_hours_before": {
+                "description": "Before the deadline to update a filed dossier.",
+                "format": "int64",
+                "type": "integer"
+              },
               "request_hours_before": {
                 "format": "int64",
                 "type": "integer"
@@ -43176,7 +44149,8 @@
             },
             "required": [
               "request_hours_before",
-              "breach_hours_before"
+              "breach_hours_before",
+              "dossier_hours_before"
             ],
             "type": "object"
           },
@@ -43244,6 +44218,13 @@
                 "example": "2026-01-01",
                 "type": "string"
               },
+              "legal_bases": {
+                "description": "The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse\na request.",
+                "items": {
+                  "$ref": "#/$defs/LegalBasis"
+                },
+                "type": "array"
+              },
               "reminders": {
                 "$ref": "#/$defs/Reminders"
               },
@@ -43272,6 +44253,7 @@
               "breach",
               "reminders",
               "children",
+              "legal_bases",
               "dossiers"
             ],
             "type": "object"
@@ -43364,6 +44346,13 @@
           "NoticeResponse": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -43377,6 +44366,11 @@
               },
               "id": {
                 "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
                 "type": "string"
               },
               "purpose_id": {
@@ -43409,6 +44403,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -43527,6 +44522,13 @@
           "NoticeResponse": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -43540,6 +44542,11 @@
               },
               "id": {
                 "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
                 "type": "string"
               },
               "purpose_id": {
@@ -43572,6 +44579,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -43703,12 +44711,20 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the data subject requests of the tenant, newest first, with their deadlines; filter by `status` or `user_id`.",
+      "description": "List the data subject requests of the tenant with their deadlines, newest first or soonest due first (`sort`); filter by `status`, `user_id`, `kind`, `assignee_id` or `due_before`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which requests to list.",
         "maxProperties": 1000,
         "properties": {
+          "assignee_id": {
+            "description": "Only the requests assigned to this staff member.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
             "type": [
@@ -43718,6 +44734,21 @@
           },
           "cursor": {
             "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_before": {
+            "description": "Only open requests due (`due_at`) before this moment: now for overdue ones, a few days ahead for those soon due.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Only requests of this kind (`access`, `delete`…).",
             "type": [
               "string",
               "null"
@@ -43733,14 +44764,21 @@
             ]
           },
           "order": {
-            "description": "`desc` (newest first, the default) or `asc`.",
+            "description": "`asc` or `desc`. Defaults to newest first for `received`, soonest first for `due`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort": {
+            "description": "`received` (the default) or `due` (soonest deadline first).",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
-            "description": "`received`, `in_progress`, `completed`, `rejected` or `cancelled`.",
+            "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.",
             "type": [
               "string",
               "null"
@@ -43896,6 +44934,13 @@
               "received_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "resolution": {
                 "type": [
@@ -44766,7 +45811,7 @@
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
@@ -44777,6 +45822,13 @@
         "description": "A new version of the notice of a purpose.",
         "maxProperties": 1000,
         "properties": {
+          "basis_detail": {
+            "description": "Required for a basis other than `consent`; omitted: kept when the basis stays.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "data_kinds": {
             "description": "Kinds of personal data processed.",
             "items": {
@@ -44790,8 +45842,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "legal_basis": {
+            "description": "The legal basis; omitted: that of the notice in use.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reconsent": {
-            "description": "`true` (default): consents to earlier versions stop counting. `false`: a wording fix only; refused when the\nversion adds data kinds or sensitive data.",
+            "description": "`true` (default): consents to earlier versions stop counting. `false`: a wording fix only; refused when the\nversion adds data kinds or sensitive data, or changes the legal basis.",
             "type": [
               "boolean",
               "null"
@@ -44818,6 +45877,13 @@
           "NoticeResponse": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -44831,6 +45897,11 @@
               },
               "id": {
                 "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
                 "type": "string"
               },
               "purpose_id": {
@@ -44863,6 +45934,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -45064,6 +46136,21 @@
                 ]
               },
               "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -45292,6 +46379,21 @@
                 ]
               },
               "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -45555,6 +46657,21 @@
               "title": {
                 "type": "string"
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -45769,6 +46886,13 @@
               "received_at": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "resolution": {
                 "type": [
@@ -46348,6 +47472,21 @@
               "title": {
                 "type": "string"
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -46633,6 +47772,104 @@
       "permissions": [],
       "stability": "official",
       "title": "Set my consent"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Give your own birth date, once: while you are a child, your consent then counts only with a parent's or guardian's. The same date again changes nothing; another is refused (staff correct it).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Your own birth date (`PUT /api/v1/privacy/me/birth-date`).",
+        "maxProperties": 1000,
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`; not in the future, not before 1900.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "birth_date"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.set_own_birth_date",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Set own birth date"
     },
     {
       "annotations": {
@@ -47010,6 +48247,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resolution": {
                 "type": [
                   "string",
@@ -47102,6 +48346,21 @@
         "description": "Changes to an open breach record; omitted fields stay as they are.",
         "maxProperties": 1000,
         "properties": {
+          "confirmation_reference": {
+            "description": "Number or code of the report confirming the breach that the controller must draw up, 1 to 200 characters; with\n`confirmed_at`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirmed_at": {
+            "description": "When that report was drawn up; not in the future, not before `detected_at`.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "consequences": {
             "description": "Possible consequences and harm.",
             "type": [
@@ -47176,7 +48435,7 @@
             ]
           },
           "status": {
-            "description": "`open`, `contained` or `closed`. Closing needs every required notification recorded first.",
+            "description": "`open`, `contained` or `closed`. Closing needs every required notification and the confirmation report\nrecorded first.",
             "type": [
               "string",
               "null"
@@ -47228,6 +48487,21 @@
                 ]
               },
               "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmation_reference": {
+                "description": "Number or code of the report confirming the breach, drawn up by the controller.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "confirmed_at": {
+                "description": "When that report was drawn up; required before closing.",
                 "format": "date-time",
                 "type": [
                   "string",
@@ -47491,6 +48765,21 @@
               "title": {
                 "type": "string"
               },
+              "update_due_at": {
+                "description": "For a filed version still in force: the deadline to file an update after a change the law names (Decree\n356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "update_reason": {
+                "description": "What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)\nor `protection_contact` (the data protection unit or contact changed: 10 days).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -47684,6 +48973,13 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "resolution": {
                 "type": [
                   "string",
@@ -47823,6 +49119,13 @@
           "NoticeResponse": {
             "description": "One version of the notice of a purpose: what the person reads before consenting.",
             "properties": {
+              "basis_detail": {
+                "description": "For a basis other than `consent`: the agreement, the law or the reason.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -47836,6 +49139,11 @@
               },
               "id": {
                 "format": "uuid",
+                "type": "string"
+              },
+              "legal_basis": {
+                "description": "What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in\n`GET /api/v1/privacy/rules`).",
+                "example": "consent",
                 "type": "string"
               },
               "purpose_id": {
@@ -47868,6 +49176,7 @@
               "data_kinds",
               "sensitive",
               "reconsent",
+              "legal_basis",
               "created_at"
             ],
             "type": "object"
@@ -47967,7 +49276,7 @@
             "type": "string"
           },
           "events": {
-            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), or `[\"*\"]` for every\nevent.",
+            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.\n`auth.*`, including ones added later), or `[\"*\"]` for every event.",
             "example": [
               "auth.user_created"
             ],
@@ -48036,7 +49345,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -48080,7 +49389,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -48314,7 +49623,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -48485,7 +49794,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -48529,7 +49838,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -48929,7 +50238,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -49110,7 +50419,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -49154,7 +50463,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -49587,7 +50896,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -49827,7 +51136,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -49902,7 +51211,7 @@
             ]
           },
           "events": {
-            "description": "Event names to receive (see `list_event_types`), or `[\"*\"]` for every event; replaces the list.",
+            "description": "Event names to receive (see `list_event_types`), `<module>.*` for every event of a module, or `[\"*\"]` for every\nevent; replaces the list.",
             "items": {
               "type": "string"
             },
@@ -50016,7 +51325,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -50060,7 +51369,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"

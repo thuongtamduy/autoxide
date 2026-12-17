@@ -77,9 +77,10 @@ The password is printed once. Sign in with `POST /api/v1/auth/login`, then turn 
 `mfa_enrollment_required`). Steps: [GETTING-STARTED.md](GETTING-STARTED.md#your-first-requests). The API is described
 at `/api/v1/openapi.json`.
 
-`compose.yml` also loads the reference data (administrative units of Vietnam) on every start through
-`AUTOXIDE_STARTUP_TASKS=address.import`. If you changed that variable, load it by hand:
-`docker compose run --rm app task address.import`; until then `/api/v1/address/provinces` is empty.
+The reference data (administrative units of Vietnam) is imported by the worker shortly after start (job
+`address.import_bundled`, also after an update that ships a newer list); `compose.yml` also runs
+`AUTOXIDE_STARTUP_TASKS=address.import` so it is there before the first request. To load it at once by hand:
+`docker compose run --rm app task address.import`.
 
 ### 4. Put it on the internet
 
@@ -145,7 +146,14 @@ docker compose up -d
 ```
 
 If the rollback refuses, restore the backup the upgrade took (`/var/lib/autoxide/backups/upgrade-<from>-to-<to>-<time>/`
-in the `backups` volume). Delete old backup folders yourself.
+in the `backups` volume). `compose.yml` runs `upgrade --keep 3`: after a successful upgrade only the newest 3
+`upgrade-…` folders stay (only folders of that name holding a `backup.json` are ever removed); change the number, or
+drop `--keep` to delete none.
+
+**Before you update PostgreSQL to a new major version** (for example 18 to 19, step 7): the new server starts with an
+**empty** database, and `upgrade` then installs a brand-new, empty Autoxide there. It does not fail: it prints a
+warning when the `backups` volume already holds earlier `upgrade-…` backups, but that is all it can tell. Move the data
+first, as in step 7.
 
 ### 6. Back up and restore
 

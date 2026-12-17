@@ -127,6 +127,19 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
             ids.insert(name, delivered.id);
             recorder.handle(&delivered).await.unwrap();
         }
+        // Thêm dòng về nút ở lại, hơn một lô đọc (lô 3 dòng trong test): bước chép đi qua nhiều lô, có lô không dòng nào
+        // đi theo, mà vẫn đủ dòng của nhánh.
+        for _ in 0..4 {
+            let delivered = Delivered::new(
+                a.clone(),
+                "branch",
+                "branch.note_added",
+                json!({"after": {"org_id": south, "name": "south"}}),
+            )
+            .subject(Some(format!("branch.unit:{south}")))
+            .occurred_at(Timestamp::now());
+            recorder.handle(&delivered).await.unwrap();
+        }
         settle(&app).await;
         let source_before: Vec<Uuid> =
             rows(&main, a.id().as_uuid()).await.into_iter().map(|row| row.id).collect();

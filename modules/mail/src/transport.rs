@@ -124,7 +124,12 @@ impl Transport {
                 Err(error) => {
                     return Err(Failed {
                         public: describe(&error),
-                        error: Box::new(Error::internal(format!("smtp: {error}"))),
+                        // Câu trả lời của máy chủ hay nêu người nhận (`452 4.2.2 <bob@x>: mailbox full`): che địa
+                        // chỉ trước khi vào log, `last_error` của job và dead-letter (job thử lại tới vài ngày).
+                        error: Box::new(Error::internal(format!(
+                            "smtp: {}",
+                            without_addresses(&error.to_string())
+                        ))),
                     });
                 }
             },
@@ -182,6 +187,14 @@ pub(crate) fn password_encrypted(url: &url::Url) -> bool {
     }
     let tls = url.query_pairs().find(|(key, _)| key == "tls").map(|(_, value)| value.into_owned());
     url.scheme() == "smtps" || tls.as_deref() == Some("required")
+}
+
+/// `text` với mọi từ có `@` (địa chỉ email) thay bằng `[address]`.
+pub(crate) fn without_addresses(text: &str) -> String {
+    text.split(' ')
+        .map(|word| if word.contains('@') { "[address]" } else { word })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Câu chung khi URL SMTP của khách đọc không được.
@@ -242,7 +255,7 @@ fn is_enhanced_code(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Transport, blames_recipient, percent_decode};
+    use super::{Transport, blames_recipient, percent_decode, without_addresses};
 
     #[test]
     fn giai_ma_phan_tram_trong_user_va_mat_khau() {
@@ -250,6 +263,14 @@ mod tests {
         assert_eq!(percent_decode("plain").as_deref(), Some("plain"));
         assert_eq!(percent_decode("bad%4"), None);
         assert_eq!(percent_decode("bad%zz"), None);
+    }
+
+    #[test]
+    fn loi_smtp_khong_mang_dia_chi() {
+        assert_eq!(
+            without_addresses("permanent error (550): 5.7.1 <bob@example.com>: relaying denied"),
+            "permanent error (550): 5.7.1 [address] relaying denied"
+        );
     }
 
     #[tokio::test]

@@ -52,7 +52,8 @@ pub(crate) const DOSSIER_KINDS: [&str; 3] =
     ["processing_activities", "processing_impact", "transfer_impact"];
 
 /// Nguồn dữ liệu core để điền sẵn một trường hồ sơ (`prefill` trong `rules/vn.json`).
-pub(crate) const PREFILL_SOURCES: [&str; 10] = [
+pub(crate) const PREFILL_SOURCES: [&str; 11] = [
+    "legal_bases",
     "purposes",
     "data_kinds",
     "sensitive_data",
@@ -102,6 +103,12 @@ pub(crate) struct DossierRule {
     pub obligations: String,
     /// Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.
     pub submit_within_days: Option<i64>,
+    /// Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;
+    /// `null`: not filed, no update duty.
+    pub update_months: Option<i64>,
+    /// Once filed, days to update it after a reorganisation, a change of the party providing data protection services,
+    /// or of the business lines; `null`: no update duty.
+    pub update_days: Option<i64>,
     /// The items, in the order of the legal form.
     pub fields: Vec<DossierField>,
     /// The legal basis (Vietnamese citation).
@@ -128,12 +135,33 @@ pub(crate) struct ChildrenRule {
     pub basis: String,
 }
 
+/// A legal basis to process personal data for a purpose, or a ground to refuse a data subject request.
+#[derive(Debug, Clone, Deserialize, Serialize, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LegalBasis {
+    /// Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).
+    #[schema(example = "contract")]
+    pub key: String,
+    /// The basis as the legal text names it (Vietnamese).
+    pub label: String,
+    /// What it covers, in English.
+    pub description: String,
+    /// `true`: a purpose may rest on it. Every basis but `consent` processes data without consent.
+    pub purpose: bool,
+    /// The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
+    pub refuses: Vec<String>,
+    /// The legal basis (Vietnamese citation).
+    pub basis: String,
+}
+
 /// How long before a deadline the reminder event is sent.
 #[derive(Debug, Clone, Deserialize, Serialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Reminders {
     pub request_hours_before: i64,
     pub breach_hours_before: i64,
+    /// Before the deadline to update a filed dossier.
+    pub dossier_hours_before: i64,
 }
 
 /// One version of the rules, in force from `effective_from`.
@@ -151,6 +179,9 @@ pub(crate) struct RuleVersion {
     pub reminders: Reminders,
     /// Who must consent for a child.
     pub children: ChildrenRule,
+    /// The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+    /// a request.
+    pub legal_bases: Vec<LegalBasis>,
     /// What each dossier kind (`processing_activities`, `processing_impact`, `transfer_impact`) must contain.
     pub dossiers: BTreeMap<String, DossierRule>,
 }
@@ -223,6 +254,27 @@ impl Rules {
         &self.country
     }
 
+    /// Căn cứ `key` (đang hiệu lực lúc `at`) nếu có và dùng được theo `usable`.
+    pub(crate) fn legal_basis(
+        &self,
+        at: Timestamp,
+        key: &str,
+        usable: impl Fn(&LegalBasis) -> bool,
+    ) -> Option<&LegalBasis> {
+        self.at(at).legal_bases.iter().find(|basis| basis.key == key && usable(basis))
+    }
+
+    /// Số ngày giữ hồ sơ sự cố sau khi đóng: số năm dài nhất của mọi phiên bản, mỗi năm 366 ngày — không bao giờ xoá
+    /// sớm.
+    pub(crate) fn breach_keep_days(&self) -> u32 {
+        let years = std::iter::once(&self.oldest)
+            .chain(self.later.iter().map(|(_, version)| version))
+            .map(|version| version.breach.keep_years_after_closed)
+            .max()
+            .unwrap_or(self.oldest.breach.keep_years_after_closed);
+        u32::try_from(years * 366).unwrap_or(u32::MAX)
+    }
+
     /// Phiên bản có ngày hiệu lực `effective_from` (`YYYY-MM-DD`), nếu có.
     pub(crate) fn version(&self, effective_from: &str) -> Option<&RuleVersion> {
         std::iter::once(&self.oldest)
@@ -267,6 +319,7 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
         )));
     }
     check_dossiers(version)?;
+    check_legal_bases(version)?;
     let children = &version.children;
     if !(1..=25).contains(&children.own_consent_from_age)
         || children.own_consent_from_age >= children.child_under_age
@@ -285,6 +338,7 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
         breach.keep_years_after_closed,
         reminders.request_hours_before,
         reminders.breach_hours_before,
+        reminders.dossier_hours_before,
     ];
     if numbers.iter().any(|number| !(1..=10_000).contains(number)) {
         return Err(Error::internal(format!(
@@ -294,6 +348,54 @@ fn check(version: &RuleVersion) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Có căn cứ `consent` (chỉ cho mục đích); khoá không trùng, chữ thường / `_`; mỗi căn cứ dùng được vào việc gì đó,
+/// và chỉ từ chối các loại yêu cầu luật bắt nêu căn cứ.
+fn check_legal_bases(version: &RuleVersion) -> Result<(), Error> {
+    let mut seen = std::collections::BTreeSet::new();
+    for basis in &version.legal_bases {
+        let valid = (1..=50).contains(&basis.key.len())
+            && basis.key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        let kinds_known = basis
+            .refuses
+            .iter()
+            .all(|kind| crate::requests::REFUSAL_NEEDS_BASIS.contains(&kind.as_str()));
+        if !valid
+            || !seen.insert(basis.key.as_str())
+            || !(basis.purpose || !basis.refuses.is_empty())
+            || !kinds_known
+        {
+            return Err(Error::internal(format!(
+                "privacy rules {}: legal basis `{}` is invalid, repeated or used for nothing",
+                version.effective_from, basis.key
+            )));
+        }
+    }
+    let consent = version.legal_bases.iter().find(|basis| basis.key == CONSENT_BASIS);
+    if !consent.is_some_and(|basis| basis.purpose && basis.refuses.is_empty()) {
+        return Err(Error::internal(format!(
+            "privacy rules {}: legal basis `consent` must exist, for purposes only",
+            version.effective_from
+        )));
+    }
+    Ok(())
+}
+
+/// `months` tháng sau `at` theo lịch Việt Nam, cùng giờ trong ngày (tháng ngắn hơn: ngày cuối tháng).
+pub(crate) fn add_months(at: Timestamp, months: i32) -> Timestamp {
+    let day = vietnam_date(at);
+    day.checked_add_months(months)
+        .map_or(at, |target| at + Duration::from_days(target.days_since(day)))
+}
+
+/// Số ngày giữ hồ sơ sự cố sau khi đóng, cho hạn lưu khai trong manifest (xem [`Rules::breach_keep_days`]). Bảng hỏng
+/// (module không khởi động được): 5 năm.
+pub(crate) fn breach_keep_days() -> u32 {
+    Rules::vietnam().map_or(5 * 366, |rules| rules.breach_keep_days())
+}
+
+/// Căn cứ "đồng ý": mục đích dựa trên nó mới cần sổ đồng ý.
+pub(crate) const CONSENT_BASIS: &str = "consent";
 
 /// Đủ ba loại hồ sơ, khoá trường không trùng, chữ thường / số / `_`, nguồn điền sẵn đúng tên.
 fn check_dossiers(version: &RuleVersion) -> Result<(), Error> {
@@ -306,9 +408,12 @@ fn check_dossiers(version: &RuleVersion) -> Result<(), Error> {
         };
         if rule.fields.is_empty()
             || rule.submit_within_days.is_some_and(|days| !(1..=365).contains(&days))
+            || rule.update_months.is_some_and(|months| !(1..=120).contains(&months))
+            || rule.update_days.is_some_and(|days| !(1..=365).contains(&days))
         {
             return fail(format!(
-                "dossier `{kind}` needs fields and a filing period of 1 to 365 days"
+                "dossier `{kind}` needs fields, a filing period of 1 to 365 days, update periods of 1 to 120 months \
+                 and 1 to 365 days"
             ));
         }
         let mut seen = std::collections::BTreeSet::new();

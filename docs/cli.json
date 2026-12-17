@@ -874,6 +874,12 @@
         },
         {
           "multiple": false,
+          "name": "--keep",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": false,
           "name": "--leave-out-unowned",
           "required": false,
           "takes_value": false

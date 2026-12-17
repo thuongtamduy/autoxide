@@ -31,6 +31,12 @@ impl Links {
         Links { public_url, site, allowed }
     }
 
+    /// Địa chỉ công khai của máy chủ (`AUTOXIDE_HTTP_PUBLIC_URL`, không `/` cuối): link tới API của chính máy chủ (huỷ
+    /// nhận một chạm), không theo `kernel.public_url` của khách (đó là giao diện, có thể không phục vụ API).
+    pub(crate) fn server_url(&self) -> Option<&str> {
+        self.public_url.as_deref()
+    }
+
     /// Link hợp lệ: đường dẫn sạch của chính site, hay link `https` tới host của site / host cho phép.
     pub(crate) fn valid(&self, link: &str) -> bool {
         if link.len() > MAX_LINK_BYTES || link.chars().any(char::is_control) {

@@ -80,7 +80,7 @@ pub(crate) struct EntryId {
 
 pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
     let (list, get, verify) = (service.clone(), service.clone(), service.clone());
-    let activity = service.clone();
+    let (activity, verification) = (service.clone(), service.clone());
     vec![
         Tool::new(
             "list_activity",
@@ -156,13 +156,23 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "verify_chain",
-            "Check that the tenant's audit log was not changed, removed or inserted into after it \
-             was written: recomputes the hash chain and compares it with the latest outside \
-             checkpoint. `status` is `intact` or `broken` (with the first broken entry). Slow on a \
-             large log; changes nothing.",
+            "Start a check that the tenant's audit log was not changed, removed or inserted into after it was \
+             written (recomputes the hash chain, compares it with the latest outside checkpoint). The check runs \
+             in the background; this returns the previous result with `pending: true`. Read the result with \
+             `audit.get_verification`. Changes no entry.",
             move |tenant: TenantContext, principal: Principal, _: NoInput| {
                 let service = verify.clone();
-                async move { service.verify(&tenant, &principal).await }
+                async move { service.request_verification(&tenant, &principal).await }
+            },
+        )
+        .requires(AUDIT_VERIFY),
+        Tool::new(
+            "get_verification",
+            "Result of the latest audit log check: `status` `intact`, `broken` (with the first broken entry) or \
+             `unchecked`, and `pending` while a check started with `audit.verify_chain` waits or runs.",
+            move |tenant: TenantContext, principal: Principal, _: NoInput| {
+                let service = verification.clone();
+                async move { service.verification(&tenant, &principal).await }
             },
         )
         .requires(AUDIT_VERIFY)

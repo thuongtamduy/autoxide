@@ -9,7 +9,7 @@ use autoxide_kernel::privacy::{DataProcessors, Processor, ProcessorService, data
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 
 use crate::config::MailConfig;
-use crate::service::{TENANT_SMTP_COUNTRY, TENANT_SMTP_URL};
+use crate::tenant_smtp::{TENANT_SMTP_COUNTRY, TENANT_SMTP_URL};
 
 pub(crate) struct MailProcessors {
     /// Máy chủ SMTP chung: (tên máy, nước).

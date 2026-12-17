@@ -6,7 +6,7 @@
 //! nằm ở sổ của kernel nên hai lần tạo đồng thời không vượt trần. Khách không có gói (hay không đặt mức cho khóa
 //! này) thì không bị giới hạn — đúng quy ước chung của `plans`.
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::entitlement::{Limit, UsageCounter};
@@ -45,6 +45,23 @@ fn endpoint_limit_exceeded(error: Error) -> Error {
 }
 
 impl WebhookService {
+    /// Khách còn dưới trần của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, áp cho mọi khách, có gói hay không): mỗi
+    /// event được xét với mọi endpoint của khách, nên trần này chặn việc một event tốn. Đếm TRONG transaction ghi
+    /// tạo endpoint (SQLite: một người ghi một lúc, đếm đúng; Postgres: vài lần tạo đồng thời có thể cùng vượt trần
+    /// một chút — trần là cận an toàn của tải, không phải hạn mức bán theo gói, vốn chính xác qua sổ của kernel).
+    pub(crate) async fn below_cap(&self, transaction: &TenantTx) -> Result<(), Error> {
+        let kept = transaction.find::<EndpointRow>().count().await?;
+        if kept < self.max_endpoints {
+            return Ok(());
+        }
+        Err(Error::forbidden(
+            "webhooks.endpoint_cap_reached",
+            "The tenant already keeps {max} webhook endpoints, the most this server allows \
+             (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`). Delete one (paused and turned-off endpoints count too).",
+        )
+        .with_param("max", self.max_endpoints))
+    }
+
     /// Giữ chỗ cho endpoint sắp tạo `id`. Gọi TRƯỚC transaction ghi.
     pub(crate) async fn reserve_endpoint(
         &self,

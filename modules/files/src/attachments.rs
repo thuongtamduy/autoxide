@@ -355,3 +355,7 @@ impl EventHandler for RecordRemoved {
 #[cfg(test)]
 #[path = "attachments_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "attachments_race_tests.rs"]
+mod race_tests;

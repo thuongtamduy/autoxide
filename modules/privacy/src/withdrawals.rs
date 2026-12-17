@@ -1,5 +1,6 @@
 //! Rút đồng ý không cần đăng nhập, cho người không có tài khoản: link trong thư mang một token; bấm là rút (Luật
-//! 91/2025/QH15 Điều 10 — rút đồng ý phải dễ như đồng ý; Nghị định 356/2025/NĐ-CP Điều 5 khoản 2).
+//! 91/2025/QH15 Điều 4 khoản 4 — không gây khó khăn cho việc thực hiện quyền; Điều 10 khoản 1–3 — quyền rút, yêu cầu ở
+//! định dạng kiểm chứng được; Nghị định 356/2025/NĐ-CP Điều 5 khoản 2).
 //!
 //! Token = `v1.<ID chủ thể>.<ID mục đích>.<HMAC>`, HMAC-SHA256 bằng khoá dẫn xuất riêng cho khách: không lưu gì, không
 //! hết hạn (một link rút trong thư cũ vẫn phải dùng được), sang khách khác thì không mở được. Token chỉ RÚT được, không
@@ -185,9 +186,10 @@ impl crate::api::SubjectConsents for PrivacyService {
         purpose: &str,
     ) -> Result<bool, Error> {
         let Some(subject_id) = self.known_subject(tenant, subject).await? else {
-            // Mục đích sai khoá vẫn báo lỗi, như `has_consent`.
-            self.purpose_by_key(tenant, purpose).await?;
-            return Ok(false);
+            // Mục đích sai khoá vẫn báo lỗi, như `has_consent`. Chưa đăng ký thì không có đồng ý, cũng không có yêu cầu
+            // hạn chế nào: mục đích không dựa trên đồng ý thì xử lý được, như `has_consent` với một ID bất kỳ.
+            let found = self.purpose_by_key(tenant, purpose).await?;
+            return Ok(!crate::consent::needs_consent(&found) && crate::consent::in_force(&found));
         };
         self.consent_counts(tenant, subject_id, purpose).await
     }
@@ -202,6 +204,7 @@ impl crate::api::SubjectConsents for PrivacyService {
             version: notice.version,
             text: notice.text,
             sensitive: notice.sensitive,
+            legal_basis: notice.legal_basis,
         })
     }
 
@@ -246,5 +249,14 @@ impl crate::api::SubjectConsents for PrivacyService {
         subject: &ApiSubject,
     ) -> Result<String, Error> {
         Ok(self.request_token_by_module(tenant, subject).await?.token)
+    }
+
+    async fn record_birth_date(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+        birth_date: autoxide_kernel::time::Date,
+    ) -> Result<(), Error> {
+        self.record_birth_date_by_module(tenant, subject, birth_date).await
     }
 }

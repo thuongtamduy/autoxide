@@ -1,4 +1,7 @@
 //! The one migration of the sample module `notes`: its tables in their current shape.
+//!
+//! A new module starts the same way: one migration that creates everything, in its final shape. Later changes are
+//! new migrations next to it (`Alter::table(…)`, `plan.create_index(…)`, `plan.data(…)` for data steps).
 
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
@@ -8,6 +11,14 @@ const MODULE: &str = "notes";
 /// Helper tables the kernel defines and this module owns.
 /// `Jobs`: hàng đợi của job dọn thùng rác (`notes.purge_trash`).
 const HELPERS: &[HelperTable] = &[HelperTable::Events, HelperTable::Jobs];
+
+/// Index của ghi chú còn sống cho từng cách sắp: `(tenant_id, [owner_id,] <sort>, id)`.
+const LIVE_LIST_INDEXES: &[(&str, &[&str])] = &[
+    ("notes_note_live_idx", &["tenant_id", "id"]),
+    ("notes_note_title_idx", &["tenant_id", "title", "id"]),
+    ("notes_note_updated_idx", &["tenant_id", "updated_at", "id"]),
+    ("notes_note_owner_updated_idx", &["tenant_id", "owner_id", "updated_at", "id"]),
+];
 
 pub(crate) struct Migration;
 
@@ -40,7 +51,11 @@ fn create_tables(plan: &mut Plan) {
             .column(schema::text("body"))
             .column(schema::timestamp_with_time_zone("created_at"))
             .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::uuid_null("org_id"))
+            // Vị trí trong cây đơn vị: mọi ghi chú thuộc một đơn vị (đơn vị gốc có ID của khách).
+            .column(schema::uuid("org_id"))
+            // Tiêu đề đã qua `search::fold` (chữ thường, bỏ dấu), ghi cùng mỗi tiêu đề: `q` của danh sách cho cùng kết
+            // quả trên SQLite và Postgres. Không index: tìm "chứa" đọc các dòng mà index phạm vi + sắp đã chọn.
+            .column(schema::string("title_folded"))
             // Thùng rác: `deleted_at`, `deleted_by` (record khai `soft_delete`).
             .soft_delete(),
     );
@@ -57,6 +72,13 @@ fn create_tables(plan: &mut Plan) {
             .on("notes_note", ["tenant_id", "owner_id", "id"])
             .live_only(),
     );
+    // Mỗi truy vấn danh sách là `tenant_id = ? [AND phạm vi] AND deleted_at IS NULL ORDER BY <sort>, id LIMIT n`. Index
+    // phục vụ nó không cần sắp lại chỉ khi bắt đầu bằng các cột `=` rồi tới cột sắp, đúng thứ tự truy vấn: phạm vi cả
+    // khách (quản trị) cần `(tenant_id, <sort>, id)`, phạm vi "của tôi" cần `(tenant_id, owner_id, <sort>, id)`. Thiếu
+    // thì database đọc cả phạm vi rồi sắp, thời gian tăng theo cỡ bảng. Sắp `created` chính là `id` (UUIDv7).
+    for (name, columns) in LIVE_LIST_INDEXES {
+        plan.create_index(Index::new(*name).on("notes_note", *columns).live_only());
+    }
     // Mỗi người không có hai ghi chú SỐNG cùng tên: database chặn, kể cả khi hai request ghi cùng lúc. Ghi chú trong
     // thùng rác không giữ tên (`live_only`); khôi phục khi tên đã bị lấy thì `notes.title_taken`.
     plan.create_index(
@@ -64,11 +86,9 @@ fn create_tables(plan: &mut Plan) {
             .on("notes_note", ["tenant_id", "owner_id", "title"])
             .live_only(),
     );
-    // Thùng rác: danh sách theo ID (`only_deleted`) và job dọn quét theo `deleted_at`. Thùng rác nhỏ (dọn sau hạn
-    // giữ), nên một index cho cả hai.
+    // Thùng rác: danh sách theo phạm vi, mới nhất trước (`only_deleted`, sắp theo `id`). Thùng rác nhỏ (job dọn xoá
+    // sau hạn giữ), nên một index cho cả khách là đủ, và lần quét theo `deleted_at` của job dọn cũng đọc nó.
     plan.create_index(
-        Index::new("notes_note_trash_idx")
-            .on("notes_note", ["tenant_id", "id", "deleted_at"])
-            .trashed_only(),
+        Index::new("notes_note_trash_idx").on("notes_note", ["tenant_id", "id"]).trashed_only(),
     );
 }

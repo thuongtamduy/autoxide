@@ -5,6 +5,9 @@ use std::path::PathBuf;
 
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_in_range};
 
+mod s3_credentials;
+pub(crate) use s3_credentials::Ambient;
+
 pub(crate) const DIR: Setting = Setting::new(
     "AUTOXIDE_FILES_DIR",
     "Directory where uploaded files are stored when AUTOXIDE_FILES_S3_BUCKET is unset; created \
@@ -165,7 +168,7 @@ pub(crate) enum Backend {
     Local {
         dir: PathBuf,
     },
-    S3(S3Config),
+    S3(Box<S3Config>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,6 +179,10 @@ pub(crate) struct S3Config {
     pub endpoint: Option<String>,
     pub access_key_id: Option<String>,
     pub secret_access_key: Option<String>,
+    /// `AWS_SESSION_TOKEN`: đi cùng khoá tĩnh tạm thời.
+    pub session_token: Option<String>,
+    /// Nguồn credential khi không có khoá tĩnh.
+    pub ambient: Ambient,
     /// Nước nhận dữ liệu (sổ bên xử lý): `AUTOXIDE_FILES_S3_COUNTRY`, hay `US` cho Amazon S3; `None`: chưa biết.
     pub country: Option<String>,
 }
@@ -191,6 +198,8 @@ pub(crate) struct FilesConfig {
     pub links: LinkLimits,
     /// Ảnh thu nhỏ.
     pub thumbnails: Thumbnails,
+    /// Nguồn credential S3 khi không có khoá tĩnh (cả cho nơi lưu riêng của placement).
+    pub s3_ambient: Ambient,
 }
 
 /// Hạn của link tải xuống ký sẵn (`downloads.rs`) và trần hạn của link chia sẻ (`share.rs`).
@@ -308,6 +317,26 @@ impl Limits {
     }
 }
 
+/// Danh sách loại nội dung cách nhau bằng dấu phẩy (`image/*,application/pdf`), chữ thường; mục sai dạng thì lỗi
+/// nêu mục đó. Chung cho cấu hình máy chủ và cài đặt của khách (`tenant_limits`).
+pub(crate) fn parse_types(raw: &str) -> Result<Vec<String>, String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            let wildcard = item.strip_suffix("/*").map(|kind| format!("{kind}/x"));
+            let checked = normalize_type(wildcard.as_deref().unwrap_or(item));
+            match (checked, wildcard.is_some()) {
+                (Some(_), true) => Ok(item.to_ascii_lowercase()),
+                (Some(normalized), false) => Ok(normalized),
+                (None, _) => {
+                    Err(format!("`{item}` is not a media type like `application/pdf` or `image/*`"))
+                }
+            }
+        })
+        .collect()
+}
+
 /// Loại nội dung dạng `loại/kiểu` (RFC 6838: chữ, số và `!#$&-^_.+`), chữ thường, bỏ
 /// tham số (`; charset=…`). `None` nếu sai dạng.
 pub(crate) fn normalize_type(raw: &str) -> Option<String> {
@@ -344,25 +373,12 @@ impl FilesConfig {
         let access_key_id = reader.optional_with(&AWS_ACCESS_KEY_ID, |raw| Ok(raw.to_owned()));
         let secret_access_key =
             reader.optional_with(&AWS_SECRET_ACCESS_KEY, |raw| Ok(raw.to_owned()));
+        let session_token =
+            reader.optional_with(&s3_credentials::AWS_SESSION_TOKEN, |raw| Ok(raw.to_owned()));
+        let ambient = s3_credentials::read(reader);
         let max_bytes =
             reader.get_with(&MAX_BYTES, |raw| parse_in_range(raw, 1u64, MAX_FILE_LIMIT));
-        let allowed_types = reader.optional_with(&ALLOWED_TYPES, |raw| {
-            raw.split(',')
-                .map(str::trim)
-                .filter(|item| !item.is_empty())
-                .map(|item| {
-                    let wildcard = item.strip_suffix("/*").map(|kind| format!("{kind}/x"));
-                    let checked = normalize_type(wildcard.as_deref().unwrap_or(item));
-                    match (checked, wildcard.is_some()) {
-                        (Some(_), true) => Ok(item.to_ascii_lowercase()),
-                        (Some(normalized), false) => Ok(normalized),
-                        (None, _) => Err(format!(
-                            "`{item}` is not a media type like `application/pdf` or `image/*`"
-                        )),
-                    }
-                })
-                .collect::<Result<Vec<_>, _>>()
-        });
+        let allowed_types = reader.optional_with(&ALLOWED_TYPES, parse_types);
         let country = reader.optional_with(&S3_COUNTRY, |raw| {
             autoxide_kernel::unstable::tenancy::parse_country(raw, "country").map_err(|_| {
                 "must be a two-letter country code (ISO 3166-1 alpha-2), like `VN`".to_owned()
@@ -411,9 +427,16 @@ impl FilesConfig {
         let limits = Limits { max_bytes: max_bytes?, allowed_types: allowed_types? };
         let (access_key_id, secret_access_key, country) =
             (access_key_id?, secret_access_key?, country?);
+        let (session_token, ambient) = (session_token?, ambient?);
+        if session_token.is_some() && access_key_id.is_none() {
+            return reader.reject(
+                &s3_credentials::AWS_SESSION_TOKEN,
+                "goes only with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY",
+            );
+        }
         let backend = match bucket {
             None => Backend::Local { dir },
-            Some(bucket) => Backend::S3(S3Config {
+            Some(bucket) => Backend::S3(Box::new(S3Config {
                 // Amazon S3 (không đặt địa chỉ riêng): công ty ở Mỹ — cách hiểu chặt của NĐ 356/2025 Điều 17 khoản 1
                 // điểm a ("dịch vụ điện toán đám mây của nhà cung cấp dịch vụ ở nước ngoài").
                 country: country.or_else(|| endpoint.is_none().then(|| "US".to_owned())),
@@ -423,7 +446,9 @@ impl FilesConfig {
                 endpoint,
                 access_key_id,
                 secret_access_key,
-            }),
+                session_token,
+                ambient: ambient.clone(),
+            })),
         };
         let scan_timeout = std::time::Duration::from_secs(scan_seconds?);
         let scan = ScanConfig { clamd: scan_address?, timeout: scan_timeout };
@@ -432,7 +457,7 @@ impl FilesConfig {
             share_max: autoxide_kernel::time::Duration::from_hours(share_days? * 24),
         };
         let thumbnails = Thumbnails { sizes: thumbnail_sizes?, max_pixels: max_pixels? };
-        Ok(FilesConfig { backend, limits, uploads, scan, links, thumbnails })
+        Ok(FilesConfig { backend, limits, uploads, scan, links, thumbnails, s3_ambient: ambient })
     }
 }
 
@@ -502,6 +527,17 @@ mod tests {
             assert!(read(&[("AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS", bad)]).is_err(), "{bad}");
         }
         assert!(read(&[("AUTOXIDE_FILES_SCAN_TIMEOUT_SECONDS", "0")]).is_err());
+    }
+
+    #[test]
+    fn session_token_chi_di_cung_khoa_tinh() {
+        let bucket = ("AUTOXIDE_FILES_S3_BUCKET", "files");
+        let token = ("AWS_SESSION_TOKEN", "session");
+        let error = read(&[bucket, token]).unwrap_err();
+        assert!(error.contains("AWS_SESSION_TOKEN"), "{error}");
+        let keys = [bucket, token, ("AWS_ACCESS_KEY_ID", "ASIA"), ("AWS_SECRET_ACCESS_KEY", "s")];
+        let Backend::S3(s3) = read(&keys).unwrap().backend else { panic!("expected S3") };
+        assert_eq!(s3.session_token.as_deref(), Some("session"));
     }
 
     #[test]

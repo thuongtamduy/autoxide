@@ -11,7 +11,6 @@ use autoxide_kernel::privacy::PersonalData as _;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::entitlement::UsageCounter as _;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use serde_json::json;
 use uuid::Uuid;
@@ -71,7 +70,7 @@ async fn job_don_luot_qua_han_va_ket() {
         let (mut files, database) = service_on(test, no_limits(), storage.clone()).await;
         Arc::get_mut(&mut files).unwrap().uploads.part_bytes = 4;
         let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
+        let registry = crate::testing::tenants(&database);
         let ada = uploader();
         let sweep = async |at: Timestamp| {
             files
@@ -139,8 +138,7 @@ async fn job_don_chay_qua_duong_job_voi_ly_do_khai() {
         let ada = uploader();
         let abandoned = files.start_upload(&tenant, &ada, input(b"abc")).await.unwrap().upload;
         set(&tenant, abandoned.id, "pending", Timestamp::now() - Duration::from_hours(1)).await;
-        let job =
-            Sweep { service: files.clone(), databases: DatabaseRegistry::single(database.clone()) };
+        let job = Sweep { service: files.clone(), tenants: crate::testing::tenants(&database) };
         let context = || JobContext::for_database(database.clone(), SWEEP, json!({}), 1);
 
         // Chưa nạp manifest: lý do không được nhận, lượt còn nguyên.
@@ -163,7 +161,7 @@ async fn file_ket_cho_quet_duoc_danh_dau() {
     TestDatabase::run(async |test| {
         let (files, database) = service_on(test, no_limits(), Arc::new(MemoryStorage::new())).await;
         let tenant = TenantContext::default_on(database.clone());
-        let registry = DatabaseRegistry::single(database.clone());
+        let registry = crate::testing::tenants(&database);
         let ada = uploader();
         let file = crate::testing::upload(
             &files,

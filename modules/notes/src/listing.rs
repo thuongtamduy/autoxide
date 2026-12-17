@@ -2,7 +2,7 @@
 //! cùng tham số, cùng kiểm tra, cùng lỗi. Đây là chỗ DUY NHẤT trong repo dùng `SortChoicePageQuery` làm mẫu.
 //!
 //! Mỗi cách sắp cần một index khớp `tenant_id [AND owner_id] AND deleted_at IS NULL ORDER BY <cột>, id`
-//! (`migration/m0002_…`), nếu không database đọc cả phạm vi rồi sắp: thời gian tăng theo cỡ bảng.
+//! (`migration/m0001_create_note.rs`), nếu không database đọc cả phạm vi rồi sắp: thời gian tăng theo cỡ bảng.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;

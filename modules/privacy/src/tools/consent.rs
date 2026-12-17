@@ -39,6 +39,10 @@ pub(crate) struct CreatePurposeInput {
     /// Sensitive personal data is processed.
     #[serde(default)]
     sensitive: bool,
+    /// `consent` (the default), or a case where the law needs no consent (`legal_bases` of `list_privacy_rules`).
+    legal_basis: Option<String>,
+    /// Required for a basis other than `consent`: the agreement, the law or the reason, 1 to 1000 characters.
+    basis_detail: Option<String>,
 }
 
 /// One purpose.
@@ -80,8 +84,22 @@ pub(crate) struct PublishNoticeInput {
     #[serde(default)]
     sensitive: bool,
     /// `true` (default): consents to earlier versions stop counting. `false`: a wording fix only; refused when the
-    /// version adds data kinds or sensitive data.
+    /// version adds data kinds or sensitive data, or changes the legal basis.
     reconsent: Option<bool>,
+    /// The legal basis; omitted: that of the notice in use.
+    legal_basis: Option<String>,
+    /// Required for a basis other than `consent`; omitted: kept when the basis stays.
+    basis_detail: Option<String>,
+}
+
+/// One version of the notice of a purpose.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GetNoticeInput {
+    /// Id of the purpose.
+    id: Uuid,
+    /// Version of the notice, from 1.
+    version: i32,
 }
 
 /// The notice versions of a purpose, paged.
@@ -138,6 +156,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (rules, create, get, update) =
         (service.clone(), service.clone(), service.clone(), service.clone());
     let (publish, notices, my_history) = (service.clone(), service.clone(), service.clone());
+    let notice = service.clone();
     let (user_consents, user_history, record) = (service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
@@ -173,6 +192,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             data_kinds: input.data_kinds,
                             sensitive: input.sensitive,
                             reconsent: None,
+                            legal_basis: input.legal_basis,
+                            basis_detail: input.basis_detail,
                         },
                     };
                     let created = service.create_purpose(&tenant, &principal, purpose).await?;
@@ -180,7 +201,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PURPOSES_MANAGE),
+        .requires(PURPOSES_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "get_purpose",
             "Get a purpose and the notice in use.",
@@ -227,6 +249,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         data_kinds: input.data_kinds,
                         sensitive: input.sensitive,
                         reconsent: input.reconsent,
+                        legal_basis: input.legal_basis,
+                        basis_detail: input.basis_detail,
                     };
                     let purpose =
                         service.publish_notice(&tenant, &principal, input.id, notice).await?;
@@ -234,7 +258,8 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 }
             },
         )
-        .requires(PURPOSES_MANAGE),
+        .requires(PURPOSES_MANAGE)
+        .requires_approval_for_agent(),
         Tool::new(
             "list_purpose_notices",
             "List every version of the notice of a purpose: what each said, as proof of what a person consented to.",
@@ -244,6 +269,19 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     let page = super::paging(input.limit, input.cursor, input.order, input.count)?;
                     let page = service.list_notices(&tenant, input.id, &page).await?;
                     Ok::<Page<NoticeResponse>, Error>(page.map(NoticeResponse::from))
+                }
+            },
+        )
+        .read_only()
+        .for_any_signed_in(),
+        Tool::new(
+            "get_purpose_notice",
+            "Get one version of the notice of a purpose: what it said, as proof of what a person consented to.",
+            move |tenant: TenantContext, _principal: Principal, input: GetNoticeInput| {
+                let service = notice.clone();
+                async move {
+                    let notice = service.get_notice(&tenant, input.id, input.version).await?;
+                    Ok::<NoticeResponse, Error>(NoticeResponse::from(notice))
                 }
             },
         )

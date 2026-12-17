@@ -118,6 +118,12 @@ pub(crate) struct DossierResponse {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// For a filed version still in force: the deadline to file an update after a change the law names (Decree
+    /// 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+    pub update_due_at: Option<Timestamp>,
+    /// What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+    /// or `protection_contact` (the data protection unit or contact changed: 10 days).
+    pub update_reason: Option<String>,
 }
 
 // Nội dung đọc qua đúng MỘT chỗ (`parse_content`): hỏng thì lỗi nội bộ, như service — không trả `null` lặng lẽ.
@@ -142,6 +148,8 @@ impl TryFrom<Dossier> for DossierResponse {
             created_by: dossier.created_by,
             created_at: dossier.created_at,
             updated_at: dossier.updated_at,
+            update_due_at: dossier.update_due_at,
+            update_reason: dossier.update_reason,
         })
     }
 }

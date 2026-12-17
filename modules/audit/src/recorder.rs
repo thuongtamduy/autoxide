@@ -62,7 +62,7 @@ impl EventHandler for Recorder {
             before,
             after,
             details,
-            occurred_at: event.occurred_at.truncate_to(TimeUnit::Microsecond),
+            occurred_at: occurred_at(event),
             recorded_at: Timestamp::now(),
             sequence: None,
             payload_hash: Some(payload_hash),
@@ -214,16 +214,33 @@ impl Recorder {
     }
 }
 
+/// Lúc thay đổi xảy ra, ở độ chính xác micro giây (của cả hai database): `occurred_at` của event, trừ khi thời điểm trong
+/// `id` (UUIDv7) sớm hơn — event ghi bù với `id` cố định (bản xuất dữ liệu của kernel dựng `id` từ lúc đổi bản ghi, ghi
+/// lại được nhiều ngày sau) mang `occurred_at` là lúc ghi bù. Lấy lúc sớm hơn thì `id` và `occurred_at` của mọi dòng
+/// lệch nhau không quá vài mili giây, nên bộ lọc thời gian đi theo khoảng `id` được (`AuditService::condition`).
+pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
+    let at = event.occurred_at.truncate_to(TimeUnit::Microsecond);
+    let from_id = event.id.get_timestamp().and_then(|stamp| {
+        let (seconds, nanos) = stamp.to_unix();
+        Timestamp::from_unix(i64::try_from(seconds).ok()?, nanos)
+    });
+    // UUIDv7 chỉ giữ tới mili giây, nên lệch dưới một giây là cùng một lúc: giữ `occurred_at` (chính xác hơn).
+    match from_id {
+        Some(early) if early + autoxide_kernel::time::Duration::from_secs(1) < at => {
+            early.truncate_to(TimeUnit::Microsecond)
+        }
+        _ => at,
+    }
+}
+
 /// Tiền tố `subject` của event về một tài khoản (`auth.user:<id>`), cũng là subject của event xoá tài khoản.
 const USER_SUBJECT: &str = "auth.user:";
 
-/// Event mang địa chỉ email của người nhận mà không gắn với tài khoản nào (nên không xoá được
-/// theo `subject` khi tài khoản bị xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận
-/// khác (bản tin, webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường tới trường trong payload.
-/// Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời hạn — audit không giữ
-/// email của họ mãi.
-const EMAIL_FIELDS: [(&str, &[&str]); 4] = [
-    ("mail.delivery_failed", &["to"]),
+/// Event mang địa chỉ email của người không gắn với tài khoản nào (nên không xoá được theo `subject` khi tài khoản bị
+/// xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận khác (webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường
+/// tới trường trong payload. Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời
+/// hạn — audit không giữ email của họ mãi.
+const EMAIL_FIELDS: [(&str, &[&str]); 3] = [
     ("auth.invitation_created", &["after", "email"]),
     ("auth.invitation_revoked", &["before", "email"]),
     ("auth.invitation_revoked", &["after", "email"]),
@@ -455,29 +472,6 @@ mod database_tests {
     use autoxide_testkit::all_tenants;
     use serde_json::json;
     use uuid::Uuid;
-
-    #[tokio::test]
-    async fn audit_khong_giu_email_cua_mail_bi_tu_choi() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            let event = Delivered::new(
-                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
-                    .default_tenant(),
-                "mail",
-                "mail.delivery_failed".to_owned(),
-                json!({"to": " Ada@Example.com", "dedupe_key": null, "code": "550"}),
-            );
-            let stored = redacted(&event);
-            let expected = autoxide_kernel::secret::sha256("ada@example.com");
-            assert_eq!(stored["to"], format!("sha256:{expected}"));
-            assert_eq!(stored["code"], "550");
-            let mut other = event.clone();
-            other.name = "mail.something_else".to_owned();
-            assert_eq!(redacted(&other)["to"], " Ada@Example.com");
-        })
-        .await
-        .unwrap();
-    }
 
     #[tokio::test]
     async fn moi_event_mot_dong_ke_ca_khi_giao_lai() {
