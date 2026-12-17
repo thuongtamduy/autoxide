@@ -665,3 +665,37 @@ async fn khong_doc_duoc_danh_muc_thi_503() {
     .await
     .unwrap();
 }
+
+/// Bản cài mới không cần chạy tay `autoxide task address.import`: job theo lịch `address.import_bundled` nhập bộ đóng
+/// gói ngay lượt đầu, lượt sau không làm gì (danh mục đã đủ mới); `autoxide doctor` hết cảnh báo.
+#[tokio::test]
+async fn ban_cai_moi_tu_nhap_danh_muc_dong_goi() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        assert!(service.latest("VN").await.unwrap().is_none());
+        let before = app.get("/api/v1/address/provinces?country=VN").send().await.unwrap();
+        assert_eq!(before.json()["data"], serde_json::json!([]), "{}", before.json());
+        app.run_jobs().await.unwrap();
+        let (bundled, sha256) = crate::import::bundled().unwrap();
+        let latest = service.latest("VN").await.unwrap().unwrap();
+        assert_eq!(
+            (latest.effective_from.as_str(), latest.sha256.as_str()),
+            (bundled.effective_from.as_str(), sha256.as_str())
+        );
+        let after = app.get("/api/v1/address/provinces?country=VN&limit=200").send().await.unwrap();
+        assert_eq!(
+            after.json()["data"].as_array().unwrap().len(),
+            34,
+            "34 tỉnh / thành sau sáp nhập"
+        );
+        // Lượt sau: không nhập lại gì (cùng số bộ đã nhập).
+        use autoxide_kernel::db::Queries as _;
+        let count =
+            async || service.control.read().find::<crate::entity::Dataset>().count().await.unwrap();
+        let imported = count().await;
+        app.run_jobs().await.unwrap();
+        assert_eq!(count().await, imported);
+    })
+    .await
+    .unwrap();
+}

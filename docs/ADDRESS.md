@@ -47,14 +47,16 @@ workbook (`https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendo%C4%90VHCmoi_c
 
 ## Import
 
-Once per installation, and again after an update that ships newer data:
+Automatic: the hourly job `address.import_bundled` (first run right after the server starts) imports every shipped list
+oldest first, then the mapping table, when nothing is imported yet or an update ships a newer list. To do it at once
+(or without a running worker):
 
 ```bash
 autoxide task address.import
 ```
 
-It imports every shipped list oldest first, then the mapping table. Re-running changes nothing. `autoxide doctor` warns
-while nothing is imported or a newer list ships with an update.
+Re-running changes nothing; a shipped list older than the list in use (you imported a later one yourself) is skipped.
+`autoxide doctor` warns while nothing is imported or a newer list ships with an update.
 
 **Another list** (a later change by the state): take it only from the official sources (the decisions, the statistics
 office's electronic list), never from an unofficial copy, never generated. Put `manifest.json` and `units.csv` in a
