@@ -141,6 +141,19 @@ async fn tao_moi_co_khoa_chi_xac_thuc_mot_lan() {
         assert_eq!((status, replayed), (StatusCode::OK, true));
         assert_eq!(again, body);
         assert_eq!(calls(), 1);
+        // Dạng sf-string của bản thảo IETF (`"k1"`) là cùng key `k1`: phát lại bản đã lưu.
+        let quoted = [("authorization", "Bearer a"), ("idempotency-key", "\"k1\"")];
+        let (status, quoted_again, replayed) = post(&app, &quoted).await;
+        assert_eq!((status, replayed), (StatusCode::OK, true));
+        assert_eq!(quoted_again, body);
+        // Chuỗi trích dẫn hỏng: 400, không chạy lệnh.
+        let broken = [("authorization", "Bearer a"), ("idempotency-key", "\"k1")];
+        let (status, problem, _) = post(&app, &broken).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("idempotency_key_invalid"))
+        );
+        calls();
         // Không khoá: như trước, một lần.
         assert_eq!(post(&app, &[("authorization", "Bearer a")]).await.0, StatusCode::OK);
         assert_eq!(calls(), 1);
