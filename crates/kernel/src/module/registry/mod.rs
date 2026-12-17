@@ -415,6 +415,8 @@ impl Modules {
         crate::db::register_live_tenant_tables(database).await.map_err(ModuleError)?;
         // Sổ bảng job / event đã có cột `traceparent`: chỉ những bảng đó mang trace từ request sang lần chạy.
         crate::telemetry::register_live_trace_tables(database).await.map_err(ModuleError)?;
+        // Sổ bảng event đã có cột nguồn request (`h0002`): chỉ những bảng đó ghi / đọc id, IP, cổng của request.
+        crate::event::origin::register_live_origin_tables(database).await.map_err(ModuleError)?;
         let mut problems = Vec::new();
         // Module đang tắt không qua bước dựng `Modules`: kiểm tiền tố bảng control-plane của nó ở đây.
         for module in &self.dormant {

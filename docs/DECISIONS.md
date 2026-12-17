@@ -333,6 +333,31 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Giao từng bên nhận độc lập**: bên lỗi không chặn bên sau, thử lại / dead-letter riêng bên đó; event `NEVER_GIVE_UP`
   (xoá người dùng, thu hồi truy cập / API key / OAuth) không bao giờ vào dead-letter. Lỗi tra khách tạm thời thì hoãn,
   không đánh dấu hỏng (mất event vì lỗi tạm). Đã giao xoá sau 7 ngày; dead-letter giữ 90 ngày để người vận hành xem.
+- **Không giữ thứ tự.** Giao ít nhất một lần và không theo thứ tự, kể cả event của cùng một bản ghi: lượt giao lỗi
+  thử lại riêng trong khi event sau đi tiếp, nhiều tiến trình cùng giao, id lấy lúc ghi chứ không lúc commit. Bên nhận
+  so `occurred_at` (hay phiên bản trong payload) với thứ đã lưu, bỏ cái cũ hơn; doc `Subscription`,
+  `StartContext::subscribe`.
+  Vì: giữ thứ tự thì một bên nhận lỗi chặn mọi event sau của nó, ngược với "giao từng bên nhận độc lập".
+- **Trường băm** `EventInfo::hashed(&["after.email"])`: trường payload (đường dẫn chấm) mà bên lưu lâu (audit) chỉ giữ
+  dạng băm; xuất `hashed` trong `docs/events.json`. Danh mục từ chối đường dẫn sai cú pháp, trùng, hay không có trong
+  schema payload (`EventInfo::of`); `api-diff` cảnh báo khi bỏ một trường khỏi `hashed`. Bên nhận ngắn hạn (webhook,
+  stream) vẫn nhận nguyên payload — chặn bằng `personal`.
+- **Nguồn request** `Delivered::origin: Option<RequestOrigin>` (`request_id`, `client_ip`, `client_port`; kiểu thuộc
+  bề mặt ổn định, `xtask/stable-surface.txt`): lớp HTTP (`client::attach`, chung cho REST, GraphQL, MCP) đặt
+  task-local mỗi request, `Outbox::record` ghi vào ba cột NULL `request_id VARCHAR(64)`, `client_ip VARCHAR(45)`, `client_port INTEGER` của `<module>_events` (bước nâng cấp bảng
+  phụ `h0002_events_request_origin`). Lệnh idempotency chạy tách vẫn mang nguồn; lời gọi trong (GraphQL, lô sync) giữ
+  nguồn request ngoài; job, CLI, handler event → `None`. IP theo cấu hình proxy tin cậy hiện có. Cổng: cổng kết nối khi
+  client nối thẳng; sau proxy chỉ từ CHÍNH phần tử header đã cho ra IP (`AUTOXIDE_HTTP_CLIENT_IP_HEADER=Forwarded` →
+  `for="ip:port"`; `X-Forwarded-For` → `ip:port`), không có cổng thì `None`, không bao giờ đọc header khác.
+  Vì: đọc `Forwarded` cạnh `X-Forwarded-For` thì proxy chuyển nguyên `Forwarded` (nginx mặc định) để client tự chọn
+  cổng. `request_id` client gửi tối đa 64 ký tự (bằng cột), để id trong log và trong event là một. Bảng event bị tạo
+  lại sau `h0002` (thiếu cột): sổ bảng đọc từ schema lúc khởi động, kernel không ghi / đọc ba cột đó (như
+  `traceparent`).
+  Căn cứ: NĐ 333/2026/NĐ-CP Điều 16 khoản 6 điểm b, c (hiệu lực 19/08/2026, Điều 30; Công báo số 499 ngày 04/09/2026):
+  nhật ký hệ thống có tài khoản, thời gian, địa chỉ IP, cổng nguồn; truy xuất được ít nhất 12 tháng. Do AI rà
+  17/12/2026, đọc bản PDF Công báo số 499 (congbao.chinhphu.vn).
+  Giới hạn: bảng event chỉ giữ ngắn (đã giao xoá sau 7 ngày, dead-letter 90 ngày); giữ ≥ 12 tháng là việc của bên lưu
+  lâu (audit).
 - **Đơn vị của event** đọc duy nhất qua `Delivered::org_id()`, chỉ với event khai `EventInfo::about_unit()`: event khác
   trả `None` dù payload có `org_id` (có thể mang nghĩa khác), để người nhận theo nhánh không nhận nhầm. `Outbox::record`
   từ chối event `about_unit` thiếu `org_id`; test của crate `autoxide` bắt event chưa khai của module có bảng mang
@@ -1945,6 +1970,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
   `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
   event dùng chung quỹ thời gian của bộ phát.
+- **Báo chủ thể khi yêu cầu được gia hạn / đóng** (`privacy.request_outcome`): `notifications` gửi chính người có tài
+  khoản (`user_id`) một tin bảo mật (trong ứng dụng và email, không tắt được) cho mỗi kết quả `extended` /
+  `completed` / `rejected`, khoá chống trùng theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi
+  hai lần). Event không mang chữ tự do nên tin chỉ nêu ID yêu cầu, hạn mới hay giờ đóng và trỏ về yêu cầu: lý do gia hạn
+  / căn cứ từ chối đọc ở chính yêu cầu sau đăng nhập, không đi qua email. Căn cứ: Nghị định 356/2025/NĐ-CP Điều 5 (hiệu
+  lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải thông báo lý do cần gia hạn cho chủ thể), Luật
+  91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn
+  (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được từ máy này, thuvienphapluat.vn trả 403 — chưa đối
+  chiếu văn bản gốc. Giới hạn: người không tài khoản (`user_id` null) và người giám hộ (`guardian_relation`) chưa được
+  báo, vì `privacy` chưa công bố địa chỉ của họ cho bên gửi tin (cần trait kiểu `RequestLinks` cho kết quả yêu cầu);
+  chỉ ghi log không kèm địa chỉ hay tên. Người không tài khoản xem ở trang trạng thái yêu cầu. Email chưa xác minh thì chỉ có tin trong ứng dụng (như mọi tin của `notifications`).
+- **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
+  `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
   không phải `/` hay `\`, không `\` ở đâu cả, không ký tự điều khiển, chỉ ASCII, không đoạn `.` / `..`, và trong phần đường dẫn mọi `%XX` phải giải ra ASCII in được khác `/` `\` `%`; link tuyệt đối thì phần sau host cũng theo luật đó, nên không `//` đầu). Link tuyệt đối
   chỉ `https` tới host của `AUTOXIDE_HTTP_PUBLIC_URL` hoặc host khai ở `AUTOXIDE_NOTIFICATIONS_LINK_HOSTS` (so khớp

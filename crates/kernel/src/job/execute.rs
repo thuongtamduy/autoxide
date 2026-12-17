@@ -74,9 +74,10 @@ pub(super) async fn cleanup_table(
                 .not(),
         );
     }
-    let mut delete = Query::delete();
-    delete.from_table(Alias::new(table_name(module))).cond_where(expired);
-    let deleted = database.write().execute(&delete).await?.rows_affected();
+    // Theo lô, mỗi lô tự commit: lần dọn đầu sau khi máy nghỉ lâu không giữ người ghi duy nhất của SQLite.
+    let deleted =
+        crate::db::delete_in_batches(database.write(), &table_name(module), &["id"], expired)
+            .await?;
     if deleted > 0 {
         // Dead-letter quá hạn bị xoá cùng job đã xong: ghi lại để còn dấu vết trong log.
         tracing::info!(module, deleted, "finished and long-failed jobs deleted");

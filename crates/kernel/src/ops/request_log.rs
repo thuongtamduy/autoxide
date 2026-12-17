@@ -28,6 +28,7 @@ use std::time::Duration as StdDuration;
 
 use crate::http::Validate;
 use axum::extract::{Query, State};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use utoipa::{IntoParams, ToSchema};
@@ -37,7 +38,7 @@ use uuid::Uuid;
 
 use crate::access::{ActorKind, Permission, Principal};
 use crate::config::RequestLogReads;
-use crate::db::{Queries as _, TenantKey};
+use crate::db::{Queries as _, Record as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::mcp::Tool;
 use crate::pagination::{Page, PageQuery, PageRequest};
@@ -390,29 +391,19 @@ async fn write(
     write.commit().await
 }
 
-/// Why the request log retention deletes rows of every tenant.
-const PRUNE: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::new(
-    "kernel.request_log_retention",
-    "Delete the request log rows past their retention, for every tenant on a database.",
-);
-
 /// Deletes the rows of `database` (every tenant on that database) that expired before `before`; `None`: every row (the
 /// log is turned off).
 pub(crate) async fn prune(
     database: &crate::database::Database,
     before: Option<Timestamp>,
 ) -> Result<u64, Error> {
-    // tenant-scope: hạn lưu như nhau cho mọi khách; một câu xoá dọn mọi khách trên database này.
-    let every = crate::db::AllTenants::counted(database, "kernel", &PRUNE);
-    let write = every.begin_write().await?;
-    let delete = write.delete::<LogRow>();
-    let delete = match before {
-        Some(before) => delete.filter(LogRow::EXPIRES_AT.lt(before)),
-        None => delete,
+    // tenant-scope: hạn lưu như nhau cho mọi khách; dọn mọi khách trên database này, theo lô tự commit (lần dọn đầu
+    // sau khi máy nghỉ lâu không giữ người ghi duy nhất của SQLite trong một câu khổng lồ).
+    let expired = match before {
+        Some(before) => Condition::all().add(Expr::col(Alias::new("expires_at")).lt(before)),
+        None => Condition::all(),
     };
-    let deleted = delete.exec().await?;
-    write.commit().await?;
-    Ok(deleted)
+    crate::db::delete_in_batches(database.write(), LogRow::TABLE, &["id"], expired).await
 }
 
 // --- Đọc ------------------------------------------------------------------------------------

@@ -45,6 +45,7 @@ impl EventCatalog {
                         event.name
                     ));
                 }
+                problems.extend(hashed_problems(&event));
                 events.push((module, event));
             }
         }
@@ -128,6 +129,65 @@ impl EventCatalog {
             self.events.iter().map(|(module, _)| *module).collect();
         modules.into_iter().collect()
     }
+}
+
+/// What is wrong with the [`EventInfo::hashed`] paths of `event`: a path that is not lowercase identifiers joined by
+/// `.`, a path named twice, a path missing from the declared payload schema.
+fn hashed_problems(event: &EventInfo) -> Vec<String> {
+    let schema = event.payload_schema();
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in event.hashed {
+        if !path.split('.').all(is_identifier) {
+            problems.push(format!(
+                "event `{}` hashes `{path}`, which is not a dotted path of lowercase identifiers (e.g. `after.email`)",
+                event.name
+            ));
+        } else if !seen.insert(*path) {
+            problems.push(format!("event `{}` hashes `{path}` twice", event.name));
+        } else if let Some(schema) = &schema
+            && !schema_has_path(schema, schema, &path.split('.').collect::<Vec<_>>(), 0)
+        {
+            problems.push(format!(
+                "event `{}` hashes `{path}`, which its payload schema does not have",
+                event.name
+            ));
+        }
+    }
+    problems
+}
+
+/// Whether the JSON Schema `node` (inside the standalone document `root`, whose `$ref`s point to `#/$defs/…`) has an
+/// object property at `path`, looking through `$ref`, `allOf`, `anyOf` and `oneOf`. `depth` stops a recursive type.
+fn schema_has_path(
+    root: &serde_json::Value,
+    node: &serde_json::Value,
+    path: &[&str],
+    depth: usize,
+) -> bool {
+    let Some((first, rest)) = path.split_first() else {
+        return true;
+    };
+    if depth > 32 {
+        return false;
+    }
+    if let Some(target) = node.get("$ref").and_then(serde_json::Value::as_str)
+        && let Some(found) = target.strip_prefix('#').and_then(|pointer| root.pointer(pointer))
+        && schema_has_path(root, found, path, depth + 1)
+    {
+        return true;
+    }
+    let branches = ["allOf", "anyOf", "oneOf"]
+        .iter()
+        .filter_map(|key| node.get(key).and_then(serde_json::Value::as_array))
+        .flatten();
+    for branch in branches {
+        if schema_has_path(root, branch, path, depth + 1) {
+            return true;
+        }
+    }
+    node.pointer(&format!("/properties/{first}"))
+        .is_some_and(|property| schema_has_path(root, property, rest, depth + 1))
 }
 
 /// Whether `name` has the form `<module>.<segment>`.

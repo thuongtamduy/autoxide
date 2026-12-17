@@ -151,7 +151,7 @@
   "headers_too_large": "Phần header của request quá lớn.",
   "http_error": "Request không xử lý được.",
   "idempotency_key_in_progress": "Một request mang `Idempotency-Key` này vẫn đang chạy. Hãy thử lại sau chốc lát để nhận kết quả của nó.",
-  "idempotency_key_invalid": "Header `Idempotency-Key` phải dài 1 tới {max} ký tự ASCII nhìn thấy được; một UUID ngẫu nhiên là lựa chọn tốt.",
+  "idempotency_key_invalid": "Header `Idempotency-Key` phải dài 1 tới {max} ký tự ASCII nhìn thấy được, để trần hay đặt trong ngoặc kép theo dạng chuỗi Structured Field (`\"…\"`); một UUID ngẫu nhiên là lựa chọn tốt.",
   "idempotency_key_reused": "`Idempotency-Key` này đã được dùng cho một request khác. Hãy dùng key mới cho mỗi request khác nhau.",
   "idempotency_key_used_streamed": "`Idempotency-Key` này đã được dùng cho một request có thân quá lớn để so, nên câu trả lời đã lưu không được phát lại. Hãy kiểm request trước đã có hiệu lực chưa, hoặc gửi lại bằng key mới.",
   "idempotency_key_required": "Request này cần header `Idempotency-Key`: gửi một UUID ngẫu nhiên mới cho mỗi request mới, và đúng UUID đó khi gửi lại.",

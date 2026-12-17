@@ -4,6 +4,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A new official list of administrative units was imported (`dataset`: source, effective date, counts, units opened and closed).",
+      "hashed": [],
       "module": "address",
       "name": "address.dataset_imported",
       "payload": {
@@ -86,6 +87,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone exported the audit log (`GET /api/v1/audit/export`): the filters, the file format and the number of entries; the actor is who exported it.",
+      "hashed": [],
       "module": "audit",
       "name": "audit.log_exported",
       "payload": {
@@ -182,6 +184,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Every way into a user account was cut (locked out, recovered by email, all sessions revoked with a password change, disabled or deleted); `after.user_id` is its id, `after.reason` one of `locked_out`, `recovered`, `sessions_revoked`, `disabled`, `deleted`. Modules stop what the account set up to act on its behalf until a person checks it.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.access_revoked",
       "payload": {
@@ -230,6 +233,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An API key that waited for approval was approved and works from now on (`after`: owner, name, prefix).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.api_key_approved",
       "payload": {
@@ -323,6 +327,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An API key was created.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.api_key_created",
       "payload": {
@@ -477,6 +482,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An API key was revoked.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.api_key_revoked",
       "payload": {
@@ -570,6 +576,7 @@
       "audience": false,
       "deprecation": null,
       "description": "This tenant let holders of one of its roles work in a child tenant (`after`: child tenant, role, unit, expiry, reason).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.delegation_granted",
       "payload": {
@@ -691,6 +698,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A delegation to a child tenant was revoked; holders of the role lose access at their next request.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.delegation_revoked",
       "payload": {
@@ -812,6 +820,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.email_change_cancelled",
       "payload": {
@@ -865,6 +874,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The owner of an account reported an email change they did not make (from the mail sent to the old address): the account was signed out everywhere, its password, passkeys, API keys and two-step sign-in removed, and the old address restored when free (`before.email`, `after.email`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.email_change_reported",
       "payload": {
@@ -931,6 +941,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A mail to confirm an email address was sent; `after.email` is that address.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.email_verification_requested",
       "payload": {
@@ -984,6 +995,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user confirmed an email address; when it was a new one, it replaced the old (`before.email`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.email_verified",
       "payload": {
@@ -1037,6 +1049,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An account was marked as an emergency (break-glass) account, or the mark was removed (`after.emergency`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.emergency_account_set",
       "payload": {
@@ -1088,6 +1101,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An emergency (break-glass) account signed in: every administrator should be told and check why.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.emergency_sign_in",
       "payload": {
@@ -1130,6 +1144,7 @@
       "audience": false,
       "deprecation": null,
       "description": "This tenant removed the guardrail it had set for a tenant below it (`before.tenant_id`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.guardrail_removed",
       "payload": {
@@ -1172,6 +1187,7 @@
       "audience": false,
       "deprecation": null,
       "description": "This tenant set or changed the most permissions a tenant below it can use (`after`: tenant, permissions).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.guardrail_set",
       "payload": {
@@ -1223,6 +1239,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sign-in with an outside provider (Google, Microsoft, GitHub, OpenID Connect) was linked to an account (`after`: provider id and slug, identity id, `reason` `verified_email`, `signup` or `user`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.identity_linked",
       "payload": {
@@ -1283,6 +1300,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sign-in with an outside provider was removed from an account (`before`: provider id, identity id).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.identity_unlinked",
       "payload": {
@@ -1331,6 +1349,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An invitation was accepted: the person (`after.user_id`, created when new) got its roles at its unit.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.invitation_accepted",
       "payload": {
@@ -1394,6 +1413,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.invitation_created",
       "payload": {
@@ -1517,6 +1537,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An invitation was revoked; its link stopped working.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.invitation_revoked",
       "payload": {
@@ -1640,6 +1661,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user signed in with a link sent by email (two-step sign-in, when on, still followed).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.login_link_used",
       "payload": {
@@ -1657,6 +1679,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The organization units a user works in, or their roles there, changed.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.memberships_changed",
       "payload": {
@@ -1814,6 +1837,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Two-step sign-in was turned off, by the user or by an administrator, or removed while the account was locked out (`after.locked_out`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.mfa_disabled",
       "payload": {
@@ -1879,6 +1903,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user turned on two-step sign-in.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.mfa_enabled",
       "payload": {
@@ -1921,6 +1946,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Codes of a user's two-step sign-in are not checked for a while after too many wrong codes in a row (sign-in, confirmation, turning it off), each time the pause starts or grows; `after.locked_until` says until when. Tell the user: someone may know their password or hold one of their sessions. An administrator can reset two-step sign-in.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.mfa_locked",
       "payload": {
@@ -1969,6 +1995,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person approved an MCP / OAuth client to act for them (`after`: grant_id, user_id, client_id, client_name, resource, permissions, days). The client name is what the client called itself.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.oauth_granted",
       "payload": {
@@ -2050,6 +2077,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A used refresh token of an MCP / OAuth client was sent again, so it may have been stolen, and the person who approved the client is told (`after`: grant_id, client_id, client_host, client_name, already_revoked). When `after.already_revoked` is `false` the approval was revoked now, and `auth.oauth_revoked` with reason `refresh_reused` is recorded in the same transaction; when `true` it had been revoked before (once per approval).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.oauth_refresh_token_reused",
       "payload": {
@@ -2115,6 +2143,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An approval of an MCP / OAuth client was revoked (`after.grant_id`; `after.reason`: `revoked` by a person, `account` when the account was locked or signed out everywhere, `client_revoked`, `code_reused`, `refresh_reused`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.oauth_revoked",
       "payload": {
@@ -2163,6 +2192,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sign-in provider was added to the tenant (`after`: slug, kind, name, issuer; never the client secret).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.oidc_provider_created",
       "payload": {
@@ -2384,6 +2414,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sign-in provider was removed from the tenant, with every account link to it.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.oidc_provider_deleted",
       "payload": {
@@ -2605,6 +2636,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sign-in provider of the tenant was changed (`before` / `after` without the client secret; `after.secret_changed`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.oidc_provider_updated",
       "payload": {
@@ -2764,6 +2796,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user added a passkey; `after.name` is its name.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.passkey_added",
       "payload": {
@@ -2817,6 +2850,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A passkey was removed; `before.name` is its name, `after.by_administrator` is `true` when an administrator (or the server operator) removed it.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.passkey_removed",
       "payload": {
@@ -2883,6 +2917,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user's password was changed; their sessions were ended.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.password_changed",
       "payload": {
@@ -2900,6 +2935,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A password-reset mail was sent to a user.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.password_reset_requested",
       "payload": {
@@ -2917,6 +2953,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A recovery code was used in place of a two-step sign-in code (signing in or confirming the user); `after.remaining` is how many unused codes are left. Never the code.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.recovery_code_used",
       "payload": {
@@ -2960,6 +2997,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user made new recovery codes.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.recovery_codes_replaced",
       "payload": {
@@ -2977,6 +3015,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A used refresh token was sent again; the session (`after.session_id`) was ended in case it was stolen.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.refresh_token_reused",
       "payload": {
@@ -3019,6 +3058,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A refresh token of a session that had already been ended (from the session list, by a password change, by an administrator…) and was not yet expired was sent again and refused: it may have been stolen. Not recorded when the session ended because its holder signed out with it. `after.session_id` names the session.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.revoked_refresh_token_used",
       "payload": {
@@ -3061,6 +3101,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An eligible role of a user took effect until `after.expires_at` (`after`: activation, role, unit, minutes, reason, approved_by).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_activated",
       "payload": {
@@ -3262,6 +3303,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An activation of an eligible role ended (`after.status`: `ended` by the user, `expired`, `rejected`, `cancelled`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_activation_ended",
       "payload": {
@@ -3463,6 +3505,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user asked to activate an eligible role and waits for approval (`after`: activation, role, unit, minutes, reason, approval).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_activation_requested",
       "payload": {
@@ -3664,6 +3707,7 @@
       "audience": false,
       "deprecation": null,
       "description": "How an eligible role is activated changed (`after`: role, max_minutes, requires_approval; no `after`: the role can no longer be activated).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_activation_rule_set",
       "payload": {
@@ -3751,6 +3795,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A role was created.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_created",
       "payload": {
@@ -3884,6 +3929,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A role was deleted.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_deleted",
       "payload": {
@@ -4017,6 +4063,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A role's name, description or permissions changed.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.role_updated",
       "payload": {
@@ -4150,6 +4197,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The identity provider created a SCIM group (`after`: id, name, member ids).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_group_created",
       "payload": {
@@ -4207,6 +4255,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The identity provider deleted a SCIM group; its mapping rules went with it.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_group_deleted",
       "payload": {
@@ -4261,6 +4310,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A rule now gives the members of a SCIM group a role at a unit (`after`: rule id, group, unit, role).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_group_mapped",
       "payload": {
@@ -4321,6 +4371,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A rule from a SCIM group to a role at a unit was removed (`before`: rule id, group, unit, role).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_group_unmapped",
       "payload": {
@@ -4381,6 +4432,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The identity provider renamed a SCIM group or changed its members (`after`: name, `added`, `removed` user ids), or an administrator approved a waiting member (`after`: `member`, `added_by`, `approved`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_group_updated",
       "payload": {
@@ -4543,6 +4595,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A SCIM token was created for the tenant's identity provider (`after`: id, name, prefix; never the token).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_token_created",
       "payload": {
@@ -4620,6 +4673,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A SCIM token was revoked; the identity provider using it is refused from now on.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.scim_token_revoked",
       "payload": {
@@ -4697,6 +4751,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A service account was created (`after.name`): an identity that is not a person and acts only through its API keys.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.service_account_created",
       "payload": {
@@ -4747,6 +4802,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A service account was deleted with its API keys and roles (`before.name`); `auth.user_deleted` follows for the same id.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.service_account_deleted",
       "payload": {
@@ -4797,6 +4853,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A service account was renamed, disabled or enabled; disabling revoked all its API keys.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.service_account_updated",
       "payload": {
@@ -4866,6 +4923,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A session reached its absolute lifetime (AUTOXIDE_AUTH_SESSION_MAX_DAYS or the tenant's `auth.session_max_days`) and was ended when it was next used; `after.session_id` names it.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.session_expired",
       "payload": {
@@ -4908,6 +4966,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.sessions_revoked",
       "payload": {
@@ -4959,6 +5018,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user signed in; `after.method` says how (`password`, `password_and_mfa`, `passkey`, `email_link`, `oidc`…).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.signed_in",
       "payload": {
@@ -5001,6 +5061,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user signed out of one session; `after.session_id` names it when it was ended from the session list.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.signed_out",
       "payload": {
@@ -5047,6 +5108,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A support access grant to this tenant ran out; the staff lost access at its end.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.support_access_expired",
       "payload": {
@@ -5242,6 +5304,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Platform staff were granted time-limited access to this tenant's data (`after`: staff account, role, basis, reason, legal reference, expiry).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.support_access_granted",
       "payload": {
@@ -5437,6 +5500,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The tenant changed how platform staff may enter its data (`before.mode` / `after.mode`: `disabled`, `per_request` or `standing`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.support_access_mode_changed",
       "payload": {
@@ -5490,6 +5554,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Platform staff asked to enter this tenant's data (`after`: request id, staff account and name, role, scope, hours, reason, ticket); it waits in the approval requests.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.support_access_requested",
       "payload": {
@@ -5582,6 +5647,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A support access grant was revoked (`after.revoked_by_tenant` is `true` when the tenant revoked it).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.support_access_revoked",
       "payload": {
@@ -5777,6 +5843,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Platform staff entered this tenant's data for the first time under a support access grant.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.support_access_started",
       "payload": {
@@ -5972,6 +6039,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user account was created.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.user_created",
       "payload": {
@@ -6102,6 +6170,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user account was deleted; `before.id` is its id. Modules that keep data about users delete theirs when they receive it.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.user_deleted",
       "payload": {
@@ -6144,6 +6213,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The roles of a user changed.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.user_roles_changed",
       "payload": {
@@ -6185,6 +6255,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A user account was renamed, disabled or enabled.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.user_updated",
       "payload": {
@@ -6298,6 +6369,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An end user made a code that lets support view their account read-only (`after`: user, expiry); never the code.",
+      "hashed": [],
       "module": "auth",
       "name": "auth.view_as_consent_issued",
       "payload": {
@@ -6346,6 +6418,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A view-as session ended (`after.ended_by`: `actor`, `target` when the end user withdrew consent, or `revoked`).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.view_as_ended",
       "payload": {
@@ -6394,6 +6467,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone started viewing the workspace as another user, read-only (`after`: session id, viewer, viewed user and realm, support grant, expiry).",
+      "hashed": [],
       "module": "auth",
       "name": "auth.view_as_started",
       "payload": {
@@ -6468,6 +6542,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file was attached to a record of another module (`record`, `<module>.<kind>:<id>`).",
+      "hashed": [],
       "module": "files",
       "name": "files.file_attached",
       "payload": {
@@ -6507,6 +6582,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file was moved to the trash; `before` holds its details.",
+      "hashed": [],
       "module": "files",
       "name": "files.file_deleted",
       "payload": {
@@ -6610,6 +6686,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file was detached from a record of another module (by a person, or because the record was removed).",
+      "hashed": [],
       "module": "files",
       "name": "files.file_detached",
       "payload": {
@@ -6649,6 +6726,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The virus scanner found a threat in a file; the file is quarantined (nobody can download it) until someone with `files.manage` deletes it.",
+      "hashed": [],
       "module": "files",
       "name": "files.file_infected",
       "payload": {
@@ -6727,6 +6805,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file in the trash was deleted for good, with its content; `before` holds its details.",
+      "hashed": [],
       "module": "files",
       "name": "files.file_purged",
       "payload": {
@@ -6830,6 +6909,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file was restored from the trash; `after` holds its details.",
+      "hashed": [],
       "module": "files",
       "name": "files.file_restored",
       "payload": {
@@ -6933,6 +7013,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file was renamed; `before` and `after` hold its details.",
+      "hashed": [],
       "module": "files",
       "name": "files.file_updated",
       "payload": {
@@ -7036,6 +7117,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A file was uploaded; `after` holds its details.",
+      "hashed": [],
       "module": "files",
       "name": "files.file_uploaded",
       "payload": {
@@ -7139,6 +7221,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A public share link of a file was created (the link itself is never in the event).",
+      "hashed": [],
       "module": "files",
       "name": "files.share_link_created",
       "payload": {
@@ -7205,6 +7288,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone downloaded a file through a public share link; `downloads` counts this one.",
+      "hashed": [],
       "module": "files",
       "name": "files.share_link_downloaded",
       "payload": {
@@ -7271,6 +7355,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A public share link of a file was revoked.",
+      "hashed": [],
       "module": "files",
       "name": "files.share_link_revoked",
       "payload": {
@@ -7337,6 +7422,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person approved or rejected a command an agent asked to run.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.approval_decided",
       "payload": {
@@ -7408,6 +7494,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A domain was added to the tenant and waits for its DNS record.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.domain_added",
       "payload": {
@@ -7450,6 +7537,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was missing at 3 daily checks in a row; requests to it no longer reach the tenant.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.domain_failed",
       "payload": {
@@ -7492,6 +7580,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A domain was removed from the tenant.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.domain_revoked",
       "payload": {
@@ -7534,6 +7623,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A domain of the tenant was attached to another node of the tenant's organization tree, or detached from it.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.domain_updated",
       "payload": {
@@ -7586,6 +7676,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A domain of the tenant was verified; requests to it now reach the tenant.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.domain_verified",
       "payload": {
@@ -7628,6 +7719,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A failed event delivery to one module was put back in the queue.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.event_delivery_retried",
       "payload": {
@@ -7666,6 +7758,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.feature_flag_changed",
       "payload": {
@@ -7725,6 +7818,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A bulk import was cancelled before it ended (`import_id`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.import_cancelled",
       "payload": {
@@ -7756,6 +7850,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A bulk import was started (`import_id`, `importer`, `dry_run`, `file_name`, `file_size`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.import_created",
       "payload": {
@@ -7803,6 +7898,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A bulk import ended (`status` `succeeded` or `failed`, with the counts of rows read, valid, failed and written).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.import_finished",
       "payload": {
@@ -7872,6 +7968,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A background job someone asked for finished or failed for good.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.job_finished",
       "payload": {
@@ -7920,6 +8017,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A failed background job was put back in the queue.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.job_retried",
       "payload": {
@@ -7951,6 +8049,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A plan was created, changed or deleted (`before`, `after`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.plan_changed",
       "payload": {
@@ -8077,6 +8176,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A split or merge of tenants stopped before changing anything; the tenant works again.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.relocation_failed",
       "payload": {
@@ -8155,6 +8255,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A split or merge of tenants finished: the rows moved to the target tenant.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.relocation_finished",
       "payload": {
@@ -8233,6 +8334,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A split or merge of tenants started; the tenant answers 503 until it is done.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.relocation_started",
       "payload": {
@@ -8311,6 +8413,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sandbox of the tenant is ready (`sandbox_id`, `expires_at`, `role_id`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.sandbox_created",
       "payload": {
@@ -8361,6 +8464,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sandbox of the tenant was deleted, by hand or because it expired (`sandbox_id`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.sandbox_deleted",
       "payload": {
@@ -8411,6 +8515,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A sandbox of the tenant got a new expiry date (`sandbox_id`, `expires_at`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.sandbox_extended",
       "payload": {
@@ -8461,6 +8566,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone read sensitive personal data (which records, which fields).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.sensitive_data_read",
       "payload": {
@@ -8508,6 +8614,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A setting of the tenant was set or removed; carries only its name.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.setting_changed",
       "payload": {
@@ -8539,6 +8646,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A record was shared with a person, role, unit or API key.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.share_granted",
       "payload": {
@@ -8598,6 +8706,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A share of a record was revoked.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.share_revoked",
       "payload": {
@@ -8657,6 +8766,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.stray_units_attached",
       "payload": {
@@ -8703,6 +8813,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A tenant was created and is ready to use (recorded at the platform tenant).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_created",
       "payload": {
@@ -8984,6 +9095,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A tenant and its data were deleted for good (`tenant_id`, `slug`, `reason`, `rows`, `files`, `retained_tables`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_deleted",
       "payload": {
@@ -9040,6 +9152,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data export of the tenant was downloaded or got a download link (`export_id`, `via`: `download`, `link_created` or `link`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_export_accessed",
       "payload": {
@@ -9071,6 +9184,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data export of the tenant was cancelled before it was ready (`export_id`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_export_cancelled",
       "payload": {
@@ -9097,6 +9211,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An export of all the data of the tenant was requested (`export_id`, `reason`).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_export_requested",
       "payload": {
@@ -9128,6 +9243,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A tenant turned a feature flag on or off for itself, or removed its override.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_feature_flag_changed",
       "payload": {
@@ -9168,6 +9284,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The tenant's data was moved to another placement (database).",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_moved",
       "payload": {
@@ -9210,6 +9327,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A tenant was put on a plan, its own limit levels changed, or it was taken off its plan.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_plan_changed",
       "payload": {
@@ -9310,6 +9428,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A tenant was renamed, suspended or resumed.",
+      "hashed": [],
       "module": "kernel",
       "name": "kernel.tenant_updated",
       "payload": {
@@ -9591,6 +9710,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A mail address is now suppressed for this tenant: it bounced too many times, its recipient reported mail as spam, or an administrator suppressed it (`reason`); `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`).",
+      "hashed": [],
       "module": "mail",
       "name": "mail.address_suppressed",
       "payload": {
@@ -9624,6 +9744,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `message_id` is the mail in the mail log (`GET /api/v1/mail/messages/{id}`, masked recipient), `user_id` the account it was sent to (or `null`), `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true; `copy` says whether the recipient was the mail's `to`, a `cc` or a `bcc` (each recipient is sent on its own). The address itself is never in the event.",
+      "hashed": [],
       "module": "mail",
       "name": "mail.delivery_failed",
       "payload": {
@@ -9692,6 +9813,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A suppressed mail address was taken off the suppression list; `bounce_id` is the record.",
+      "hashed": [],
       "module": "mail",
       "name": "mail.suppression_released",
       "payload": {
@@ -9719,6 +9841,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The branding of the tenant's HTML emails changed.",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.branding_updated",
       "payload": {
@@ -9736,6 +9859,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.email_requested",
       "payload": {
@@ -9804,6 +9928,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person marked every notification of their inbox read (`changed`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.inbox_all_read",
       "payload": {
@@ -9838,6 +9963,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A notification arrived in a person's in-app inbox (`id`, `kind`, `category`, `reason`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.inbox_received",
       "payload": {
@@ -9889,6 +10015,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person marked a notification of their inbox read, unread, done or saved (`id` and its new `read`, `done`, `saved`). Sent through the real-time stream to that person alone; not audited, not sent to webhooks.",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.inbox_updated",
       "payload": {
@@ -9934,6 +10061,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Platform staff queued a notice to the admins of every tenant (`notice_id`, `category`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.platform_notice_queued",
       "payload": {
@@ -9966,6 +10094,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person changed which notifications they get (`user_id`, `changes`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.preferences_updated",
       "payload": {
@@ -9999,6 +10128,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A browser or a mobile device was registered for push notifications (`id`, `user_id`, `channel`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.push_subscription_added",
       "payload": {
@@ -10037,6 +10167,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A browser or a mobile device stopped getting push notifications (`id`, `user_id`, `channel`, `reason`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.push_subscription_removed",
       "payload": {
@@ -10081,6 +10212,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A notification template draft was published as a new version and is now in use (`kind`, `channel`, `locale`, `version`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.template_published",
       "payload": {
@@ -10129,6 +10261,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An older published version of a notification template is in use again (`kind`, `channel`, `locale`, `version`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.template_rolled_back",
       "payload": {
@@ -10177,6 +10310,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A published notification template is no longer in use; the default text applies again (`kind`, `channel`, `locale`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.template_unpublished",
       "payload": {
@@ -10221,6 +10355,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).",
+      "hashed": [],
       "module": "notifications",
       "name": "notifications.template_updated",
       "payload": {
@@ -10262,6 +10397,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A unit group for reports was created.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.group_created",
       "payload": {
@@ -10336,6 +10472,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A unit group was deleted (report facts stay).",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.group_deleted",
       "payload": {
@@ -10410,6 +10547,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Units were added to or removed from a unit group (`added`, `removed`).",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.group_members_changed",
       "payload": {
@@ -10494,6 +10632,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A unit group was renamed or its description changed.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.group_updated",
       "payload": {
@@ -10568,6 +10707,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A unit set or cleared a setting; units below that do not set it themselves follow.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.setting_changed",
       "payload": {
@@ -10636,6 +10776,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An organization unit was created.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_created",
       "payload": {
@@ -10822,6 +10963,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An organization unit, with everything below it, moved under another parent.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_moved",
       "payload": {
@@ -10890,6 +11032,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An organization unit was approved, suspended, archived or reactivated.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_status_changed",
       "payload": {
@@ -10968,6 +11111,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A unit type was created, renamed or deleted.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_type_changed",
       "payload": {
@@ -11038,6 +11182,7 @@
       "audience": false,
       "deprecation": null,
       "description": "An organization unit was renamed, or its code or unit type changed.",
+      "hashed": [],
       "module": "organizations",
       "name": "organizations.unit_updated",
       "payload": {
@@ -11224,6 +11369,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A notification about a personal data breach is close to its legal deadline, or past it (`overdue`).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.breach_deadline",
       "payload": {
@@ -11267,6 +11413,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A personal data breach was recorded.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.breach_recorded",
       "payload": {
@@ -11453,6 +11600,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A personal data breach record changed, or a notification was recorded.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.breach_updated",
       "payload": {
@@ -11639,6 +11787,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person, or the parent or guardian of a child, gave or withdrew consent to a purpose (`after.granted`, `after.party`). Stop processing for that purpose and subject (`after.subject_id`) when it is `false`.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.consent_recorded",
       "payload": {
@@ -11793,6 +11942,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.controller_updated",
       "payload": {
@@ -11865,6 +12015,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A processing register or impact assessment dossier was started, or a new version of one was drafted.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.dossier_created",
       "payload": {
@@ -12025,6 +12176,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the deadline is near, or past it (`overdue`).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.dossier_deadline",
       "payload": {
@@ -12068,6 +12220,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A dossier draft was discarded.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.dossier_deleted",
       "payload": {
@@ -12228,6 +12381,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A dossier draft changed, was completed (`final`), was filed with the authority (`submitted`) or was replaced by a newer version (`superseded_by`).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.dossier_updated",
       "payload": {
@@ -12388,6 +12542,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person asked to restrict, or objected to, the processing of their data for a purpose (`purpose_key`; `null`: every purpose). Pause that processing now: `Consents::has_consent` answers `false` and `Consents::is_restricted` `true` from now on, until the request is rejected or the person consents to the purpose again.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.processing_restricted",
       "payload": {
@@ -12448,6 +12603,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A request to restrict, or objection to, the processing of a person's data was rejected, or cancelled because the account was deleted: that restriction no longer applies (`purpose_key`; `null`: every purpose). `Consents::has_consent` and `Consents::is_restricted` answer from the person's remaining requests and consents again.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.processing_resumed",
       "payload": {
@@ -12508,6 +12664,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A processing purpose was declared.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.purpose_created",
       "payload": {
@@ -12622,6 +12779,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A processing purpose changed, or a new version of its notice was published. Consents stop counting when `after.active` is `false` or `after.consent_from_version` rose above the version they were given to (a notice requiring consent again, or a key change).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.purpose_updated",
       "payload": {
@@ -12736,6 +12894,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The data of a request's subject was exported for them by a staff member.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_data_exported",
       "payload": {
@@ -13012,6 +13171,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data subject request is close to its legal deadline, or past it (`overdue`).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_deadline",
       "payload": {
@@ -13055,6 +13215,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A person without an account asked for a new request link by email and the address matched a data subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_link_requested",
       "payload": {
@@ -13093,6 +13254,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Tell the data subject how their request stands: extended once (`outcome: extended`, with the new `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: the person reads it with the request (signed in, or through their link's token).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_outcome",
       "payload": {
@@ -13173,6 +13335,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data subject request was received.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_submitted",
       "payload": {
@@ -13449,6 +13612,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data subject request changed: answered, assigned, extended or closed.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.request_updated",
       "payload": {
@@ -13725,6 +13889,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data subject without an account was erased: their identifier, birth date and current consents are gone; the consent history stays under the bare id. Delete what you keep about `contact_id`.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.subject_erased",
       "payload": {
@@ -13780,6 +13945,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A data subject without an account (an email address, a phone number, a person record of another module) was registered, or a user got a subject record. Carries no email or phone number.",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.subject_registered",
       "payload": {
@@ -13878,6 +14044,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The birth date of a data subject was recorded, changed or cleared: whether their consent counts may have changed (a child needs a parent's or guardian's consent).",
+      "hashed": [],
       "module": "privacy",
       "name": "privacy.subject_updated",
       "payload": {
@@ -13976,6 +14143,7 @@
       "audience": false,
       "deprecation": null,
       "description": "Failed webhook deliveries of one endpoint were queued again by hand (after an outage), or deliveries skipped while it was turned off were replayed (`after.status`).",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.deliveries_recovered",
       "payload": {
@@ -14081,6 +14249,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A webhook delivery was sent again by hand.",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.delivery_redelivered",
       "payload": {
@@ -14176,6 +14345,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A webhook endpoint was created.",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.endpoint_created",
       "payload": {
@@ -14321,6 +14491,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A webhook endpoint was deleted.",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.endpoint_deleted",
       "payload": {
@@ -14466,6 +14637,7 @@
       "audience": false,
       "deprecation": null,
       "description": "The server turned a webhook endpoint off (`after.paused_reason`): every delivery to it failed for days, its `http://` address is no longer allowed, or the person who answers for a unit's endpoint can no longer receive its events; a person with `webhooks.manage` turns it on again.",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.endpoint_paused",
       "payload": {
@@ -14611,6 +14783,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A webhook endpoint's address, events or state changed, or its secret was replaced.",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.endpoint_updated",
       "payload": {
@@ -14751,6 +14924,7 @@
       "audience": false,
       "deprecation": null,
       "description": "A test event (`webhooks.test`) was sent by hand to one webhook endpoint.",
+      "hashed": [],
       "module": "webhooks",
       "name": "webhooks.test_sent",
       "payload": {

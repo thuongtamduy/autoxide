@@ -68,6 +68,8 @@ fn describe(module: &str, event: &EventInfo, experimental: bool) -> Value {
         "recipient": event.is_for_recipient(),
         // `experimental`: event của module thử nghiệm, có thể đổi giữa các bản.
         "stability": if experimental { "experimental" } else { "official" },
+        // Trường payload (đường dẫn `after.email`) mà bên lưu lâu dài (audit) chỉ giữ dạng băm.
+        "hashed": event.hashed_fields(),
         "deprecation": event.deprecation().map(|(since, successor)| json!({
             "since": since,
             "successor": successor,
