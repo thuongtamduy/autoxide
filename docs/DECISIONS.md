@@ -2367,8 +2367,10 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   nhảy bậc).
 - **Dọn bản sao lưu của `upgrade`:** chỉ khi người vận hành đặt `--keep N`; chỉ xoá thư mục `upgrade-…` có `backup.json` trong
   `backups/`, chỉ sau khi mọi database đã nâng, không đi với `--backup-dir`. `compose.yml` mẫu dùng `--keep 3`.
-- **`cargo autoxide new`** chép `Cargo.lock` của core vào khuôn nhúng (`cargo xtask regen` giữ khớp) rồi chạy `cargo update
-  --workspace`: repo mới bắt đầu từ bộ phiên bản thư viện mà bản phát hành đã được test.
+- **`cargo autoxide new`** tải `Cargo.lock` của đúng tag từ GitHub raw (lệnh `curl`, không thêm thư viện HTTP; `--core-path`
+  chép lock của bản checkout) rồi chạy `cargo update --workspace`: repo mới bắt đầu từ bộ phiên bản thư viện mà bản phát
+  hành đã được test. Không tải lock vào `template.bundle`: mỗi lần đổi lock (Dependabot) sẽ buộc regen. Không tải được
+  thì cảnh báo và để cargo tự giải.
 
 ### Giám sát
 - **Số liệu tồn đọng xuyên khách** (`/kernel/ops/backlog`) chỉ cho nhân sự khách nền tảng, vì gồm mọi khách trên database.

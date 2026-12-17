@@ -9,7 +9,7 @@
 //! - `.env.example` ← `autoxide config --env-example`
 //! - `docs/config.json` ← `autoxide config --json`
 //! - `docs/error-codes.md` ← mã nguồn (`error_catalog.rs`, không cần binary)
-//! - `crates/cli/src/template.bundle` ← `examples/external-module` + `Cargo.lock` + tên `modules/*` (khuôn nhúng của
+//! - `crates/cli/src/template.bundle` ← `examples/external-module` + tên `modules/*` (khuôn nhúng của
 //!   `cargo autoxide new`, không cần binary; `cargo xtask check` cũng so nó)
 //! - `sdk/typescript/src/schema.ts`, `sdk/python/src/autoxide_sdk/{schema,operations}.py` ← `cargo xtask sdk` (đọc
 //!   `docs/openapi.json` vừa sinh, nên đứng sau nó)
@@ -100,7 +100,6 @@ pub fn template_bundle(root: &Path, check: bool) -> Result<bool, String> {
     let template = autoxide_cli::template::Template::from_dirs(
         &root.join("examples/external-module"),
         &root.join("modules"),
-        &root.join("Cargo.lock"),
     )?;
     let stale = apply(root, &[(TEMPLATE_BUNDLE, template.to_bundle())], check)?;
     Ok(!stale.is_empty())

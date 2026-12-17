@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::template::{Entry, LOCK_FILE, Template};
+use crate::template::{Entry, Template};
 
 /// Tên module và thực thể của khuôn `examples/external-module`.
 pub const EXTERNAL_MODULE: &str = "bookmarks";
@@ -22,6 +22,53 @@ const RESERVED: [&str; 12] = [
     "sqlite", "pg", "kernel", "testkit", "app", "xtask", "api", "crate", "self", "super", "mod",
     "type",
 ];
+
+/// File lock của workspace.
+const LOCK_FILE: &str = "Cargo.lock";
+
+/// Nơi lấy `Cargo.lock` của một tag phát hành (GitHub raw).
+pub fn lock_url(version: &str) -> String {
+    let path = REPOSITORY.trim_start_matches("https://github.com/");
+    format!("https://raw.githubusercontent.com/{path}/v{version}/{LOCK_FILE}")
+}
+
+/// `Cargo.lock` của core theo `core`: bản tag tải từ GitHub (lock của đúng tag, nên repo mới bắt đầu từ bộ phiên bản
+/// thư viện mà bản phát hành đã được test), `--core-path` đọc lock của bản checkout. Tải bằng lệnh `curl` (không thêm
+/// thư viện HTTP vào CLI); không tải được thì trả lỗi để người gọi cảnh báo và để cargo tự giải phiên bản.
+pub fn core_lock(core: &CoreSource<'_>) -> Result<String, String> {
+    match core {
+        CoreSource::Path(dir) => fs::read_to_string(dir.join(LOCK_FILE))
+            .map_err(|error| format!("cannot read {}: {error}", dir.join(LOCK_FILE).display())),
+        CoreSource::Tag(version) => {
+            let url = lock_url(version);
+            let output = std::process::Command::new("curl")
+                .args([
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--location",
+                    "--max-time",
+                    "30",
+                    &url,
+                ])
+                .output()
+                .map_err(|error| format!("cannot run `curl` to download {url}: {error}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "cannot download {url}: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
+            String::from_utf8(output.stdout).map_err(|_| format!("{url} is not text"))
+        }
+    }
+}
+
+/// Ghi `text` làm `Cargo.lock` của workspace ở `target`.
+pub fn write_lock(target: &Path, text: &str) -> Result<(), String> {
+    let path = target.join(LOCK_FILE);
+    fs::write(&path, text).map_err(|error| format!("cannot write {}: {error}", path.display()))
+}
 
 /// Một dạng chữ của khuôn và chữ thay nó.
 pub struct Rename {
@@ -100,24 +147,6 @@ pub fn generate_external(
     let renames = renames_from(EXTERNAL_MODULE, EXTERNAL_ENTITY, module, entity);
     let mut written = Vec::new();
     for entry in &template.entries {
-        // Lock: ghi nguyên văn, không đổi tên. Bản tag dùng lock nhúng trong khuôn (bộ phiên bản đã test);
-        // `--core-path` dùng lock của chính bản checkout đó (không có thì để cargo tự giải).
-        if let Entry::File { path, text } = entry
-            && path == LOCK_FILE
-        {
-            let text = match core {
-                CoreSource::Tag(_) => Some(text.clone()),
-                CoreSource::Path(core_dir) => fs::read_to_string(core_dir.join(LOCK_FILE)).ok(),
-            };
-            if let Some(text) = text {
-                let destination = target.join(LOCK_FILE);
-                fs::create_dir_all(target)
-                    .and_then(|()| fs::write(&destination, text))
-                    .map_err(|error| format!("cannot write {}: {error}", destination.display()))?;
-                written.push(destination);
-            }
-            continue;
-        }
         let destination = target.join(rename(entry.path(), &renames));
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)
@@ -366,6 +395,34 @@ mod tests {
         assert!(out.contains("members = [\"bookmarks\", \"server\"]"), "{out}");
     }
 
+    #[test]
+    fn lock_cua_tag_lay_tu_dung_tag() {
+        assert_eq!(
+            lock_url("1.2.3"),
+            "https://raw.githubusercontent.com/thuongtamduy/autoxide/v1.2.3/Cargo.lock"
+        );
+    }
+
+    #[test]
+    fn lock_cua_core_path_doc_tu_checkout_va_ghi_vao_workspace() {
+        let core =
+            std::env::temp_dir().join(format!("autoxide-cli-lock-core-{}", std::process::id()));
+        let target =
+            std::env::temp_dir().join(format!("autoxide-cli-lock-new-{}", std::process::id()));
+        for dir in [&core, &target] {
+            let _ = fs::remove_dir_all(dir);
+            fs::create_dir_all(dir).unwrap();
+        }
+        // Không có lock trong checkout: lỗi nói rõ, không ghi gì.
+        assert!(core_lock(&CoreSource::Path(&core)).unwrap_err().contains("Cargo.lock"));
+        fs::write(core.join("Cargo.lock"), "# lock of the core\n").unwrap();
+        let text = core_lock(&CoreSource::Path(&core)).unwrap();
+        write_lock(&target, &text).unwrap();
+        assert_eq!(fs::read_to_string(target.join("Cargo.lock")).unwrap(), "# lock of the core\n");
+        let _ = fs::remove_dir_all(&core);
+        let _ = fs::remove_dir_all(&target);
+    }
+
     /// Sinh thật từ khuôn NHÚNG trong binary: đổi hết tên, phụ thuộc core bằng git tag, không còn đường dẫn vào
     /// repo core; tên đụng module chính thức hay thư mục đã có bị từ chối.
     #[test]
@@ -388,7 +445,6 @@ mod tests {
             .collect();
         for expected in [
             "Cargo.toml",
-            "Cargo.lock",
             "check.sh",
             "reading_lists/Cargo.toml",
             "reading_lists/src/lib.rs",
