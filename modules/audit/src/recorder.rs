@@ -236,13 +236,11 @@ pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
 /// Tiền tố `subject` của event về một tài khoản (`auth.user:<id>`), cũng là subject của event xoá tài khoản.
 const USER_SUBJECT: &str = "auth.user:";
 
-/// Event mang địa chỉ email của người nhận mà không gắn với tài khoản nào (nên không xoá được
-/// theo `subject` khi tài khoản bị xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận
-/// khác (bản tin, webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường tới trường trong payload.
-/// Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời hạn — audit không giữ
-/// email của họ mãi.
-const EMAIL_FIELDS: [(&str, &[&str]); 4] = [
-    ("mail.delivery_failed", &["to"]),
+/// Event mang địa chỉ email của người không gắn với tài khoản nào (nên không xoá được theo `subject` khi tài khoản bị
+/// xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận khác (webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường
+/// tới trường trong payload. Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời
+/// hạn — audit không giữ email của họ mãi.
+const EMAIL_FIELDS: [(&str, &[&str]); 3] = [
     ("auth.invitation_created", &["after", "email"]),
     ("auth.invitation_revoked", &["before", "email"]),
     ("auth.invitation_revoked", &["after", "email"]),
@@ -474,29 +472,6 @@ mod database_tests {
     use autoxide_testkit::all_tenants;
     use serde_json::json;
     use uuid::Uuid;
-
-    #[tokio::test]
-    async fn audit_khong_giu_email_cua_mail_bi_tu_choi() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            let event = Delivered::new(
-                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
-                    .default_tenant(),
-                "mail",
-                "mail.delivery_failed".to_owned(),
-                json!({"to": " Ada@Example.com", "dedupe_key": null, "code": "550"}),
-            );
-            let stored = redacted(&event);
-            let expected = autoxide_kernel::secret::sha256("ada@example.com");
-            assert_eq!(stored["to"], format!("sha256:{expected}"));
-            assert_eq!(stored["code"], "550");
-            let mut other = event.clone();
-            other.name = "mail.something_else".to_owned();
-            assert_eq!(redacted(&other)["to"], " Ada@Example.com");
-        })
-        .await
-        .unwrap();
-    }
 
     #[tokio::test]
     async fn moi_event_mot_dong_ke_ca_khi_giao_lai() {

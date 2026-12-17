@@ -136,6 +136,9 @@ impl CurrentConsent {
 /// quyền).
 /// Áp cho đúng những bên `requires` đòi: trẻ em cần đồng ý của cha mẹ / người giám hộ, từ một độ tuổi thêm
 /// đồng ý của chính trẻ (`children.rs`). Mỗi câu trả lời cần có phải là đồng ý cho một phiên bản còn tính.
+///
+/// Mục đích không dựa trên đồng ý (`legal_basis` khác `consent`): không cần câu trả lời nào — chỉ cần mục đích bật và
+/// thông báo do chính khách này đăng.
 pub(crate) fn counts_for(purpose: &Purpose, state: &ConsentState, requires: Requires) -> bool {
     let valid = |granted: bool, version: Option<i32>| {
         granted
@@ -154,10 +157,17 @@ pub(crate) fn counts_for(purpose: &Purpose, state: &ConsentState, requires: Requ
         Requires::Guardian => guardian,
         Requires::GuardianAndSubject => guardian && own,
     };
-    state.purpose_id == purpose.id
-        && purpose.active
-        && purpose.controller_id == purpose.tenant_id.as_uuid()
-        && answers
+    state.purpose_id == purpose.id && in_force(purpose) && (answers || !needs_consent(purpose))
+}
+
+/// Mục đích đang bật và thông báo đang dùng do chính khách này đăng.
+pub(crate) fn in_force(purpose: &Purpose) -> bool {
+    purpose.active && purpose.controller_id == purpose.tenant_id.as_uuid()
+}
+
+/// Mục đích dựa trên đồng ý của chủ thể (căn cứ `consent`).
+pub(crate) fn needs_consent(purpose: &Purpose) -> bool {
+    purpose.legal_basis == crate::rules::CONSENT_BASIS
 }
 
 /// Mốc gỡ hạn chế: lần đồng ý SỚM nhất trong các bên `requires` đòi (trẻ em: cả cha mẹ / người giám hộ lẫn trẻ khi
@@ -523,6 +533,16 @@ fn check_grantable(
              notice version before asking for consent.",
         )
         .with_param("key", &purpose.key));
+    }
+    // Mục đích không dựa trên đồng ý (Luật 91/2025 Điều 19 khoản 1): xin đồng ý sẽ làm người đó tưởng rút được — mà
+    // rút không dừng việc xử lý.
+    if purpose.legal_basis != crate::rules::CONSENT_BASIS {
+        return Err(Error::conflict(
+            "privacy.consent_not_basis",
+            "The purpose `{key}` rests on `{basis}`, not on consent: do not ask for consent to it.",
+        )
+        .with_param("key", &purpose.key)
+        .with_param("basis", &purpose.legal_basis));
     }
     // Khoá đã đổi: thông báo đang dùng nói về mục đích dưới khoá cũ — phải đăng bản mới trước.
     if purpose.consent_from_version > purpose.version {

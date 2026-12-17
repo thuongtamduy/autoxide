@@ -33,7 +33,8 @@ async fn ghi_su_co_han_bao_va_dong() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let data = created["data"].clone();
         let id = data["id"].as_str().unwrap().to_owned();
-        // Luật 91/2025 Điều 23: báo cơ quan chuyên trách chậm nhất 72 giờ; dữ liệu vị trí: báo chủ thể trong 72 giờ.
+        // Luật 91/2025 Điều 23 khoản 1: báo cơ quan chuyên trách chậm nhất 72 giờ; NĐ 356/2025 Điều 29 khoản 1 điểm a:
+        // dữ liệu vị trí, báo chủ thể trong 72 giờ.
         let detected = at(&data["detected_at"]);
         assert_eq!(at(&data["authority_due_at"]), detected + Duration::from_hours(72));
         assert_eq!(at(&data["subjects_due_at"]), detected + Duration::from_hours(72));
@@ -66,10 +67,18 @@ async fn ghi_su_co_han_bao_va_dong() {
         let (status, _) = rest(&app, "POST", &uri, "dpo", Some(subjects)).await;
         assert_eq!(status, StatusCode::OK);
 
-        let (status, closed) =
+        // Chưa lập biên bản xác nhận vi phạm (Luật 91/2025 Điều 23 khoản 2): chưa đóng được; nêu một nửa biên bản: 422.
+        let (status, problem) =
             rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(json!({"status": "closed"}))).await;
+        assert_eq!((status, problem["code"].as_str()), (StatusCode::CONFLICT, Some("privacy.breach_confirmation_missing")));
+        let half = json!({"confirmation_reference": "BB-2026-014"});
+        let (status, problem) = rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(half)).await;
+        assert_eq!((status, problem["errors"][0]["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("confirmed_at")));
+        let close = json!({"status": "closed", "confirmation_reference": "BB-2026-014", "confirmed_at": Timestamp::now()});
+        let (status, closed) = rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(close)).await;
         assert_eq!(status, StatusCode::OK, "{closed}");
         assert!(closed["data"]["closed_at"].is_string());
+        assert_eq!(closed["data"]["confirmation_reference"], "BB-2026-014");
         let (status, problem) =
             rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(json!({"severity": "low"}))).await;
         assert_eq!((status, problem["code"].as_str()), (StatusCode::CONFLICT, Some("privacy.breach_closed")));
@@ -113,7 +122,7 @@ async fn han_bao_chu_the_theo_loai_du_lieu() {
         let authority = json!({"target": "authority"});
         rest(&app, "POST", &format!("/breaches/{id}/notifications"), "dpo", Some(authority)).await;
         // Tắt `special_data` cùng lúc đóng: hết hạn báo chủ thể, đóng được.
-        let close = json!({"status": "closed", "special_data": false});
+        let close = json!({"status": "closed", "special_data": false, "confirmation_reference": "BB-1", "confirmed_at": Timestamp::now()});
         let (status, closed) =
             rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(close)).await;
         assert_eq!(status, StatusCode::OK, "{closed}");
@@ -265,7 +274,7 @@ async fn bao_cong_khai_roi_bao_tung_nguoi() {
         assert_eq!(notified["data"]["subjects_notice_method"], "public");
         assert!(notified["data"]["subjects_individually_notified_at"].is_null());
 
-        let close = json!({"status": "closed"});
+        let close = json!({"status": "closed", "confirmation_reference": "BB-2", "confirmed_at": Timestamp::now()});
         let (status, problem) =
             rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(close.clone())).await;
         assert_eq!(
@@ -344,6 +353,61 @@ async fn bao_tung_nguoi_dong_thoi_chi_ghi_mot_lan() {
         let mut statuses = [a.0, b.0];
         statuses.sort();
         assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT], "{} {}", a.1, b.1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hồ sơ sự cố đã đóng quá hạn lưu (5 năm từ khi khắc phục xong — NĐ 356/2025 Điều 29 khoản 1 điểm c) bị job xoá,
+/// ở mọi khách; sự cố đóng chưa đủ hạn hay còn mở thì giữ.
+#[tokio::test]
+async fn xoa_ho_so_su_co_qua_han_luu() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let mut ids = Vec::new();
+        for (index, close) in [true, true, false].into_iter().enumerate() {
+            let body = json!({
+                "title": format!("Breach {index}"), "description": "Lost laptop.", "severity": "low",
+                "contact": "dpo@example.com",
+            });
+            let (status, created) = rest(&app, "POST", "/breaches", "dpo", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            let id = created["data"]["id"].as_str().unwrap().to_owned();
+            if close {
+                let uri = format!("/breaches/{id}/notifications");
+                let (status, _) = rest(&app, "POST", &uri, "dpo", Some(json!({"target": "authority"}))).await;
+                assert_eq!(status, StatusCode::OK);
+                let body = json!({"status": "closed", "confirmation_reference": "BB", "confirmed_at": Timestamp::now()});
+                let (status, closed) = rest(&app, "PATCH", &format!("/breaches/{id}"), "dpo", Some(body)).await;
+                assert_eq!(status, StatusCode::OK, "{closed}");
+            }
+            ids.push(id.parse::<uuid::Uuid>().unwrap());
+        }
+        // Lùi lúc đóng: sự cố 0 đóng 6 năm trước, sự cố 1 đóng 4 năm trước.
+        let sweep = autoxide_testkit::all_tenants(app.database());
+        let transaction = sweep.begin_write().await.unwrap();
+        for (id, years) in [(ids[0], 6), (ids[1], 4)] {
+            let at = Timestamp::now() - Duration::from_days(365 * years);
+            transaction
+                .update::<crate::entity::Breach>()
+                .set(crate::entity::Breach::CLOSED_AT, Some(at))
+                .filter(crate::entity::Breach::ID.eq(id))
+                .exec()
+                .await
+                .unwrap();
+        }
+        transaction.commit().await.unwrap();
+
+        let rules = crate::rules::Rules::vietnam().unwrap();
+        assert_eq!(crate::breaches::purge_expired(&sweep, &rules).await.unwrap(), 1);
+        let (status, _) = rest(&app, "GET", &format!("/breaches/{}", ids[0]), "dpo", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        for id in &ids[1..] {
+            let (status, _) = rest(&app, "GET", &format!("/breaches/{id}"), "dpo", None).await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        // Chạy lại: không còn gì để xoá.
+        assert_eq!(crate::breaches::purge_expired(&sweep, &rules).await.unwrap(), 0);
     })
     .await
     .unwrap();

@@ -73,7 +73,7 @@ among failed events after 10 attempts.
   `password_hash`, `pin_code`). Kept: a name whose last word only describes the secret (`id`, `ids`, `at`, `count`,
   `changed`, `kind`, `type`, `name`, `expires`, `hint`, `set`, `enabled`: `token_id`, `password_changed_at`) and
   `true` / `false` / `null` values. This is a safety net: modules must never put secrets in events.
-- Emails of people without an account (invitations, failed deliveries) are stored only as a SHA-256 hash.
+- Emails of people without an account (invitations) are stored only as a SHA-256 hash.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.
 

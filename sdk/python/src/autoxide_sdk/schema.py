@@ -763,6 +763,12 @@ class BreachResponse(TypedDict):
 
     closed_at: NotRequired[str | None]
 
+    #: Number or code of the report confirming the breach, drawn up by the controller.
+    confirmation_reference: NotRequired[str | None]
+
+    #: When that report was drawn up; required before closing.
+    confirmed_at: NotRequired[str | None]
+
     consequences: str
 
     #: Contact of the personal data protection staff.
@@ -1042,6 +1048,12 @@ class CloseRequest(TypedDict):
 
     #: `completed` (done) or `rejected` (not done, for a reason the law allows).
     outcome: str
+
+    #: For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+    #: `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+    #: Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+    #: only on such a ground. Not allowed with `completed` or another kind.
+    refusal_basis: NotRequired[str | None]
 
     #: What was done, or why not; 1 to 5000 characters.
     resolution: str
@@ -2141,6 +2153,13 @@ class Data_NavigationView(TypedDict):
     data: NavigationView
 
 
+class Data_NoticeResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: One version of the notice of a purpose: what the person reads before consenting.
+    data: NoticeResponse
+
+
 class Data_NotificationBranding(TypedDict):
     """Envelope of a single result."""
 
@@ -3062,6 +3081,14 @@ class DossierResponse(TypedDict):
 
     title: str
 
+    #: For a filed version still in force: the deadline to file an update after a change the law names (Decree
+    #: 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+    update_due_at: NotRequired[str | None]
+
+    #: What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+    #: or `protection_contact` (the data protection unit or contact changed: 10 days).
+    update_reason: NotRequired[str | None]
+
     updated_at: str
 
     #: Starts at 1; updating a completed dossier drafts the next version.
@@ -3085,6 +3112,14 @@ class DossierRule(TypedDict):
 
     #: Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed.
     submit_within_days: NotRequired[int | None]
+
+    #: Once filed, days to update it after a reorganisation, a change of the party providing data protection services,
+    #: or of the business lines; `null`: no update duty.
+    update_days: NotRequired[int | None]
+
+    #: Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;
+    #: `null`: not filed, no update duty.
+    update_months: NotRequired[int | None]
 
 
 class DossierSubmissionRequest(TypedDict):
@@ -3835,6 +3870,28 @@ class LastDelivery(TypedDict):
     #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
     #: (kept in the sandbox message box) — the same values as a delivery's `status`.
     status: str
+
+
+class LegalBasis(TypedDict):
+    """A legal basis to process personal data for a purpose, or a ground to refuse a data subject request."""
+
+    #: The legal basis (Vietnamese citation).
+    basis: str
+
+    #: What it covers, in English.
+    description: str
+
+    #: Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).
+    key: str
+
+    #: The basis as the legal text names it (Vietnamese).
+    label: str
+
+    #: `true`: a purpose may rest on it. Every basis but `consent` processes data without consent.
+    purpose: bool
+
+    #: The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
+    refuses: list[str]
 
 
 class LiftRequest(TypedDict):
@@ -4757,13 +4814,19 @@ class NewTenantDomain(TypedDict):
 class NoticeRequest(TypedDict):
     """A new version of the notice of a purpose."""
 
+    #: See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.
+    basis_detail: NotRequired[str | None]
+
     data_kinds: NotRequired[list[str]]
+
+    #: See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.
+    legal_basis: NotRequired[str | None]
 
     #: `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
     #: consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
     #: consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
     #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-    #: merged tenant.
+    #: merged tenant, or changes `legal_basis`.
     reconsent: NotRequired[bool | None]
 
     sensitive: NotRequired[bool]
@@ -4775,12 +4838,19 @@ class NoticeRequest(TypedDict):
 class NoticeResponse(TypedDict):
     """One version of the notice of a purpose: what the person reads before consenting."""
 
+    #: For a basis other than `consent`: the agreement, the law or the reason.
+    basis_detail: NotRequired[str | None]
+
     created_at: str
 
     #: Kinds of personal data processed, e.g. `email`, `phone`.
     data_kinds: list[str]
 
     id: str
+
+    #: What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+    #: `GET /api/v1/privacy/rules`).
+    legal_basis: str
 
     purpose_id: str
 
@@ -5692,6 +5762,13 @@ class OpsBacklog(TypedDict):
     databases: list[DatabaseBacklog]
 
 
+class OwnBirthDateRequest(TypedDict):
+    """Your own birth date."""
+
+    #: `YYYY-MM-DD`; not in the future, not before 1900.
+    birth_date: str
+
+
 # One page of a list.
 Page_ActivationResponse: TypeAlias = 'Page[ActivationResponse]'
 
@@ -6479,6 +6556,10 @@ class ProviderResponse(TypedDict):
 class PublicNoticeResponse(TypedDict):
     """The notice of a purpose, to read before consenting."""
 
+    #: What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+    #: information (consent is refused with `409 privacy.consent_not_basis`).
+    legal_basis: str
+
     #: Key of the purpose.
     purpose: str
 
@@ -6510,6 +6591,9 @@ class PublicProviderResponse(TypedDict):
 class PurposeRequest(TypedDict):
     """A new processing purpose and the first version of its notice."""
 
+    #: Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.
+    basis_detail: NotRequired[str | None]
+
     #: Kinds of personal data processed (up to 30), e.g. `email`.
     data_kinds: NotRequired[list[str]]
 
@@ -6518,6 +6602,11 @@ class PurposeRequest(TypedDict):
 
     #: Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.
     key: str
+
+    #: What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+    #: `legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+    #: not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+    legal_basis: NotRequired[str | None]
 
     #: 1 to 200 characters.
     name: str
@@ -6918,6 +7007,9 @@ class Reminders(TypedDict):
 
     breach_hours_before: int
 
+    #: Before the deadline to update a filed dossier.
+    dossier_hours_before: int
+
     request_hours_before: int
 
 
@@ -6988,6 +7080,10 @@ class RequestResponse(TypedDict):
     purpose_id: NotRequired[str | None]
 
     received_at: str
+
+    #: For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+    #: `GET /api/v1/privacy/rules`).
+    refusal_basis: NotRequired[str | None]
 
     resolution: NotRequired[str | None]
 
@@ -7259,6 +7355,10 @@ class RuleVersion(TypedDict):
 
     #: First day (Vietnam time, `YYYY-MM-DD`) this version applies to.
     effective_from: str
+
+    #: The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+    #: a request.
+    legal_bases: list[LegalBasis]
 
     reminders: Reminders
 
@@ -7874,7 +7974,7 @@ class SubjectRequestReceipt(TypedDict):
 
 
 class SubjectRequestStatus(TypedDict):
-    """Where one of your requests stands: its kind, status and dates, nothing more."""
+    """Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome."""
 
     #: When it was closed (completed, rejected or cancelled); `null` while open.
     closed_at: NotRequired[str | None]
@@ -7882,10 +7982,22 @@ class SubjectRequestStatus(TypedDict):
     #: Legal deadline to carry it out, including the one extension the law allows, if used.
     due_at: str
 
+    #: Days added by the one extension the law allows (0: none).
+    extension_days: int
+
+    #: Why it was extended, as written for the person.
+    extension_reason: NotRequired[str | None]
+
     #: See `kind` of `POST /api/v1/privacy/me/requests`.
     kind: str
 
     received_at: str
+
+    #: For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).
+    refusal_basis: NotRequired[str | None]
+
+    #: What was done, or why it was refused, as written for the person when it was closed.
+    resolution: NotRequired[str | None]
 
     #: Legal deadline for the first answer.
     respond_by: str
@@ -8784,6 +8896,13 @@ class UnitTypeResponse(TypedDict):
 class UpdateBreachBody(TypedDict):
     """Changes to an open breach record; omitted fields stay as they are."""
 
+    #: Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+    #: Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+    confirmation_reference: NotRequired[str | None]
+
+    #: When that report was drawn up; not in the future, not before `detected_at`.
+    confirmed_at: NotRequired[str | None]
+
     consequences: NotRequired[str | None]
 
     contact: NotRequired[str | None]
@@ -8802,7 +8921,8 @@ class UpdateBreachBody(TypedDict):
 
     special_data: NotRequired[bool | None]
 
-    #: `open`, `contained` or `closed`. Closing needs every required notification recorded first.
+    #: `open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+    #: recorded first.
     status: NotRequired[str | None]
 
     subjects_affected: NotRequired[int | None]

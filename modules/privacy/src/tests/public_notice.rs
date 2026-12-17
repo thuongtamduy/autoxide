@@ -1,5 +1,5 @@
-//! Thông báo xử lý dữ liệu đọc được không cần đăng nhập (Luật 91/2025/QH15 Điều 9 khoản 2: thông báo trước khi xử
-//! lý — người không có tài khoản cũng phải đọc được điều họ đồng ý): chỉ chữ, phiên bản, cờ nhạy cảm; mục đích tắt hay
+//! Thông báo xử lý dữ liệu đọc được không cần đăng nhập (Luật 91/2025/QH15 Điều 9 khoản 2: đồng ý chỉ có hiệu
+//! lực khi biết rõ — người không có tài khoản cũng phải đọc được điều họ đồng ý): chỉ chữ, phiên bản, cờ nhạy cảm; mục đích tắt hay
 //! không có là 404; theo khách của request.
 
 use autoxide_testkit::http::{Method, StatusCode};
@@ -28,7 +28,7 @@ async fn doc_thong_bao_khong_can_dang_nhap() {
 
         let (status, body) = read(&app, None, "newsletter").await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        // Chỉ đúng bốn trường: không ID, tên nội bộ, loại dữ liệu hay mốc giờ.
+        // Chỉ đúng năm trường: không ID, tên nội bộ, loại dữ liệu hay mốc giờ.
         assert_eq!(
             body,
             json!({"data": {
@@ -36,6 +36,7 @@ async fn doc_thong_bao_khong_can_dang_nhap() {
                 "version": 1,
                 "text": "We send offers to your email. Controller: Example Co. You may withdraw at any time.",
                 "sensitive": false,
+                "legal_basis": "consent",
             }})
         );
 

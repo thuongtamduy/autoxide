@@ -128,6 +128,9 @@ impl PrivacyService {
             created_by: Some(principal.user_id()),
             created_at: at,
             updated_at: at,
+            update_due_at: None,
+            update_reason: None,
+            remind_at: None,
         };
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(dossier.clone()).exec().await?;
@@ -386,6 +389,9 @@ impl PrivacyService {
             created_by: Some(principal.user_id()),
             created_at: at,
             updated_at: at,
+            update_due_at: None,
+            update_reason: None,
+            remind_at: None,
         };
         transaction.insert(dossier.clone()).exec().await?;
         self.created(&transaction, tenant, principal, &dossier).await?;

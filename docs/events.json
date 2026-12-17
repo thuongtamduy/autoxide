@@ -11442,6 +11442,14 @@
                       "null"
                     ]
                   },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "detected_at": {
                     "format": "date-time",
                     "type": "string"
@@ -11509,6 +11517,14 @@
                     ]
                   },
                   "closed_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -11613,6 +11629,14 @@
                       "null"
                     ]
                   },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "detected_at": {
                     "format": "date-time",
                     "type": "string"
@@ -11680,6 +11704,14 @@
                     ]
                   },
                   "closed_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "confirmed_at": {
+                    "description": "When the report confirming the breach was drawn up.",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -12036,6 +12068,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -12096,6 +12136,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -12118,6 +12166,49 @@
         "$ref": "#/$defs/Change_DossierSnapshot",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "DossierCreated"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the deadline is near, or past it (`overdue`).",
+      "module": "privacy",
+      "name": "privacy.dossier_deadline",
+      "payload": {
+        "$defs": {
+          "Deadline": {
+            "description": "A deadline is near or passed.",
+            "properties": {
+              "due_at": {
+                "description": "The nearest deadline not yet met.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the request or breach.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "overdue": {
+                "description": "`true`: the deadline has passed.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "due_at",
+              "overdue"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Deadline",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "DossierDeadline"
       },
       "recipient": false,
       "scope": "tenant",
@@ -12181,6 +12272,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -12236,6 +12335,14 @@
                   },
                   "superseded_by": {
                     "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
                     "type": [
                       "string",
                       "null"
@@ -12326,6 +12433,14 @@
                       "null"
                     ]
                   },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "version": {
                     "format": "int32",
                     "type": "integer"
@@ -12381,6 +12496,14 @@
                   },
                   "superseded_by": {
                     "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "update_due_at": {
+                    "description": "For a filed version: the deadline to update it after a change the law names; `null`: nothing to update.",
+                    "format": "date-time",
                     "type": [
                       "string",
                       "null"
@@ -12567,6 +12690,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12583,7 +12711,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               },
@@ -12606,6 +12735,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12622,7 +12756,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               }
@@ -12670,6 +12805,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12686,7 +12826,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               },
@@ -12709,6 +12850,11 @@
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
+                  "legal_basis": {
+                    "description": "`consent`, or a case where the law needs no consent: then consent is not asked, and only a restriction or\nobjection stops the processing.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
                   "name": {
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -12725,7 +12871,8 @@
                   "name",
                   "version",
                   "consent_from_version",
-                  "active"
+                  "active",
+                  "legal_basis"
                 ],
                 "type": "object"
               }
@@ -12833,6 +12980,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -12951,6 +13106,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -13089,6 +13252,86 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Tell the data subject how their request stands: extended once (`outcome: extended`, with the new `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: the person reads it with the request (signed in, or through their link's token).",
+      "module": "privacy",
+      "name": "privacy.request_outcome",
+      "payload": {
+        "$defs": {
+          "OutcomeSnapshot": {
+            "description": "The data subject must be told how their request stands: it was extended, or closed as completed or rejected. Carries\nno free text: the reason is read where the person sees the request.",
+            "properties": {
+              "closed_at": {
+                "description": "When it was closed; `null` for `extended`.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due_at": {
+                "description": "Deadline to carry it out, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child or a person\nthey represent: tell them, not only the person (`user_id`); `null`: the person themselves.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "kind": {
+                "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "outcome": {
+                "description": "`extended` (the one extension, `extension_reason` to tell), `completed` or `rejected` (`resolution` to tell).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "request_id": {
+                "description": "The request.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "The data subject (`GET /api/v1/privacy/subjects/{id}` for a person without an account).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The user to tell, for a subject with an account; `null` for a person without one (they see it with the token\nof their link, `POST /api/v1/privacy/subject-requests/status`).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "request_id",
+              "subject_id",
+              "kind",
+              "outcome",
+              "due_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/OutcomeSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestOutcome"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A data subject request was received.",
       "hashed": [],
       "module": "privacy",
@@ -13177,6 +13420,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -13295,6 +13546,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
@@ -13439,6 +13698,14 @@
                     "format": "date-time",
                     "type": "string"
                   },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "respond_by": {
                     "format": "date-time",
                     "type": "string"
@@ -13556,6 +13823,14 @@
                   "received_at": {
                     "format": "date-time",
                     "type": "string"
+                  },
+                  "refusal_basis": {
+                    "description": "For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "respond_by": {
                     "format": "date-time",
