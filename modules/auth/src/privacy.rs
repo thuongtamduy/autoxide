@@ -175,6 +175,7 @@ impl PersonalData for AuthPersonalData {
             "phone": others.phone.as_ref().map(|row| json!({
                 "number": row.number,
                 "verified_at": row.verified_at,
+                "verified_by": row.verified_by,
                 "pending_number": row.pending_number,
                 "code_expires_at": row.code_expires_at,
                 "updated_at": row.updated_at,

@@ -3191,6 +3191,11 @@ export type Data_PhoneResponse = {
     phone?: string | null;
     /** When `phone` was verified; `null` when there is none. */
     verified_at?: string | null;
+    /**
+     * How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+     * administrator); `null` when there is none.
+     */
+    verified_by?: string | null;
   };
 };
 
@@ -9635,6 +9640,11 @@ export type PhoneResponse = {
   phone?: string | null;
   /** When `phone` was verified; `null` when there is none. */
   verified_at?: string | null;
+  /**
+   * How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+   * administrator); `null` when there is none.
+   */
+  verified_by?: string | null;
 };
 
 /** Where tenants' data is kept: one database. Connection URLs are never shown. */
@@ -13548,6 +13558,7 @@ export interface paths {
         200: Data_PhoneResponse;
         401: Problem;
         403: Problem;
+        404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;

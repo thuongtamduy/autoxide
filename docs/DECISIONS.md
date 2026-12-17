@@ -866,7 +866,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth`), mã lưu HMAC theo khách, sống 10 phút; hạn mức 5 mã/giờ/tài khoản, 5 mã/giờ/số, 10 lần thử/giờ (`Throttle`).
   Quản trị viên (`auth.users.manage` + phủ quyền, agent cần người duyệt) đặt thẳng số đã xác minh; khoá tài khoản bỏ
   số. Module khác đọc qua `autoxide_auth::api::VerifiedPhones`.
+  Đổi / xoá số có thư bảo mật tới chủ; số chờ hết hạn do job dọn bỏ; `verified_by` ghi `sms` hay `administrator`.
   Vì: SMS OTP dễ bị chiếm (đổi SIM), nên không dùng để đăng nhập, đặt lại mật khẩu hay làm yếu tố thứ hai.
+  Giới hạn: hạn mức đếm theo khách (như mọi `Throttle`); máy chủ nhiều khách tự tạo được thì mỗi khách thêm 5 mã/giờ
+  tới cùng một số; không có trần SMS chung mỗi khách.
   Căn cứ: NĐ 147/2024/NĐ-CP (ban hành 09/11/2024, hiệu lực 25/12/2024, sửa đổi bởi NĐ 116/2026/NĐ-CP) Điều 23 khoản 3
   điểm e buộc nhà cung cấp mạng xã hội xác thực tài khoản bằng số di động tại Việt Nam — core không phải mạng xã hội,
   chỉ cung cấp số đã xác minh để sản phẩm như vậy dùng (do AI rà 17/12/2026; nguồn: bản đăng trên luatvietnam.vn và

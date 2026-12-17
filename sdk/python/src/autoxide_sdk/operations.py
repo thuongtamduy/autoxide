@@ -3102,8 +3102,8 @@ class Operations:
 
         Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
         you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
-        with no code sent; a number waiting for a code is dropped. The user is told by the `auth.phone_verified` event
-        (`after.by_administrator: true`). An AI agent's call waits for a person's approval (202, see `x-approval`).
+        with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
+        `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
             'PhoneResponse | dict[str, Any]',
@@ -3183,7 +3183,8 @@ class Operations:
         Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
         your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
         Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
-        most 5 codes per hour for an account, and 5 per hour to one number.
+        most 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells
+        you.
         """
         return cast(
             'PhoneResponse',

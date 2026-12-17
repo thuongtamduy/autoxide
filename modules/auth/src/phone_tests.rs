@@ -438,10 +438,137 @@ async fn rest_so_cua_toi_va_quyen_cua_quan_tri() {
             .unwrap();
         assert_eq!(denied.status_code(), 403, "{}", denied.text());
 
+        // Có cả `auth.read_personal`: xem được số của nhân sự; tài khoản người dùng cuối thì không qua đường này.
+        let carol = person(&services, "carol@example.com").await;
+        let personal = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "personal".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned(), "auth.read_personal".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(tenant, Actor::system(), personal).await.unwrap();
+        services.roles.set_user_roles(tenant, Actor::system(), carol, vec![role.id]).await.unwrap();
+        let login = app
+            .post("/api/v1/auth/login")
+            .json(json!({"email": "carol@example.com", "password": PASSWORD}))
+            .send()
+            .await
+            .unwrap();
+        let carol_token = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+        let seen = app
+            .get(&format!("/api/v1/auth/users/{ada}/phone"))
+            .token(&carol_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(seen.status_code(), 200, "{}", seen.text());
+        assert_eq!(seen.json()["data"]["phone"], NUMBER);
+        assert_eq!(seen.json()["data"]["verified_by"], "sms");
+        let input = NewUser {
+            email: "eve@example.com".to_owned(),
+            name: "Eve".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let eve = services.users.create_end_user(tenant, Actor::system(), input).await.unwrap().id;
+        let hidden = app
+            .get(&format!("/api/v1/auth/users/{eve}/phone"))
+            .token(&carol_token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hidden.status_code(), 404, "{}", hidden.text());
+
         let removed = app.delete("/api/v1/auth/me/phone").token(&token).send().await.unwrap();
         assert_eq!(removed.status_code(), 204, "{}", removed.text());
         let after = app.get("/api/v1/auth/me/phone").token(&token).send().await.unwrap();
         assert!(after.json()["data"]["phone"].is_null());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn doi_hay_xoa_so_co_thu_bao_mat_chi_dang_che() {
+    use autoxide_kernel::event::{Delivered, EventHandler as _};
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let ada = person(&services, "ada@example.com").await;
+        let handler = crate::security_mail::SecurityMail {
+            users: services.users.clone(),
+            mailer: services.mails.clone(),
+            translations: services.verifications.translations.clone(),
+        };
+        let event = |name: &'static str, payload: serde_json::Value| {
+            Delivered::new(services.tenant.clone(), "auth", name, payload)
+                .actor(Actor::user(ada))
+                .subject(crate::events::user_subject(ada))
+        };
+        services.mails.clear();
+        let verified = json!({"after": {"phone": NUMBER, "by_administrator": true}});
+        handler.handle(&event("auth.phone_verified", verified)).await.unwrap();
+        let removed = json!({"before": {"phone": NUMBER}, "after": {"reason": "user"}});
+        handler.handle(&event("auth.phone_removed", removed)).await.unwrap();
+        // Khoá tài khoản bỏ số: chủ không tự làm, không gửi thư.
+        let locked = json!({"before": {"phone": NUMBER}, "after": {"reason": "locked_out"}});
+        handler.handle(&event("auth.phone_removed", locked)).await.unwrap();
+        let mails = services.mails.sent();
+        assert_eq!(mails.len(), 2, "{mails:?}");
+        assert_eq!(mails[0].subject, "The phone number of your account changed");
+        assert_eq!(mails[1].subject, "The phone number of your account was removed");
+        for mail in &mails {
+            assert!(mail.text.contains("+8491****678"), "{}", mail.text);
+            assert!(!mail.text.contains(NUMBER), "{}", mail.text);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn job_don_bo_so_cho_het_han() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let sms = Arc::new(FakeSmsSender::new());
+        let phones = phones(&services, Some(sms.clone()), None);
+        let ada = person(&services, "ada@example.com").await;
+        let bob = person(&services, "bob@example.com").await;
+        // Ada chỉ có số chờ; Bob có số đã xác minh và số chờ; cả hai mã đã hết hạn.
+        phones.start(tenant, ada, NUMBER, Language::En).await.unwrap();
+        phones.set_verified(tenant, Actor::system(), bob, NUMBER).await.unwrap();
+        phones.start(tenant, bob, "+84987654321", Language::En).await.unwrap();
+        let past =
+            autoxide_kernel::time::Timestamp::now() - autoxide_kernel::time::Duration::from_mins(1);
+        let write = tenant.db().begin_write().await.unwrap();
+        write
+            .update::<crate::phone::PhoneRow>()
+            .set(crate::phone::PhoneRow::CODE_EXPIRES_AT, Some(past))
+            .filter(crate::phone::PhoneRow::USER_ID.is_in(vec![ada, bob]))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        let context = JobContext::for_database(
+            services.database.clone(),
+            crate::cleanup::KIND,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&crate::testing::manifest());
+        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+
+        let rows: Vec<(Option<String>, Option<String>, Option<String>)> =
+            autoxide_testkit::all_tenants(&services.database)
+                .read()
+                .sql("SELECT number, pending_number, code_hash FROM auth_user_phone")
+                .all()
+                .await
+                .unwrap();
+        assert_eq!(rows, vec![(Some(NUMBER.to_owned()), None, None)]);
     })
     .await
     .unwrap();

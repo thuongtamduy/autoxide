@@ -105,6 +105,28 @@ const PASSKEY_ADDED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const PHONE_VERIFIED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_phone_verified",
+    "The phone number of your account changed",
+    concat!(
+        "The verified phone number of your account {email} became {phone} at {at} UTC. Text messages (SMS) for your \
+         account go to that number from now on.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const PHONE_REMOVED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_phone_removed",
+    "The phone number of your account was removed",
+    concat!(
+        "The phone number {phone} was removed from your account {email} at {at} UTC. No text message (SMS) goes to \
+         your account any more.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
 const API_KEY_CREATED: MailTemplate = MailTemplate::new(
     "auth.mail.security_api_key_created",
     "An API key was created for your account",
@@ -279,7 +301,7 @@ const VIEW_AS_BY_SUPPORT: MailTemplate = MailTemplate::new(
 );
 
 /// Event mà thư này nghe.
-const LISTENED: [&str; 16] = [
+const LISTENED: [&str; 18] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -296,6 +318,8 @@ const LISTENED: [&str; 16] = [
     <events::ScimTokenCreated as Event>::NAME,
     <events::NewCountrySignIn as Event>::NAME,
     <events::ViewAsStarted as Event>::NAME,
+    <events::PhoneVerified as Event>::NAME,
+    <events::PhoneRemoved as Event>::NAME,
 ];
 
 /// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
@@ -479,6 +503,20 @@ impl SecurityMail {
             name if name == <events::ViewAsStarted as Event>::NAME => {
                 return self.view_as_alert(event, default_dedupe).await;
             }
+            name if name == <events::PhoneVerified as Event>::NAME => {
+                // SMS của tài khoản đi tới số mới: kẻ chiếm phiên (hay quản trị viên) đổi số thì chủ phải biết. Chỉ dạng
+                // che của số trong thư.
+                params.push(("phone", masked_phone(&payload["after"]["phone"])));
+                (subject_user(event), PHONE_VERIFIED, default_dedupe)
+            }
+            name if name == <events::PhoneRemoved as Event>::NAME => {
+                // Bỏ trong lúc khoá mọi cửa vào: chủ không tự làm, thư "đã xoá số" sai ngữ cảnh (như MFA).
+                if payload["after"]["reason"].as_str() == Some("locked_out") {
+                    return Ok(None);
+                }
+                params.push(("phone", masked_phone(&payload["before"]["phone"])));
+                (subject_user(event), PHONE_REMOVED, default_dedupe)
+            }
             _ => return Ok(None),
         };
         Ok(user_id.map(|user_id| Alert { user_id, template, params, dedupe, limit }))
@@ -617,6 +655,14 @@ impl SecurityMail {
 }
 
 /// Khoá giới hạn thư loại `kind` của người dùng `user` (bảng `auth_throttle` lưu dạng băm).
+/// Số E.164 trong payload ở dạng che (`+8491****678`); không đọc được thì `-`.
+fn masked_phone(value: &Value) -> String {
+    value
+        .as_str()
+        .and_then(|raw| autoxide_kernel::unstable::phone::PhoneNumber::parse(raw, "0"))
+        .map_or_else(|| "-".to_owned(), |phone| phone.masked())
+}
+
 fn limit_key(kind: &str, user: Uuid) -> String {
     format!("security-mail:{kind}:{user}")
 }

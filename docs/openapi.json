@@ -8729,6 +8729,15 @@
                   "string",
                   "null"
                 ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               }
             },
             "type": "object"
@@ -27298,6 +27307,15 @@
               "string",
               "null"
             ]
+          },
+          "verified_by": {
+            "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+            "example": "sms",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           }
         },
         "type": "object"
@@ -43387,7 +43405,7 @@
         "x-permissions": []
       },
       "put": {
-        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, and 5 per hour to one number.",
+        "description": "Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of\nyour account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.\nYour current verified number stays until then. Asking again sends a new code and the old one stops working. At\nmost 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells\nyou.",
         "operationId": "auth_start_phone_verification",
         "parameters": [
           {
@@ -43456,6 +43474,16 @@
               }
             },
             "description": "Called with an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`."
           },
           "409": {
             "content": {
@@ -56272,7 +56300,7 @@
         ]
       },
       "put": {
-        "description": "Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than\nyou). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,\nwith no code sent; a number waiting for a code is dropped. The user is told by the `auth.phone_verified` event\n(`after.by_administrator: true`). An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than\nyou). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,\nwith no code sent; a number waiting for a code is dropped. The user gets a security mail, and the\n`auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_set_user_phone",
         "parameters": [
           {

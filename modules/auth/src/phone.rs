@@ -43,6 +43,11 @@ pub(crate) const SENDS_PER_NUMBER_PER_HOUR: u32 = 5;
 pub(crate) const CONFIRMS_PER_HOUR: u32 = 10;
 const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
 
+/// `verified_by`: chủ tài khoản nhập mã gửi qua SMS.
+pub(crate) const BY_SMS: &str = "sms";
+/// `verified_by`: quản trị viên đặt thẳng (đã kiểm theo cách khác).
+pub(crate) const BY_ADMINISTRATOR: &str = "administrator";
+
 /// Mục đích của khoá băm mã (dẫn từ khoá gốc, theo khách).
 const CODE_KEY_PURPOSE: &str = "auth/phone-code/v1";
 
@@ -64,6 +69,8 @@ pub(crate) struct PhoneRow {
     /// Số đã xác minh, E.164.
     pub number: Option<String>,
     pub verified_at: Option<Timestamp>,
+    /// Cách số được xác minh: [`BY_SMS`] hay [`BY_ADMINISTRATOR`].
+    pub verified_by: Option<String>,
     /// Số đang chờ mã, E.164.
     pub pending_number: Option<String>,
     /// HMAC-SHA256 (hex) của `user:số:mã` dưới khoá của khách; không bao giờ mã thô.
@@ -77,6 +84,7 @@ pub(crate) struct PhoneRow {
 pub(crate) struct PhoneStatus {
     pub number: Option<String>,
     pub verified_at: Option<Timestamp>,
+    pub verified_by: Option<String>,
     /// Số đang chờ mã; `None` khi không có hay mã đã hết hạn.
     pub pending_number: Option<String>,
     pub code_expires_at: Option<Timestamp>,
@@ -91,6 +99,7 @@ impl PhoneStatus {
         PhoneStatus {
             number: row.number,
             verified_at: row.verified_at,
+            verified_by: row.verified_by,
             pending_number: live.and(row.pending_number),
             code_expires_at: live,
         }
@@ -170,6 +179,7 @@ impl PhoneService {
             tenant_id: TenantKey::new(tenant.id()),
             number: None,
             verified_at: None,
+            verified_by: None,
             pending_number: Some(number.as_str().to_owned()),
             code_hash: Some(hash),
             code_expires_at: Some(expires),
@@ -219,6 +229,7 @@ impl PhoneService {
         if let Outcome::Limited { retry_after } = limit.hit(tenant, &key).await? {
             return Err(confirm_throttled(retry_after));
         }
+        let code_key = self.code_key(tenant).await?;
         let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
@@ -236,7 +247,7 @@ impl PhoneService {
             return Err(no_pending());
         };
         let typed = code.trim();
-        let hash = self.code_hash(tenant, user_id, &pending, typed).await?;
+        let hash = hash_with(&code_key, user_id, &pending, typed);
         let matches = autoxide_kernel::unstable::provider::constant_time_eq(
             hash.as_bytes(),
             stored.as_bytes(),
@@ -249,6 +260,7 @@ impl PhoneService {
             .update::<PhoneRow>()
             .set(PhoneRow::NUMBER, Some(pending.clone()))
             .set(PhoneRow::VERIFIED_AT, Some(now))
+            .set(PhoneRow::VERIFIED_BY, Some(BY_SMS.to_owned()))
             .set(PhoneRow::PENDING_NUMBER, None)
             .set(PhoneRow::CODE_HASH, None)
             .set(PhoneRow::CODE_EXPIRES_AT, None)
@@ -278,6 +290,7 @@ impl PhoneService {
         Ok(PhoneStatus {
             number: Some(pending),
             verified_at: Some(now),
+            verified_by: Some(BY_SMS.to_owned()),
             pending_number: None,
             code_expires_at: None,
         })
@@ -310,6 +323,7 @@ impl PhoneService {
             tenant_id: TenantKey::new(tenant.id()),
             number: Some(number.as_str().to_owned()),
             verified_at: Some(now),
+            verified_by: Some(BY_ADMINISTRATOR.to_owned()),
             pending_number: None,
             code_hash: None,
             code_expires_at: None,
@@ -322,6 +336,7 @@ impl PhoneService {
                 [
                     PhoneRow::NUMBER.updated(),
                     PhoneRow::VERIFIED_AT.updated(),
+                    PhoneRow::VERIFIED_BY.updated(),
                     PhoneRow::PENDING_NUMBER.updated(),
                     PhoneRow::CODE_HASH.updated(),
                     PhoneRow::CODE_EXPIRES_AT.updated(),
@@ -346,6 +361,7 @@ impl PhoneService {
         Ok(PhoneStatus {
             number: Some(number.as_str().to_owned()),
             verified_at: Some(now),
+            verified_by: Some(BY_ADMINISTRATOR.to_owned()),
             pending_number: None,
             code_expires_at: None,
         })
@@ -420,10 +436,18 @@ impl PhoneService {
         number: &str,
         code: &str,
     ) -> Result<String, Error> {
-        use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
-        let key = self.secrets.derive_for(tenant.id(), CODE_KEY_PURPOSE).await?;
-        Ok(hex(&hmac_sha256(&key, format!("{user_id}:{number}:{code}").as_bytes())))
+        Ok(hash_with(&self.code_key(tenant).await?, user_id, number, code))
     }
+
+    /// Khoá băm mã của khách. Lấy TRƯỚC transaction ghi: lần đầu trong tiến trình có thể phải đọc khoá gốc từ database.
+    async fn code_key(&self, tenant: &TenantContext) -> Result<[u8; 32], Error> {
+        self.secrets.derive_for(tenant.id(), CODE_KEY_PURPOSE).await
+    }
+}
+
+fn hash_with(key: &[u8; 32], user_id: Uuid, number: &str, code: &str) -> String {
+    use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+    hex(&hmac_sha256(key, format!("{user_id}:{number}:{code}").as_bytes()))
 }
 
 #[autoxide_kernel::async_trait]

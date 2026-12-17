@@ -2311,6 +2311,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -4679,6 +4687,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -5547,6 +5563,14 @@
               "verified_at": {
                 "description": "When `phone` was verified; `null` when there is none.",
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
                 "type": [
                   "string",
                   "null"
@@ -12400,6 +12424,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "type": "object"
@@ -12671,6 +12703,14 @@
               "verified_at": {
                 "description": "When `phone` was verified; `null` when there is none.",
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "verified_by": {
+                "description": "How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an\nadministrator); `null` when there is none.",
+                "example": "sms",
                 "type": [
                   "string",
                   "null"

@@ -6301,6 +6301,10 @@ class PhoneResponse(TypedDict):
     #: When `phone` was verified; `null` when there is none.
     verified_at: NotRequired[str | None]
 
+    #: How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+    #: administrator); `null` when there is none.
+    verified_by: NotRequired[str | None]
+
 
 class Placement(TypedDict):
     """Where tenants' data is kept: one database. Connection URLs are never shown."""

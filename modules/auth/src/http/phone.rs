@@ -41,6 +41,10 @@ pub(crate) struct PhoneResponse {
     phone: Option<String>,
     /// When `phone` was verified; `null` when there is none.
     verified_at: Option<Timestamp>,
+    /// How `phone` was verified: `sms` (the owner typed the code sent to it) or `administrator` (set by an
+    /// administrator); `null` when there is none.
+    #[schema(example = "sms")]
+    verified_by: Option<String>,
     /// The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
     /// confirmed with `POST /api/v1/auth/me/phone/confirm`.
     #[schema(example = "+84987654321", extensions(("x-data-class" = json!("personal"))))]
@@ -54,6 +58,7 @@ impl From<PhoneStatus> for PhoneResponse {
         PhoneResponse {
             phone: status.number,
             verified_at: status.verified_at,
+            verified_by: status.verified_by,
             pending_phone: status.pending_number,
             code_expires_at: status.code_expires_at,
         }
@@ -107,7 +112,8 @@ async fn get_phone(
 /// Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
 /// your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
 /// Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
-/// most 5 codes per hour for an account, and 5 per hour to one number.
+/// most 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells
+/// you.
 #[endpoint(
     put,
     path = "/me/phone",
@@ -118,6 +124,7 @@ async fn get_phone(
         (status = 200, description = "A code is on its way; `pending_phone` is the number waiting for it.", body = Data<PhoneResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 404, description = "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number; `errors` names the field `phone`.", body = Problem),
         (status = 429, description = "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
@@ -221,8 +228,8 @@ async fn get_user_phone(
 ///
 /// Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
 /// you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
-/// with no code sent; a number waiting for a code is dropped. The user is told by the `auth.phone_verified` event
-/// (`after.by_administrator: true`). An AI agent's call waits for a person's approval (202, see `x-approval`).
+/// with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
+/// `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     put,
     path = "/users/{id}/phone",
@@ -290,7 +297,13 @@ pub(crate) async fn user_phone(
 ) -> Result<PhoneStatus, Error> {
     principal.require(&USERS_READ)?;
     principal.require(&READ_PERSONAL)?;
-    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    // Như `GET /users/{id}`: chỉ nhân sự; tài khoản người dùng cuối thuộc quyền `auth.end_users.*`.
+    state
+        .users
+        .get(tenant, id)
+        .await?
+        .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
+        .ok_or_else(|| crate::user::user_not_found(id))?;
     state.phones.status(tenant, id).await
 }
 

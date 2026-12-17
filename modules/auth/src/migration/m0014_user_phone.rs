@@ -11,8 +11,8 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 
     // Một dòng cho mỗi tài khoản (khoá chính `user_id`); xoá tài khoản thì dòng đi theo (khoá ngoại trong cùng module).
-    // Mã một lần chỉ lưu bản băm HMAC (`code_hash`), không bao giờ mã thô. Mọi lần đọc theo `user_id`: không cần index
-    // thêm.
+    // Mã một lần chỉ lưu bản băm HMAC (`code_hash`), không bao giờ mã thô. Mọi lần đọc theo `user_id` (khoá chính); job
+    // dọn quét số chờ hết hạn theo `code_expires_at`.
     fn up(&self, plan: &mut Plan) {
         plan.create_table(
             Table::new("auth_user_phone")
@@ -20,6 +20,7 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::pk_uuid("user_id"))
                 .column(schema::text_null("number"))
                 .column(schema::timestamp_with_time_zone_null("verified_at"))
+                .column(schema::text_null("verified_by"))
                 .column(schema::text_null("pending_number"))
                 .column(schema::text_null("code_hash"))
                 .column(schema::timestamp_with_time_zone_null("code_expires_at"))
@@ -31,9 +32,13 @@ impl autoxide_kernel::migration::Migration for Migration {
                         .on_delete(ForeignKeyAction::Cascade),
                 ),
         );
+        plan.create_index(
+            Index::new("auth_user_phone_code_sweep_idx").on("auth_user_phone", ["code_expires_at"]),
+        );
     }
 
     fn down(&self, plan: &mut Plan) {
+        plan.drop_index("auth_user_phone_code_sweep_idx", "auth_user_phone");
         plan.drop_table("auth_user_phone");
     }
 }
