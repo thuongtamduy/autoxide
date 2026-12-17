@@ -283,6 +283,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
 | <a id="address.mapping_not_found"></a>`address.mapping_not_found` | [404](#status-404) | No old administrative unit matches the given codes. |
+| <a id="address.unavailable"></a>`address.unavailable` | [503](#status-503) | The list of administrative units cannot be read right now. Retry in a few seconds. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
 ## Module `audit`
@@ -484,6 +485,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |
 | <a id="mail.message_not_found"></a>`mail.message_not_found` | [404](#status-404) | There is no mail `{id}` in the log. |
+| <a id="mail.sender_missing"></a>`mail.sender_missing` | [503](#status-503) | This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set `mail.connection.smtp.from` to an address that server may send from. |
 | <a id="mail.smtp_unreachable"></a>`mail.smtp_unreachable` | [503](#status-503) | Cannot use the SMTP server: {reason}. |
 | <a id="mail.test_throttled"></a>`mail.test_throttled` | [429](#status-429) | Too many test mails; try again in {seconds} seconds. |
 
@@ -518,6 +520,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |
 | <a id="notifications.test_send_throttled"></a>`notifications.test_send_throttled` | [429](#status-429) | Too many test sends in the last hour; try again later. |
 | <a id="notifications.test_send_unsupported"></a>`notifications.test_send_unsupported` | [422](#status-422) | A test can only be sent on the `email` channel (to your verified email) or the `in_app` channel (to your inbox). |
+| <a id="notifications.unsubscribe_invalid"></a>`notifications.unsubscribe_invalid` | [400](#status-400) | This unsubscribe link is not valid. Turn notification emails off in your notification settings instead. |
 
 ## Module `organizations`
 
@@ -529,10 +532,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.group_too_large"></a>`organizations.group_too_large` | [422](#status-422) | A group can have at most {max} units. |
 | <a id="organizations.invalid_transition"></a>`organizations.invalid_transition` | [409](#status-409) | A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ suspended, active or suspended → archived, archived → active. |
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
+| <a id="organizations.parent_archived"></a>`organizations.parent_archived` | [409](#status-409) | The parent unit `{parent}` is archived. Reactivate it first. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
+| <a id="organizations.unit_has_children"></a>`organizations.unit_has_children` | [409](#status-409) | The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it). |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |

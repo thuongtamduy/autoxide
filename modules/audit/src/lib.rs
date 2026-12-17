@@ -24,6 +24,8 @@ mod history_tests;
 mod http;
 #[cfg(test)]
 mod http_tests;
+#[cfg(test)]
+mod list_plan_tests;
 mod migration;
 mod personal;
 #[cfg(test)]
@@ -38,6 +40,7 @@ mod retention;
 mod rotation;
 mod service;
 mod tools;
+mod verification;
 
 use std::sync::Arc;
 
@@ -99,6 +102,7 @@ impl Module for AuditModule {
             RecordInfo::of::<entity::ChainedEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
             RecordInfo::of::<entity::ForgottenSubject>(),
+            RecordInfo::of::<entity::Verification>(),
         ])
         // Xoá hẳn khách: nhật ký giữ đủ thời hạn luật rồi job dọn mới xoá; phần dữ liệu bỏ ngay (`erased.rs`).
         .retained_tables(erased::RETAINED)
@@ -156,7 +160,8 @@ impl Module for AuditModule {
             AuditService::new(context.kernel()?)
                 .with_events(context.events().clone(), context.translations().clone())
                 .with_chain(service::ChainAccess { keys: keys.clone(), anchors: anchors.clone() })
-                .with_outbox(context.kernel()?),
+                .with_outbox(context.kernel()?)
+                .with_jobs(context.kernel()?),
         );
         // Phần của audit trong bản xuất dữ liệu cá nhân (`personal.rs`).
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
@@ -181,6 +186,10 @@ impl Module for AuditModule {
                 keys: keys.clone(),
                 tenants: tenants.clone(),
             }),
+        ))?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            verification::VERIFY_JOB,
+            Arc::new(verification::VerifyJob(service.clone())),
         ))?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             retention::PURGE_JOB,

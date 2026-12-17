@@ -31,6 +31,8 @@ pub(crate) struct Unit {
     pub quota_slot: Option<Uuid>,
     /// Lần giữ chỗ hạn mức THEO LOẠI đang tính cho nút; `None`: lần giữ lúc tạo nút.
     pub type_slot: Option<Uuid>,
+    /// Địa chỉ của nút (JSON của `autoxide_address::api::Address`, đã kiểm qua `AdministrativeUnits`); trống: không có.
+    pub address: Option<String>,
 }
 
 /// Loại nút của khách; khoá chính (`tenant_id`, `code`).

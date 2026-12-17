@@ -7,13 +7,13 @@ emits about its own changes, so a new module is audited without changing `audit`
 ## Reading the log
 
 Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP tools `audit.list_entries`,
-`audit.get_entry`, `audit.verify_chain`.
+`audit.get_entry`, `audit.verify_chain`, `audit.get_verification`.
 
 | What | REST | Permission |
 |---|---|---|
 | List / one entry | `GET /api/v1/audit`, `GET /api/v1/audit/{id}` | `audit.read` |
 | Export (NDJSON / CSV) | `GET /api/v1/audit/export?format=ndjson\|csv` | `audit.read` |
-| Tamper check | `GET /api/v1/audit/verification` | `audit.verify` at the root unit |
+| Tamper check: start / latest result | `POST` / `GET /api/v1/audit/verification` | `audit.verify` at the root unit |
 | Recent activity as sentences | `GET /api/v1/audit/activity` | signed in |
 | Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | able to read the record |
 
@@ -47,9 +47,11 @@ minutes outside the database, so even a rebuilt chain is detected (setup:
 
 Checks (all read-only):
 
-- `GET /api/v1/audit/verification` / tool `audit.verify_chain`: the caller's tenant; `intact` with the entry count, or
-  `broken` with the first bad entry and why; `removed_before` after a purge. Reads the whole log (slow on large
-  tenants). Not through an API key for selected records.
+- `POST /api/v1/audit/verification` / tool `audit.verify_chain` queues a check of the caller's tenant (job
+  `audit.verify_chain`: it reads the whole log, so it runs in the background); `GET` / tool `audit.get_verification`
+  returns the latest result: `intact` with the entry count, `broken` with the first bad entry and why, or `unchecked`;
+  `removed_before` after a purge; `pending` while a check waits or runs. The stored result is signed with the tenant's
+  chain key: changed in the database, it reads as `broken`. Not through an API key for selected records.
 - `autoxide doctor`: every tenant and the latest checkpoint.
 - Task `audit.verify_anchors`: every tenant against every checkpoint.
 

@@ -27,5 +27,13 @@ pub(crate) const NOTIFIER: CrossTenant = CrossTenant::new(
      written in the tenant of that ID.",
 );
 
+/// Link huỷ nhận một chạm trong email (`crate::unsubscribe`): hộp thư gọi nó trên tên miền chính, không header khách;
+/// khách lấy từ token đã ký bằng khoá riêng của khách đó.
+pub(crate) const UNSUBSCRIBE: CrossTenant = CrossTenant::new(
+    "notifications.unsubscribe",
+    "A one-click unsubscribe link in a notification email turns that kind of email off for its recipient in the \
+     tenant named in the link's token, which is signed with that tenant's own key.",
+);
+
 /// Mọi lý do của module, cho `Manifest::cross_tenant`.
-pub(crate) const ALL: [CrossTenant; 3] = [PURGE, PLATFORM_NOTICE, NOTIFIER];
+pub(crate) const ALL: [CrossTenant; 4] = [PURGE, PLATFORM_NOTICE, NOTIFIER, UNSUBSCRIBE];

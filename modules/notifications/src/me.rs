@@ -134,13 +134,29 @@ impl NotificationsService {
         if locked {
             return Err(preference_locked());
         }
+        self.store_preferences(tenant, principal.user_id(), Actor::from(principal), &changes)
+            .await?;
+        // Trả số lựa chọn đã lưu, không đọc lại danh sách: bản đọc có thể trễ, và danh sách đầy đủ có trang riêng
+        // (`GET /me/preferences`).
+        Ok(changes.len())
+    }
+
+    /// Lưu tuỳ chọn đã kiểm của `user` cùng event `preferences_updated`, một transaction. Dùng chung cho
+    /// `PUT /me/preferences` và link huỷ nhận một chạm trong email (`crate::unsubscribe`).
+    pub(crate) async fn store_preferences(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+        actor: Actor,
+        changes: &[PreferenceChange],
+    ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         let at = now();
-        for change in &changes {
+        for change in changes {
             transaction
                 .insert(Preference {
                     tenant_id: TenantKey::new(tenant.id()),
-                    user_id: principal.user_id(),
+                    user_id: user,
                     target: change.target.clone(),
                     channel: change.channel.clone(),
                     enabled: change.enabled,
@@ -158,21 +174,18 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
-        let event =
-            events::PreferencesUpdated { user_id: principal.user_id(), changes: changes.len() };
+        let event = events::PreferencesUpdated { user_id: user, changes: changes.len() };
         self.outbox
             .record(
                 &transaction,
                 tenant,
-                Actor::from(principal),
-                Some(format!("notifications.preferences:{}", principal.user_id())),
+                actor,
+                Some(format!("notifications.preferences:{user}")),
                 &event,
             )
             .await?;
         transaction.commit().await?;
-        // Trả số lựa chọn đã lưu, không đọc lại danh sách: bản đọc có thể trễ, và danh sách đầy đủ có trang riêng
-        // (`GET /me/preferences`).
-        Ok(changes.len())
+        Ok(())
     }
 
     // ---- Web push --------------------------------------------------------------------------------
@@ -202,6 +215,8 @@ impl NotificationsService {
         let key = autoxide_kernel::secret::sha256(&endpoint);
         let user_agent = input.user_agent.map(|agent| agent.chars().take(300).collect::<String>());
         let transaction = tenant.db().begin_write().await?;
+        // Trần mỗi người: khoá trước khi thêm (`crate::devices`).
+        self.lock_push_subscriptions(&transaction, principal.user_id()).await?;
         let existing = transaction
             .find::<PushSubscription>()
             .filter(PushSubscription::ENDPOINT_KEY.eq(key.clone()))
@@ -268,6 +283,15 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
+        // Trần mỗi người (`crate::devices`): đăng ký mới đẩy ra cái lâu không dùng nhất.
+        self.trim_push_subscriptions(
+            &transaction,
+            tenant,
+            Actor::from(principal),
+            principal.user_id(),
+            id,
+        )
+        .await?;
         let event = events::PushSubscriptionAdded {
             id,
             user_id: principal.user_id(),
@@ -370,6 +394,7 @@ impl NotificationsService {
         let sealer = secret.sealer().await?;
         let key = autoxide_kernel::secret::sha256(&input.token);
         let transaction = tenant.db().begin_write().await?;
+        self.lock_device_tokens(&transaction, principal.user_id()).await?;
         let existing = transaction
             .find::<DeviceToken>()
             .filter(DeviceToken::TOKEN_KEY.eq(key.clone()))
@@ -433,6 +458,14 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
+        self.trim_device_tokens(
+            &transaction,
+            tenant,
+            Actor::from(principal),
+            principal.user_id(),
+            id,
+        )
+        .await?;
         let event = events::PushSubscriptionAdded {
             id,
             user_id: principal.user_id(),
