@@ -301,17 +301,16 @@ pub(super) async fn cleanup(
         .and_where(Expr::col(Alias::new("module")).eq(module))
         .and_where(Expr::col(Alias::new("delivered_at")).is_null())
         .to_owned();
-    let mut delete = Query::delete();
-    delete.from_table(Alias::new(events_table)).cond_where(
-        Condition::any()
-            .add(
-                Condition::all()
-                    .add(Expr::col(Alias::new("delivered_at")).lt(before))
-                    .add(Expr::col(Alias::new("id")).not_in_subquery(open)),
-            )
-            .add(failed_since(failed_before)),
-    );
-    database.write().execute(&delete).await?;
+    let condition = Condition::any()
+        .add(
+            Condition::all()
+                .add(Expr::col(Alias::new("delivered_at")).lt(before))
+                .add(Expr::col(Alias::new("id")).not_in_subquery(open)),
+        )
+        .add(failed_since(failed_before));
+    // Theo lô, mỗi lô tự commit: lần dọn đầu sau thời gian nghỉ (cả tuần event) không giữ người ghi duy nhất của
+    // SQLite suốt một câu xoá lớn.
+    crate::db::delete_in_batches(database.write(), events_table, &["id"], condition).await?;
     Ok(())
 }
 
@@ -321,13 +320,10 @@ pub(super) async fn cleanup_retries(
     before: Timestamp,
     failed_before: Timestamp,
 ) -> Result<(), Error> {
-    let mut delete = Query::delete();
-    delete.from_table(table()).cond_where(
-        Condition::any()
-            .add(Expr::col(Alias::new("delivered_at")).lt(before))
-            .add(failed_since(failed_before)),
-    );
-    database.write().execute(&delete).await?;
+    let condition = Condition::any()
+        .add(Expr::col(Alias::new("delivered_at")).lt(before))
+        .add(failed_since(failed_before));
+    crate::db::delete_in_batches(database.write(), TABLE, &["id"], condition).await?;
     Ok(())
 }
 
@@ -385,4 +381,97 @@ pub(crate) fn open_condition(module: &str) -> Condition {
     Condition::all()
         .add(Expr::col(Alias::new("module")).eq(module))
         .add(Expr::col(Alias::new("delivered_at")).is_null())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Dọn theo lô (`DELETE_BATCH` = 3 trong test): 7 event đã giao từ lâu và 1 event hỏng hẳn từ lâu đi hết qua nhiều câu;
+    // event còn lượt thử lại chưa xong và event mới giao còn nguyên; bảng thử lại bỏ dòng đã giao từ lâu.
+    #[tokio::test]
+    async fn don_event_va_luot_thu_lai_theo_lo() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::DatabaseConfig::read(&mut reader);
+            let database = crate::database::Database::connect(&reader.finish(config).unwrap().0)
+                .await
+                .unwrap();
+            let mut observed = database.clone();
+            let deletes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counter = deletes.clone();
+            observed.observe_statements(std::sync::Arc::new(move |sql: &str| {
+                if sql.starts_with("DELETE") {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }));
+            let write = observed.write();
+            for sql in [
+                "CREATE TABLE demo_events (id UUID PRIMARY KEY, delivered_at TIMESTAMP WITH TIME ZONE NULL, \
+                 failed_at TIMESTAMP WITH TIME ZONE NULL)",
+                "CREATE TABLE kernel_event_deliveries (id UUID PRIMARY KEY, module VARCHAR(64) NOT NULL, \
+                 event_id UUID NOT NULL, delivered_at TIMESTAMP WITH TIME ZONE NULL, \
+                 failed_at TIMESTAMP WITH TIME ZONE NULL)",
+            ] {
+                write.execute_unprepared(sql).await.unwrap();
+            }
+            let now = Timestamp::now();
+            let old = now - SignedDuration::from_hours(24 * 30);
+            let event = |delivered: Option<Timestamp>, failed: Option<Timestamp>| {
+                let id = Uuid::now_v7();
+                let insert = Query::insert()
+                    .into_table(Alias::new("demo_events"))
+                    .columns([Alias::new("id"), Alias::new("delivered_at"), Alias::new("failed_at")])
+                    .values_panic([id.into(), delivered.into(), failed.into()])
+                    .to_owned();
+                (id, insert)
+            };
+            let retry = |event_id: Uuid, delivered: Option<Timestamp>| {
+                Query::insert()
+                    .into_table(table())
+                    .columns(["id", "module", "event_id", "delivered_at", "failed_at"].map(Alias::new))
+                    .values_panic([
+                        Uuid::now_v7().into(),
+                        "demo".into(),
+                        event_id.into(),
+                        delivered.into(),
+                        Option::<Timestamp>::None.into(),
+                    ])
+                    .to_owned()
+            };
+            for _ in 0..7 {
+                write.execute(&event(Some(old), None).1).await.unwrap();
+            }
+            write.execute(&event(None, Some(old)).1).await.unwrap();
+            let (waiting, insert) = event(Some(old), None);
+            write.execute(&insert).await.unwrap();
+            write.execute(&retry(waiting, None)).await.unwrap();
+            write.execute(&event(Some(now), None).1).await.unwrap();
+            write.execute(&retry(Uuid::now_v7(), Some(old))).await.unwrap();
+
+            let before = now - SignedDuration::from_hours(24);
+            deletes.store(0, std::sync::atomic::Ordering::SeqCst);
+            cleanup(&observed, "demo_events", "demo", before, before).await.unwrap();
+            // 8 dòng xoá được, lô 3: ba câu (3 + 3 + 2).
+            assert_eq!(deletes.swap(0, std::sync::atomic::Ordering::SeqCst), 3);
+            cleanup_retries(&observed, before, before).await.unwrap();
+
+            let ids = |table: &'static str| {
+                let database = &database;
+                async move {
+                    let select = Query::select().column(Alias::new("id")).from(Alias::new(table)).to_owned();
+                    let rows = database.write().query_all(&select).await.unwrap();
+                    rows.iter().map(|row| row.try_get::<Uuid>("", "id").unwrap()).collect::<Vec<_>>()
+                }
+            };
+            let events = ids("demo_events").await;
+            assert_eq!(events.len(), 2, "{events:?}");
+            assert!(events.contains(&waiting));
+            assert_eq!(ids(TABLE).await.len(), 1);
+            database.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 }
