@@ -192,16 +192,49 @@ fn sender_missing() -> Error {
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Sender {
-    /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký.
+    /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; địa chỉ riêng tư (nếu có) bị xoá.
     async fn gave_up(&self, job: &JobContext, _error: &str) {
         if let Some(tenant) = &job.tenant {
             self.note(tenant, job.id, Status::Failed, None).await;
+            self.forget_private(tenant, job.id).await;
         }
     }
 
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let mail: SendMail =
+        let mut mail: SendMail =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
+        let tenant = job
+            .tenant
+            .as_ref()
+            .ok_or_else(|| Error::internal("a mail job must belong to a tenant"))?;
+        if !mail.private {
+            return self.deliver(job, tenant, mail).await;
+        }
+        // Người nhận riêng tư: địa chỉ ở bảng riêng. Đã bị xoá (job kẹt quá hạn giữ): thất bại có mã, không gửi.
+        let Some(address) = crate::private::address(tenant, job.id).await? else {
+            tracing::warn!(job_id = %job.id, "mail not sent: its private recipient was already deleted");
+            self.fail(tenant, job.id, crate::private::FORGOTTEN).await;
+            return Ok(());
+        };
+        mail.to = address.clone();
+        mail.rcpt = Some(address);
+        let done = self.deliver(job, tenant, mail).await;
+        // Job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn): địa chỉ không còn cần. Lỗi (job thử lại) thì giữ.
+        if done.is_ok() {
+            self.forget_private(tenant, job.id).await;
+        }
+        done
+    }
+}
+
+impl Sender {
+    /// Gửi thư `mail` (người nhận đã có) của job `job`.
+    async fn deliver(
+        &self,
+        job: &JobContext,
+        tenant: &TenantContext,
+        mail: SendMail,
+    ) -> Result<(), Error> {
         let to: Mailbox = mail.to.parse().map_err(|error| {
             Error::internal(format!("the recipient address is invalid: {error}"))
         })?;
@@ -210,14 +243,13 @@ impl JobHandler for Sender {
         let rcpt: Mailbox = recipient.parse().map_err(|error| {
             Error::internal(format!("the recipient address is invalid: {error}"))
         })?;
-        let tenant = job
-            .tenant
-            .as_ref()
-            .ok_or_else(|| Error::internal("a mail job must belong to a tenant"))?;
         // Kiểm chặn lại lúc gửi: địa chỉ có thể bị chặn sau khi thư vào hàng đợi (đợt gửi hàng loạt mà các thư đầu
         // dội cứng; thư chờ thử lại). Một câu đọc theo index của sổ dội.
         if let Some(address) = crate::bounces::address_of(&recipient)
-            && self.bounces.skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref()).await?
+            && self
+                .bounces
+                .skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref(), mail.private)
+                .await?
         {
             self.note(tenant, job.id, Status::Skipped, None).await;
             return Ok(());
@@ -357,6 +389,16 @@ impl Sender {
             return Err(LoadError::Permanent(Error::internal("attachments without a sender")));
         };
         self.attachments.load(tenant, snapshot, &mail.attachments).await
+    }
+
+    /// Xoá địa chỉ riêng tư của job `id` (không có thì thôi). Lỗi chỉ ghi log: job đã gửi thư, chạy lại là gửi lần hai;
+    /// lịch dọn xoá dòng sót.
+    async fn forget_private(&self, tenant: &TenantContext, id: uuid::Uuid) {
+        let forgot = tokio::time::timeout(NOTE_LIMIT, crate::private::forget(tenant, id));
+        if let Ok(Err(error)) | Err(error) = forgot.await.map_err(|_| Error::internal("timed out"))
+        {
+            tracing::warn!(job_id = %id, error = %error, "private mail recipient not deleted");
+        }
     }
 
     /// Thư `id` thất bại vì phía mình (`failure`: mã lỗi), không thử lại. Lỗi ghi chỉ ghi log, như [`note`](Self::note).

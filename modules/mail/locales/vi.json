@@ -28,5 +28,6 @@
   "text:See the log of this tenant's outgoing mail: masked recipient, template, status and provider code of each mail (never its subject or body).": "Xem nhật ký thư gửi đi của khách này: người nhận đã che bớt, mẫu, trạng thái và mã nhà cung cấp của từng thư (không bao giờ có tiêu đề hay nội dung thư).",
   "text:See which mail addresses of this tenant bounced, why, and which are suppressed.": "Xem địa chỉ email nào của khách này bị dội, vì sao, và địa chỉ nào đang bị chặn.",
   "text:Send a fixed test mail to an address of your choice, to check that this tenant's mail is delivered.": "Gửi một thư thử nội dung cố định tới địa chỉ bạn chọn, để kiểm thư của khách này có tới nơi không.",
-  "text:Take a mail address off this tenant's suppression list, or delete its bounce record.": "Gỡ một địa chỉ email khỏi danh sách chặn của khách này, hay xoá bản ghi thư bị dội của nó."
+  "text:Take a mail address off this tenant's suppression list, or delete its bounce record.": "Gỡ một địa chỉ email khỏi danh sách chặn của khách này, hay xoá bản ghi thư bị dội của nó.",
+  "field:must be empty: the mail's recipient is private": "phải để trống: người nhận của thư là riêng tư"
 }

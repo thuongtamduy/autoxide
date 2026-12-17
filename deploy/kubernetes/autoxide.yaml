@@ -28,6 +28,10 @@
 # drain, terminationGracePeriodSeconds). Apply the Job first and the Deployment after it completes when
 # a release notes a migration the old version cannot run with (CHANGELOG.md). `kubectl -n autoxide logs
 # job/autoxide-upgrade-<version>` prints its report, with the way back.
+#
+# Kubernetes 1.35 to 1.37: the minor versions maintained upstream whose API schemas (kubernetes-json-schema)
+# had been published for at least a week when this file was last checked. CI validates the file against
+# them (kubeconform, strict).
 ---
 apiVersion: v1
 kind: ConfigMap

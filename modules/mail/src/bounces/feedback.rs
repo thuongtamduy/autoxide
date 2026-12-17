@@ -152,8 +152,7 @@ impl Bounces {
             .messages
             .as_ref()
             .ok_or_else(|| Error::internal("mail feedback has no mail log"))?;
-        let hash = messages.recipient_hash(tenant, address).await?;
-        messages.find_copy(tenant, message, &hash).await
+        messages.find_copy(tenant, message, address).await
     }
 
     /// Ghi phản hồi đã gán vào `tenant`: sổ dội của `address`, và trạng thái thư — dòng `copy` khi phản hồi nêu thư, không
