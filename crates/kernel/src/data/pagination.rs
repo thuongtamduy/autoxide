@@ -158,7 +158,8 @@ impl KeyCursor {
 /// starts after it ([`PageRequest::text_key_after`]). `column` names the ordering: a cursor whose name differs
 /// is refused, so give each list its own name (e.g. include the dimension it ranks) when cursors must not be
 /// reused across lists.
-pub fn text_key_cursor(column: &str, key: &str, order: Order) -> String {
+// Hạng thử nghiệm (`unstable::pagination::text_key_cursor`): lối thoát cấp thấp cho danh sách xếp theo giá trị gộp.
+pub(crate) fn text_key_cursor(column: &str, key: &str, order: Order) -> String {
     KeyCursor {
         column: column.to_owned(),
         value: SortValue::Text(key.to_owned()),
@@ -238,6 +239,7 @@ impl PageRequest {
         self
     }
 
+    /// Number of rows per page.
     pub fn limit(&self) -> u32 {
         self.limit
     }
@@ -261,6 +263,7 @@ impl PageRequest {
         }
     }
 
+    /// Direction of the list.
     pub fn order(&self) -> Order {
         self.order
     }
@@ -285,6 +288,7 @@ impl PageRequest {
 
     /// The key of a [`text_key_cursor`] for the ordering `column`: `None` on the first page; a cursor of another
     /// list or ordering is a 422 on `cursor`.
+    #[autoxide_macros::unstable_pub]
     pub fn text_key_after(&self, column: &str) -> Result<Option<String>, Error> {
         match &self.position {
             None => Ok(None),

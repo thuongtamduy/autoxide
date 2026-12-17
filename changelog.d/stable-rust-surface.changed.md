@@ -13,3 +13,8 @@
 - Test kit: `FakeMailer`, `FakeProviderServer` (`ProviderRequest`, `Reply`), `FakeDns`, `MemoryStorage`,
   `MemoryIdempotencyStore`, the S3 settings, `thread_subscriber`, `check_text_snapshot`, `http::Client`,
   `McpClient::new` / `legacy` and the template-database helpers now need the test kit feature `unstable`.
+- Also no longer public in the default build: `pagination::text_key_cursor` → `unstable::pagination::text_key_cursor`
+  (and `PageRequest::text_key_after` needs the kernel feature `unstable`); `pagination::SortValue`;
+  `database::{sqlite_file_has_no_tables, statement_scope, in_statement_scope}` and `telemetry::trust_caller_trace` →
+  internal (`host`); test kit `TEST_API_COVERAGE`, `record_response` (feature `unstable`), `mcp::MODERN_VERSION`;
+  `mcp::LEGACY_VERSION` removed. `privacy::Keep` is now `#[non_exhaustive]`.

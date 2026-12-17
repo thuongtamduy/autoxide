@@ -205,8 +205,8 @@ what `examples/external-module` uses:
 | `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
 | `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
-| `autoxide_kernel::pagination` | `Page`, `Pagination`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery`, `PageRequest`, `Order`, `MAX_LIMIT`, `page_of` (a list not in the database), `text_key_cursor` |
-| `autoxide_kernel::response` | `Data`, `Created`, `Accepted`, `AcceptedAt`, `Problem` |
+| `autoxide_kernel::pagination` | `Page`, `Pagination`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery`, `PageRequest`, `Order`, `MAX_LIMIT`, `page_of` (a list not in the database) |
+| `autoxide_kernel::response` | `Data`, `Created`, `Accepted`, `AcceptedAt`, `Problem`, `ProblemField` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
 | `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
@@ -240,7 +240,8 @@ Rules ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.h
   `http`, `migration`, `time`…); the stable API carries no type of the wrapped libraries (`sea-orm`, `sea-query`,
   `sqlx`, `axum`, `http`, `tower`, `utoipa`, `validator`, `jiff`, `async-trait`), so only the kernel changes. Only the
   *vocabulary* libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`, `futures-core`, `bytes`) may appear; a new
-  major of one of those (rare: `serde` 2) is the only library change that breaks. Table:
+  major of one of those (rare: `serde` 2) is the only library change that breaks. One more: `Sealer::open` returns
+  `zeroize::Zeroizing<Vec<u8>>` (the plaintext is wiped from memory); use it through `Deref`. Table:
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
 - `cargo xtask check` (and `cargo autoxide check` for an external module) stops a module from depending directly on a
   wrapped library, except modules listed in `xtask/library-baseline.txt` (only shrinks).
@@ -254,7 +255,7 @@ Only the first tier is covered by the rules above.
 | ---- | ----- | ------- |
 | **Stable** | The items in [Rust API for modules](#rust-api-for-modules) | Breaks only in a major release, `#[deprecated]` for at least one minor release first |
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and test kit | May change in any minor release; every change in the changelog. A module using it turns the feature on, so its reliance is visible |
-| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, database, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, opening a database (`DatabaseError`, `Database::connect`) and checking it, choosing a process's modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last eight are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
+| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, database, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, opening a database (`Database::connect` and the other `Database` methods but `backend()`, `DatabaseError`) and checking it, whether a caller's `traceparent` is trusted (`autoxide_kernel::host::telemetry`), choosing a process's modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last eight are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
 The unstable tier holds:
 
@@ -272,7 +273,8 @@ The unstable tier holds:
   `public_url`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
   `RetentionCatalog`), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
-  (`WithStatus`, `problem_type`), `unstable::db::is_transient`;
+  (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
+  `PageRequest::text_key_after`: lists ordered by an aggregate);
 - the non-stable parts of `http`, `access`, `mcp`: `unstable::http` (assembling the app: `build`, `Extras`,
   `AppRouter`, `lint`; cache and download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
   catalog, the `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing), `unstable::mcp`

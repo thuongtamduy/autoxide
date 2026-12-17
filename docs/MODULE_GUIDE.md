@@ -657,13 +657,13 @@ library changes the kernel, not your module.
 
 ### Experimental parts of the sample
 
-`modules/notes` sticks to the stable contract except for these advanced features, which it shows on purpose. They come
-from `autoxide_kernel::unstable::…`, so the crate turns on the kernel feature `unstable`; each may change in a minor
-release. A module without them needs no `unstable` feature.
+`modules/notes` code sticks to the stable contract except for these advanced features, which it shows on purpose. They
+come from `autoxide_kernel::unstable::…`, so the crate turns on the kernel feature `unstable`; each may change in a minor
+release. A module without them needs no `unstable` feature in `[dependencies]`.
 
 | Feature | Unstable items | Where in `notes` |
 | --- | --- | --- |
-| [Offline sync](#offline-sync) | `unstable::sync` (`SyncResource`, `SyncLog`, `SyncChange`, `ChangesQuery`, `create_table`), `Manifest::unstable(…).sync_resources` | `service.rs`, `http.rs`, `lib.rs`, `migration/m0001_create_note.rs` |
+| [Offline sync](#offline-sync) | `unstable::sync` (`SyncResource`, `SyncLog`, `SyncChange`, `ChangesQuery`, `create_table`, `drop_table`), `Manifest::unstable(…).sync_resources` | `service.rs`, `http.rs`, `lib.rs`, `migration/m0001_create_note.rs` |
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
 | [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
@@ -671,7 +671,10 @@ release. A module without them needs no `unstable` feature.
 | Bulk import | `unstable::imports` | `import.rs` |
 | [Splitting and merging tenants](#splitting-and-merging-tenants) | `unstable::tenancy::Relocation` (`Manifest::relocation`) | `lib.rs` |
 
-Its tests also use fakes of experimental contracts from the test kit's `unstable` feature (`MemoryIdempotencyStore`).
+Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,
+`unstable::db::SqlQueries` (reading tables directly), `unstable::migration::Migrator`, `unstable::http::lint`,
+`unstable::access::{StepUp, PermissionCatalog}`, and the test kit's `unstable` feature (`MemoryIdempotencyStore`). The
+module in `examples/external-module/bookmarks` tests with the stable contract only.
 
 ## Checklist
 

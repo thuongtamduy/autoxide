@@ -87,6 +87,7 @@ impl DataCategory {
 
 /// How long it is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Keep {
     /// Deleted after this many days.
     Days(u32),

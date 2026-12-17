@@ -11,7 +11,7 @@
 //!   serves the reads that must see the latest commit (`db::Latest`), so they never take a write connection.
 //!
 //! Read connections are forbidden to write on BOTH databases (SQLite opens read-only; Postgres sets
-//! `default_transaction_read_only`). A write through [`Database::read`] fails immediately in tests, on either
+//! `default_transaction_read_only`). A write through the read pool fails immediately in tests, on either
 //! database, instead of silently working on one side.
 
 use std::future::Future;

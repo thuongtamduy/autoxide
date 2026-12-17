@@ -513,16 +513,20 @@ fn parse<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, McpClientError
 #[derive(Debug, Clone, Serialize)]
 #[non_exhaustive]
 pub struct CallToolRequestParams {
+    /// Tool name (`notes.create`).
     pub name: Cow<'static, str>,
+    /// Tool arguments (a JSON object).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arguments: Option<Map<String, Value>>,
 }
 
 impl CallToolRequestParams {
+    /// A call of tool `name` without arguments.
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
         CallToolRequestParams { name: name.into(), arguments: None }
     }
 
+    /// With these arguments.
     pub fn with_arguments(mut self, arguments: Map<String, Value>) -> Self {
         self.arguments = Some(arguments);
         self
@@ -533,10 +537,12 @@ impl CallToolRequestParams {
 #[derive(Debug, Clone, Serialize)]
 #[non_exhaustive]
 pub struct ReadResourceRequestParams {
+    /// Resource URI.
     pub uri: String,
 }
 
 impl ReadResourceRequestParams {
+    /// A read of resource `uri`.
     pub fn new(uri: impl Into<String>) -> Self {
         ReadResourceRequestParams { uri: uri.into() }
     }
@@ -546,23 +552,27 @@ impl ReadResourceRequestParams {
 #[derive(Debug, Clone, Serialize)]
 #[non_exhaustive]
 pub struct GetPromptRequestParams {
+    /// Prompt name.
     pub name: String,
+    /// Prompt arguments (a JSON object).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arguments: Option<Map<String, Value>>,
 }
 
 impl GetPromptRequestParams {
+    /// Prompt `name` without arguments.
     pub fn new(name: impl Into<String>) -> Self {
         GetPromptRequestParams { name: name.into(), arguments: None }
     }
 
+    /// With these arguments.
     pub fn with_arguments(mut self, arguments: Map<String, Value>) -> Self {
         self.arguments = Some(arguments);
         self
     }
 }
 
-/// `tools/call` result.
+/// `tools/call` result. Field names and meaning follow the MCP specification (as for every result type below).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]

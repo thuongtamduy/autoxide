@@ -57,11 +57,14 @@ impl<T: Serialize> IntoResponse for Accepted<T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct AcceptedAt<T> {
+    /// Where the client follows the work, relative to the API root (`/content/translation-requests/{id}`).
     pub path: String,
+    /// The work as it stands now (the body's `data`).
     pub data: T,
 }
 
 impl<T> AcceptedAt<T> {
+    /// `202 Accepted` with `Location: <API root><path>` and body `{"data": data}`.
     pub fn new(path: impl Into<String>, data: T) -> Self {
         AcceptedAt { path: path.into(), data }
     }

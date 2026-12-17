@@ -189,5 +189,7 @@ fn keep_text(keep: Keep) -> String {
         Keep::Days(days) => format!("{days} days"),
         Keep::UntilDeleted => "until deleted".to_owned(),
         Keep::Forever => "kept permanently".to_owned(),
+        // `Keep` có thể thêm loại ở bản sau (`#[non_exhaustive]`): ghi chung, người lập hồ sơ xem sổ thời hạn lưu.
+        _ => "see the retention register".to_owned(),
     }
 }

@@ -127,7 +127,8 @@ pub use template::{
 pub use tenancy::{FakeTenantSettings, schema_tenancy_violations};
 
 /// Handles across every tenant of `database`, for a test that reads or writes tables directly (look at rows
-/// a service wrote, put an old-format row back before a migration): `all_tenants(&db).read().sql(…)`.
+/// a service wrote, put an old-format row back before a migration): `all_tenants(&db).read().find::<Note>()…`
+/// (hand-written SQL through `sql(…)` needs the kernel feature `unstable`).
 /// Tests only — services go through `tenant.db()`.
 pub fn all_tenants(
     database: &autoxide_kernel::database::Database,

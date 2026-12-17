@@ -88,25 +88,34 @@ pub mod pagination {
     pub fn id_cursor(id: uuid::Uuid, order: crate::pagination::Order) -> String {
         crate::pagination::id_cursor(id, order)
     }
+
+    /// Cursor of a list ordered by something that is not one column (an aggregate of a `GROUP BY`): the module builds
+    /// a text `key` from the last item, ordered like the list; the next page starts after it
+    /// (`PageRequest::text_key_after`, also experimental). `column` names the ordering: a cursor of another name is
+    /// refused.
+    pub fn text_key_cursor(column: &str, key: &str, order: crate::pagination::Order) -> String {
+        crate::pagination::text_key_cursor(column, key, order)
+    }
 }
 
 pub mod approvals {
     pub use crate::ops::approvals::{ApprovalDecided, NewApproval, decider, raise, withdraw};
 }
 
-/// The experimental part of the database layer: whether an error is a transient conflict, hand-written SQL ([`db::SqlQueries::sql`]) for the few queries the
-/// builder cannot express, the rows it reads, and the error code of a read stopped at its time limit. The query
-/// builder itself stays in [`crate::db`].
+/// The experimental part of the database layer: hand-written SQL ([`db::SqlQueries::sql`]) for the few queries the
+/// builder cannot express, the rows it reads, the error code of a read stopped at its time limit, and whether an
+/// error is a transient conflict. The query builder itself stays in [`crate::db`].
 pub mod db {
     pub use crate::data::db::bounded::{QUERY_TIMEOUT, is_query_timeout};
+
+    pub use crate::data::db::sql::{Sql, SqlQueries};
+    pub use crate::data::db::value::FromRow;
 
     /// Whether `error` is a transient conflict where rerunning the transaction may succeed (Postgres serialization
     /// failure or deadlock, SQLite busy). Walks the cause chain looking for the database's error.
     pub fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
         crate::database::is_transient(error)
     }
-    pub use crate::data::db::sql::{Sql, SqlQueries};
-    pub use crate::data::db::value::FromRow;
 }
 
 /// The experimental part of migrations: running every module's migrations ([`migration::Migrator`], used by module

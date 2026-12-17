@@ -8,10 +8,11 @@
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Expr, Having, Queries as _, Record, TenantKey, count, sum};
-use autoxide_kernel::pagination::{NaturalOrderPageQuery, Order, PageRequest, text_key_cursor};
+use autoxide_kernel::pagination::{NaturalOrderPageQuery, Order, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::pagination::text_key_cursor;
 use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{all_tenants, register_tenant_tables};

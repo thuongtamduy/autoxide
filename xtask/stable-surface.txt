@@ -117,7 +117,6 @@ autoxide_kernel::pagination::Pagination
 autoxide_kernel::pagination::Order
 autoxide_kernel::pagination::MAX_LIMIT
 autoxide_kernel::pagination::page_of
-autoxide_kernel::pagination::text_key_cursor
 autoxide_kernel::response::Data
 autoxide_kernel::response::Created
 autoxide_kernel::response::Accepted
