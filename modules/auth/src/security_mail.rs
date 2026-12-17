@@ -1,6 +1,8 @@
 //! Thư cảnh báo bảo mật tới chủ tài khoản khi một cửa vào tài khoản đổi: bật / tắt xác thực hai bước, thay mã dự
 //! phòng, dùng một mã dự phòng, thêm passkey, tạo API key, liên kết đăng nhập ngoài (OIDC), refresh token bị dùng lại hay
-//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại (kể cả sau khi đã thu hồi).
+//! token của phiên đã kết thúc bị gửi lại, refresh token của client OAuth bị dùng lại (kể cả sau khi đã thu hồi), duyệt
+//! client OAuth / MCP, khoá mã MFA vì sai nhiều, khoá đăng nhập vì sai mật khẩu nhiều, tạo token SCIM (tới người tạo),
+//! đăng nhập từ quốc gia chưa từng thấy.
 //!
 //! Vì sao: kẻ chiếm được một phiên có thể âm thầm tự mở cửa riêng (passkey, API key, liên kết OIDC) hay gỡ MFA; thư báo
 //! cho chủ biết để kịp đổi mật khẩu. Đổi mật khẩu đã có thư của `notifications`, đổi email có thư tới địa chỉ cũ
@@ -199,8 +201,63 @@ const RECOVERY_CODE_USED: MailTemplate = MailTemplate::new(
     ),
 );
 
+const OAUTH_GRANTED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_oauth_granted",
+    "An app can now act for your account",
+    concat!(
+        "At {at} UTC your account {email} allowed the app \"{client}\" to act for you for {days} days. It can use \
+         your permissions without your password until then, or until you revoke it in the list of your app \
+         approvals (`GET /api/v1/auth/me/oauth-grants`).",
+        not_you!()
+    ),
+);
+
+const MFA_LOCKED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_mfa_locked",
+    "Too many wrong two-step sign-in codes",
+    concat!(
+        "At {at} UTC too many wrong two-step sign-in codes were entered for your account {email}, so codes are not \
+         checked until {until} UTC. Whoever typed them got past the password step, or holds one of your sessions.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const LOGIN_THROTTLED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_login_throttled",
+    "Sign-in to your account was paused after wrong passwords",
+    concat!(
+        "At {at} UTC too many wrong passwords were tried for your account {email}, so password sign-in was paused \
+         for {minutes} minutes (from that network, or from every network you have not used before). Someone may be \
+         guessing your password. A long password that you use nowhere else, and two-step sign-in, keep it safe.",
+        not_you!()
+    ),
+);
+
+const SCIM_TOKEN_CREATED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_scim_token_created",
+    "You created a SCIM token",
+    concat!(
+        "At {at} UTC your account {email} created a SCIM token named \"{name}\". An identity provider holding it can \
+         create, change and disable accounts of your organization with your permissions, until it is revoked.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
+const NEW_COUNTRY: MailTemplate = MailTemplate::new(
+    "auth.mail.security_new_country",
+    "New sign-in to your account from {country}",
+    concat!(
+        "At {at} UTC your account {email} signed in from a country it was not signed in from before: {country}. \
+         If you are travelling or use a VPN, this is expected.",
+        sessions_hint!(),
+        not_you!()
+    ),
+);
+
 /// Event mà thư này nghe.
-const LISTENED: [&str; 10] = [
+const LISTENED: [&str; 15] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -211,6 +268,11 @@ const LISTENED: [&str; 10] = [
     <events::RevokedRefreshTokenUsed as Event>::NAME,
     <events::RecoveryCodeUsed as Event>::NAME,
     <events::OauthRefreshTokenReused as Event>::NAME,
+    <events::OauthGranted as Event>::NAME,
+    <events::MfaLocked as Event>::NAME,
+    <events::LoginThrottled as Event>::NAME,
+    <events::ScimTokenCreated as Event>::NAME,
+    <events::NewCountrySignIn as Event>::NAME,
 ];
 
 /// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
@@ -348,6 +410,48 @@ impl SecurityMail {
                     };
                 limit = user.map(|user| limit_key(kind, user));
                 (user, template, default_dedupe)
+            }
+            name if name == <events::OauthGranted as Event>::NAME => {
+                // Duyệt client là quyền bền (tới 90 ngày): kẻ chiếm phiên duyệt client của chúng thì chủ phải biết. Tên
+                // client do client tự khai: một dòng, cắt ngắn, không thành link.
+                params.push(("client", one_line(&payload["after"]["client_name"])));
+                params.push((
+                    "days",
+                    payload["after"]["days"].as_i64().unwrap_or_default().to_string(),
+                ));
+                let user = payload["after"]["user_id"].as_str().and_then(|id| id.parse().ok());
+                (user, OAUTH_GRANTED, default_dedupe)
+            }
+            name if name == <events::MfaLocked as Event>::NAME => {
+                params.push(("until", readable(&payload["after"]["locked_until"])));
+                // Kẻ gõ sai liên tục kích hoạt lại được: tối đa một thư mỗi người mỗi giờ.
+                let user = subject_user(event);
+                limit = user.map(|user| limit_key("mfa_locked", user));
+                (user, MFA_LOCKED, default_dedupe)
+            }
+            name if name == <events::LoginThrottled as Event>::NAME => {
+                let seconds = payload["after"]["retry_after_seconds"].as_u64().unwrap_or_default();
+                params.push(("minutes", seconds.div_ceil(60).max(1).to_string()));
+                // Người lạ bật khoá được bất kỳ lúc nào: tối đa một thư mỗi người mỗi giờ.
+                let user = subject_user(event);
+                limit = user.map(|user| limit_key("login_throttled", user));
+                (user, LOGIN_THROTTLED, default_dedupe)
+            }
+            name if name == <events::ScimTokenCreated as Event>::NAME => {
+                // Token SCIM làm việc bằng quyền của người tạo: báo người tạo (không có thì người vận hành, bỏ qua).
+                params.push(("name", one_line(&payload["after"]["name"])));
+                (event.actor.user_id, SCIM_TOKEN_CREATED, default_dedupe)
+            }
+            name if name == <events::NewCountrySignIn as Event>::NAME => {
+                let country = payload["after"]["country"]
+                    .as_str()
+                    .filter(|c| c.len() == 2 && c.chars().all(|c| c.is_ascii_uppercase()))
+                    .unwrap_or("-")
+                    .to_owned();
+                params.push(("country", country));
+                let user = subject_user(event);
+                limit = user.map(|user| limit_key("new_country", user));
+                (user, NEW_COUNTRY, default_dedupe)
             }
             _ => return Ok(None),
         };

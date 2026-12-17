@@ -184,6 +184,21 @@ pub(crate) struct LoginThrottled {
     pub after: LoginLock,
 }
 
+/// A sign-in from a new country.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NewCountry {
+    /// The new session.
+    pub session_id: uuid::Uuid,
+    /// Two-letter ISO 3166-1 code.
+    pub country: String,
+}
+
+/// Payload of `auth.new_country_sign_in`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NewCountrySignIn {
+    pub after: NewCountry,
+}
+
 /// Payload of `auth.signed_in`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct SignedIn {
