@@ -19,7 +19,7 @@ use autoxide_kernel::db::Executor;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::{
-    ACCESS_REVOKED, Authenticator, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE,
+    ACTOR_REVOKED, Authenticator, CREDENTIAL_REVOKED as CREDENTIAL_REVOKED_CODE,
     PERMISSION_REVOKED, PermissionCatalog, Rights,
 };
 use autoxide_kernel::unstable::event::EventCatalog;
@@ -287,7 +287,7 @@ impl Owners {
         match rechecked {
             Ok(owner) => Ok(Ok(owner)),
             Err(error) if error.code() == CREDENTIAL_REVOKED_CODE => Ok(Err(CREDENTIAL_REVOKED)),
-            Err(error) if error.code() == ACCESS_REVOKED => Ok(Err(OWNER_UNAVAILABLE)),
+            Err(error) if error.code() == ACTOR_REVOKED => Ok(Err(OWNER_UNAVAILABLE)),
             Err(error) if error.code() == PERMISSION_REVOKED => Ok(Err(PERMISSION_LOST)),
             Err(error) => Err(error),
         }

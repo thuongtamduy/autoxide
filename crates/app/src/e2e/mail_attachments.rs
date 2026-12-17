@@ -267,7 +267,7 @@ async fn key_thu_hoi_giua_chung_thi_thu_that_bai() {
     .unwrap();
 }
 
-/// Tài khoản người gửi bị xoá (hay khoá) khi thư còn trong hàng đợi: thư thất bại `access_revoked`, không gửi.
+/// Tài khoản người gửi bị xoá (hay khoá) khi thư còn trong hàng đợi: thư thất bại `actor_revoked`, không gửi.
 #[tokio::test]
 async fn xoa_tai_khoan_giua_chung_thi_thu_that_bai() {
     TestDatabase::run(async |test| {
@@ -284,7 +284,7 @@ async fn xoa_tai_khoan_giua_chung_thi_thu_that_bai() {
         drain(&app).await;
         let rows = log(&app).await;
         assert_eq!(rows[0]["status"], "failed", "{rows:?}");
-        assert_eq!(rows[0]["failure"], "access_revoked");
+        assert_eq!(rows[0]["failure"], "actor_revoked");
         assert!(dirs.written().is_empty(), "thư không được gửi");
     })
     .await

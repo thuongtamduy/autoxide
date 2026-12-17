@@ -469,6 +469,15 @@
       "tier": "stable"
     },
     {
+      "default": "60",
+      "description": "PostgreSQL only: the server stops a statement that runs longer than this, and ends a session left idle inside a transaction this long (`statement_timeout`, `idle_in_transaction_session_timeout`), so a request cancelled by its timeout does not leave its statement running and holding locks. Kernel work meant to run long (migrations, snapshots, backups, tenant copies and exports) lifts it for its own transaction. `0` turns it off. SQLite ignores it.",
+      "name": "AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "10",
       "description": "How long a query waits for a free connection, or for a lock held by another writer, before failing.",
       "name": "AUTOXIDE_DATABASE_WAIT_SECONDS",

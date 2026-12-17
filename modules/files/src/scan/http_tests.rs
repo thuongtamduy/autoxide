@@ -174,6 +174,16 @@ async fn quet_virus_qua_rest() {
         drain(&app).await;
         let answer = app.get(&content(&fine["id"])).token("ada").send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK);
+
+        // Quét lại hàng loạt theo trạng thái: người thường 403; người quản lý 202, file sạch về `pending_scan`.
+        let body = json!({"scan_status": ["clean"]});
+        let denied =
+            app.post("/api/v1/files/scan").token("ada").json(body.clone()).send().await.unwrap();
+        assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
+        let all = app.post("/api/v1/files/scan").token("boss").json(body).send().await.unwrap();
+        assert_eq!(all.status_code(), StatusCode::ACCEPTED, "{}", all.text());
+        assert_eq!(all.json()["data"]["scan_status"], json!(["clean"]));
+        drain(&app).await;
     })
     .await
     .unwrap();
@@ -203,6 +213,12 @@ async fn quet_virus_qua_mcp() {
             .structured_content
             .unwrap();
         assert_eq!(scanned["data"]["scan_status"], "pending_scan", "{scanned}");
+        let all = boss
+            .call_tool(tool("files.rescan_files", json!({"scan_status": ["infected"]})))
+            .await
+            .unwrap();
+        assert_ne!(all.is_error, Some(true), "{all:?}");
+        assert_eq!(all.structured_content.unwrap()["data"]["scan_status"], json!(["infected"]));
     })
     .await
     .unwrap();

@@ -6,9 +6,9 @@
 //!   (`mail.attachment_not_found`) — không lộ file của người khác có hay không.
 //! - Quyền được kiểm HAI lần: lúc xếp hàng và lúc gửi, bằng cơ chế chung của kernel (`PrincipalSnapshot::recheck`):
 //!   bản chụp lúc xếp hàng thu hẹp theo quyền HIỆN TẠI của người đó — quyền bị thu hồi giữa chừng thì thư thất bại,
-//!   quyền được nới sau đó không tới thư. Tài khoản xoá / khoá: thư thất bại `access_revoked`; key / OAuth đã thu hồi: `credential_revoked`.
+//!   quyền được nới sau đó không tới thư. Tài khoản xoá / khoá: thư thất bại `actor_revoked`; key / OAuth đã thu hồi: `credential_revoked`.
 //! - Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người đi vào từ khách khác
-//!   → lúc xếp hàng coi như không xem được; lúc gửi thì `access_revoked`.
+//!   → lúc xếp hàng coi như không xem được; lúc gửi thì `actor_revoked`.
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
 //! - Tên file đặt trong header đã làm sạch (không ký tự điều khiển, không xuống dòng, không dấu nháy); Content-Type
 //!   không đọc được thì `application/octet-stream`.
@@ -19,8 +19,7 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::access::{
-    ACCESS_REVOKED, Authenticator, CREDENTIAL_REVOKED, PERMISSION_REVOKED, PermissionCatalog,
-    Rights,
+    ACTOR_REVOKED, Authenticator, CREDENTIAL_REVOKED, PERMISSION_REVOKED, PermissionCatalog, Rights,
 };
 use futures_util::StreamExt as _;
 use uuid::Uuid;
@@ -77,7 +76,7 @@ impl Attachments {
 
     /// Người gửi với quyền HIỆN TẠI, không rộng hơn bản chụp `snapshot` — cơ chế chung của kernel cho việc chạy sau thay
     /// người dùng (`PrincipalSnapshot::recheck`): người không còn (xoá, khoá), key / grant đã thu hồi, bản chụp của khách
-    /// khác hay người đi vào từ khách khác, không có bộ xác thực → lỗi `access_revoked` / `credential_revoked`.
+    /// khác hay người đi vào từ khách khác, không có bộ xác thực → lỗi `actor_revoked` / `credential_revoked`.
     async fn caller(
         &self,
         tenant: &TenantContext,
@@ -133,7 +132,7 @@ impl Attachments {
             Ok(None) => return Err(LoadError::Permanent(unavailable())),
             Err(error) => return Err(LoadError::Temporary(error)),
         };
-        // Lúc gửi: người gửi không còn được gửi (`access_revoked`) thì thư thất bại với chính mã đó.
+        // Lúc gửi: người gửi không còn được gửi (`actor_revoked`) thì thư thất bại với chính mã đó.
         let caller = match self.caller(tenant, snapshot).await {
             Ok(caller) => caller,
             Err(error) if revoked(&error) => return Err(LoadError::Permanent(error)),
@@ -167,7 +166,7 @@ impl Attachments {
 
 /// Lỗi của `PrincipalSnapshot::recheck` nói người gửi không còn được hành động thay (không phải lỗi tạm).
 pub(crate) fn revoked(error: &Error) -> bool {
-    matches!(error.code(), ACCESS_REVOKED | CREDENTIAL_REVOKED | PERMISSION_REVOKED)
+    matches!(error.code(), ACTOR_REVOKED | CREDENTIAL_REVOKED | PERMISSION_REVOKED)
 }
 
 fn too_large(max: u64) -> Error {

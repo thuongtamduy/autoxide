@@ -225,6 +225,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: đường tìm kiếm công khai thêm một lượt khứ hồi trên Postgres — chưa đo thấy chậm, đổi lấy một cách làm.
 - **Xung đột tạm thời** (Postgres `40001`/`40P01`, SQLite `BUSY`/`LOCKED`) chạy lại bằng `write_with_retry`; lỗi khác,
   kể cả vi phạm unique, trả ngay.
+- **Trần thời gian câu phía server cho Postgres:** `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS` (mặc định 60, `0` tắt)
+  đặt `statement_timeout` và `idle_in_transaction_session_timeout` cho mọi kết nối của pool ghi / đọc (không cho kết
+  nối khoá migration). Việc dài của kernel bỏ trần trong transaction của nó (`database::unbounded`, `SET LOCAL`):
+  migration schema, snapshot, chép / xoá / xuất dữ liệu khách, backup.
+  Vì: huỷ future của sqlx (request hết giờ) không dừng câu trên server — kết nối trả về pool chờ câu chạy xong, câu giữ
+  lock tới khi xong. SQLite không có server riêng: người ghi khác chờ tối đa `busy_timeout` rồi báo lỗi, không cần trần.
+  Giới hạn: câu của module chạy trong job (không qua snapshot) cũng chịu trần — việc dài phải chia lô.
+- **Dọn theo hạn lưu xoá theo lô một cách:** `db::delete_in_batches` (tối đa 1 000 dòng mỗi câu tới khi hết; trên pool mỗi
+  lô tự commit). Job đã xong, job_runs, nhật ký request, bảng thay đổi, token một lần, throttle dùng chung.
+  Vì: một câu xoá cả bảng (lần dọn đầu sau khi máy nghỉ lâu) giữ người ghi duy nhất của SQLite.
 
 ### Lớp dữ liệu `autoxide_kernel::db`
 - **`Record`, không `ActiveModel`.** `#[derive(Record)]` bắt buộc `scope = tenant|global`, cột là hằng có kiểu, tiền tố
@@ -1103,8 +1113,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `security/access/recheck.rs`) — một cách duy nhất: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
   (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
   HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
-  hồi, `credential_active`), `access_revoked` (tài khoản xoá / khoá, bản chụp khách khác hay người vào từ khách khác,
-  không có bộ xác thực), `permission_revoked` (thiếu permission việc cần). `Rights::Acting`
+  hồi, `credential_active`), `actor_revoked` (tài khoản xoá / khoá, phiên đăng nhập bắt đầu việc đã kết thúc —
+  `Authenticator::session_active`, bản chụp giữ `session_id` — bản chụp khách khác hay người vào từ khách khác, không
+  có bộ xác thực; tên khác event `auth.access_revoked` để một code một nghĩa), `permission_revoked` (thiếu permission việc cần). `Rights::Acting`
   (`acting_principal_of`, khung giờ áp lúc chạy) cho việc ghi ngay; `Rights::Standing` (`principal_of`) cho webhooks:
   endpoint tạm dừng là dừng hẳn, không được dừng chỉ vì ngoài giờ.
   Vì: gỡ role, thu hồi key, xoá tài khoản giữa chừng phải dừng lượt nhập hàng vạn dòng, không ghi tiếp tới hết file.
@@ -1113,7 +1124,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không request nào đăng nhập được, nên thực tế chỉ gặp ở test tự dựng (`TestAppBuilder::publish_users`). Bộ xác thực
   ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`) cũng bị từ chối; phát key thu hồi được mà không cài
   `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
-  được: job không có request để kiểm lại lối vào. Không thấy phiên đăng nhập: đăng xuất không dừng việc đã chạy. Ngoài
+  được: job không có request để kiểm lại lối vào. Phiên chỉ kiểm với `Acting` (webhook `Standing` không tắt vì người
+  cấu hình đăng xuất); phiên hết hạn vẫn tính là còn (như credential). Bộ xác thực chưa cài `session_active` (mặc định
+  `true`, module `auth` hiện chưa cài) thì đăng xuất không dừng việc đã chạy. Bản chụp chụp lại từ principal đã khôi
+  phục (job của duyệt lệnh / MCP) không mang phiên: chỉ bớt một lớp kiểm, không nới quyền. Ngoài
   khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc
   thu hồi vẫn được ghi.
 
@@ -1769,7 +1783,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
   quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi kiểm lại người gửi bằng
   `PrincipalSnapshot::recheck` (mục "Việc chạy nền thay người dùng…"): tài khoản xoá / khoá → thư `failed`, `failure`
-  = `access_revoked`; key thu hồi → `credential_revoked`; thu hồi quyền xem file, xoá file, file nhiễm virus → `mail.attachment_unavailable`; không
+  = `actor_revoked`; key thu hồi → `credential_revoked`; thu hồi quyền xem file, xoá file, file nhiễm virus → `mail.attachment_unavailable`; không
   thử lại; chưa quét xong / kho lưu lỗi → thử lại. Không xem được = `mail.attachment_not_found` như không tồn tại. Giới
   hạn `AUTOXIDE_MAIL_MAX_ATTACHMENTS` (10), `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` (10 MiB tổng). `files` và module tài
   khoản đăng ký sau `mail` nên lấy bằng `StartContext::later`. Tên file làm sạch (bỏ ký tự điều khiển, nháp, `\`, `/`,

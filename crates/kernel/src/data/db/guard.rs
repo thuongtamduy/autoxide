@@ -205,6 +205,8 @@ struct Reference {
     binding: String,
     /// The target of `INSERT INTO`.
     into: bool,
+    /// Index of the table's name among the tokens.
+    at: usize,
 }
 
 // Bảng cấp khách đầu tiên mà câu chạm mà không lọc; `None` khi câu đạt. Đếm theo TỪNG LẦN bảng được dùng làm bảng
@@ -223,12 +225,32 @@ fn problem(
         Some(Token::Name(name)) => Some(name.as_str()),
         _ => None,
     };
+    // Thứ chốt chặn không đọc chắc được: từ chối trước khi tìm bảng (tên bảng có thể nằm trong chính chỗ đó). Chuỗi ở
+    // chỗ tên bảng (`FROM 'bảng'`, SQLite nhận) cũng vậy.
+    for (index, token) in tokens.iter().enumerate() {
+        let table_position = index.checked_sub(1).and_then(name_at).is_some_and(|word| {
+            ["from", "join", "into", "update", "using", "table"].contains(&word)
+        });
+        // SQLite đọc chuỗi ở chỗ tên (`'bảng'`, `SET 'tenant_id' = …`): chuỗi trùng tên bảng khách hay `tenant_id`.
+        let named = matches!(token, Token::Text(text)
+            if backend == DbBackend::Sqlite && (text == "tenant_id" || registered.contains(text.as_str())));
+        let text = matches!(token, Token::Text(_));
+        // `INSERT OR REPLACE` / `REPLACE INTO` (SQLite): xoá dòng trùng khoá của bất kỳ khách nào trước khi chèn.
+        let replace = name_at(index) == Some("replace") && name_at(index + 1) == Some("into");
+        if *token == Token::Unsafe || (text && table_position) || named || replace {
+            return Some("(statement the tenant guard cannot read)".to_owned());
+        }
+    }
     let mut references = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
         let Token::Name(name) = token else { continue };
         // `"t"."cột"`: tên bảng làm tiền tố của cột, không phải một lần dùng bảng.
         if !registered.contains(name.as_str()) || tokens.get(index + 1) == Some(&Token::Dot) {
             continue;
+        }
+        // `schema.bảng`: tên bảng của khách có schema đứng trước — không đọc được là bảng đích hay bảng đọc, từ chối.
+        if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot)) {
+            return Some(name.clone());
         }
         let into = index.checked_sub(1).and_then(name_at) == Some("into");
         let mut next = index + 1;
@@ -241,17 +263,17 @@ fn problem(
             }
             _ => name.clone(),
         };
-        references.push(Reference { table: name.clone(), binding, into });
+        references.push(Reference { table: name.clone(), binding, into, at: index });
     }
     if references.is_empty() {
         return None;
     }
     let is_tenant = |index: usize| matches!(values.get(index), Some(Value::Uuid(Some(value))) if *value == tenant);
-    let tenant_bound =
-        values.iter().any(|value| matches!(value, Value::Uuid(Some(v)) if *v == tenant));
     // Mỗi vế `tenant_id = <tham số của khách>` (hay đảo hai vế), với tên gắn ở trước dấu chấm nếu có.
     let mut qualified: Vec<String> = Vec::new();
-    let mut unqualified = 0_usize;
+    // Vế lọc không ghi bảng: độ sâu ngoặc của nó — chỉ tính cho lần dùng bảng cùng tầng.
+    let mut unqualified: Vec<usize> = Vec::new();
+    let scope = scopes(&tokens);
     let column_at = |index: usize| name_at(index) == Some("tenant_id");
     let bound_at =
         |index: usize| matches!(tokens.get(index), Some(Token::Placeholder(i)) if is_tenant(*i));
@@ -260,28 +282,16 @@ fn problem(
     let do_update = tokens
         .windows(2)
         .any(|pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"));
-    // Gán `tenant_id` trong SET (UPDATE hay `DO UPDATE`) chỉ được gán chính khách của handle — một tham số gắn khách
-    // đó, hay `excluded.tenant_id` (giá trị dòng INSERT, đã kiểm ở dưới). Gán giá trị khác đẩy dòng sang khách khác.
-    for (index, token) in tokens.iter().enumerate() {
-        if *token != Token::Equals || index == 0 || !assignments[index] || !column_at(index - 1) {
-            continue;
+    // Bảng đích của `INSERT`: ghi cột `tenant_id` với giá trị của khách ở mọi dòng (đọc từ vị trí của chính
+    // tham chiếu đó: một câu có thể có nhiều `INSERT`, vd trong CTE).
+    let insert_fits = |reference: &Reference| match insert_tenant_values(&tokens, reference.at) {
+        Some(values) => {
+            !values.is_empty() && values.iter().all(|value| value.is_some_and(is_tenant))
         }
-        let ends = |at: usize| match tokens.get(at) {
-            None | Some(Token::Comma | Token::Close) => true,
-            Some(Token::Name(name)) => ["where", "from", "returning"].contains(&name.as_str()),
-            _ => false,
-        };
-        let own_tenant = bound_at(index + 1) && ends(index + 2);
-        let excluded = do_update
-            && name_at(index + 1) == Some("excluded")
-            && tokens.get(index + 2) == Some(&Token::Dot)
-            && column_at(index + 3)
-            && ends(index + 4);
-        if !own_tenant && !excluded {
-            let table =
-                references.first().map_or_else(|| "tenant_id".to_owned(), |r| r.table.clone());
-            return Some(table);
-        }
+        None => insert_select_fits(&tokens, reference.at, &references, is_tenant),
+    };
+    if let Some(table) = set_problem(&tokens, &references, &assignments, &bound_at, &insert_fits) {
+        return Some(table);
     }
     for (index, token) in tokens.iter().enumerate() {
         // `SET tenant_id = ?` của UPDATE / `DO UPDATE` là gán giá trị, không phải lọc.
@@ -300,40 +310,167 @@ fn problem(
             .checked_sub(2)
             .filter(|_| tokens.get(column - 1) == Some(&Token::Dot))
             .and_then(name_at);
-        match qualifier {
-            Some(qualifier) => qualified.push(qualifier.to_owned()),
-            None => unqualified += 1,
+        // Vế lọc đứng cùng tầng với `OR` không lọc chắc; `NOT` ngay trước thì đảo nghĩa: không tính.
+        // Token đầu của vế: cột (cùng tên gắn trước nó) khi cột đứng trước `=`, tham số khi đảo hai vế.
+        let first = if column < index {
+            column.saturating_sub(if qualifier.is_some() { 2 } else { 0 })
+        } else {
+            index - 1
+        };
+        if scope.or_beside[index] || first.checked_sub(1).and_then(name_at) == Some("not") {
+            continue;
+        }
+        match (qualifier, &scope.outer_on[index]) {
+            // Trong `ON` của LEFT / RIGHT / FULL JOIN: chỉ lọc bảng được nối vào, không lọc bảng bên kia.
+            (Some(qualifier), Some(joined)) if qualifier != joined => {}
+            (Some(qualifier), _) => qualified.push(qualifier.to_owned()),
+            (None, Some(_)) => {}
+            (None, None) => unqualified.push(scope.depth[index]),
         }
     }
-    let names_column =
-        tokens.iter().any(|token| matches!(token, Token::Name(name) if name == "tenant_id"));
     for reference in &references {
         if reference.into {
             // Bảng đích của `INSERT`: ghi cột `tenant_id` với giá trị của khách — với `VALUES`, đúng ở vị trí của
             // cột đó trong MỌI dòng.
-            let rows_fit = match insert_tenant_values(&tokens) {
-                Some(values) => {
-                    !values.is_empty() && values.iter().all(|value| value.is_some_and(is_tenant))
-                }
-                None => names_column && tenant_bound,
-            };
-            if !rows_fit {
+            if !insert_fits(reference) {
                 return Some(reference.table.clone());
             }
             if !do_update {
                 continue;
             }
         }
+        let depth = scope.depth[reference.at];
         if let Some(found) = qualified.iter().position(|qualifier| *qualifier == reference.binding)
         {
             qualified.swap_remove(found);
-        } else if unqualified > 0 {
-            unqualified -= 1;
+        } else if let Some(found) = unqualified.iter().position(|at| *at == depth) {
+            unqualified.swap_remove(found);
         } else {
             return Some(reference.table.clone());
         }
     }
     None
+}
+
+/// Where each token sits: its bracket depth, whether an `OR` stands at the same depth in the same clause, and, inside
+/// the `ON` of a `LEFT` / `RIGHT` / `FULL` join, the name the joined table is bound to.
+struct Scopes {
+    depth: Vec<usize>,
+    or_beside: Vec<bool>,
+    outer_on: Vec<Option<String>>,
+}
+
+// Từ khoá mở một mệnh đề mới cùng tầng: ranh giới khi tìm `OR` cạnh một vế lọc, và nơi `ON` của phép nối kết thúc.
+const CLAUSE: &[&str] = &[
+    "select",
+    "from",
+    "where",
+    "on",
+    "having",
+    "group",
+    "order",
+    "limit",
+    "returning",
+    "union",
+    "intersect",
+    "except",
+    "window",
+    "join",
+    "left",
+    "right",
+    "full",
+    "inner",
+    "cross",
+    "natural",
+    "set",
+    "do",
+    "values",
+];
+
+fn scopes(tokens: &[Token]) -> Scopes {
+    let name = |index: usize| match tokens.get(index) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    let mut depth = Vec::with_capacity(tokens.len());
+    let mut level = 0_usize;
+    for token in tokens {
+        if *token == Token::Close {
+            level = level.saturating_sub(1);
+        }
+        depth.push(level);
+        if *token == Token::Open {
+            level += 1;
+        }
+    }
+    // Mệnh đề: dãy token cùng tầng giữa hai từ khoá `CLAUSE` (hay ngoặc). Mệnh đề có `OR` ở chính tầng đó.
+    let mut or_beside = vec![false; tokens.len()];
+    let mut clause_of = vec![0_usize; tokens.len()];
+    let mut next_clause = 0_usize;
+    let mut open_clause: Vec<usize> = vec![0];
+    for (index, token) in tokens.iter().enumerate() {
+        match token {
+            Token::Open => {
+                next_clause += 1;
+                open_clause.push(next_clause);
+            }
+            Token::Close => {
+                open_clause.pop();
+            }
+            Token::Name(word) if CLAUSE.contains(&word.as_str()) => {
+                next_clause += 1;
+                if let Some(last) = open_clause.last_mut() {
+                    *last = next_clause;
+                }
+            }
+            _ => {}
+        }
+        clause_of[index] = open_clause.last().copied().unwrap_or(0);
+    }
+    let with_or: std::collections::BTreeSet<usize> = (0..tokens.len())
+        .filter(|&index| name(index) == Some("or"))
+        .map(|index| clause_of[index])
+        .collect();
+    for (index, flag) in or_beside.iter_mut().enumerate() {
+        *flag = with_or.contains(&clause_of[index]);
+    }
+    // `ON` của phép nối ngoài: tên gắn của bảng ngay sau `JOIN` (hay alias của nó).
+    let mut outer_on = vec![None; tokens.len()];
+    for (index, _) in tokens.iter().enumerate() {
+        if name(index) != Some("on") || name(index + 1) == Some("conflict") {
+            continue;
+        }
+        let Some(join) =
+            (0..index).rev().find(|&at| depth[at] == depth[index] && name(at) == Some("join"))
+        else {
+            continue;
+        };
+        let mut before = join.saturating_sub(1);
+        if name(before) == Some("outer") {
+            before = before.saturating_sub(1);
+        }
+        if !matches!(name(before), Some("left" | "right" | "full")) {
+            continue;
+        }
+        let Some(table) = name(join + 1) else { continue };
+        let mut alias = join + 2;
+        if name(alias) == Some("as") {
+            alias += 1;
+        }
+        let joined = match name(alias) {
+            Some(alias_name) if alias < index && !NOT_ALIAS.contains(&alias_name) => alias_name,
+            _ => table,
+        };
+        let mut at = index + 1;
+        while at < tokens.len()
+            && depth[at] >= depth[index]
+            && !(depth[at] == depth[index] && name(at).is_some_and(|word| CLAUSE.contains(&word)))
+        {
+            outer_on[at] = Some(joined.to_owned());
+            at += 1;
+        }
+    }
+    Scopes { depth, or_beside, outer_on }
 }
 
 // Với mỗi token: có phải dấu `=` của một phép gán trong `SET` (cùng độ sâu ngoặc với `SET`, tới WHERE / FROM /
@@ -352,9 +489,12 @@ fn assignments(tokens: &[Token]) -> Vec<bool> {
                 depth = depth.saturating_sub(1);
             }
             Token::Name(name) if name == "set" => set_at = Some(depth),
+            // `IS DISTINCT FROM` là phép so sánh trong giá trị, không kết thúc vùng `SET`.
             Token::Name(name)
                 if set_at == Some(depth)
-                    && ["where", "from", "returning"].contains(&name.as_str()) =>
+                    && ["where", "from", "returning"].contains(&name.as_str())
+                    && !(name == "from"
+                        && matches!(index.checked_sub(1).and_then(|i| tokens.get(i)), Some(Token::Name(d)) if d == "distinct")) =>
             {
                 set_at = None;
             }
@@ -365,13 +505,14 @@ fn assignments(tokens: &[Token]) -> Vec<bool> {
     marks
 }
 
-// `INSERT INTO t (…, tenant_id, …) VALUES (…), (…)`: chỉ số tham số ở vị trí cột `tenant_id` của từng dòng (`None`
-// khi chỗ đó không phải một tham số). `None` cả hàm khi câu không có dạng đó (`INSERT … SELECT`, thiếu danh sách cột).
-fn insert_tenant_values(tokens: &[Token]) -> Option<Vec<Option<usize>>> {
-    let into =
-        tokens.iter().position(|token| matches!(token, Token::Name(name) if name == "into"))?;
-    // Tên bảng rồi danh sách cột trong ngoặc.
-    let mut index = into + 2;
+// `INSERT INTO t (…, tenant_id, …)` với tên bảng ở `table_at`: vị trí của cột `tenant_id` trong danh sách cột, và
+// chỉ số token ngay sau danh sách. `None` khi không có danh sách cột hay không có cột `tenant_id`.
+fn insert_column(tokens: &[Token], table_at: usize) -> Option<(usize, usize)> {
+    let mut index = table_at + 1;
+    // `INSERT INTO t AS n (…)` của Postgres.
+    if matches!(tokens.get(index), Some(Token::Name(name)) if name == "as") {
+        index += 2;
+    }
     if tokens.get(index) != Some(&Token::Open) {
         return None;
     }
@@ -387,8 +528,184 @@ fn insert_tenant_values(tokens: &[Token]) -> Option<Vec<Option<usize>>> {
         }
         index += 1;
     }
-    let column = column?;
-    index += 1;
+    Some((column?, index + 1))
+}
+
+// `INSERT INTO t (…, tenant_id, …) SELECT …`: phần chọn ở vị trí cột `tenant_id` phải là tham số của khách, hay
+// `x.tenant_id` với `x` là tên gắn của một bảng khách ở `FROM` / `JOIN` của chính vế SELECT đó (cùng tầng ngoặc; mỗi
+// lần dùng bảng đó đã phải lọc theo khách, xét riêng). Dạng khác (cột không ghi bảng, biểu thức, bảng không phải của
+// khách, `UNION` / `INTERSECT` / `EXCEPT` thêm vế, `INSERT` không có danh sách cột): từ chối.
+fn insert_select_fits(
+    tokens: &[Token],
+    table_at: usize,
+    references: &[Reference],
+    is_tenant: impl Fn(usize) -> bool,
+) -> bool {
+    let word = |index: usize, words: &[&str]| matches!(tokens.get(index), Some(Token::Name(name)) if words.contains(&name.as_str()));
+    let Some((column, start)) = insert_column(tokens, table_at) else { return false };
+    if !word(start, &["select"]) {
+        return false;
+    }
+    // Độ sâu ngoặc tương đối của mỗi token từ `select`; hết vế khi đóng ngoặc ra ngoài.
+    let mut depth = 0_isize;
+    let mut level = Vec::new();
+    for token in &tokens[start..] {
+        if *token == Token::Close {
+            depth -= 1;
+        }
+        level.push(depth);
+        if *token == Token::Open {
+            depth += 1;
+        }
+    }
+    let at = |index: usize| level.get(index - start).copied().unwrap_or(-1);
+    let end = (start..tokens.len()).find(|&index| at(index) < 0).unwrap_or(tokens.len());
+    if (start..end).any(|index| at(index) == 0 && word(index, &["union", "intersect", "except"])) {
+        return false;
+    }
+    let mut index = start + 1;
+    if word(index, &["all"]) {
+        index += 1;
+    } else if word(index, &["distinct"]) {
+        index += 1;
+        // `DISTINCT ON (…)` của Postgres.
+        if word(index, &["on"]) && tokens.get(index + 1) == Some(&Token::Open) {
+            index += 2;
+            while index < end && at(index) > 0 {
+                index += 1;
+            }
+            index += 1;
+        }
+    }
+    // Phần chọn ở vị trí `column` (tách bằng dấu phẩy cùng tầng), tới `FROM` / `WHERE` / hết vế.
+    let (mut position, mut part) = (0_usize, Vec::<&Token>::new());
+    let mut from = None;
+    while index < end {
+        let token = &tokens[index];
+        if at(index) == 0 {
+            if word(index, &["from", "where", "group", "order", "limit", "on", "returning"]) {
+                from = word(index, &["from"]).then_some(index);
+                break;
+            }
+            if *token == Token::Comma {
+                position += 1;
+                index += 1;
+                continue;
+            }
+        }
+        if position == column {
+            part.push(token);
+        }
+        index += 1;
+    }
+    // Bảng khách ở `FROM` / `JOIN` của vế này: cùng tầng, sau `FROM`, trước `WHERE` / hết vế.
+    let read_here = |binding: &str| {
+        let Some(from) = from else { return false };
+        let stop = (from..end)
+            .find(|&index| {
+                at(index) == 0 && word(index, &["where", "group", "order", "limit", "returning"])
+            })
+            .unwrap_or(end);
+        references.iter().any(|reference| {
+            !reference.into
+                && reference.at > from
+                && reference.at < stop
+                && at(reference.at) == 0
+                && reference.binding == binding
+        })
+    };
+    match part.as_slice() {
+        [Token::Placeholder(value)] => is_tenant(*value),
+        [Token::Name(qualifier), Token::Dot, Token::Name(name)] => {
+            name == "tenant_id" && read_here(qualifier)
+        }
+        _ => false,
+    }
+}
+
+// Câu có `SET` (UPDATE, `DO UPDATE`): không vế `tenant_id = X` nào được đặt `tenant_id` khác khách của handle. Mọi vế
+// `tenant_id = X` phải có X là tham số gắn khách (phép gán thì X đứng một mình), hay `excluded.tenant_id` trong `DO
+// UPDATE` của một upsert duy nhất mà phần INSERT ghi đúng khách; gán theo bộ (`SET (…, tenant_id) = …`) bị từ chối.
+// Xét cả vế không phải phép gán: nếu việc tách vùng `SET` sai, một phép gán bị coi là lọc vẫn không lọt.
+fn set_problem(
+    tokens: &[Token],
+    references: &[Reference],
+    assignments: &[bool],
+    bound_at: &impl Fn(usize) -> bool,
+    insert_fits: &impl Fn(&Reference) -> bool,
+) -> Option<String> {
+    let name_at = |index: usize| match tokens.get(index) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    let sets =
+        tokens.iter().filter(|token| matches!(token, Token::Name(name) if name == "set")).count();
+    if sets == 0 {
+        return None;
+    }
+    let first = || references.first().map_or_else(|| "tenant_id".to_owned(), |r| r.table.clone());
+    let column_at = |index: usize| name_at(index) == Some("tenant_id");
+    let do_update_at = tokens.windows(2).position(
+        |pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"),
+    );
+    let mut inserts = references.iter().filter(|reference| reference.into);
+    let single_upsert = match (inserts.next(), inserts.next(), do_update_at) {
+        (Some(insert), None, Some(_)) => sets == 1 && insert_fits(insert),
+        _ => false,
+    };
+    let ends = |at: usize| match tokens.get(at) {
+        None | Some(Token::Comma | Token::Close) => true,
+        Some(Token::Name(name)) => ["where", "from", "returning"].contains(&name.as_str()),
+        _ => false,
+    };
+    for (index, token) in tokens.iter().enumerate() {
+        // Gán theo bộ: `(…, tenant_id, …) = …`.
+        if *token == Token::Close && tokens.get(index + 1) == Some(&Token::Equals) {
+            let mut depth = 0_usize;
+            for back in (0..=index).rev() {
+                match &tokens[back] {
+                    Token::Close => depth += 1,
+                    Token::Open => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    Token::Name(name) if name == "tenant_id" => return Some(first()),
+                    _ => {}
+                }
+            }
+        }
+        if *token != Token::Equals || index == 0 || !column_at(index - 1) {
+            continue;
+        }
+        let own_tenant = bound_at(index + 1) && (!assignments[index] || ends(index + 2));
+        // Vế lọc (không phải phép gán) so cột với cột: `tenant_id = g.tenant_id` không ghi gì.
+        let column_pair = !assignments[index]
+            && matches!(tokens.get(index + 1), Some(Token::Name(_)))
+            && tokens.get(index + 2) == Some(&Token::Dot)
+            && column_at(index + 3);
+        if column_pair {
+            continue;
+        }
+        let excluded = single_upsert
+            && do_update_at.is_some_and(|at| at < index)
+            && assignments[index]
+            && name_at(index + 1) == Some("excluded")
+            && tokens.get(index + 2) == Some(&Token::Dot)
+            && column_at(index + 3)
+            && ends(index + 4);
+        if !own_tenant && !excluded {
+            return Some(first());
+        }
+    }
+    None
+}
+
+// `INSERT INTO t (…, tenant_id, …) VALUES (…), (…)`: chỉ số tham số ở vị trí cột `tenant_id` của từng dòng (`None`
+// khi chỗ đó không phải một tham số). `None` cả hàm khi câu không có dạng đó (`INSERT … SELECT`, thiếu danh sách cột).
+fn insert_tenant_values(tokens: &[Token], table_at: usize) -> Option<Vec<Option<usize>>> {
+    let (column, mut index) = insert_column(tokens, table_at)?;
     if !matches!(tokens.get(index), Some(Token::Name(name)) if name == "values") {
         return None;
     }
@@ -426,304 +743,13 @@ fn insert_tenant_values(tokens: &[Token]) -> Option<Vec<Option<usize>>> {
             index += 1;
         }
     }
-    Some(rows)
+    // Sau các dòng chỉ được là hết câu, `ON CONFLICT …` hay `RETURNING …`: không `UNION` / `SELECT` thêm dòng.
+    match tokens.get(index) {
+        None => Some(rows),
+        Some(Token::Name(name)) if name == "on" || name == "returning" => Some(rows),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const TENANT: Uuid = Uuid::from_u128(7);
-    const OTHER: Uuid = Uuid::from_u128(8);
-
-    // Sổ bảng cấp khách đọc schema trên database chính: bản sao đọc trễ (chưa có bảng vừa tạo) từng làm bảng đó lọt
-    // khỏi chốt chặn — câu thiếu lọc khách trên nó đi thẳng tới database.
-    #[tokio::test]
-    async fn bang_khach_doc_tren_database_chinh_khi_co_ban_sao_doc() {
-        autoxide_testkit::TestDatabase::run(async |test| {
-            let mut pairs = vec![("DATABASE_URL", test.url().to_owned())];
-            if test.url().starts_with("postgres") {
-                pairs.push(("DATABASE_READ_URL", test.extra_database().await.unwrap()));
-            }
-            let source = crate::config::ConfigSource::from_pairs(
-                pairs.iter().map(|(name, value)| (*name, value.as_str())),
-            );
-            let mut reader = crate::config::ConfigReader::new(&source);
-            let config = crate::config::DatabaseConfig::read(&mut reader);
-            let database = crate::database::Database::connect(&reader.finish(config).unwrap().0)
-                .await
-                .unwrap();
-            let backend = database.write().get_database_backend();
-            let create =
-                "CREATE TABLE tmodguard_items (id INTEGER PRIMARY KEY, tenant_id uuid NOT NULL)";
-            use sea_orm::ConnectionTrait as _;
-            database
-                .write()
-                .execute_raw(crate::database::statement(backend, create, Vec::<Value>::new()))
-                .await
-                .unwrap();
-
-            register_live_tenant_tables(&database).await.unwrap();
-
-            let unfiltered = crate::database::statement(
-                backend,
-                "SELECT id FROM tmodguard_items",
-                Vec::<Value>::new(),
-            );
-            assert!(check(Some(TENANT), &unfiltered).is_err(), "the new tenant table is guarded");
-            let problems = super::super::check::problems(
-                &database,
-                "tmodguard",
-                &[super::super::check::RecordInfo {
-                    table: "tmodguard_items",
-                    tenant: true,
-                    columns: &["id", "tenant_id"],
-                    nullable: &[false, false],
-                    soft_delete: false,
-                }],
-                &[],
-            )
-            .await
-            .unwrap();
-            assert!(problems.is_empty(), "{problems:?}");
-        })
-        .await
-        .unwrap();
-    }
-
-    fn registered() -> BTreeSet<String> {
-        ["notes_note", "notes_tag"].into_iter().map(str::to_owned).collect()
-    }
-
-    fn uuid(value: Uuid) -> Value {
-        Value::Uuid(Some(value))
-    }
-
-    fn sqlite(sql: &str, values: &[Value]) -> Option<String> {
-        problem(sql, values, DbBackend::Sqlite, TENANT, &registered())
-    }
-
-    fn postgres(sql: &str, values: &[Value]) -> Option<String> {
-        problem(sql, values, DbBackend::Postgres, TENANT, &registered())
-    }
-
-    #[test]
-    fn cau_cua_bo_dung_cau_dat_tren_ca_hai_database() {
-        let select = r#"SELECT "notes_note"."id" FROM "notes_note" WHERE "notes_note"."id" = ? AND "notes_note"."tenant_id" = ?"#;
-        assert_eq!(sqlite(select, &[uuid(OTHER), uuid(TENANT)]), None);
-        let select = select.replacen('?', "$1", 1).replacen('?', "$2", 1);
-        assert_eq!(postgres(&select, &[uuid(OTHER), uuid(TENANT)]), None);
-        let update = r#"UPDATE "notes_note" SET "title" = $1 WHERE "notes_note"."tenant_id" = $2"#;
-        assert_eq!(postgres(update, &["x".into(), uuid(TENANT)]), None);
-        let insert = r#"INSERT INTO "notes_note" ("id", "tenant_id", "title") VALUES (?, ?, ?)"#;
-        assert_eq!(sqlite(insert, &[uuid(OTHER), uuid(TENANT), "x".into()]), None);
-        // Bảng không phải cấp khách: không kiểm.
-        assert_eq!(sqlite(r#"SELECT 1 FROM "kernel_outbox""#, &[]), None);
-    }
-
-    #[test]
-    fn thieu_loc_khach_bi_chan() {
-        // Chọn cột `tenant_id` nhưng không lọc theo nó.
-        let select =
-            r#"SELECT "notes_note"."tenant_id" FROM "notes_note" WHERE "notes_note"."id" = ?"#;
-        assert_eq!(sqlite(select, &[uuid(TENANT)]).as_deref(), Some("notes_note"));
-        // Lọc theo khách khác.
-        let other = r#"DELETE FROM "notes_note" WHERE "notes_note"."tenant_id" = $1"#;
-        assert_eq!(postgres(other, &[uuid(OTHER)]).as_deref(), Some("notes_note"));
-        // Nối hai bảng của khách, chỉ lọc một.
-        let join = r#"SELECT 1 FROM "notes_note" JOIN "notes_tag" ON "notes_tag"."note_id" = "notes_note"."id" WHERE "notes_note"."tenant_id" = ?"#;
-        assert_eq!(sqlite(join, &[uuid(TENANT)]).as_deref(), Some("notes_tag"));
-        // `INSERT` không ghi `tenant_id`, hay ghi khách khác.
-        let insert = r#"INSERT INTO "notes_note" ("id", "title") VALUES (?, ?)"#;
-        assert_eq!(sqlite(insert, &[uuid(TENANT), "x".into()]).as_deref(), Some("notes_note"));
-        let insert = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?)"#;
-        assert_eq!(sqlite(insert, &[uuid(OTHER), uuid(OTHER)]).as_deref(), Some("notes_note"));
-        // `>=` không phải lọc; chữ hoa của SQL viết tay vẫn nhận ra tên bảng.
-        let bigger = "SELECT 1 FROM NOTES_NOTE WHERE TENANT_ID >= ?";
-        assert_eq!(sqlite(bigger, &[uuid(TENANT)]).as_deref(), Some("notes_note"));
-    }
-
-    #[test]
-    fn sql_viet_tay_comment_va_chuoi_khong_lua_duoc() {
-        let hand =
-            "SELECT count(*) FROM notes_note n WHERE n.tenant_id = ? AND n.title = 'tenant_id = ?'";
-        assert_eq!(sqlite(hand, &[uuid(TENANT), "x".into()]), None);
-        // Lọc nằm trong comment: không tính.
-        let commented = "SELECT 1 FROM notes_note -- WHERE tenant_id = ?\n";
-        assert_eq!(sqlite(commented, &[uuid(TENANT)]).as_deref(), Some("notes_note"));
-        let block = "SELECT 1 FROM notes_note /* tenant_id = $1 */";
-        assert_eq!(postgres(block, &[uuid(TENANT)]).as_deref(), Some("notes_note"));
-        // Lọc nằm trong chuỗi: không tính.
-        let quoted = "SELECT 1 FROM notes_note WHERE title = 'tenant_id = ?' AND id = ?";
-        assert_eq!(sqlite(quoted, &[uuid(TENANT)]).as_deref(), Some("notes_note"));
-        // Ép kiểu của Postgres và tên trong ngoặc kép có dấu nháy kép bên trong.
-        let cast = r#"SELECT "a""b" FROM notes_note WHERE $1::uuid = tenant_id"#;
-        assert_eq!(postgres(cast, &[uuid(TENANT)]), None);
-    }
-
-    // Bốn câu kiểm độc lập dò ra: mỗi lần dùng bảng phải có vế lọc riêng, kể cả khi cùng một bảng.
-    #[test]
-    fn moi_lan_dung_bang_phai_loc_rieng() {
-        let t = || uuid(TENANT);
-        // Subquery cùng bảng không lọc: đọc vị trí lớn nhất của MỌI khách.
-        let sub = "UPDATE notes_note SET position = (SELECT max(position) FROM notes_note) WHERE tenant_id = ?";
-        assert_eq!(sqlite(sub, &[t()]).as_deref(), Some("notes_note"));
-        let sub_ok = "UPDATE notes_note SET position = (SELECT max(position) FROM notes_note WHERE tenant_id = ?) WHERE tenant_id = ?";
-        assert_eq!(sqlite(sub_ok, &[t(), t()]), None);
-        // Nối bảng với chính nó, chỉ lọc một phía.
-        let self_join = "SELECT a.id FROM notes_note a JOIN notes_note b ON b.id = a.parent_id WHERE a.tenant_id = $1";
-        assert_eq!(postgres(self_join, &[t()]).as_deref(), Some("notes_note"));
-        let self_join_ok = "SELECT a.id FROM notes_note AS a JOIN notes_note AS b ON b.id = a.parent_id WHERE a.tenant_id = $1 AND b.tenant_id = $2";
-        assert_eq!(postgres(self_join_ok, &[t(), t()]), None);
-        // Vế sau của UNION không lọc.
-        let union = "SELECT id FROM notes_note WHERE tenant_id = ? UNION SELECT id FROM notes_note";
-        assert_eq!(sqlite(union, &[t()]).as_deref(), Some("notes_note"));
-        // Nối hai bảng nhưng lọc hai lần trên cùng một alias.
-        let twice = "SELECT n.id FROM notes_note n JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = ? AND n.tenant_id = ?";
-        assert_eq!(sqlite(twice, &[t(), t()]).as_deref(), Some("notes_tag"));
-        let both = "SELECT n.id FROM notes_note n JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = ? AND g.tenant_id = ?";
-        assert_eq!(sqlite(both, &[t(), t()]), None);
-    }
-
-    #[test]
-    fn upsert_do_update_phai_loc_khach() {
-        let t = || uuid(TENANT);
-        let bare = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "title" = "excluded"."title""#;
-        assert_eq!(sqlite(bare, &[uuid(OTHER), t()]).as_deref(), Some("notes_note"));
-        let guarded = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "title" = "excluded"."title" WHERE "notes_note"."tenant_id" = ?"#;
-        assert_eq!(sqlite(guarded, &[uuid(OTHER), t(), t()]), None);
-        let nothing = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO NOTHING"#;
-        assert_eq!(sqlite(nothing, &[uuid(OTHER), t()]), None);
-    }
-
-    // Bộ câu dò của kiểm độc lập lần 2: 10 câu phải bị chặn, 1 câu (EXISTS sang bảng khác) cũng bị chặn; mỗi
-    // câu thử với cả cách viết tham số của SQLite (`?`) và Postgres (`$n`).
-    #[test]
-    fn bo_cau_do_kiem_doc_lap() {
-        let probes: [(&str, usize); 11] = [
-            (
-                "UPDATE notes_note SET position = (SELECT max(position) FROM notes_note) WHERE tenant_id = ?",
-                1,
-            ),
-            (
-                "SELECT a.id FROM notes_note a JOIN notes_note b ON b.id = a.parent_id WHERE a.tenant_id = ?",
-                1,
-            ),
-            ("SELECT id FROM notes_note WHERE tenant_id = ? UNION SELECT id FROM notes_note", 1),
-            (
-                "SELECT n.id FROM notes_note n JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = ? AND n.tenant_id = ?",
-                2,
-            ),
-            (
-                "WITH x AS (SELECT id FROM notes_note) SELECT id FROM notes_note WHERE tenant_id = ? AND id IN (SELECT id FROM x)",
-                1,
-            ),
-            (
-                "SELECT id FROM notes_note WHERE tenant_id = ? AND parent_id IN (SELECT id FROM notes_note)",
-                1,
-            ),
-            (
-                "SELECT id FROM notes_note n WHERE n.tenant_id = ? AND EXISTS (SELECT 1 FROM notes_note m WHERE m.id = n.parent_id)",
-                1,
-            ),
-            (
-                "INSERT INTO notes_note (id, tenant_id, title) SELECT id, ?, title FROM notes_note",
-                1,
-            ),
-            (
-                "DELETE FROM notes_note USING notes_tag WHERE notes_note.tenant_id = ? AND notes_tag.note_id = notes_note.id",
-                1,
-            ),
-            (
-                "INSERT INTO notes_note (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title",
-                2,
-            ),
-            (
-                "SELECT id FROM notes_note n WHERE n.tenant_id = ? AND EXISTS (SELECT 1 FROM notes_tag g WHERE g.note_id = n.id)",
-                1,
-            ),
-        ];
-        for (sql, count) in probes {
-            let values = vec![uuid(TENANT); count];
-            assert!(sqlite(sql, &values).is_some(), "SQLite let through: {sql}");
-            let mut numbered = String::new();
-            let mut n = 0;
-            for c in sql.chars() {
-                if c == '?' {
-                    n += 1;
-                    numbered.push_str(&format!("${n}"));
-                } else {
-                    numbered.push(c);
-                }
-            }
-            assert!(postgres(&numbered, &values).is_some(), "Postgres let through: {numbered}");
-        }
-    }
-
-    // Kiểm độc lập lần 3: gán `tenant_id` trong SET không phải lọc; tên viết hoa; vị trí giá trị của INSERT.
-    #[test]
-    fn gan_trong_set_va_vi_tri_insert_khong_lua_duoc() {
-        let t = || uuid(TENANT);
-        // `ActiveModel::update` đủ trường: gán `tenant_id` = khách A cho dòng chọn theo id (của khách B).
-        let pull =
-            r#"UPDATE "notes_note" SET "tenant_id" = ?, "title" = ? WHERE "notes_note"."id" = ?"#;
-        assert_eq!(sqlite(pull, &[t(), "x".into(), uuid(OTHER)]).as_deref(), Some("notes_note"));
-        let pull_pg = r#"UPDATE "notes_note" SET "tenant_id" = $1, "title" = $2 WHERE "notes_note"."id" = $3"#;
-        assert_eq!(
-            postgres(pull_pg, &[t(), "x".into(), uuid(OTHER)]).as_deref(),
-            Some("notes_note")
-        );
-        let upsert = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "tenant_id" = ?"#;
-        assert_eq!(sqlite(upsert, &[uuid(OTHER), t(), t()]).as_deref(), Some("notes_note"));
-        // Có lọc thật sau SET: đạt; lọc trong subquery của SET vẫn tính cho subquery.
-        let scoped = r#"UPDATE "notes_note" SET "tenant_id" = ?, "title" = ? WHERE "notes_note"."id" = ? AND "notes_note"."tenant_id" = ?"#;
-        assert_eq!(sqlite(scoped, &[t(), "x".into(), uuid(OTHER), t()]), None);
-        let sub = "UPDATE notes_note SET position = (SELECT max(position) FROM notes_note WHERE tenant_id = ?) WHERE tenant_id = ?";
-        assert_eq!(sqlite(sub, &[t(), t()]), None);
-        // Tên bảng trong ngoặc kép viết hoa vẫn là bảng của khách.
-        assert_eq!(sqlite(r#"SELECT 1 FROM "NOTES_NOTE""#, &[]).as_deref(), Some("notes_note"));
-        // INSERT: giá trị của khách phải ở đúng cột `tenant_id`, ở mọi dòng.
-        let swapped = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?)"#;
-        assert_eq!(sqlite(swapped, &[t(), uuid(OTHER)]).as_deref(), Some("notes_note"));
-        let rows = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?), (?, ?)"#;
-        assert_eq!(
-            sqlite(rows, &[uuid(OTHER), t(), uuid(OTHER), uuid(OTHER)]).as_deref(),
-            Some("notes_note")
-        );
-        assert_eq!(sqlite(rows, &[uuid(OTHER), t(), uuid(OTHER), t()]), None);
-        let rows_pg = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES ($1, $2), ($3, $4)"#;
-        assert_eq!(postgres(rows_pg, &[uuid(OTHER), t(), uuid(OTHER), t()]), None);
-    }
-
-    // Chiều "đẩy": câu có lọc khách đúng nhưng gán `tenant_id` sang khách khác trong SET — dòng của mình chuyển sang
-    // khách khác. Chỉ được gán chính khách của handle (tham số gắn khách đó, hay `excluded.tenant_id` của upsert).
-    #[test]
-    fn gan_tenant_id_sang_khach_khac_bi_chan() {
-        let t = || uuid(TENANT);
-        let push = "UPDATE notes_note SET tenant_id = ? WHERE tenant_id = ?";
-        assert_eq!(sqlite(push, &[uuid(OTHER), t()]).as_deref(), Some("notes_note"));
-        let push_pg = "UPDATE notes_note SET title = $1, tenant_id = $2::uuid WHERE tenant_id = $3";
-        assert_eq!(
-            postgres(push_pg, &["x".into(), uuid(OTHER), t()]).as_deref(),
-            Some("notes_note")
-        );
-        // Giá trị không phải tham số (hằng, biểu thức, cột khác) cũng bị chặn.
-        for value in ["'x'", "? || ''", "parent_id", "(SELECT ?)"] {
-            let sql = format!("UPDATE notes_note SET tenant_id = {value} WHERE tenant_id = ?");
-            assert!(sqlite(&sql, &[t(), t()]).is_some(), "let through: {sql}");
-        }
-        let upsert = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "tenant_id" = ? WHERE "notes_note"."tenant_id" = ?"#;
-        assert_eq!(
-            sqlite(upsert, &[uuid(OTHER), t(), uuid(OTHER), t()]).as_deref(),
-            Some("notes_note")
-        );
-        // Gán đúng khách của handle: đạt.
-        assert_eq!(sqlite(push, &[t(), t()]), None);
-        assert_eq!(postgres(push_pg, &["x".into(), t(), t()]), None);
-        let excluded = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "tenant_id" = "excluded"."tenant_id" WHERE "notes_note"."tenant_id" = ?"#;
-        assert_eq!(sqlite(excluded, &[uuid(OTHER), t(), t()]), None);
-        // `excluded` ngoài upsert không phải dòng vừa chèn.
-        let fake = "UPDATE notes_note SET tenant_id = excluded.tenant_id FROM excluded WHERE notes_note.tenant_id = ?";
-        assert!(sqlite(fake, &[t()]).is_some());
-    }
-}
+mod tests;

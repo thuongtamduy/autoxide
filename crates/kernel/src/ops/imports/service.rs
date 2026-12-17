@@ -192,7 +192,7 @@ impl ImportService {
     }
 
     /// The person of `snapshot` as they may import with `found` NOW (see [`PrincipalSnapshot::recheck`]): 403
-    /// `access_revoked` / `credential_revoked` / `permission_revoked` when they no longer may.
+    /// `actor_revoked` / `credential_revoked` / `permission_revoked` when they no longer may.
     pub(crate) async fn recheck(
         &self,
         tenant: &TenantContext,

@@ -34,7 +34,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
-| <a id="access_revoked"></a>`access_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
+| <a id="actor_revoked"></a>`actor_revoked` | [403](#status-403) | The person this work runs for can no longer act: their account was deleted or locked, the sign-in session it was started from ended, they entered from another tenant, or the server's account module cannot check them again. Start it again as someone who may. |
 | <a id="antispam.challenge_failed"></a>`antispam.challenge_failed` | [400](#status-400) | The challenge solution is wrong or expired. Reload the form and try again. |
 | <a id="antispam.challenge_required"></a>`antispam.challenge_required` | [400](#status-400) | This form needs the solution of its challenge. Reload the form. |
 | <a id="antispam.rate_limited"></a>`antispam.rate_limited` | [429](#status-429) | Too many submissions. Wait {seconds} seconds, then try again. |
