@@ -47,7 +47,7 @@ pub(crate) struct EndpointSnapshot {
     /// The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).
     pub org_id: Option<Uuid>,
     /// Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,
-    /// `credential_revoked`, `insecure_url`); absent when a person did, or while it is on.
+    /// `credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused_reason: Option<String>,
     /// Names of the extra headers sent with each request (never their values); absent when there are none.

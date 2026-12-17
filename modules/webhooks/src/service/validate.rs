@@ -119,14 +119,18 @@ impl WebhookService {
         }
         for (index, event) in events.iter().enumerate() {
             let event = event.trim();
-            // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: coi như không có.
-            let deliverable =
-                self.catalog.iter().any(|info| info.name() == event && !info.is_for_recipient());
+            // Event chỉ tới người nhận (`EventInfo::to_recipient`) không bao giờ đi webhook: coi như không có. Mẫu
+            // `<module>.*` phải khớp ít nhất một event gửi được (gõ sai tên module thì báo, không lặng lẽ nhận 0 event).
+            let deliverable = self
+                .catalog
+                .iter()
+                .any(|info| super::matches(event, info.name()) && !info.is_for_recipient());
             if event != ALL_EVENTS && !deliverable {
                 problems.push(FieldError::new(
                     format!("events[{index}]"),
                     "unknown",
-                    "is not an event of this system; see `GET /api/v1/webhooks/events`",
+                    "is not an event of this system or `<module>.*` of a module with events; see \
+                     `GET /api/v1/webhooks/events`",
                 ));
             }
         }
