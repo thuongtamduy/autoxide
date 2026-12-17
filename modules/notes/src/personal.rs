@@ -50,8 +50,8 @@ pub(crate) fn title_search_only_own(principal: &Principal) -> Result<bool, Error
 }
 
 /// Che những ghi chú trong `notes` mà người gọi chỉ tới qua phạm vi. Trả về cờ "đã che" của từng ghi chú, cùng thứ tự.
-/// Chia sẻ của cả trang tra bằng một câu (`access_on_many`), không một câu mỗi dòng; phần phạm vi tốn theo số cặp
-/// (nút, chủ) khác nhau của trang.
+/// Cả trang tra bằng một số câu cố định (`access_on_many`), không một câu mỗi dòng. Ghi chú vừa tới qua phạm vi vừa
+/// được chia sẻ cho người gọi tính là được chia sẻ: thấy đủ.
 pub(crate) async fn mask_unless_allowed<D: autoxide_kernel::db::Executor>(
     db: &D,
     principal: &Principal,
@@ -100,7 +100,9 @@ impl crate::service::NoteService {
         notes: &mut [Note],
     ) -> Result<(), Error> {
         let mut refs: Vec<&mut Note> = notes.iter_mut().collect();
-        mask_unless_allowed(&tenant.db().read(), principal, &mut refs).await?;
+        // Che hay không là quyết định quyền dẫn ra dữ liệu trả về: đọc bản vừa commit, không bản sao trễ (chia sẻ vừa
+        // thu hồi không được còn bỏ che).
+        mask_unless_allowed(&tenant.db().read_latest(), principal, &mut refs).await?;
         Ok(())
     }
 }

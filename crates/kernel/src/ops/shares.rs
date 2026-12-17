@@ -14,15 +14,12 @@
 //!   owner while signed in.
 //! - Events `kernel.share_granted` / `kernel.share_revoked` (audit), in the same transaction as the change.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, PoisonError, RwLock};
-
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::access::share::ShareRow;
-use crate::access::{Decision, Permission, Principal, ShareKind, ShareSubject, ShareTarget};
+use crate::access::{Decision, Permission, Principal, ShareKind, ShareSubject};
 use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
@@ -30,9 +27,14 @@ use crate::pagination::{Page, PageRequest};
 use crate::tenancy::{OrgTree, TenantContext};
 use crate::time::Timestamp;
 
+mod forget;
 mod http;
+mod keys;
+mod registry;
 
 pub(crate) use http::{routes, tools};
+pub use keys::KeyShares;
+pub(crate) use registry::Shareables;
 
 /// Event: a record was shared (or an existing share got a new expiry).
 pub(crate) const SHARE_GRANTED: EventInfo =
@@ -121,80 +123,6 @@ pub(crate) struct NewShare {
     pub expires_at: Option<Timestamp>,
 }
 
-/// One registered kind: its declaration, how to find a record's unit and owner, and the module.
-type Entry = (ShareKind, Arc<dyn ShareTarget>, &'static str);
-
-/// Registry of shareable kinds (`StartContext::shareable`). Cheap to clone.
-#[derive(Clone, Default)]
-pub(crate) struct Shareables {
-    entries: Arc<RwLock<BTreeMap<&'static str, Entry>>>,
-}
-
-fn is_relation_name(name: &str) -> bool {
-    (1..=50).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
-}
-
-impl Shareables {
-    /// Registers kind `kind` of module `module`. Its relations' permissions must be declared (in `catalog`).
-    pub(crate) fn register(
-        &self,
-        module: &'static str,
-        kind: ShareKind,
-        target: Arc<dyn ShareTarget>,
-        catalog: &crate::access::PermissionCatalog,
-    ) -> Result<(), Error> {
-        let name = kind.name();
-        let invalid = |why: String| Err(Error::internal(format!("shareable kind `{name}`: {why}")));
-        if !name.starts_with(&format!("{module}.")) {
-            return invalid(format!("must be named `{module}.<kind>`"));
-        }
-        if kind.relations().is_empty() {
-            return invalid("declares no relation".to_owned());
-        }
-        let mut permissions = vec![kind.manage()];
-        // Guard ([`ShareKind::guarded_by`]) cũng phải là permission đã khai: tên sai thì khởi động báo lỗi, không im lặng
-        // chặn mọi người không phải chủ.
-        permissions.extend(kind.guard());
-        for (index, relation) in kind.relations().iter().enumerate() {
-            if !is_relation_name(relation.name()) {
-                return invalid(format!(
-                    "relation `{}` must be 1 to 50 lowercase letters or `_`",
-                    relation.name()
-                ));
-            }
-            if kind.relations()[..index].iter().any(|other| other.name() == relation.name()) {
-                return invalid(format!("relation `{}` is declared twice", relation.name()));
-            }
-            if relation.permissions().is_empty() {
-                return invalid(format!("relation `{}` gives no permission", relation.name()));
-            }
-            permissions.extend(relation.permissions().iter().copied());
-        }
-        if let Some(unknown) = permissions.iter().find(|p| !catalog.contains(p.name())) {
-            return invalid(format!(
-                "permission `{}` is not declared by any module (`Manifest::permissions`)",
-                unknown.name()
-            ));
-        }
-        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        if entries.contains_key(name) {
-            return invalid("is registered twice".to_owned());
-        }
-        entries.insert(name, (kind, target, module));
-        Ok(())
-    }
-
-    fn get(&self, name: &str) -> Option<Entry> {
-        self.entries.read().unwrap_or_else(PoisonError::into_inner).get(name).cloned()
-    }
-
-    /// Every registered kind, by name.
-    pub(crate) fn all(&self) -> Vec<ShareKind> {
-        let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner);
-        entries.values().map(|(kind, _, _)| *kind).collect()
-    }
-}
-
 fn kind_unknown(kind: &str) -> Error {
     Error::not_found(
         "kernel.share_kind_unknown",
@@ -251,23 +179,6 @@ fn require_guard(
         return Err(guard_missing(kind, &guard));
     }
     principal.require(&guard)
-}
-
-/// The records an API key "for selected records only" will reach, checked against its owner's access by
-/// [`Shares::prepare_for_key`]; written by [`Shares::grant_to_key`] in the key's transaction.
-#[derive(Debug, Clone, Default)]
-pub struct KeyShares(Vec<(ShareKind, Uuid, &'static str)>);
-
-impl KeyShares {
-    /// How many records were chosen.
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Whether no record was chosen.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
 }
 
 /// Grants and revokes record shares; modules get it with `context.require::<Shares>()`. Cheap to clone.
@@ -557,184 +468,6 @@ impl Shares {
             .page(ShareRow::ID, page)
             .await?;
         Ok(rows.map(Share::from))
-    }
-
-    /// Checks the records `records` (`(kind, id, relation)`) an API key "for selected records only" will reach:
-    /// the key's owner `owner` must be able to share each one with that relation (through their own scope).
-    /// Problems are reported together, on fields `records[<index>]`.
-    pub async fn prepare_for_key(
-        &self,
-        tenant: &TenantContext,
-        owner: &Principal,
-        records: &[(String, Uuid, String)],
-    ) -> Result<KeyShares, Error> {
-        let mut problems = Vec::new();
-        let mut chosen = Vec::with_capacity(records.len());
-        for (index, (kind, id, relation)) in records.iter().enumerate() {
-            let field = format!("records[{index}]");
-            let Some((declared, _, _)) = self.kinds.get(kind) else {
-                problems.push(FieldError::new(
-                    &field,
-                    "kind_unknown",
-                    "is a record kind that cannot be shared",
-                ));
-                continue;
-            };
-            let Some(relation) = declared.relation(relation) else {
-                problems.push(FieldError::new(
-                    &field,
-                    "relation_unknown",
-                    "names a relation the kind does not have",
-                ));
-                continue;
-            };
-            let allowed = match self.require_manage(tenant, owner, &declared, *id).await {
-                Ok(target) => match match require_guard(owner, &declared, target) {
-                    Ok(()) => self.require_relation(tenant, owner, target, relation).await,
-                    Err(error) => Err(error),
-                } {
-                    Ok(()) => true,
-                    Err(error) if error.kind() == crate::error::ErrorKind::Forbidden => false,
-                    Err(error) => return Err(error),
-                },
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        crate::error::ErrorKind::NotFound | crate::error::ErrorKind::Forbidden
-                    ) =>
-                {
-                    false
-                }
-                Err(error) => return Err(error),
-            };
-            if !allowed {
-                problems.push(FieldError::new(
-                    &field,
-                    "not_shareable",
-                    "is a record you cannot share with this relation (missing, or beyond your own access)",
-                ));
-                continue;
-            }
-            if !chosen.iter().any(|(k, i, r): &(ShareKind, Uuid, &str)| {
-                k.name() == declared.name() && i == id && *r == relation.name()
-            }) {
-                chosen.push((declared, *id, relation.name()));
-            }
-        }
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-        Ok(KeyShares(chosen))
-    }
-
-    /// Writes the records of API key `key` (from [`prepare_for_key`](Self::prepare_for_key)) in the key's write
-    /// transaction, until `expires_at` (the key's expiry).
-    pub async fn grant_to_key(
-        &self,
-        transaction: &crate::db::TenantTx,
-        tenant: &TenantContext,
-        key: Uuid,
-        granted_by: &Principal,
-        shares: &KeyShares,
-        expires_at: Option<Timestamp>,
-    ) -> Result<(), Error> {
-        for (kind, id, relation) in &shares.0 {
-            let (share, _) = upsert(
-                transaction,
-                tenant,
-                kind,
-                *id,
-                ShareSubject::ApiKey(key),
-                relation,
-                expires_at,
-                granted_by.user_id(),
-            )
-            .await?;
-            self.outbox
-                .record(
-                    transaction,
-                    tenant,
-                    Actor::from(granted_by),
-                    Some(format!("{}:{id}", kind.name())),
-                    &Granted(changed(&share)),
-                )
-                .await?;
-        }
-        Ok(())
-    }
-
-    /// The records shared with API key `key`, as `(kind, id, relation)`, by kind then id.
-    pub async fn of_key(
-        &self,
-        tenant: &TenantContext,
-        key: Uuid,
-    ) -> Result<Vec<(String, Uuid, String)>, Error> {
-        let rows = tenant
-            .db()
-            .read()
-            .find::<ShareRow>()
-            .filter(ShareRow::SUBJECT_KIND.eq("api_key".to_owned()))
-            .filter(ShareRow::SUBJECT_ID.eq(key))
-            .all()
-            .await?;
-        let mut records: Vec<_> =
-            rows.into_iter().map(|row| (row.object_kind, row.object_id, row.relation)).collect();
-        records.sort();
-        Ok(records)
-    }
-
-    /// Removes every share of record `id` of kind `kind` (call it in the transaction that deletes the record).
-    pub async fn forget_object(
-        transaction: &crate::db::TenantTx,
-        _tenant: &TenantContext,
-        kind: &ShareKind,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        transaction
-            .delete::<ShareRow>()
-            .filter(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
-            .filter(ShareRow::OBJECT_ID.eq(id))
-            .exec()
-            .await?;
-        Ok(())
-    }
-
-    /// Shortens every share to subject `subject` so it ends at `until` at the latest (an API key replaced by a
-    /// rotation: its records end with it).
-    pub async fn expire_subject(
-        transaction: &crate::db::TenantTx,
-        _tenant: &TenantContext,
-        subject: ShareSubject,
-        until: Timestamp,
-    ) -> Result<(), Error> {
-        transaction
-            .update::<ShareRow>()
-            .set(ShareRow::EXPIRES_AT, Some(until))
-            .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
-            .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
-            .filter(
-                crate::db::Cond::any()
-                    .with(ShareRow::EXPIRES_AT.is_null())
-                    .with(ShareRow::EXPIRES_AT.gt(Some(until))),
-            )
-            .exec()
-            .await?;
-        Ok(())
-    }
-
-    /// Removes every share to subject `subject` (a deleted user, role, unit or API key).
-    pub async fn forget_subject(
-        transaction: &crate::db::TenantTx,
-        _tenant: &TenantContext,
-        subject: ShareSubject,
-    ) -> Result<(), Error> {
-        transaction
-            .delete::<ShareRow>()
-            .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
-            .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
-            .exec()
-            .await?;
-        Ok(())
     }
 }
 

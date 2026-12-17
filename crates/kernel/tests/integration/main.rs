@@ -6,6 +6,7 @@
 
 mod access;
 mod access_check;
+mod access_many;
 mod agent_api;
 mod antispam;
 mod approvals_cover;

@@ -30,6 +30,11 @@ impl autoxide_kernel::migration::Migration for Migration {
             Alter::table("privacy_request")
                 .add_column(schema::timestamp_with_time_zone_null("contact_confirmed_at")),
         );
+        // Lúc thư xác nhận được tính vào hạn mức thư của địa chỉ: event giao lại không đếm lần nữa.
+        plan.alter_table(
+            Alter::table("privacy_request")
+                .add_column(schema::timestamp_with_time_zone_null("contact_counted_at")),
+        );
         // Job dọn địa chỉ chưa xác nhận quá hạn quét mọi khách theo hạn xác nhận.
         plan.create_index(
             Index::new("privacy_request_contact_confirm_sweep_idx")
@@ -45,6 +50,7 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn down(&self, plan: &mut Plan) {
         plan.drop_index("privacy_request_closed_sweep_idx", "privacy_request");
         plan.drop_index("privacy_request_contact_confirm_sweep_idx", "privacy_request");
+        plan.alter_table(Alter::table("privacy_request").drop_column("contact_counted_at"));
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_confirmed_at"));
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_confirm_by"));
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_locale"));

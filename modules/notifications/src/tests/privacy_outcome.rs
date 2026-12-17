@@ -255,6 +255,11 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
             walk[0].subject
         );
         assert!(walk[0].text.contains(&walk_in.to_string()), "{}", walk[0].text);
+        // Thư tiếng Việt mang `lang="vi"`; thư không nêu ngôn ngữ thì `lang="en"`.
+        let html = walk[0].html.as_deref().unwrap();
+        assert!(html.contains(r#"<html lang="vi""#), "{html}");
+        let parent_html = mails_to(&mails, "parent@example.com")[0].html.clone().unwrap();
+        assert!(parent_html.contains(r#"<html lang="en""#), "{parent_html}");
         assert_eq!(mails_to(&mails, "parent@example.com").len(), 1);
         assert_eq!(mails_to(&mails, "mum@example.com").len(), 1);
         // Alice: một tin của trẻ có tài khoản + một của kết quả `rejected` không có người giám hộ.

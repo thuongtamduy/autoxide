@@ -355,15 +355,30 @@ async fn khoi_phuc_trung_ten_khong_lo_tieu_de() {
     .unwrap();
 }
 
-/// Vừa có phạm vi vừa được chia sẻ: tính là qua phạm vi, nên vẫn che; người thiếu quyền mà chỉ đọc ghi chú của mình
-/// không bao giờ bị đòi xác nhận lại hay che.
+/// Vừa có phạm vi vừa được chia sẻ: chia sẻ thắng (chủ đã chọn mở cho người đó), nên thấy đủ — cả khi đọc một ghi chú
+/// lẫn trong danh sách; ghi chú khác chỉ tới qua phạm vi vẫn che.
 #[tokio::test]
-async fn pham_vi_va_chia_se_cung_luc_van_che() {
+async fn pham_vi_va_chia_se_cung_luc_thay_du() {
     TestDatabase::run(async |test| {
         let (app, a, _) = app(test).await;
         let id = create(&app, "ada", a, "của ada", "riêng").await;
+        let other = create(&app, "ada", a, "chưa chia", "kín").await;
         share_with(&app, &id, BOSS).await;
-        assert_eq!(texts(&get(&app, "boss", &id).await.0), (MASK, MASK));
+        assert_eq!(texts(&get(&app, "boss", &id).await.0), ("của ada", "riêng"));
+        assert_eq!(texts(&get(&app, "boss", &other).await.0), (MASK, MASK));
+        let (status, page, _) = call(&app, "GET", "/notes?limit=50", "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let find = |wanted: &str| {
+            page["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|note| note["id"] == wanted)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(texts(&find(&id)), ("của ada", "riêng"));
+        assert_eq!(texts(&find(&other)), (MASK, MASK));
     })
     .await
     .unwrap();
@@ -436,6 +451,99 @@ async fn graphql_che_nhu_rest() {
             assert_eq!(texts(listed), want, "{who} list: {data}");
             assert_eq!(texts(&data["notes_get_note"]), want, "{who} get: {data}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Quyết che đọc bản vừa commit: bản sao đọc còn trễ (`freeze_reads`) vẫn thấy chia sẻ cũ, nhưng chia sẻ vừa thu hồi
+/// không còn bỏ che — ở danh sách và luồng đồng bộ.
+#[tokio::test]
+async fn thu_hoi_chia_se_thi_che_ngay_du_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let (app, a, _) = app(test).await;
+        let id = create(&app, "ada", a, "của ada", "riêng").await;
+        share_with(&app, &id, BOSS).await;
+        let note_of = |page: &Value| -> Value {
+            page["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(
+                    |item| {
+                        if item["data"].is_object() { item["data"].clone() } else { item.clone() }
+                    },
+                )
+                .find(|note| note["id"] == id.as_str())
+                .unwrap()
+        };
+        let (_, page, _) = call(&app, "GET", "/notes?limit=50", "boss", None).await;
+        assert_eq!(texts(&note_of(&page)), ("của ada", "riêng"));
+
+        test.freeze_reads(app.database()).await.unwrap();
+        let (status, shares, _) = call(
+            &app,
+            "GET",
+            &format!("/kernel/shares?object_kind=notes.note&object_id={id}"),
+            "ada",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{shares}");
+        let share = shares["data"][0]["id"].as_str().unwrap().to_owned();
+        let (status, revoked, _) =
+            call(&app, "DELETE", &format!("/kernel/shares/{share}"), "ada", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{revoked}");
+
+        let (status, page, _) = call(&app, "GET", "/notes?limit=50", "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(texts(&note_of(&page)), (MASK, MASK), "list after the share was revoked");
+        let (status, changes, _) = call(&app, "GET", "/notes/changes", "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{changes}");
+        assert_eq!(texts(&note_of(&changes)), (MASK, MASK), "changes after the share was revoked");
+    })
+    .await
+    .unwrap();
+}
+
+/// Phạm vi + chia sẻ đã hết hạn: vẫn che (chia sẻ hết hạn không tính).
+#[tokio::test]
+async fn pham_vi_va_chia_se_het_han_van_che() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let (app, a, _) = app(test).await;
+        let id = create(&app, "ada", a, "của ada", "riêng").await;
+        let now = autoxide_kernel::time::Timestamp::now();
+        let tx = app.default_tenant().db().begin_write().await.unwrap();
+        tx.sql(
+            "INSERT INTO kernel_shares (id, tenant_id, object_kind, object_id, subject_kind, subject_id, relation, \
+             expires_at, granted_by, created_at) VALUES (:share, :tenant, 'notes.note', :object, 'user', :boss, \
+             'viewer', :expired, :ada, :now)",
+        )
+        .bind("share", Uuid::now_v7())
+        .bind("object", id.parse::<Uuid>().unwrap())
+        .bind("boss", Uuid::from_u128(BOSS))
+        .bind("ada", Uuid::from_u128(ADA))
+        .bind("expired", "2020-01-01T00:00:00Z".parse::<autoxide_kernel::time::Timestamp>().unwrap())
+        .bind("now", now)
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(texts(&get(&app, "boss", &id).await.0), (MASK, MASK));
+        let (_, page, _) = call(&app, "GET", "/notes?limit=50", "boss", None).await;
+        let note = page["data"].as_array().unwrap().iter().find(|note| note["id"] == id.as_str()).unwrap();
+        assert_eq!(texts(note), (MASK, MASK));
+        // Đối chứng: cùng dòng ấy còn hạn thì mở bản đủ — dòng viết tay là một chia sẻ thật.
+        let tx = app.default_tenant().db().begin_write().await.unwrap();
+        tx.sql("UPDATE kernel_shares SET expires_at = :later WHERE tenant_id = :tenant AND object_id = :object")
+            .bind("later", "2999-01-01T00:00:00Z".parse::<autoxide_kernel::time::Timestamp>().unwrap())
+            .bind("object", id.parse::<Uuid>().unwrap())
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(texts(&get(&app, "boss", &id).await.0), ("của ada", "riêng"));
     })
     .await
     .unwrap();

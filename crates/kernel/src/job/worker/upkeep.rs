@@ -143,6 +143,9 @@ impl Worker {
                     tracing::warn!(placement = %name, error = %error, "purging limiter tables failed")
                 }
             }
+            if let Err(error) = refresh_planner_statistics(database).await {
+                tracing::warn!(placement = %name, error = %error, "refreshing SQLite statistics failed");
+            }
         }
         Ok(())
     }
@@ -205,4 +208,24 @@ impl Worker {
             })
             .collect()
     }
+}
+
+/// SQLite: `PRAGMA optimize` on the write connection, so the query planner has statistics for tables that grew since
+/// the connection opened. Postgres does this itself (autovacuum `ANALYZE`).
+//
+// Vì sao ở đây: kết nối ghi SQLite mở suốt đời tiến trình, nên `optimize` lúc mở / lúc đóng (`connect.rs`) không thấy
+// bảng lớn lên khi đang chạy — chưa có `sqlite_stat1` thì SQLite chọn sai index. Đo 17/12/2026: câu con chia sẻ của
+// danh sách (`scope_on`, 165k chia sẻ của một khách) 27,8 ms → 4,9 ms sau lần `optimize` này; `optimize` mất 19 ms
+// lần đầu, gần 0 khi không bảng nào cần (chỉ phân tích bảng cần, mỗi index đọc tối đa `analysis_limit` dòng).
+async fn refresh_planner_statistics(database: &Database) -> Result<(), Error> {
+    use sea_orm::ConnectionTrait as _;
+    if database.backend() != crate::config::DatabaseBackend::Sqlite {
+        return Ok(());
+    }
+    let connection = database.write();
+    let sql = "PRAGMA optimize=0x10002";
+    connection
+        .execute_raw(crate::database::statement(connection.get_database_backend(), sql, []))
+        .await?;
+    Ok(())
 }
