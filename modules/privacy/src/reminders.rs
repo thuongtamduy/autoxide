@@ -33,7 +33,8 @@ pub(crate) const REMIND_REASON: CrossTenant = CrossTenant::new(
     "The deadline reminder (one job per database) finds the data subject requests, breach notifications and dossier \
      updates of every tenant that are near or past their legal deadline, then records the reminder in the tenant each \
      belongs to; it also deletes, across tenants, the email addresses kept for request-link mails once they are a day \
-     old, and the breach records closed longer ago than the keeping period.",
+     old, the addresses kept to tell a person how a request stands once it closed a day ago, and the breach \
+     records closed longer ago than the keeping period.",
 );
 
 /// Số dòng mỗi loại mỗi lượt; còn thì lượt sau.
@@ -146,6 +147,21 @@ impl JobHandler for Reminders {
                 tracing::warn!(%error, "privacy request contact clean-up failed; retried next run")
             }
         }
+        Ok(())
+    }
+}
+
+/// Job dọn khi module đang tắt (chế độ nghỉ): địa chỉ email giữ cho thư link và địa chỉ nhận tin của yêu cầu đã đóng quá
+/// hạn giữ không được nằm lại chỉ vì module tắt. Không nhắc hạn, không xoá hồ sơ sự cố (cần bảng thời hạn của module).
+pub(crate) struct DormantSweep;
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantSweep {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let sweep = job.sweep_all_tenants(&REMIND_REASON)?;
+        let links = crate::request_links::purge(&sweep).await?;
+        let contacts = PrivacyService::purge_contacts(&sweep).await?;
+        tracing::info!(links, contacts, "privacy addresses purged (module turned off)");
         Ok(())
     }
 }

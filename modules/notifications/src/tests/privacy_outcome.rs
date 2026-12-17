@@ -46,9 +46,9 @@ async fn ket_qua_yeu_cau_bao_dung_chu_the() {
         let rows = inbox(&app, "alice").await;
         assert_eq!(rows.len(), 3, "{rows:?}");
         let titles: Vec<&str> = rows.iter().filter_map(|row| row["title"].as_str()).collect();
-        assert!(titles.contains(&"More time is needed for your data request"), "{titles:?}");
-        assert!(titles.contains(&"Your data request was carried out"), "{titles:?}");
-        assert!(titles.contains(&"Your data request was refused"), "{titles:?}");
+        assert!(titles.contains(&"More time is needed for a data request"), "{titles:?}");
+        assert!(titles.contains(&"A data request was carried out"), "{titles:?}");
+        assert!(titles.contains(&"A data request was refused"), "{titles:?}");
         for row in &rows {
             assert_eq!(row["category"], "security", "{row}");
             assert!(row["body"].as_str().unwrap().contains(&request.to_string()), "{row}");
@@ -249,7 +249,11 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
 
         let walk = mails_to(&mails, "walkin@example.com");
         assert_eq!(walk.len(), 1, "{walk:?}");
-        assert!(walk[0].subject.contains("Cần thêm thời gian"), "{}", walk[0].subject);
+        assert!(
+            walk[0].subject.contains("Cần thêm thời gian cho một yêu cầu"),
+            "{}",
+            walk[0].subject
+        );
         assert!(walk[0].text.contains(&walk_in.to_string()), "{}", walk[0].text);
         assert_eq!(mails_to(&mails, "parent@example.com").len(), 1);
         assert_eq!(mails_to(&mails, "mum@example.com").len(), 1);

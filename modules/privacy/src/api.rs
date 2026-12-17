@@ -160,7 +160,10 @@ pub fn request_outcome(event: &Delivered) -> Option<RequestOutcome> {
         outcome: outcome.to_owned(),
         due_at: time("due_at")?,
         closed_at: time("closed_at"),
-        guardian_relation: payload.get("guardian_relation")?.as_str().map(str::to_owned),
+        guardian_relation: payload
+            .get("guardian_relation")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
     })
 }
 
@@ -191,8 +194,9 @@ impl OutcomeRecipient {
 /// made the request. The module providing [`Consents`] provides this too.
 #[autoxide_kernel::async_trait]
 pub trait OutcomeRecipients: Send + Sync {
-    /// The address given with request `request_id` (by the person, the parent or guardian, or the staff who recorded
-    /// it), if one was given for someone who needs it and it is still kept: it is deleted a day after the request
+    /// Any module can ask for any request of the tenant, so ask only from the listener of [`REQUEST_OUTCOME`], once
+    /// per event. The address given with request `request_id` (by the person, the parent or guardian, or the staff who
+    /// recorded it), if one was given for someone who needs it and it is still kept: it is deleted a day after the request
     /// closes, and when the subject is erased. `None` otherwise: nothing to send.
     async fn outcome_recipient(
         &self,

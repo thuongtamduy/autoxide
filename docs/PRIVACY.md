@@ -358,7 +358,8 @@ account or a parent or guardian: see [Contact address](#contact-address).
 
 A request may carry `contact_email` (REST `POST /me/requests`, `POST /subject-requests`, `POST /requests`, and the MCP
 tools `submit_my_request`, `record_privacy_request`) so the person, or the parent or guardian who made it, is told of an
-extension and the outcome. It is kept only for someone who needs it (a request with `guardian`, or for a subject without
+extension and the outcome. Through a request link without `guardian`, it must be the email address of the person the
+link was sent to (otherwise `422` on `contact_email`). It is kept only for someone who needs it (a request with `guardian`, or for a subject without
 an account; a signed-in person is told through the account and the address is dropped), never returned by the API or put
 in an event, and deleted 24 hours after the request closes, or when the subject is erased. A module that sends mail
 asks `OutcomeRecipients` (`autoxide_privacy::api`) for it when it sends, and reads the event with
