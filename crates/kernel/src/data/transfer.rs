@@ -65,7 +65,7 @@ impl From<sea_orm::DbErr> for TransferError {
     }
 }
 
-/// Result of copying one table.
+/// Rows of one table: copied, counted or deleted (as the function returning it says).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct CopiedTable {
@@ -74,7 +74,7 @@ pub struct CopiedTable {
 }
 
 impl CopiedTable {
-    /// Table `table`, with `rows` rows copied.
+    /// Table `table`, with `rows` rows.
     pub fn new(table: impl Into<String>, rows: u64) -> Self {
         CopiedTable { table: table.into(), rows }
     }
@@ -557,22 +557,24 @@ impl TenantTables {
 
     /// Deletes the rows of tenant `tenant` in every table whose name satisfies `only`, through `connection`
     /// (usually the caller's transaction): referencing tables before referenced tables (reverse creation
-    /// order). Returns the number of rows deleted.
+    /// order). Returns the rows deleted per table, in that order (a report built from what each `DELETE` removed,
+    /// not from an earlier count).
     pub(crate) async fn delete<C: ConnectionTrait>(
         &self,
         connection: &C,
         tenant: TenantId,
         only: impl Fn(&str) -> bool,
-    ) -> Result<u64, TransferError> {
+    ) -> Result<Vec<CopiedTable>, TransferError> {
         // Xoá mọi dòng của một khách: có thể lâu hơn trần thời gian câu.
         crate::database::unbounded(connection).await?;
-        let mut deleted = 0;
+        let mut deleted = Vec::new();
         for table in self.tables.iter().rev().filter(|table| only(&table.name)) {
             let mut delete = Query::delete();
             delete
                 .from_table(Alias::new(table.name.as_str()))
                 .and_where(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()));
-            deleted += connection.execute(&delete).await?.rows_affected();
+            let rows = connection.execute(&delete).await?.rows_affected();
+            deleted.push(CopiedTable { table: table.name.clone(), rows });
         }
         Ok(deleted)
     }

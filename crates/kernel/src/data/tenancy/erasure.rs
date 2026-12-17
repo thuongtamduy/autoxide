@@ -69,7 +69,8 @@ pub(crate) const TENANT_DELETED: EventInfo = EventInfo::of::<TenantDeleted<'stat
 pub struct TenantErasure {
     pub tenant_id: Uuid,
     pub slug: String,
-    /// Rows deleted, per table (tables with none are left out).
+    /// Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and
+    /// the data keys kept for them are not counted).
     pub tables: Vec<TenantTableRows>,
     /// Total rows deleted.
     pub rows: u64,
@@ -278,13 +279,21 @@ impl TenantAdmin {
                 .await
                 .map_err(|error| Error::internal(error.to_string()))?;
         let keep = |table: &str| retained.contains(&table);
-        let counts = tables
-            .count(&database, tenant_id)
-            .await
-            .map_err(|error| Error::internal(error.to_string()))?;
         let data_keys = crate::security::keys::schema::DATA_KEYS;
         let transaction = database.begin_write().await?;
-        let mut rows = tables
+        // Câu ĐẦU của transaction: đánh dấu khoá của khách đã huỷ (giữ khoá dòng tới commit). Lần tạo khoá dữ liệu bọc
+        // bằng khoá của khách cũng cập nhật dòng đó, trước mọi câu khác của nó (`DataKeys` tạo khoá; cùng thứ tự nên
+        // không deadlock), và cần khoá chưa huỷ: hai bên nối đuôi nhau trên cả hai database. Lần tạo đến trước thì câu
+        // đếm khoá dưới đây thấy khoá mới (Postgres READ COMMITTED: mỗi câu chụp lại sau khi chờ khoá dòng); đến sau thì
+        // thấy khoá của khách đã huỷ và bị từ chối — không còn khe giữa lúc đếm và lúc commit. Khoá trong kho khoá bị
+        // huỷ sau commit (dưới đây); dừng giữa chừng thì xoá lại làm nốt.
+        if tables.names().contains(&crate::security::keys::schema::TENANT_KEYS) {
+            let marked = crate::security::keys::mark_tenant_key_destroyed(tenant_id);
+            transaction.execute(&marked).await?;
+        }
+        // Báo cáo lấy từ số dòng mỗi câu xoá thật sự xoá (trong transaction này), không từ một lần đếm trước: đếm trước
+        // tính cả khoá được giữ lại, và cả dòng thêm / bớt giữa lúc đếm và lúc xoá.
+        let mut deleted = tables
             .delete(&transaction, tenant_id, |table| !keep(table) && table != data_keys)
             .await
             .map_err(|error| Error::internal(error.to_string()))?;
@@ -303,8 +312,10 @@ impl TenantAdmin {
                 }
             }
             let delete = crate::security::keys::delete_unretained(tenant_id, &retained_keys);
-            rows += transaction.execute(&delete).await?.rows_affected();
+            let keys_deleted = transaction.execute(&delete).await?.rows_affected();
+            deleted.push(crate::transfer::CopiedTable::new(data_keys, keys_deleted));
         }
+        let rows: u64 = deleted.iter().map(|table| table.rows).sum();
         transaction.commit().await?;
         // File: nơi lưu chung (bản xuất, file của module) và nơi lưu riêng của placement nếu có.
         // Lượt xuất của khách: bỏ TRƯỚC khi xoá file. Job còn đang ghi thấy dòng đã mất thì xoá file của mình (kể cả ghi
@@ -422,9 +433,9 @@ impl TenantAdmin {
         Ok(TenantErasure {
             tenant_id: tenant_id.as_uuid(),
             slug,
-            tables: counts
+            tables: deleted
                 .into_iter()
-                .filter(|table| table.rows > 0 && !keep(&table.table))
+                .filter(|table| table.rows > 0)
                 .map(TenantTableRows::from)
                 .collect(),
             rows,
@@ -557,9 +568,9 @@ pub(super) fn tools(admin: Arc<TenantAdmin>) -> Vec<crate::mcp::Tool> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
-        (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
+        (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )
 )]
 async fn erase_tenant(

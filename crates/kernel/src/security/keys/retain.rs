@@ -7,7 +7,9 @@
 //! `kernel_data_keys`. Every other key of the tenant is deleted.
 
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, DeleteStatement, Expr, ExprTrait as _, Order, Query};
+use sea_orm::sea_query::{
+    Alias, DeleteStatement, Expr, ExprTrait as _, Order, Query, UpdateStatement,
+};
 use uuid::Uuid;
 
 use super::provider::WrapKey;
@@ -114,6 +116,20 @@ pub(crate) fn unretained_count(
             Expr::col(Alias::new("kind"))
                 .is_in([KeyKind::Data, KeyKind::Lock, KeyKind::Index].map(KeyKind::as_str)),
         )
+        .to_owned()
+}
+
+/// Records the key of `tenant` as destroyed (`kernel_tenant_keys.destroyed_at`), in the erasure transaction before
+/// [`unretained_count`]: creating a data key wrapped with the tenant key updates the same row in its own transaction
+/// and needs it not destroyed (`DataKeys` key creation), so the two run one after the other on both databases — a
+/// key created first is seen by the count, one created after is refused. The key itself is removed from the key
+/// provider after the commit ([`DataKeys::destroy_tenant`], which leaves the mark as it is).
+pub(crate) fn mark_tenant_key_destroyed(tenant: TenantId) -> UpdateStatement {
+    Query::update()
+        .table(Alias::new(super::schema::TENANT_KEYS))
+        .value(Alias::new("destroyed_at"), crate::time::Timestamp::now())
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
         .to_owned()
 }
 

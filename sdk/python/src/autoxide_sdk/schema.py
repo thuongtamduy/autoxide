@@ -8483,7 +8483,8 @@ class TenantErasure(TypedDict):
 
     slug: str
 
-    #: Rows deleted, per table (tables with none are left out).
+    #: Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and
+    #: the data keys kept for them are not counted).
     tables: list[TenantTableRows]
 
     tenant_id: str
@@ -8706,7 +8707,8 @@ class TenantRelocation(TypedDict):
     #: (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
     state: str
 
-    #: Rows written to the target per table (after `copied`).
+    #: Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+    #: resumed after a stop.
     tables: list[TenantTableRows]
 
     target_tenant_id: NotRequired[str | None]

@@ -293,7 +293,10 @@ impl TenantAdmin {
             .tables
             .delete(&transaction, tenant, |_| true)
             .await
-            .map_err(|error| unreachable(error.to_string()))?;
+            .map_err(|error| unreachable(error.to_string()))?
+            .iter()
+            .map(|table| table.rows)
+            .sum::<u64>();
         transaction.commit().await?;
         let mut files = 0;
         if let Some(store) = &copy.store {
