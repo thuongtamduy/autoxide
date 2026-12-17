@@ -28,7 +28,7 @@ pub(crate) mod relocation;
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait, Order, Query};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait, Order, Query};
 use sea_orm::{ConnectionTrait, Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -70,9 +70,6 @@ const DEFAULT_RETENTION_DAYS: i64 = 30;
 /// row. Rereading a record is harmless: each entry is the current version, and reapplying gives the same
 /// result.
 const SETTLE: SignedDuration = SignedDuration::from_secs(10);
-
-/// Change rows deleted per statement when purging expired rows.
-const PURGE_BATCH: u64 = if cfg!(test) { 3 } else { 5_000 };
 
 /// Default and maximum number of entries in a change page.
 const DEFAULT_LIMIT: u32 = 100;
@@ -503,26 +500,10 @@ impl SyncLog {
     /// by a worker.
     pub(crate) async fn purge(&self, database: &Database) -> Result<u64, Error> {
         let before = Timestamp::now() - self.keep;
-        // Theo lô `PURGE_BATCH` dòng (index `changed_sweep_idx` chọn lô), mỗi lô một câu tự commit: lần dọn đầu sau thời
-        // gian dài, hay bảng lớn, không giữ kết nối ghi duy nhất của SQLite (mọi ghi khác chờ) trong một câu khổng lồ.
-        let mut total = 0;
-        loop {
-            let mut oldest = Query::select();
-            oldest
-                .column(Alias::new("id"))
-                .from(Alias::new(&*self.table))
-                .and_where(Expr::col(Alias::new("changed_at")).lt(Value::from(before)))
-                .limit(PURGE_BATCH);
-            let mut delete = Query::delete();
-            delete
-                .from_table(Alias::new(&*self.table))
-                .and_where(Expr::col(Alias::new("id")).in_subquery(oldest));
-            let deleted = database.write().execute(&delete).await?.rows_affected();
-            total += deleted;
-            if deleted < PURGE_BATCH {
-                return Ok(total);
-            }
-        }
+        // Theo lô (index `changed_sweep_idx` chọn lô), mỗi lô một câu tự commit: lần dọn đầu sau thời gian dài, hay bảng
+        // lớn, không giữ kết nối ghi duy nhất của SQLite (mọi ghi khác chờ) trong một câu khổng lồ.
+        let old = Condition::all().add(Expr::col(Alias::new("changed_at")).lt(Value::from(before)));
+        crate::db::delete_in_batches(database.write(), &self.table, &["id"], old).await
     }
 }
 
