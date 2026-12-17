@@ -376,17 +376,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không mang IP, cổng: cần kernel ghi nguồn request (request id, IP, cổng) vào outbox và `Delivered`; audit sẽ giữ phần
   đó trong chuỗi băm và giữ lại khi bỏ dữ liệu của tài khoản / khách đã xoá (nhật ký theo luật, không phải dữ liệu bản
   ghi). Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
-- **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event (dời khách giữ cả `id` lẫn
-  `occurred_at`), nên bộ lọc thời gian thành khoảng `id` trên index `(tenant_id, id)` — index sắp trang — kèm so
-  `occurred_at` cho đúng biên; không còn index `occurred_at` (`m0003_drop_occurred_index`). Biên dưới lùi 25 giờ vì event
-  ghi bù với `id` cố định có `id` sớm hơn `occurred_at` (bản xuất dữ liệu của kernel: tới 24 giờ), biên trên nới 60 giây.
-  Có test EXPLAIN và test `id` lệch.
-  Giới hạn: trang `order=asc` bắt đầu từ `from` đọc qua tối đa 25 giờ dòng trước đó; kernel ghi `occurred_at` theo thời
-  điểm trong `id` của event ghi bù thì thu hẹp được biên dưới. Event có `id` sớm hơn `occurred_at` quá 25 giờ lọt ngoài.
-- **Kiểm chuỗi qua API là job** `audit.verify_chain`: `POST /audit/verification` xếp (`unique_while_pending`; yêu cầu tới
-  lúc job đang chạy thì job xếp thêm một lần khi xong; job vào dead-letter thì bỏ cờ chờ), `GET` trả kết quả lần gần
-  nhất ở `audit_verification`. Kết quả ký HMAC bằng khoá chuỗi của khách: bị sửa → `broken`; khoá đã ký không còn →
-  `unchecked`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
+- **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
+  là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
+  định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,
+  còn lúc đổi thật là thời điểm trong `id`. Nhờ vậy `id` và `occurred_at` mọi dòng mới lệch không quá vài mili giây, bộ
+  lọc thời gian thành khoảng `id` nới 60 giây mỗi bên trên index `(tenant_id, id)` — index sắp trang — kèm so
+  `occurred_at` cho đúng biên; không còn index `occurred_at` (`m0003_drop_occurred_index`). Có test EXPLAIN, test `id` lệch.
+  Giới hạn: dòng ghi trước thay đổi này với `id` lệch `occurred_at` quá 60 giây có thể lọt ngoài bộ lọc (0.x).
+- **Kiểm chuỗi qua API là job** `audit.verify_chain`: `POST /audit/verification` xếp (yêu cầu tới lúc job đang chạy thì
+  job xếp thêm một lần khi xong; job vào dead-letter thì bỏ cờ chờ), `GET` trả kết quả lần gần
+  nhất ở `audit_verification`. Hai khoá chống trùng (nhiều nhất hai job): job đang chạy giữ một khoá tới khi hàng đợi
+  đánh dấu xong, yêu cầu tới lúc đó xếp ở khoá kia. Kết quả ký HMAC bằng khoá chuỗi của khách: bị sửa hay mất chữ ký →
+  `broken`; khoá đã ký đã nghỉ → `unchecked`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
   Giới hạn: kẻ ghi được database có thể xoá dòng (→ `unchecked`) hay đặt lại một kết quả cũ đã ký (lộ qua `checked_at`
   cũ); bằng chứng thật vẫn là checkpoint ngoài database và `autoxide doctor`.
 - **Tách / gộp khách đọc audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn.

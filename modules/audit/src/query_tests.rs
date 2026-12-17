@@ -128,7 +128,9 @@ async fn loc_theo_khoang_thoi_gian() {
         let arguments = json!({"from": raw(new), "to": raw(old)});
         let wrong = call_tool(&app, "auditor", "audit.list_entries", arguments).await;
         assert_eq!(wrong["code"], "validation_failed", "{wrong}");
-        // Event ghi bù với `id` cố định cũ hơn lúc ghi tới nhiều giờ (bản xuất dữ liệu của kernel): vẫn lọc theo lúc xảy ra.
+        // Event ghi bù với `id` cố định cũ hơn lúc ghi tới nhiều giờ (bản xuất dữ liệu của kernel): audit lấy lúc xảy ra
+        // là thời điểm trong `id` (lúc đổi bản ghi), nên bộ lọc theo khoảng `id` không bỏ sót nó.
+        let changed = new - Duration::from_hours(20);
         let late = Delivered::new(
             app.default_tenant(),
             "kernel",
@@ -136,13 +138,17 @@ async fn loc_theo_khoang_thoi_gian() {
             json!({}),
         )
         .occurred_at(new)
-        .id(id_at(new - Duration::from_hours(20)));
+        .id(id_at(changed));
         recorder(&app).handle(&late).await.unwrap();
+        let window = format!(
+            "/api/v1/audit?from={}&to={}",
+            at(changed - Duration::from_mins(1)),
+            at(changed + Duration::from_mins(1))
+        );
+        let (_, page) = get(&app, &window, "auditor").await;
+        assert_eq!(ids(&page), vec![json!(late.id)], "{page}");
         let since = format!("/api/v1/audit?from={}", at(new - Duration::from_mins(1)));
         let (_, page) = get(&app, &since, "auditor").await;
-        assert!(ids(&page).contains(&json!(late.id)), "{page}");
-        let early = format!("/api/v1/audit?to={}", at(new - Duration::from_hours(10)));
-        let (_, page) = get(&app, &early, "auditor").await;
         assert!(!ids(&page).contains(&json!(late.id)), "{page}");
     })
     .await

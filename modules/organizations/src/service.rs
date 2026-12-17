@@ -614,7 +614,6 @@ fn type_not_found(code: &str) -> Error {
     .with_param("code", code)
 }
 
-/// Nút ngoài phạm vi báo như không có — không lộ nút tồn tại.
 /// Nút `id` có lộ với người gọi không: đọc được hay ghi được (quyền ghi không kèm quyền đọc vẫn sửa được nút của mình) thì
 /// được; không thì lỗi kiểm ghi, `org_out_of_scope` đổi thành 404 như nút không tồn tại.
 async fn seen_or_hidden(
@@ -628,6 +627,7 @@ async fn seen_or_hidden(
     hidden(principal.require_at(transaction, &UNITS_WRITE, at(id)).await, id)
 }
 
+/// Nút ngoài phạm vi báo như không có — không lộ nút tồn tại.
 fn hidden(result: Result<(), Error>, id: Uuid) -> Result<(), Error> {
     result.map_err(|error| if error.code() == "org_out_of_scope" { not_found(id) } else { error })
 }

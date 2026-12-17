@@ -66,8 +66,24 @@ pub(crate) async fn clear_pending(tenant: &TenantContext) -> Result<(), Error> {
     transaction.commit().await
 }
 
-/// Khoá chống xếp trùng: một lần kiểm chờ hay chạy mỗi khách.
-const UNIQUE: &str = "audit.verify_chain";
+/// Hai khoá chống xếp trùng: nhiều nhất hai job kiểm chờ / chạy mỗi khách. Job đang chạy giữ một khoá tới khi hàng đợi
+/// đánh dấu nó xong (cả sau khi nó đã ghi kết quả), nên yêu cầu tới trong lúc đó vẫn xếp được ở khoá kia.
+const UNIQUE: [&str; 2] = ["audit.verify_chain", "audit.verify_chain.again"];
+
+/// Xếp một job kiểm ở khoá đang rảnh. Không khoá nào rảnh: cả hai job đều chờ hay chạy, một job bắt đầu sau yêu cầu này.
+async fn enqueue_check(
+    jobs: &autoxide_kernel::job::JobQueue,
+    transaction: &autoxide_kernel::db::TenantTx,
+    tenant: &TenantContext,
+) -> Result<(), Error> {
+    for key in UNIQUE {
+        let options = EnqueueOptions::default().unique_while_pending(key);
+        if jobs.enqueue(transaction, tenant, &VerifyChain {}, options).await?.is_some() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
 
 /// Kết quả một lần kiểm (chưa ký).
 struct Outcome {
@@ -164,13 +180,7 @@ impl AuditService {
         // Mỗi yêu cầu xếp job (không xếp trùng khi đã có job chờ hay chạy) và ghi lúc yêu cầu: tới khi job đang chạy thì
         // job đó thấy yêu cầu mới hơn lúc nó bắt đầu và xếp thêm một lần (`record_check`). Không dựa cờ trên dòng để
         // chống trùng: job vào dead-letter thì cờ có thể còn mãi.
-        jobs.enqueue(
-            &transaction,
-            tenant,
-            &VerifyChain {},
-            EnqueueOptions::default().unique_while_pending(UNIQUE),
-        )
-        .await?;
+        enqueue_check(jobs, &transaction, tenant).await?;
         let now = Timestamp::now().truncate_to(TimeUnit::Microsecond);
         transaction
             .update::<Verification>()
@@ -233,22 +243,30 @@ impl AuditService {
             answer.broken_sequence = None;
             answer.broken_entry_id = None;
         };
-        match (row.key_id.and_then(|key| known.get(&key)), &row.mac) {
-            (Some(key), Some(stored)) => {
-                if !constant_time_eq(mac(key, id, &row).as_bytes(), stored.as_bytes()) {
-                    blank_result(
-                        &mut answer,
-                        "broken",
-                        "the stored result of the last check was changed; request a new check",
-                    );
+        match (row.key_id, &row.mac) {
+            (Some(key_id), Some(stored)) => match known.get(&key_id) {
+                Some(key) => {
+                    if !constant_time_eq(mac(key, id, &row).as_bytes(), stored.as_bytes()) {
+                        blank_result(
+                            &mut answer,
+                            "broken",
+                            "the stored result of the last check was changed; request a new check",
+                        );
+                    }
                 }
-            }
-            // Khoá đã ký không còn (đã xoay khoá) hay dòng mất chữ ký: không chứng minh được, nhưng cũng không phải bằng
-            // chứng bị sửa — coi như chưa kiểm, không bao giờ báo `intact`.
+                // Khoá đã ký đã nghỉ (xoay khoá): không chứng minh được, nhưng không phải bằng chứng bị sửa — coi như
+                // chưa kiểm, không bao giờ báo `intact`.
+                None => blank_result(
+                    &mut answer,
+                    "unchecked",
+                    "the result of the last check cannot be proven any more (its key was retired); request a new check",
+                ),
+            },
+            // Có kết quả mà mất chữ ký: chỉ ghi thẳng database mới ra như vậy.
             _ => blank_result(
                 &mut answer,
-                "unchecked",
-                "the result of the last check cannot be proven any more (its key was retired); request a new check",
+                "broken",
+                "the stored result of the last check was changed; request a new check",
             ),
         }
         Ok(answer)
@@ -280,8 +298,8 @@ impl AuditService {
             .ok_or_else(|| Error::internal("audit_verification has no row"))?;
         let again = current.requested_at.is_some_and(|at| at > started);
         if again && let Some(jobs) = &self.jobs {
-            // Không khoá chống trùng: chính job này còn giữ khoá đó tới khi xong.
-            jobs.enqueue(&transaction, tenant, &VerifyChain {}, EnqueueOptions::default()).await?;
+            // Chính job này còn giữ một khoá tới khi xong: xếp ở khoá kia.
+            enqueue_check(jobs, &transaction, tenant).await?;
         }
         let mut row = Verification {
             requested_at: if again { current.requested_at } else { None },

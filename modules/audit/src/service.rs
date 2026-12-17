@@ -78,15 +78,10 @@ pub(crate) struct ActivityLine {
 /// thì không có tên).
 const USER_KIND: &str = "auth.user";
 
-/// `id` (UUIDv7) có thể SỚM hơn `occurred_at` của cùng dòng tới chừng này: outbox gán `occurred_at` lúc ghi, còn event
-/// ghi bù với `id` cố định (bản xuất dữ liệu của kernel dựng `id` từ lúc đổi bản ghi, ghi lại được tới 24 giờ sau khi
-/// lần ghi đầu hỏng) giữ `id` cũ. Biên dưới của khoảng `id` lùi chừng này; đọc thêm các dòng trong khoảng đó, kết quả vẫn
-/// do so `occurred_at` quyết.
-const ID_BEFORE_OCCURRED: autoxide_kernel::time::Duration =
-    autoxide_kernel::time::Duration::from_hours(25);
-
-/// `id` không bao giờ muộn hơn `occurred_at` quá chừng này (cùng một lần ghi; dời khách giữ cả hai).
-const ID_AFTER_OCCURRED: autoxide_kernel::time::Duration =
+/// Độ lệch tối đa giữa thời điểm trong `id` (UUIDv7) và `occurred_at` của cùng một dòng: bộ ghi lấy `occurred_at` không
+/// muộn hơn thời điểm trong `id` (`recorder::occurred_at`), và outbox sinh `id` cùng lúc ghi event. Nới rộng không đổi
+/// kết quả, chỉ đọc thêm vài dòng ở hai đầu khoảng.
+const ID_TIME_SLACK: autoxide_kernel::time::Duration =
     autoxide_kernel::time::Duration::from_secs(60);
 
 /// UUIDv7 nhỏ nhất của mili giây `at` (trước 1970: UUIDv7 nhỏ nhất). UUID so theo byte trên cả hai database, và UUIDv7 bắt
@@ -363,14 +358,14 @@ impl AuditService {
             all = all.with(AuditEntry::MODULE.eq(module));
         }
         // `id` là UUIDv7 sinh gần lúc `occurred_at` (outbox gán khi ghi event; dời khách giữ nguyên cả hai): khoảng
-        // khoảng `id` nới thêm hai biên (`ID_BEFORE_OCCURRED`, `ID_AFTER_OCCURRED`) cho index `(tenant_id, id)` — cùng index
-        // sắp trang — tìm khoảng, còn so `occurred_at` giữ kết quả đúng tới từng micro giây.
+        // khoảng `id` nới `ID_TIME_SLACK` mỗi bên cho index `(tenant_id, id)` — cùng index sắp trang — tìm khoảng, còn so
+        // `occurred_at` giữ kết quả đúng tới từng micro giây.
         if let Some(from) = filter.from {
-            all = all.with(AuditEntry::ID.gte(lowest_id_at(from - ID_BEFORE_OCCURRED)));
+            all = all.with(AuditEntry::ID.gte(lowest_id_at(from - ID_TIME_SLACK)));
             all = all.with(AuditEntry::OCCURRED_AT.gte(from));
         }
         if let Some(to) = filter.to {
-            all = all.with(AuditEntry::ID.lt(lowest_id_at(to + ID_AFTER_OCCURRED)));
+            all = all.with(AuditEntry::ID.lt(lowest_id_at(to + ID_TIME_SLACK)));
             all = all.with(AuditEntry::OCCURRED_AT.lt(to));
         }
         if !kinds.is_empty() {
