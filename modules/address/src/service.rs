@@ -222,14 +222,15 @@ impl AddressService {
         Ok((describe(found), parent))
     }
 
-    /// Kiểm địa chỉ (xã còn hiệu lực ngày `as_of`, không có: hôm nay; thuộc đúng tỉnh) và điền tên. Lỗi gắn
-    /// tiền tố `field`; `as_of` sai là lỗi ở ô `as_of` (không có tiền tố).
+    /// Kiểm địa chỉ (xã còn hiệu lực ngày `as_of`, không có: hôm nay; thuộc đúng tỉnh) và điền tên. Lỗi nhập liệu (lớp
+    /// trong) gắn tiền tố `field`; `as_of` sai là lỗi ở ô `as_of` (không có tiền tố). Không đọc được danh mục (lớp ngoài):
+    /// 503 `address.unavailable` — lỗi của máy chủ, không phải của người nhập, nên không trả 422.
     pub(crate) async fn check(
         &self,
         input: AddressInput,
         field: &str,
         as_of: Option<&str>,
-    ) -> Result<Address, Vec<FieldError>> {
+    ) -> Result<Result<Address, Vec<FieldError>>, Error> {
         let name = |suffix: &str| format!("{field}{suffix}");
         let mut problems = Vec::new();
         let line = input.line.trim().to_owned();
@@ -250,7 +251,7 @@ impl AddressService {
                     )
                     .with_param("country", input.country.trim()),
                 );
-                return Err(problems);
+                return Ok(Err(problems));
             }
         };
         let today = match as_of_date(as_of) {
@@ -261,7 +262,7 @@ impl AddressService {
                     "invalid",
                     "must be a date written YYYY-MM-DD",
                 ));
-                return Err(problems);
+                return Ok(Err(problems));
             }
         };
         let codes = [input.province_code.trim().to_owned(), input.commune_code.trim().to_owned()];
@@ -278,12 +279,7 @@ impl AddressService {
             Ok(rows) => rows.into_iter().map(|row| (row.code.clone(), row)).collect(),
             Err(error) => {
                 tracing::warn!(error = %error, "cannot read administrative units");
-                problems.push(FieldError::new(
-                    name("province_code"),
-                    "unavailable",
-                    "cannot be checked now; retry",
-                ));
-                return Err(problems);
+                return Err(unavailable().with_source(error));
             }
         };
         let province = found.get(&codes[0]).filter(|row| row.level == 1);
@@ -323,7 +319,7 @@ impl AddressService {
             }
             Some(_) => {}
         }
-        match (province, commune) {
+        Ok(match (province, commune) {
             (Some(province), Some(commune)) if problems.is_empty() => Ok(Address {
                 country,
                 province_code: province.code.clone(),
@@ -333,8 +329,17 @@ impl AddressService {
                 line,
             }),
             _ => Err(problems),
-        }
+        })
     }
+}
+
+/// Không đọc được danh mục đơn vị hành chính (database lỗi, quá tải): 503, gọi lại sau.
+fn unavailable() -> Error {
+    Error::unavailable(
+        "address.unavailable",
+        "The list of administrative units cannot be read right now. Retry in a few seconds.",
+    )
+    .with_retry_after(5)
 }
 
 #[autoxide_kernel::async_trait]
@@ -377,7 +382,7 @@ impl crate::api::AdministrativeUnits for AddressService {
         input: AddressInput,
         field: &str,
         as_of: Option<&str>,
-    ) -> Result<Address, Vec<FieldError>> {
+    ) -> Result<Result<Address, Vec<FieldError>>, Error> {
         self.check(input, field, as_of).await
     }
 }

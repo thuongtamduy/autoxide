@@ -144,9 +144,9 @@ async fn validate_bao_xa_khong_thuoc_tinh() {
     TestDatabase::run(async |test| {
         let (app, service) = app(test).await;
         import(&service, FIRST, "2025-07-01").await;
-        let good = service.check(AddressInput::new("VN", "01", "00004", " 12 Trang Tien "), "address.", None).await.unwrap();
+        let good = service.check(AddressInput::new("VN", "01", "00004", " 12 Trang Tien "), "address.", None).await.unwrap().unwrap();
         assert_eq!((good.province_name.as_str(), good.commune_name.as_str(), good.line.as_str()), ("Thành phố Hà Nội", "Phường Ba Đình", "12 Trang Tien"));
-        let wrong = service.check(AddressInput::new("VN", "01", "26734", "x"), "address.", None).await.unwrap_err();
+        let wrong = service.check(AddressInput::new("VN", "01", "26734", "x"), "address.", None).await.unwrap().unwrap_err();
         assert_eq!((wrong[0].field.as_str(), wrong[0].code.as_str()), ("address.commune_code", "address.commune_not_in_province"));
         // Qua REST: 422 cùng lỗi.
         let body = serde_json::json!({"country": "VN", "province_code": "79", "commune_code": "00004", "line": "x"});
@@ -559,14 +559,14 @@ async fn get_va_validate_theo_ngay() {
             "address.unit_not_found"
         );
         let input = AddressInput::new("VN", "79", "26734", "x");
-        assert!(service.check(input.clone(), "", Some("2025-12-31")).await.is_ok());
-        let late = service.check(input.clone(), "", Some("2026-01-01")).await.unwrap_err();
+        assert!(service.check(input.clone(), "", Some("2025-12-31")).await.unwrap().is_ok());
+        let late = service.check(input.clone(), "", Some("2026-01-01")).await.unwrap().unwrap_err();
         assert_eq!(late[0].code, "address.unit_not_found");
-        let wrong = service.check(input.clone(), "", Some("abc")).await.unwrap_err();
+        let wrong = service.check(input.clone(), "", Some("abc")).await.unwrap().unwrap_err();
         assert_eq!(wrong[0].field, "as_of");
         // Cùng hợp đồng cho module khác.
         let units: &dyn crate::api::AdministrativeUnits = &*service;
-        assert!(units.validate(input, "address.", Some("2025-12-31")).await.is_ok());
+        assert!(units.validate(input, "address.", Some("2025-12-31")).await.unwrap().is_ok());
         // REST.
         let one = app.get("/api/v1/address/units/26734?as_of=2025-12-31").send().await.unwrap();
         assert_eq!(one.status_code(), StatusCode::OK);
@@ -638,4 +638,30 @@ fn hom_nay_theo_gio_viet_nam() {
     assert_eq!(at("2025-06-30T16:59:59Z"), "2025-06-30");
     assert_eq!(at("2025-06-30T17:00:00Z"), "2025-07-01");
     assert_eq!(at("2025-12-31T23:30:00Z"), "2026-01-01");
+}
+
+/// Không đọc được danh mục (bảng mất, database lỗi): `/validate` trả 503 `address.unavailable` kèm `Retry-After` — lỗi của
+/// máy chủ, không phải 422 như thể người nhập sai; hợp đồng cho module khác trả lỗi đó ở lớp ngoài.
+#[tokio::test]
+async fn khong_doc_duoc_danh_muc_thi_503() {
+    TestDatabase::run(async |test| {
+        let (app, service) = app(test).await;
+        import(&service, FIRST, "2025-07-01").await;
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let database = autoxide_testkit::all_tenants(app.database());
+        let tx = database.begin_write().await.unwrap();
+        tx.sql("DROP TABLE address_unit").execute().await.unwrap();
+        tx.commit().await.unwrap();
+        let body = serde_json::json!({"country": "VN", "province_code": "01", "commune_code": "00004", "line": "x"});
+        let answer = app.post("/api/v1/address/validate").json(body).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::SERVICE_UNAVAILABLE, "{}", answer.json());
+        assert_eq!(answer.json()["code"], "address.unavailable");
+        assert!(!answer.header("retry-after").is_empty());
+        let units: &dyn crate::api::AdministrativeUnits = &*service;
+        let input = AddressInput::new("VN", "01", "00004", "x");
+        let error = units.validate(input, "address.", None).await.unwrap_err();
+        assert_eq!(error.code(), "address.unavailable");
+    })
+    .await
+    .unwrap();
 }

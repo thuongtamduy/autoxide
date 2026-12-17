@@ -149,12 +149,14 @@ pub trait AdministrativeUnits: Send + Sync {
         old_district: Option<&str>,
         old_province: Option<&str>,
     ) -> Result<Vec<UnitMapping>, Error>;
-    /// Validates an address as of day `as_of` (`YYYY-MM-DD`; `None`: today in Vietnam) and fills in names; errors
-    /// get the prefix `field` (e.g. `address.` → `address.commune_code`). A bad `as_of` is an error on `as_of`.
+    /// Validates an address as of day `as_of` (`YYYY-MM-DD`; `None`: today in Vietnam) and fills in names. The inner
+    /// `Err` lists what is wrong with the input, each field with the prefix `field` (e.g. `address.` →
+    /// `address.commune_code`; a bad `as_of` is an error on `as_of`): merge it into your own validation errors. The
+    /// outer `Err` is a server problem (`503 address.unavailable` when the list cannot be read): return it as is.
     async fn validate(
         &self,
         input: AddressInput,
         field: &str,
         as_of: Option<&str>,
-    ) -> Result<Address, Vec<FieldError>>;
+    ) -> Result<Result<Address, Vec<FieldError>>, Error>;
 }
