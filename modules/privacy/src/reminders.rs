@@ -139,7 +139,7 @@ impl JobHandler for Reminders {
                 tracing::warn!(%error, "privacy request-link clean-up failed; retried next run")
             }
         }
-        // Địa chỉ nhận tin của yêu cầu đã đóng quá hạn giữ (`requests::CONTACT_KEEP_HOURS`). Lỗi thì lượt sau.
+        // Địa chỉ nhận tin của yêu cầu đã đóng quá hạn giữ (`request_contact::CONTACT_KEEP_HOURS`). Lỗi thì lượt sau.
         match crate::service::PrivacyService::purge_contacts(&sweep).await {
             Ok(0) => {}
             Ok(cleared) => tracing::info!(cleared, "privacy request contact addresses deleted"),

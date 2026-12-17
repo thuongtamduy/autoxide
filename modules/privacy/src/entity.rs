@@ -171,7 +171,7 @@ pub(crate) struct Request {
     /// đối (Luật 91/2025/QH15 Điều 10 khoản 1, Điều 14 khoản 2).
     pub refusal_basis: Option<String>,
     /// Địa chỉ email báo kết quả yêu cầu cho người không tài khoản hay người gửi thay (đã chuẩn hoá); xoá khi yêu cầu
-    /// đóng quá [`crate::requests::CONTACT_KEEP_HOURS`] giờ hay khi chủ thể bị xoá. Không bao giờ ra API, event hay log.
+    /// đóng quá [`crate::request_contact::CONTACT_KEEP_HOURS`] giờ hay khi chủ thể bị xoá. Không bao giờ ra API, event hay log.
     pub contact_email: Option<String>,
     /// Ngôn ngữ thư báo (`vi` / `en`); `None`: mặc định của bên gửi.
     pub contact_locale: Option<String>,

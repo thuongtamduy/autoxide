@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use super::{GuardianInput, RequestResponse};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
-use crate::requests::{Contact, NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
+use crate::request_contact::Contact;
+use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
 use crate::service::PrivacyService;
 use autoxide_kernel::i18n::Language;
 

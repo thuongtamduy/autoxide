@@ -37,6 +37,7 @@ mod permissions;
 mod purposes;
 mod reminders;
 mod request_closing;
+mod request_contact;
 mod request_links;
 mod requests;
 mod restrictions;

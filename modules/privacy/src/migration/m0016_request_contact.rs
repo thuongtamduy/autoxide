@@ -1,5 +1,5 @@
 //! Địa chỉ nhận tin về kết quả yêu cầu của người không có tài khoản hay của cha mẹ / người giám hộ gửi thay: giữ
-//! trên dòng yêu cầu đến khi yêu cầu đóng quá hạn giữ (`requests::CONTACT_KEEP_HOURS`), rồi xoá. Dòng có sẵn: chưa có.
+//! trên dòng yêu cầu đến khi yêu cầu đóng quá hạn giữ (`request_contact::CONTACT_KEEP_HOURS`), rồi xoá. Dòng có sẵn: chưa có.
 
 use autoxide_kernel::migration::prelude::*;
 

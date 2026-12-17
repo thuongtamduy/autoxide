@@ -285,7 +285,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         guardian: guardian(input.guardian_relation, input.guardian_name),
                         contact: input
                             .contact_email
-                            .map(|email| crate::requests::Contact { email, locale: None }),
+                            .map(|email| crate::request_contact::Contact { email, locale: None }),
                     };
                     let request = service.submit_own_request(&tenant, &principal, request).await?;
                     Ok::<_, Error>(RequestResponse::from(request))
