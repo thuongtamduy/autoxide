@@ -109,6 +109,7 @@ mod tests {
             on_behalf_of: None,
             account: false,
             message_id: Some(uuid::Uuid::nil()),
+            private: false,
         };
         let loaded = vec![Loaded {
             name: crate::attachments::safe_name("in\r\nBcc: eve@example.com.pdf"),

@@ -1846,6 +1846,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (lưu trong thời gian phù hợp mục đích) — giữ đủ để tra soát giao thư, không giữ nội dung. NĐ 13/2023/NĐ-CP hết hiệu
   lực từ 01/01/2026 theo NĐ 356/2025/NĐ-CP Điều 42 khoản 2. Do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf và NĐ 356 bản ký số
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
+- **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
+  phụ thuộc module gửi): dòng nhật ký không có người nhận (API `recipient: null`), mã băm theo khoá dẫn xuất khác và gồm
+  mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng; địa
+  chỉ thô không vào payload job (bảng job giữ 7 ngày sau khi xong) mà ở `mail_private_recipients`, xoá khi job xong hay
+  bỏ cuộc, lịch dọn nhật ký xoá dòng sót quá 7 ngày (job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi);
+  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả
+  `address: null`, xoá địa chỉ sau 2 ngày) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
+  91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn
+  lên sổ dội. Còn lại: dội cứng / khiếu nại vẫn vào sổ dội (cần để không gửi lại), giờ của nó trùng giờ đổi trạng thái
+  dòng nhật ký — chỉ người giữ thêm `mail.bounces.read` ghép được.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤

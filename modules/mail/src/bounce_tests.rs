@@ -108,8 +108,8 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
         );
 
         // Chặn chỉ ở khách A: thư của khách B tới cùng địa chỉ vẫn đi.
-        assert!(service.skip_if_suppressed(&a, &address, None).await.unwrap());
-        assert!(!service.skip_if_suppressed(&b, &address, None).await.unwrap());
+        assert!(service.skip_if_suppressed(&a, &address, None, false).await.unwrap());
+        assert!(!service.skip_if_suppressed(&b, &address, None, false).await.unwrap());
         let mailer = app.api::<dyn Mailer>().unwrap();
         mailer.send(&b, Mail::new("ada@example.com", "Hi", "Hello")).await.unwrap();
 
@@ -162,7 +162,7 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
             ),
             (&Value::Bool(false), &Value::from(0), &Value::from(4))
         );
-        assert!(!service.skip_if_suppressed(&a, &address, None).await.unwrap());
+        assert!(!service.skip_if_suppressed(&a, &address, None, false).await.unwrap());
         // Xoá dấu vết (yêu cầu của chủ dữ liệu).
         let deleted = app.delete(&format!("/api/v1/mail/bounces/{id}")).token("owner-a");
         assert_eq!(deleted.send().await.unwrap().status_code(), StatusCode::NO_CONTENT);

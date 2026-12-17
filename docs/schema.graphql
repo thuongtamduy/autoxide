@@ -3996,7 +3996,8 @@ type MailMessageResponse {
 	created_at: String
 	"""
 	Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-	the sender may no longer view it); `null` otherwise.
+	the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+	before the mail could be sent); `null` otherwise.
 	"""
 	failure: String
 	"""
@@ -4008,7 +4009,9 @@ type MailMessageResponse {
 	"""
 	provider_code: String
 	"""
-	The recipient, masked: the first letter and the domain.
+	The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+	(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+	an address, not even through the `email` filter.
 	"""
 	recipient: String
 	"""
@@ -14976,7 +14979,8 @@ type Query {
 		"""
 		until: String,
 		"""
-		Only mail to this address (any case; `Name <address>` is accepted).
+		Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is
+		private.
 		"""
 		email: String,
 		"""
