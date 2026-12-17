@@ -105,7 +105,7 @@ impl OtlpExport {
         let Some(endpoint) = &config.otlp_endpoint else {
             return Ok(None);
         };
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let resource = Resource::builder()
             .with_service_name(config.service_name.clone())
             // `service.version` (semantic conventions): phiên bản của binary đang chạy.
@@ -136,7 +136,7 @@ impl OtlpExport {
         // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context; chỉ nhận làm cha span khi người vận hành tin
         // bên gọi (`AUTOXIDE_OTEL_TRUST_TRACEPARENT`), không thì chỉ gắn link.
         opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
-        autoxide_kernel::telemetry::trust_caller_trace(config.trust_traceparent);
+        autoxide_kernel::host::telemetry::trust_caller_trace(config.trust_traceparent);
         let mut layers: Vec<BoxedLayer> =
             vec![Box::new(tracing_opentelemetry::layer().with_tracer(traces.tracer(SCOPE)))];
 

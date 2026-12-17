@@ -237,17 +237,21 @@ impl Method {
 /// Sends requests straight to a router built by the kernel (`autoxide_kernel::unstable::http::build(…).router`), without
 /// [`TestApp`](crate::TestApp): no contract check, no test user — for benchmarks that measure the kernel alone.
 /// Tests use `TestApp`.
+// Hạng thử nghiệm (feature `unstable`): nhận router của `unstable::http::build`, chỉ cho lệnh đo.
+#[cfg(feature = "unstable")]
 #[derive(Clone)]
 pub struct Client {
     router: axum::Router,
 }
 
+#[cfg(feature = "unstable")]
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Client").finish_non_exhaustive()
     }
 }
 
+#[cfg(feature = "unstable")]
 impl Client {
     /// A client of `router` (the `router` field of what `autoxide_kernel::unstable::http::build` returns).
     pub fn new(router: autoxide_kernel::unstable::http::AppRouter) -> Client {

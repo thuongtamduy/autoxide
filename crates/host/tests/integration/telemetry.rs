@@ -111,7 +111,9 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
         let _inside = span.enter();
         tracing::info!(order_count = 1, "inside the span");
         // Gọi ra ngoài trong span này: `traceparent` mang cùng trace id, cha là span đang chạy.
-        autoxide_kernel::telemetry::propagate(client.get("http://127.0.0.1/")).build().unwrap()
+        autoxide_kernel::unstable::telemetry::propagate(client.get("http://127.0.0.1/"))
+            .build()
+            .unwrap()
     });
     let traceparent = outgoing.headers()["traceparent"].to_str().unwrap();
     assert!(traceparent.starts_with(&format!("00-{trace_id}-")), "{traceparent}");

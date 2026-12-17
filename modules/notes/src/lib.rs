@@ -47,6 +47,7 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): dời / tách dữ liệu khách theo đơn vị (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::service::NoteService;

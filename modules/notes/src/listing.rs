@@ -10,6 +10,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Order, Page, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): tìm theo tiêu đề bỏ dấu (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::search::fold;
 use serde::Deserialize;
 

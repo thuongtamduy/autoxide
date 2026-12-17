@@ -53,7 +53,7 @@ pub(crate) struct OidcClient {
 
 impl OidcClient {
     pub(crate) fn new(allow_private_networks: bool) -> Result<Self, Error> {
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let mut builder = reqwest::Client::builder()
             .timeout(TIMEOUT)
             // Địa chỉ đã kiểm là địa chỉ được gọi: không theo chuyển hướng tới chỗ khác.
@@ -104,8 +104,10 @@ impl OidcClient {
         })?;
         let request =
             request(&self.http, parsed).header(reqwest::header::ACCEPT, "application/json");
-        let mut response =
-            autoxide_kernel::telemetry::propagate(request).send().await.map_err(|error| {
+        let mut response = autoxide_kernel::unstable::telemetry::propagate(request)
+            .send()
+            .await
+            .map_err(|error| {
                 tracing::warn!(url, %error, "OIDC provider unreachable");
                 unavailable()
             })?;

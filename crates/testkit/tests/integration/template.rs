@@ -2,6 +2,8 @@
 //! test còn nguyên, kết quả như migrate từ đầu, dữ liệu không lọt giữa các bài test; database đã có
 //! người dùng hay bài test chọn `empty_database()` thì migrate như cũ — trên cả hai database.
 
+// `template_enabled` thuộc hạng thử nghiệm của testkit (feature `unstable`), như `directory.rs`.
+#![cfg(feature = "unstable")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::migration::prelude::*;
