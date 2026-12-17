@@ -355,15 +355,30 @@ async fn khoi_phuc_trung_ten_khong_lo_tieu_de() {
     .unwrap();
 }
 
-/// Vừa có phạm vi vừa được chia sẻ: tính là qua phạm vi, nên vẫn che; người thiếu quyền mà chỉ đọc ghi chú của mình
-/// không bao giờ bị đòi xác nhận lại hay che.
+/// Vừa có phạm vi vừa được chia sẻ: chia sẻ thắng (chủ đã chọn mở cho người đó), nên thấy đủ — cả khi đọc một ghi chú
+/// lẫn trong danh sách; ghi chú khác chỉ tới qua phạm vi vẫn che.
 #[tokio::test]
-async fn pham_vi_va_chia_se_cung_luc_van_che() {
+async fn pham_vi_va_chia_se_cung_luc_thay_du() {
     TestDatabase::run(async |test| {
         let (app, a, _) = app(test).await;
         let id = create(&app, "ada", a, "của ada", "riêng").await;
+        let other = create(&app, "ada", a, "chưa chia", "kín").await;
         share_with(&app, &id, BOSS).await;
-        assert_eq!(texts(&get(&app, "boss", &id).await.0), (MASK, MASK));
+        assert_eq!(texts(&get(&app, "boss", &id).await.0), ("của ada", "riêng"));
+        assert_eq!(texts(&get(&app, "boss", &other).await.0), (MASK, MASK));
+        let (status, page, _) = call(&app, "GET", "/notes?limit=50", "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let find = |wanted: &str| {
+            page["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|note| note["id"] == wanted)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(texts(&find(&id)), ("của ada", "riêng"));
+        assert_eq!(texts(&find(&other)), (MASK, MASK));
     })
     .await
     .unwrap();
