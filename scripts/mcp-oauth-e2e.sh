@@ -40,6 +40,8 @@ run() {
   export AUTOXIDE_AUTH_OAUTH_CONSENT_URL="https://interface.example/connect?request={token}"
   # Tài liệu metadata của client do client.mjs phục vụ ở 127.0.0.1 qua http: chỉ cho bài kiểm này.
   export AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS=true
+  # Đăng ký động mặc định tắt; bài kiểm chạy cả hai cách đăng ký.
+  export AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION=true
   export AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE=0
   export AUTOXIDE_LOG_LEVEL=warn
   export AUTOXIDE_AUTH_TOKEN_SECRET

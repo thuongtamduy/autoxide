@@ -17,7 +17,7 @@ SQLite can move to PostgreSQL later without losing data ([below](#moving-from-sq
 
 | Secret | Purpose |
 | --- | --- |
-| `AUTOXIDE_AUTH_TOKEN_SECRET` | Signs access tokens. Same on every server. Without it a random key is made at start and tokens die on restart |
+| `AUTOXIDE_AUTH_TOKEN_SECRET` | Optional. Signs access tokens; same on every server. Unset: the key is derived from `AUTOXIDE_SECRET_KEY` (or the key kept in the database), so it is stable across restarts and servers. Moving from a set value to the derived key makes access tokens already issued fail once (clients refresh) |
 | `AUTOXIDE_SECRET_KEY` | Signs short-lived tokens, keys hashes of visitors' IP addresses, encrypts stored secrets. **Required** when `AUTOXIDE_HTTP_PUBLIC_URL` is `https://…` or `AUTOXIDE_TENANCY_MODE=multi` (the server refuses to start). Keep a copy apart from the database and its backups |
 | `POSTGRES_PASSWORD` | Database password (A only) |
 
@@ -77,9 +77,10 @@ The password is printed once. Sign in with `POST /api/v1/auth/login`, then turn 
 `mfa_enrollment_required`). Steps: [GETTING-STARTED.md](GETTING-STARTED.md#your-first-requests). The API is described
 at `/api/v1/openapi.json`.
 
-`compose.yml` also loads the reference data (administrative units of Vietnam) on every start through
-`AUTOXIDE_STARTUP_TASKS=address.import`. If you changed that variable, load it by hand:
-`docker compose run --rm app task address.import`; until then `/api/v1/address/provinces` is empty.
+The reference data (administrative units of Vietnam) is imported by the worker shortly after start (job
+`address.import_bundled`, also after an update that ships a newer list); `compose.yml` also runs
+`AUTOXIDE_STARTUP_TASKS=address.import` so it is there before the first request. To load it at once by hand:
+`docker compose run --rm app task address.import`.
 
 ### 4. Put it on the internet
 

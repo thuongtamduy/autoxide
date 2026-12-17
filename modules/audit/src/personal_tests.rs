@@ -18,7 +18,7 @@ async fn setup(test: &TestDatabase) -> (TestApp, crate::recorder::Recorder) {
         .await
         .unwrap();
     let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-    (app, crate::recorder::Recorder { keys: (*keys).clone() })
+    (app, crate::recorder::Recorder::new((*keys).clone()))
 }
 
 fn happened(app: &TestApp, name: &str, actor: Uuid, subject: &str, after: Value) -> Delivered {
@@ -39,7 +39,12 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
         for note in 1..=7 {
             let subject = format!("notes.note:{note}");
             let edit =
-                happened(&app, "notes.note_updated", ada, &subject, json!({"title": "Bob's"}));
+                happened(&app, "notes.note_updated", ada, &subject, json!({"title": "Bob's"}))
+                    .origin(Some(autoxide_kernel::event::RequestOrigin::new(
+                        format!("req-{note}"),
+                        Some("198.51.100.4".parse().unwrap()),
+                        Some(6000),
+                    )));
             recorder.handle(&edit).await.unwrap();
         }
         let about = format!("auth.user:{ada}");
@@ -61,6 +66,11 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
         assert_eq!(part["actions"][0]["action"], "notes.note_updated");
         assert_eq!(part["actions"][0]["subject"], "notes.note:1");
         assert!(part["actions"][0].get("after").is_none());
+        // Nguồn request của chính thao tác của Ada (IP, cổng nguồn): dữ liệu cá nhân của Ada.
+        assert_eq!(
+            part["actions"][0]["origin"],
+            json!({"request_id": "req-1", "client_ip": "198.51.100.4", "client_port": 6000})
+        );
         assert_eq!(part["about_you"].as_array().unwrap().len(), 1, "{part}");
         assert_eq!(part["about_you"][0]["after"], json!({"name": "Ada L."}));
         assert!(part["about_you"][0].get("actor_user_id").is_none());
@@ -131,7 +141,7 @@ async fn tool_hoat_dong_gan_day_nhu_rest() {
             .await
             .unwrap();
         let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         // Hai dòng hoạt động ada đọc được: trang không rỗng, so được nội dung.
         for name in ["first", "second"] {
             let payload = json!({"after": {"org_id": null, "name": name}});

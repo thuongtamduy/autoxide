@@ -40,6 +40,8 @@ mod sync_limit_tests;
 pub(crate) mod tests;
 mod token;
 #[cfg(test)]
+mod token_limits_tests;
+#[cfg(test)]
 mod token_tests;
 mod user_update;
 mod users;
@@ -56,7 +58,9 @@ use uuid::Uuid;
 
 use self::entity::{ScimMemberRow, ScimUserRow};
 pub(crate) use self::mappings::{GroupMapping, GroupSummary, UnmappedGroups};
-pub(crate) use self::token::{CreatedScimToken, CreatorStatus, ScimToken, revoke_created_by_in};
+pub(crate) use self::token::{
+    CreatedScimToken, CreatorStatus, NewScimToken, ScimToken, TOKEN_MAX_DAYS, revoke_created_by_in,
+};
 use crate::user::UserService;
 
 /// Đường dẫn gốc của endpoint SCIM (cho `meta.location`, tài liệu).

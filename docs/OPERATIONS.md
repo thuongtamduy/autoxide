@@ -166,9 +166,10 @@ the `GRANT SELECT ON ALL TABLES` line.
   can forge the header. `AUTOXIDE_HTTP_TRUSTED_PROXIES=<pod CIDR>` is the alternative: it also trusts `Forwarded` /
   `X-Forwarded-Host` from that range, and ingress-nginx does not remove a client's `Forwarded` by default, so use it only
   when the ingress strips both (see [Reverse proxy](#reverse-proxy-and-client-addresses)).
-- The first administrator and the reference data come from `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` /
-  `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (in the `Secret`) and `AUTOXIDE_STARTUP_TASKS=address.import`; without them a
-  fresh install has no account and no provinces. Change the password after the first sign-in.
+- The first administrator comes from `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` / `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (in the
+  `Secret`); without them a fresh install has no account. Change the password after the first sign-in. The reference
+  data (provinces) is imported by a worker shortly after start (job `address.import_bundled`);
+  `AUTOXIDE_STARTUP_TASKS=address.import` loads it before the first request.
 - Pods run as `10001` without extra privileges.
 - Separate workers: copy the `Deployment` with `AUTOXIDE_PROCESS_ROLE=worker` (no `Service`), set `api` on the first.
 
@@ -535,8 +536,9 @@ server):
 | `auth.staff_registration` | `true` / `false`: self sign-up of staff. Unset: `AUTOXIDE_AUTH_SELF_REGISTRATION` |
 | `auth.end_user_registration` | `false` closes end-user sign-up |
 | `auth.password_min_length` | 15–128; only raises the minimum of 15 |
-| `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS` |
+| `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_IDLE_MINUTES` |
 | `auth.session_max_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (absolute session lifetime) |
+| `auth.sso_only` | `true`: staff sign in only through the tenant's sign-in providers; emergency accounts exempt (step-up to change) |
 | `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
 
 - **Two-step sign-in**: the built-in `admin` role requires it (an administrator without it gets 403

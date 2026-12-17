@@ -166,13 +166,9 @@ impl EmailVerifications {
         if user.email_verified_at.is_some() {
             return Err(already_verified());
         }
-        // Tài khoản chỉ có số điện thoại: chưa có email để xác minh.
-        if user.email.is_empty() {
-            return Err(Error::validation(vec![FieldError::new(
-                "email",
-                "missing",
-                "this account has no email yet; add one first",
-            )]));
+        // Tài khoản dịch vụ không có email (quản trị viên gửi lại thư theo ID, hay key của chính nó gọi).
+        if user.service_account {
+            return Err(user::not_a_person(user_id));
         }
         self.send(tenant, actor, &user, &user.email, language).await
     }
@@ -213,7 +209,9 @@ impl EmailVerifications {
             return Err(Error::validation(problems));
         }
         let confirm = confirm.map_err(|problem| Error::validation(vec![problem]))?;
-        let (user, _) = confirm.check(&self.sessions, tenant, user_id).await?;
+        // Như bật yếu tố thứ hai đầu tiên: tài khoản bị role đòi MFA chưa bật MFA, email đã xác minh, đổi email cũng cần
+        // token qua mail — không thì kẻ chỉ có mật khẩu đổi email sang hộp thư của chúng rồi qua được bước hộp thư.
+        let user = confirm.check_mailbox_when_pending(&self.sessions, tenant, user_id).await?;
         if email == user.email && user.email_verified_at.is_some() {
             return Err(already_verified());
         }

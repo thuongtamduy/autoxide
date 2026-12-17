@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::http::AuditEntryResponse;
 
 /// Cột của file CSV, theo thứ tự.
-const COLUMNS: [&str; 14] = [
+const COLUMNS: [&str; 15] = [
     "id",
     "occurred_at",
     "recorded_at",
@@ -22,6 +22,7 @@ const COLUMNS: [&str; 14] = [
     "after",
     "details",
     "org_id",
+    "origin",
 ];
 
 /// Mỗi dòng audit một dòng JSON.

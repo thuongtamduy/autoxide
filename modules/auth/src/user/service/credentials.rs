@@ -43,8 +43,8 @@ impl UserService {
             return Err(invalid_credentials());
         }
         let email = autoxide_kernel::unstable::email::normalize(email);
-        // Email rỗng không phải khoá của tài khoản nào: mọi tài khoản chỉ có số điện thoại đều mang email rỗng (index
-        // unique bỏ qua nó), nên tra theo nó ra một tài khoản bất kỳ. Vẫn kiểm với hash giả bên dưới, cùng thời gian.
+        // Email rỗng không phải khoá của tài khoản nào: mọi tài khoản dịch vụ mang email rỗng (index unique bỏ qua
+        // nó), nên tra theo nó ra một tài khoản bất kỳ. Vẫn kiểm với hash giả bên dưới, cùng thời gian.
         let row = if email.is_empty() {
             None
         } else {
@@ -60,8 +60,8 @@ impl UserService {
         self.verify_row(tenant, row, password).await
     }
 
-    /// Kiểm mật khẩu `password` của chính tài khoản `id` (mật khẩu hiện tại trước thao tác nhạy cảm): tra theo ID,
-    /// không theo email — tài khoản chỉ có số điện thoại không có email riêng để tra.
+    /// Kiểm mật khẩu `password` của chính tài khoản `id` (mật khẩu hiện tại trước thao tác nhạy cảm): tra theo ID của
+    /// người đang đăng nhập, không theo email.
     pub(crate) async fn verify_password_of(
         &self,
         tenant: &TenantContext,
@@ -178,15 +178,27 @@ impl UserService {
         self.write_password(tenant, actor, id, "password", password, PasswordWrite::Initial).await
     }
 
-    /// Lỗi của trường `field` nếu `password` không đạt luật độ dài của khách `tenant` (độ dài tối thiểu theo
-    /// `auth.password_min_length`).
+    /// Lỗi của trường `field` nếu `password` không đạt luật của khách `tenant` (độ dài tối thiểu theo
+    /// `auth.password_min_length`, danh sách phổ biến, chữ theo ngữ cảnh của `owner`).
     pub(crate) async fn password_problem(
         &self,
         tenant: &TenantContext,
         field: &str,
         password: &str,
+        owner: PasswordOwner<'_>,
     ) -> Result<Option<autoxide_kernel::error::FieldError>, Error> {
-        self.passwords.problem(tenant, field, password).await
+        let account;
+        let context: Vec<&str> = match owner {
+            PasswordOwner::New { email, name } => vec![email, name],
+            PasswordOwner::Account(id) => {
+                // Bản mới nhất: email vừa đổi cũng tính.
+                account = self.get_latest(tenant, id).await?;
+                account
+                    .as_ref()
+                    .map_or_else(Vec::new, |user| vec![user.email.as_str(), user.name.as_str()])
+            }
+        };
+        self.passwords.problem(tenant, field, password, &context).await
     }
 
     /// Hash và lưu mật khẩu. `field`: tên trường báo trong lỗi luật mật khẩu.
@@ -221,7 +233,7 @@ impl UserService {
         mode: PasswordWrite,
         current: Option<&str>,
     ) -> Result<(), Error> {
-        let hash = self.new_password_hash(tenant, field, password).await?;
+        let hash = self.new_password_hash(tenant, id, field, password).await?;
         let transaction = tenant.db().begin_write().await?;
         if !self.apply_password_in(&transaction, tenant, actor, id, hash, mode, current).await? {
             transaction.rollback().await?;
@@ -252,10 +264,12 @@ impl UserService {
     pub(crate) async fn new_password_hash(
         &self,
         tenant: &TenantContext,
+        id: Uuid,
         field: &str,
         password: String,
     ) -> Result<String, Error> {
-        if let Some(problem) = self.password_problem(tenant, field, &password).await? {
+        let owner = PasswordOwner::Account(id);
+        if let Some(problem) = self.password_problem(tenant, field, &password, owner).await? {
             return Err(Error::validation(vec![problem]));
         }
         self.passwords.hash(password).await

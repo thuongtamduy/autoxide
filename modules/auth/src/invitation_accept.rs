@@ -165,11 +165,14 @@ impl Invitations {
             .record(&transaction, &tenant, Actor::user(user_id), subject(id), &event)
             .await?;
         transaction.commit().await?;
-        let tokens = if existing_account(principal) {
-            None
-        } else {
-            Some(self.sessions.open_session(&tenant, user_id, "invitation", user_agent).await?)
-        };
+        // Khách chỉ cho đăng nhập qua SSO: lời mời không mở phiên (lời mời chứng minh hộp thư như link đăng nhập, mà
+        // link đăng nhập bị chặn).
+        let tokens =
+            if existing_account(principal) || self.users.tenant_policy().sso_only(&tenant).await? {
+                None
+            } else {
+                Some(self.sessions.open_session(&tenant, user_id, "invitation", user_agent).await?)
+            };
         Ok(Accepted { tenant, user_id, tokens })
     }
 }

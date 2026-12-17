@@ -51,6 +51,12 @@ pub(crate) struct ScimTokenResponse {
     created_at: Timestamp,
     /// Last time the identity provider used it (to within 5 minutes); `null`: never.
     last_used_at: Option<Timestamp>,
+    /// When the token stops working; the identity provider then gets 401 until it holds a new
+    /// token.
+    expires_at: Option<Timestamp>,
+    /// Addresses or ranges the identity provider may call from; empty: any.
+    #[schema(example = json!(["203.0.113.0/24"]))]
+    allowed_ips: Vec<String>,
     /// State of the token's creator. A SCIM token can do only what its creator can do now. In every
     /// case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
     /// `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
@@ -94,6 +100,12 @@ impl ScimTokenResponse {
             created_by: token.created_by,
             created_at: token.created_at,
             last_used_at: token.last_used_at,
+            expires_at: token.expires_at,
+            allowed_ips: token
+                .allowed_ips
+                .as_deref()
+                .map(|ips| ips.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
             creator_status: creator_status.into(),
         }
     }
@@ -131,6 +143,13 @@ pub(crate) struct CreateScimTokenRequest {
     /// 1–100 characters, e.g. the identity provider it is for.
     #[schema(example = "Microsoft Entra ID")]
     name: String,
+    /// Days until the token stops working, 1 to 365 (default 365). Rotate before then.
+    #[serde(default)]
+    expires_in_days: Option<i64>,
+    /// Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+    /// from elsewhere gets 401. Empty or left out: any address.
+    #[serde(default)]
+    allowed_ips: Vec<String>,
 }
 
 /// List the SCIM tokens of the tenant.
@@ -197,7 +216,7 @@ pub(crate) async fn list_tokens(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended (code `auth.session_ended`), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.scim.manage` (code `permission_denied`), the plan does not include `auth.scim` (code `feature_not_enabled`), the request used an API key (code `auth.session_required`), you entered this tenant through a delegation or support access (code `auth.home_account_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 409, description = "The tenant already has 5 SCIM tokens; code `auth.scim_token_limit`.", body = Problem),
-        (status = 422, description = "`name` is empty or longer than 100 characters; code `validation_failed`.", body = Problem),
+        (status = 422, description = "`name` is empty or longer than 100 characters, `expires_in_days` is not 1 to 365, or an `allowed_ips` entry is not an address or range; code `validation_failed`, see `errors`.", body = Problem),
     )
 )]
 async fn create_scim_token(
@@ -207,7 +226,12 @@ async fn create_scim_token(
     ValidJson(input): ValidJson<CreateScimTokenRequest>,
 ) -> Result<Created<CreatedScimTokenResponse>, Error> {
     principal.require(&SCIM_MANAGE)?;
-    let created = state.scim.create_token(&tenant, &principal, &input.name).await?;
+    let input = crate::scim::NewScimToken {
+        name: input.name,
+        expires_in_days: input.expires_in_days,
+        allowed_ips: input.allowed_ips,
+    };
+    let created = state.scim.create_token(&tenant, &principal, input).await?;
     Ok(Created::new(format!("/auth/scim/tokens/{}", created.token.id), created.into()))
 }
 

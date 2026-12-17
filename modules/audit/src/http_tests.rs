@@ -30,7 +30,7 @@ async fn setup(test: &TestDatabase) -> (TestApp, crate::recorder::Recorder) {
 /// Bộ ghi audit dùng cây khoá của `app`.
 fn app_recorder(app: &TestApp) -> crate::recorder::Recorder {
     let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-    crate::recorder::Recorder { keys: (*keys).clone() }
+    crate::recorder::Recorder::new((*keys).clone())
 }
 
 fn event(app: &TestApp, name: &str, actor: Uuid, subject: &str) -> Delivered {

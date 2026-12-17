@@ -7,13 +7,13 @@ emits about its own changes, so a new module is audited without changing `audit`
 ## Reading the log
 
 Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP tools `audit.list_entries`,
-`audit.get_entry`, `audit.verify_chain`.
+`audit.get_entry`, `audit.verify_chain`, `audit.get_verification`.
 
 | What | REST | Permission |
 |---|---|---|
 | List / one entry | `GET /api/v1/audit`, `GET /api/v1/audit/{id}` | `audit.read` |
 | Export (NDJSON / CSV) | `GET /api/v1/audit/export?format=ndjson\|csv` | `audit.read` |
-| Tamper check | `GET /api/v1/audit/verification` | `audit.verify` at the root unit |
+| Tamper check: start / latest result | `POST` / `GET /api/v1/audit/verification` | `audit.verify` at the root unit |
 | Recent activity as sentences | `GET /api/v1/audit/activity` | signed in |
 | Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | able to read the record |
 
@@ -47,9 +47,11 @@ minutes outside the database, so even a rebuilt chain is detected (setup:
 
 Checks (all read-only):
 
-- `GET /api/v1/audit/verification` / tool `audit.verify_chain`: the caller's tenant; `intact` with the entry count, or
-  `broken` with the first bad entry and why; `removed_before` after a purge. Reads the whole log (slow on large
-  tenants). Not through an API key for selected records.
+- `POST /api/v1/audit/verification` / tool `audit.verify_chain` queues a check of the caller's tenant (job
+  `audit.verify_chain`: it reads the whole log, so it runs in the background); `GET` / tool `audit.get_verification`
+  returns the latest result: `intact` with the entry count, `broken` with the first bad entry and why, or `unchecked`;
+  `removed_before` after a purge; `pending` while a check waits or runs. The stored result is signed with the tenant's
+  chain key: changed in the database, it reads as `broken`. Not through an API key for selected records.
 - `autoxide doctor`: every tenant and the latest checkpoint.
 - Task `audit.verify_anchors`: every tenant against every checkpoint.
 
@@ -71,9 +73,14 @@ among failed events after 10 attempts.
   `password_hash`, `pin_code`). Kept: a name whose last word only describes the secret (`id`, `ids`, `at`, `count`,
   `changed`, `kind`, `type`, `name`, `expires`, `hint`, `set`, `enabled`: `token_id`, `password_changed_at`) and
   `true` / `false` / `null` values. This is a safety net: modules must never put secrets in events.
-- Emails of people without an account (invitations, failed deliveries) are stored only as a SHA-256 hash.
+- Emails of people without an account (invitations) are stored only as a SHA-256 hash.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.
+- **Request origin:** an entry recorded during an API request keeps its request id, client IP address and source port
+  (`origin`; filter `request_id=` to match the server's request log). This is the system log of sign-ins
+  (`auth.signed_in`, `auth.signed_out`…) and changes the law requires (Decree 333/2026/ND-CP Article 16(6)(b)–(c)): it
+  is kept for the whole retention period, also after the account or the tenant is deleted, and signed so a change
+  shows as `broken`. IP and port are personal data: shown only with `audit.read_origin` at the root unit.
 
 ## How long entries are kept
 

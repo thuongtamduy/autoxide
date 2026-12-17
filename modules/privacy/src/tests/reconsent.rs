@@ -374,6 +374,7 @@ fn quy_tac_ben_kiem_soat() {
         controller_id: DEFAULT_TENANT.as_uuid(),
         created_at: at,
         updated_at: at,
+        legal_basis: "consent".to_owned(),
     };
     let state = ConsentState {
         id: Uuid::now_v7(),
@@ -403,9 +404,12 @@ fn quy_tac_ben_kiem_soat() {
         reconsent: false,
         created_at: at,
         created_by: None,
+        legal_basis: "consent".to_owned(),
+        basis_detail: None,
     };
-    assert!(material_change(&notice, "email", false, false).is_none());
-    let problem = material_change(&notice, "email", false, true).unwrap();
+    assert!(material_change(&notice, "email", false, false, false).is_none());
+    assert!(material_change(&notice, "email", false, false, true).is_some(), "đổi căn cứ");
+    let problem = material_change(&notice, "email", false, true, false).unwrap();
     assert_eq!(
         (problem.field.as_str(), problem.message.as_str()),
         ("reconsent", "must be true: the new version names another controller")

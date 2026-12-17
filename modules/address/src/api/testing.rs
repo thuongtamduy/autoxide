@@ -122,19 +122,19 @@ impl AdministrativeUnits for FakeAdministrativeUnits {
         input: AddressInput,
         field: &str,
         _: Option<&str>,
-    ) -> Result<Address, Vec<FieldError>> {
+    ) -> Result<Result<Address, Vec<FieldError>>, Error> {
         let commune = self.communes.iter().find(|unit| unit.code == input.commune_code);
         if let Some(commune) = commune
             && commune.valid_to.is_some()
         {
-            return Err(vec![FieldError::new(
+            return Ok(Err(vec![FieldError::new(
                 format!("{field}commune_code"),
                 "address.unit_expired",
                 "is no longer in force",
-            )]);
+            )]));
         }
         let province = self.provinces.iter().find(|unit| unit.code == input.province_code);
-        match (province, commune) {
+        Ok(match (province, commune) {
             (Some(province), Some(commune))
                 if commune.parent_code.as_deref() == Some(province.code.as_str()) =>
             {
@@ -152,6 +152,6 @@ impl AdministrativeUnits for FakeAdministrativeUnits {
                 "address.commune_not_in_province",
                 "commune `{commune}` is not in province `{province}`",
             )]),
-        }
+        })
     }
 }

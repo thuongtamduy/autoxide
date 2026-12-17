@@ -18,6 +18,8 @@ pub(crate) struct ExportFilter {
     pub actor_kind: Option<String>,
     pub from: Option<Timestamp>,
     pub to: Option<Timestamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
 }
 
 /// Payload of `audit.log_exported`.

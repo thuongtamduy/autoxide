@@ -380,7 +380,16 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
     let account = NewAccount::new(admin.email.clone(), ADMIN_NAME.to_owned())
         .password(Some(password))
         .admin(true);
-    let user = match accounts.create(&tenant, account).await {
+    // Có secret TOTP (`autoxide demo`): tạo và bật TOTP trong MỘT transaction — lỗi thì không tạo gì, lần sau làm lại
+    // từ đầu (tạo rồi mới bật thì lỗi giữa chừng để lại quản trị viên thiếu TOTP mà banner vẫn in secret).
+    let created = match &admin.totp_secret {
+        Some(secret) => {
+            let recovery = runtime.modules.api::<dyn AccountRecovery>().ok_or_else(missing)?;
+            recovery.create_with_totp(&tenant, account, secret).await
+        }
+        None => accounts.create(&tenant, account).await,
+    };
+    let user = match created {
         Ok(user) => user,
         Err(error) => {
             if generated {
@@ -400,15 +409,6 @@ async fn bootstrap_admin(runtime: &Runtime, admin: &AdminBootstrap) -> Result<()
         );
     } else {
         tracing::info!(user_id = %user.id, "created the first administrator");
-    }
-    if let Some(secret) = &admin.totp_secret {
-        let recovery = runtime.modules.api::<dyn AccountRecovery>().ok_or_else(missing)?;
-        recovery.turn_on_totp(&tenant, &admin.email, secret).await.map_err(|error| {
-            format!(
-                "cannot turn on two-step sign-in for the first administrator: {}",
-                describe(&error)
-            )
-        })?;
     }
     Ok(())
 }

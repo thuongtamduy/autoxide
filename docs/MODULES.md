@@ -50,7 +50,7 @@ only a module that sets `.stability(Stability::Experimental)` needs to be named.
 | Module | More |
 | --- | --- |
 | `auth` | Passwords (Argon2id), TOTP and recovery codes, passkeys, sessions, sign-in links, staff and end users, API keys, OpenID Connect, SCIM, account export and deletion: [`ACCESS.md`](ACCESS.md), [sign-in](guides/authentication.md), [API keys](guides/api-keys.md), [OIDC](guides/oidc.md), [SCIM](guides/scim.md) |
-| `organizations` | Unit tree, permissions scoped to a unit or branch, inherited settings: [`ACCESS.md`](ACCESS.md), [`OPERATIONS.md`](OPERATIONS.md#accounts-of-a-tenant) |
+| `organizations` | Unit tree, permissions scoped to a unit or branch, inherited settings: [`ORGANIZATIONS.md`](ORGANIZATIONS.md), [`ACCESS.md`](ACCESS.md), [`OPERATIONS.md`](OPERATIONS.md#accounts-of-a-tenant) |
 | `files` | Three-step uploads to disk, S3 or R2, real-type checks, virus scanning: [files](guides/files.md) |
 | `mail` | SMTP or `.eml` files in `data/mail`, bounces, suppression list: [mail](guides/mail.md) |
 | `webhooks` | Retries, delivery history, secret rotation, private networks refused by default: [webhooks](guides/webhooks.md) |

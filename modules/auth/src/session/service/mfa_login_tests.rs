@@ -226,9 +226,18 @@ pub(crate) async fn passkey_only_treasurer(services: &crate::testing::Services) 
     bob.id
 }
 
-/// Cấp cho `user` một role đòi MFA rồi thêm passkey (qua `finish_registration`; mật khẩu [`PASSWORD`]).
+/// Thêm passkey cho `user` (qua `finish_registration`; mật khẩu [`PASSWORD`]) rồi cấp một role đòi MFA. Passkey thêm
+/// TRƯỚC: yếu tố đầu tiên của tài khoản đã bị role đòi MFA (email đã xác minh) cần token qua mail, không mật khẩu.
 pub(crate) async fn grant_mfa_role_and_passkey(services: &crate::testing::Services, user: Uuid) {
     let tenant = &services.tenant;
+    let mut device = crate::passkey::testing::SoftAuthenticator::new(user.as_bytes()[15]);
+    let ceremony = services.passkeys.start_registration(tenant, user, PASSWORD).await.unwrap();
+    let credential = device.register(&ceremony.options);
+    services
+        .passkeys
+        .finish_registration(tenant, user, ceremony.id, "Laptop", &credential)
+        .await
+        .unwrap();
     let role = crate::role::RoleInput {
         denies: Vec::new(),
         requires_mfa: true,
@@ -239,14 +248,6 @@ pub(crate) async fn grant_mfa_role_and_passkey(services: &crate::testing::Servic
     };
     let role = services.roles.create(tenant, Actor::system(), role).await.unwrap();
     services.roles.set_user_roles(tenant, Actor::system(), user, vec![role.id]).await.unwrap();
-    let mut device = crate::passkey::testing::SoftAuthenticator::new(user.as_bytes()[15]);
-    let ceremony = services.passkeys.start_registration(tenant, user, PASSWORD).await.unwrap();
-    let credential = device.register(&ceremony.options);
-    services
-        .passkeys
-        .finish_registration(tenant, user, ceremony.id, "Laptop", &credential)
-        .await
-        .unwrap();
 }
 
 /// Đặt lại mật khẩu qua mail trên tài khoản mà passkey là yếu tố thứ hai duy nhất của role đòi MFA:

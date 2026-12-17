@@ -24,7 +24,10 @@ Sign-in flow, codes, refresh-once rule: [authentication](authentication.md#refre
   - Call `/refresh` through a client **without** `refresh` (a client waiting for its own refresh never finishes).
   - Store the new refresh token before `refresh` resolves. Tabs share the stored token: take a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API) and read the stored token inside it, or two tabs spend the same token → `auth.refresh_token_reused` → session ended.
   - Only a `401` from `/refresh` means signed out; a network error, `429` or `503` is temporary — keep the tokens.
-- Sign out: `POST /api/v1/auth/logout` with the refresh token; forget both tokens even if the call fails.
+- Sign out: `POST /api/v1/auth/logout` with the refresh token; forget both tokens even if the call fails. If the page
+  subscribed to web push, first remove the browser's subscription (`DELETE /api/v1/notifications/me/push-subscriptions/{id}`
+  with the id from when it subscribed, then `PushSubscription.unsubscribe()`), or the next person on this browser gets
+  the previous account's notifications.
 
 ## Permissions
 

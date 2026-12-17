@@ -43,7 +43,7 @@ pub(crate) fn keys(database: &Database) -> DataKeys {
 
 /// Bộ ghi audit trên `database`.
 pub(crate) fn recorder(database: &Database) -> Recorder {
-    Recorder { keys: keys(database) }
+    Recorder::new(keys(database))
 }
 
 fn event(database: &Database, name: &str, subject: &str, payload: serde_json::Value) -> Delivered {
@@ -189,6 +189,7 @@ fn bam_doi_khi_doi_bat_ky_phan_nao() {
         occurred_at: at,
         recorded_at: at,
         payload_hash: "p",
+        origin_mac: None,
     };
     assert_ne!(chain_hash("", &link("ab")), chain_hash("", &link("a")));
     assert_ne!(chain_hash("x", &link("a")), chain_hash("", &link("a")));
@@ -370,7 +371,8 @@ async fn chuoi_co_khoa_khong_tinh_lai_duoc() {
                 row.after = Some(r#"{"name":"forged"}"#.to_owned());
             }
             let payload = payload_hash(row.before.as_deref(), row.after.as_deref(), None);
-            let hash = chain_hash(&previous, &Link::of(&row, row.sequence.unwrap(), &payload));
+            let link = Link { origin_mac: None, ..Link::of(&row, row.sequence.unwrap(), &payload) };
+            let hash = chain_hash(&previous, &link);
             set(&database, row.id, "payload_hash", Some(&payload)).await;
             set(&database, row.id, "chain_hash", Some(&hash)).await;
             clear_key(&database, row.id).await;
@@ -416,10 +418,11 @@ async fn bo_ghi_khong_ky_lai_dau_chuoi_bi_ha_ve_v1() {
             .unwrap();
         let mut previous = String::new();
         for row in &rows {
-            let hash = chain_hash(
-                &previous,
-                &Link::of(row, row.sequence.unwrap(), row.payload_hash.as_deref().unwrap()),
-            );
+            let link = Link {
+                origin_mac: None,
+                ..Link::of(row, row.sequence.unwrap(), row.payload_hash.as_deref().unwrap())
+            };
+            let hash = chain_hash(&previous, &link);
             set(&database, row.id, "chain_hash", Some(&hash)).await;
             clear_key(&database, row.id).await;
             previous = hash;

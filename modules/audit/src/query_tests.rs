@@ -15,7 +15,7 @@ use crate::recorder::Recorder;
 
 fn recorder(app: &TestApp) -> Recorder {
     let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-    Recorder { keys: (*keys).clone() }
+    Recorder::new((*keys).clone())
 }
 
 async fn get(app: &TestApp, uri: &str, who: &str) -> (StatusCode, Value) {
@@ -41,9 +41,24 @@ async fn record(
         Delivered::new(app.default_tenant(), "auth", "auth.user_updated".to_owned(), payload)
             .actor(Actor::user(actor))
             .subject(Some(format!("auth.user:{}", Uuid::now_v7())))
-            .occurred_at(at);
+            .occurred_at(at)
+            // Như outbox: id là UUIDv7 sinh lúc event xảy ra (gần bây giờ: `now_v7` giữ thứ tự ghi).
+            .id(if Timestamp::now().since(at).as_secs() < 60 { Uuid::now_v7() } else { id_at(at) });
     recorder(app).handle(&event).await.unwrap();
     event.id
+}
+
+/// UUIDv7 sinh lúc `at`.
+fn id_at(at: Timestamp) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap();
+    uuid::Builder::from_unix_timestamp_millis(millis, &rand_bytes()).into_uuid()
+}
+
+fn rand_bytes() -> [u8; 10] {
+    let random = Uuid::now_v7();
+    let mut bytes = [0; 10];
+    bytes.copy_from_slice(&random.as_bytes()[6..]);
+    bytes
 }
 
 /// Gọi tool MCP `name` với token `who`: phần `structured_content` của kết quả (lỗi cũng nằm ở đó, có `code`).
@@ -113,6 +128,28 @@ async fn loc_theo_khoang_thoi_gian() {
         let arguments = json!({"from": raw(new), "to": raw(old)});
         let wrong = call_tool(&app, "auditor", "audit.list_entries", arguments).await;
         assert_eq!(wrong["code"], "validation_failed", "{wrong}");
+        // Event ghi bù với `id` cố định cũ hơn lúc ghi tới nhiều giờ (bản xuất dữ liệu của kernel): audit lấy lúc xảy ra
+        // là thời điểm trong `id` (lúc đổi bản ghi), nên bộ lọc theo khoảng `id` không bỏ sót nó.
+        let changed = new - Duration::from_hours(20);
+        let late = Delivered::new(
+            app.default_tenant(),
+            "kernel",
+            "kernel.tenant_export_cancelled",
+            json!({}),
+        )
+        .occurred_at(new)
+        .id(id_at(changed));
+        recorder(&app).handle(&late).await.unwrap();
+        let window = format!(
+            "/api/v1/audit?from={}&to={}",
+            at(changed - Duration::from_mins(1)),
+            at(changed + Duration::from_mins(1))
+        );
+        let (_, page) = get(&app, &window, "auditor").await;
+        assert_eq!(ids(&page), vec![json!(late.id)], "{page}");
+        let since = format!("/api/v1/audit?from={}", at(new - Duration::from_mins(1)));
+        let (_, page) = get(&app, &since, "auditor").await;
+        assert!(!ids(&page).contains(&json!(late.id)), "{page}");
     })
     .await
     .unwrap();
@@ -268,8 +305,26 @@ async fn xuat_ndjson_va_csv() {
     .unwrap();
 }
 
-/// Kiểm chuỗi qua API: `intact` kèm số dòng; sửa một dòng trong database thì `broken` chỉ ra dòng đầu tiên hỏng;
-/// cần `audit.verify` (có `audit.read` không đủ); tool MCP cho cùng kết quả.
+/// Xếp một lần kiểm chuỗi (`POST`, 202 `pending`), chạy job, rồi đọc kết quả (`GET`).
+pub(crate) async fn verified(app: &TestApp, who: &str) -> Value {
+    let answer = app.post("/api/v1/audit/verification").token(who).send().await.unwrap();
+    assert_eq!(answer.status_code(), StatusCode::ACCEPTED, "{}", answer.json());
+    assert_eq!(answer.json()["data"]["pending"], true, "{}", answer.json());
+    // Một lượt có thể chạy job theo lịch khác trước (neo, dọn): chạy tới khi hết job tới hạn.
+    for _ in 0..10 {
+        if app.run_jobs().await.unwrap() == 0 {
+            break;
+        }
+    }
+    let (status, body) = get(app, "/api/v1/audit/verification", who).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["pending"], false, "{body}");
+    body
+}
+
+/// Kiểm chuỗi qua API (job): `unchecked` trước lần đầu; `intact` kèm số dòng; sửa một dòng trong database thì `broken`
+/// chỉ ra dòng đầu tiên hỏng; cần `audit.verify` (có `audit.read` không đủ); tool MCP như REST; kết quả lưu bị sửa
+/// ngoài chương trình thì không được tin.
 #[tokio::test]
 async fn kiem_chuoi_qua_api() {
     TestDatabase::run(async |test| {
@@ -280,37 +335,77 @@ async fn kiem_chuoi_qua_api() {
             .build()
             .await
             .unwrap();
-        let (status, empty) = get(&app, "/api/v1/audit/verification", "checker").await;
-        assert_eq!(status, StatusCode::OK, "{empty}");
+        let (status, never) = get(&app, "/api/v1/audit/verification", "checker").await;
+        assert_eq!(status, StatusCode::OK, "{never}");
+        assert_eq!(
+            (never["data"]["status"].as_str(), never["data"]["pending"].as_bool()),
+            (Some("unchecked"), Some(false))
+        );
+        let empty = verified(&app, "checker").await;
         assert_eq!(
             (empty["data"]["status"].as_str(), empty["data"]["entries"].as_u64()),
-            (Some("intact"), Some(0))
+            (Some("intact"), Some(0)),
+            "{empty}"
         );
         let now = Timestamp::now();
         let first = record(&app, Uuid::now_v7(), None, now, json!({"after": {"n": 1}})).await;
         record(&app, Uuid::now_v7(), None, now, json!({"after": {"n": 2}})).await;
 
-        let (_, intact) = get(&app, "/api/v1/audit/verification", "checker").await;
+        // Hai lần xếp liền nhau chỉ thành một job.
+        let again = app.post("/api/v1/audit/verification").token("checker").send().await.unwrap();
+        assert_eq!(again.status_code(), StatusCode::ACCEPTED);
+        let intact = verified(&app, "checker").await;
         assert_eq!(intact["data"]["status"], "intact", "{intact}");
         assert_eq!(intact["data"]["entries"], 2);
+        assert!(intact["data"]["checked_at"].is_string());
         assert_eq!(
             intact["data"]["checkpoint_sequence"],
             Value::Null,
             "không cấu hình nơi lưu checkpoint"
         );
+        let (_, idle) = get(&app, "/api/v1/audit/verification", "checker").await;
+        assert_eq!(idle["data"]["pending"], false, "không còn lần kiểm nào chờ: {idle}");
         let (status, _) = get(&app, "/api/v1/audit/verification", "auditor").await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+        let refused = app.post("/api/v1/audit/verification").token("auditor").send().await.unwrap();
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN);
 
         crate::chain::tests::forge_actions(&app.default_tenant()).await;
-        let (_, broken) = get(&app, "/api/v1/audit/verification", "checker").await;
+        let broken = verified(&app, "checker").await;
         assert_eq!(broken["data"]["status"], "broken", "{broken}");
         assert_eq!(broken["data"]["broken_sequence"], 1);
         assert_eq!(broken["data"]["broken_entry_id"], json!(first));
         assert_eq!(broken["data"]["entries"], 0);
         assert!(broken["data"]["reason"].is_string());
 
-        let answer = call_tool(&app, "checker", "audit.verify_chain", json!({})).await;
+        // Ai đó ghi thẳng database để kết quả lưu thành "nguyên vẹn": chữ ký không khớp, API vẫn báo `broken`.
+        let tenant = app.default_tenant();
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.update::<crate::entity::Verification>()
+            .set(crate::entity::Verification::STATUS, Some("intact".to_owned()))
+            .set(crate::entity::Verification::BROKEN_SEQUENCE, None)
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let (_, forged) = get(&app, "/api/v1/audit/verification", "checker").await;
+        assert_eq!(forged["data"]["status"], "broken", "{forged}");
+
+        // Job hỏng hẳn (dead-letter): không còn báo `pending` mãi, yêu cầu sau xếp được lần mới.
+        let queued = app.post("/api/v1/audit/verification").token("checker").send().await.unwrap();
+        assert_eq!(queued.json()["data"]["pending"], true);
+        crate::verification::clear_pending(&app.default_tenant()).await.unwrap();
+        let (_, idle) = get(&app, "/api/v1/audit/verification", "checker").await;
+        assert_eq!(idle["data"]["pending"], false, "{idle}");
+        while app.run_jobs().await.unwrap() > 0 {}
+
+        // Tool MCP: bắt đầu một lần kiểm, rồi đọc kết quả.
+        let started = call_tool(&app, "checker", "audit.verify_chain", json!({})).await;
+        assert_eq!(started["data"]["pending"], true, "{started}");
+        while app.run_jobs().await.unwrap() > 0 {}
+        let answer = call_tool(&app, "checker", "audit.get_verification", json!({})).await;
         assert_eq!(answer["data"]["status"], "broken", "{answer}");
+        assert_eq!(answer["data"]["broken_sequence"], 1, "{answer}");
     })
     .await
     .unwrap();
@@ -337,8 +432,8 @@ async fn che_bi_mat_khi_ghi() {
         assert_eq!(entry["after"]["secret_changed"], true);
         assert_eq!(entry["details"]["access_token"], crate::recorder::REDACTED);
         assert!(!page.to_string().contains("hunter2") && !page.to_string().contains("tok-123"));
-        let (_, verified) = get(&app, "/api/v1/audit/verification", "auditor").await;
-        assert_eq!(verified["data"]["status"], "intact", "{verified}");
+        let checked = verified(&app, "auditor").await;
+        assert_eq!(checked["data"]["status"], "intact", "{checked}");
     })
     .await
     .unwrap();
@@ -377,6 +472,8 @@ async fn key_chi_ban_ghi_da_chon_khong_doc_audit() {
         assert!(answer.body().is_empty());
         let (status, problem) = get(&app, "/api/v1/audit/verification", "fenced").await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        let answer = app.post("/api/v1/audit/verification").token("fenced").send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();
@@ -389,8 +486,10 @@ async fn kiem_chuoi_can_quyen_o_nut_goc() {
         let (app, _) = branch_app_with(test, &[("audit.verify", Scope::Tenant)]).await;
         let (status, problem) = get(&app, "/api/v1/audit/verification", "branch").await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
-        let (status, answer) = get(&app, "/api/v1/audit/verification", "root").await;
-        assert_eq!(status, StatusCode::OK, "{answer}");
+        let answer = app.post("/api/v1/audit/verification").token("branch").send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN);
+        let answer = verified(&app, "root").await;
+        assert_eq!(answer["data"]["status"], "intact", "{answer}");
     })
     .await
     .unwrap();

@@ -32,7 +32,7 @@ pub(super) fn expiry(
 }
 
 /// Đọc các dải IP người tạo khai; gom mọi ô sai. Rỗng: không giới hạn địa chỉ.
-pub(super) fn networks(raw: &[String]) -> Result<Vec<IpRange>, Vec<FieldError>> {
+pub(crate) fn networks(raw: &[String]) -> Result<Vec<IpRange>, Vec<FieldError>> {
     let mut problems = Vec::new();
     if raw.len() > MAX_NETWORKS {
         problems.push(
@@ -56,7 +56,7 @@ pub(super) fn networks(raw: &[String]) -> Result<Vec<IpRange>, Vec<FieldError>> 
 }
 
 /// Dạng lưu trong cột `allowed_ips`: CIDR cách nhau bằng dấu phẩy; `None` khi không giới hạn.
-pub(super) fn stored(ranges: &[IpRange]) -> Option<String> {
+pub(crate) fn stored(ranges: &[IpRange]) -> Option<String> {
     (!ranges.is_empty())
         .then(|| ranges.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
 }
@@ -64,12 +64,12 @@ pub(super) fn stored(ranges: &[IpRange]) -> Option<String> {
 /// Đọc lại cột `allowed_ips`. Giá trị hỏng (không thể có qua API) bị bỏ qua từng phần — nhưng nếu
 /// cột có chữ mà không đọc được dải nào thì trả một dải không khớp địa chỉ nào: thà từ chối còn
 /// hơn mở cho mọi nơi.
-pub(super) fn parse_stored(column: Option<&str>) -> Vec<IpRange> {
+pub(crate) fn parse_stored(column: Option<&str>) -> Vec<IpRange> {
     let Some(text) = column.filter(|text| !text.trim().is_empty()) else { return Vec::new() };
     let ranges: Vec<IpRange> =
         text.split(',').filter_map(|part| IpRange::parse(part).ok()).collect();
     if ranges.is_empty() {
-        tracing::warn!("an API key has unreadable allowed_ips; refusing every address");
+        tracing::warn!("a credential has unreadable allowed_ips; refusing every address");
         // `0.0.0.0/32` không bao giờ là địa chỉ client.
         return IpRange::parse("0.0.0.0/32").into_iter().collect();
     }

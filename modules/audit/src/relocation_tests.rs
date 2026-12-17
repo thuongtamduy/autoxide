@@ -111,8 +111,7 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
         write.commit().await.unwrap();
 
         // Dòng về hai nút trong nhánh `north` và một nút ở lại.
-        let recorder =
-            crate::recorder::Recorder { keys: (*app.api::<DataKeys>().unwrap()).clone() };
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
         let mut ids = std::collections::HashMap::new();
         for (unit, name) in [(north, "north"), (shop, "shop"), (south, "south")] {
             let delivered = Delivered::new(
@@ -123,8 +122,27 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
             )
             .actor(Actor::user(Uuid::now_v7()))
             .subject(Some(format!("branch.unit:{unit}")))
-            .occurred_at(Timestamp::now());
+            .occurred_at(Timestamp::now())
+            // Nguồn request ký bằng khoá của khách nguồn; chép sang khách nhận thì ký lại bằng khoá khách nhận.
+            .origin(Some(autoxide_kernel::event::RequestOrigin::new(
+                format!("req-{name}"),
+                Some("192.0.2.10".parse().unwrap()),
+                Some(40000),
+            )));
             ids.insert(name, delivered.id);
+            recorder.handle(&delivered).await.unwrap();
+        }
+        // Thêm dòng về nút ở lại, hơn một lô đọc (lô 3 dòng trong test): bước chép đi qua nhiều lô, có lô không dòng nào
+        // đi theo, mà vẫn đủ dòng của nhánh.
+        for _ in 0..4 {
+            let delivered = Delivered::new(
+                a.clone(),
+                "branch",
+                "branch.note_added",
+                json!({"after": {"org_id": south, "name": "south"}}),
+            )
+            .subject(Some(format!("branch.unit:{south}")))
+            .occurred_at(Timestamp::now());
             recorder.handle(&delivered).await.unwrap();
         }
         settle(&app).await;
@@ -155,6 +173,13 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
         }
         assert!(at_target.iter().all(|row| row.id != ids["south"]), "dòng của nút ở lại lọt sang");
         assert!(at_target.iter().all(|row| row.tenant_id == TenantKey::new(moved.id())));
+        assert!(
+            at_target.iter().filter(|row| row.id == ids["north"]).all(|row| row
+                .client_ip
+                .as_deref()
+                == Some("192.0.2.10")
+                && row.origin_mac.is_some())
+        );
         let strays: Vec<AuditEntry> = every_row(&spare)
             .await
             .into_iter()

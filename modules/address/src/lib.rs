@@ -1,6 +1,7 @@
 //! Module `address`: danh mục đơn vị hành chính dùng chung mọi
 //! khách (Việt Nam sau sáp nhập 2025: tỉnh → xã / phường / đặc khu, không cấp huyện), nhập từ
-//! nguồn chính thức bằng lệnh `autoxide task address.import`, tra công khai qua REST / MCP, và
+//! nguồn chính thức (bộ đóng gói tự nhập bằng job `address.import_bundled`, bộ khác bằng lệnh
+//! `autoxide task address.import`), tra công khai qua REST / MCP, và
 //! kiểm địa chỉ cho module khác qua [`api::AdministrativeUnits`].
 
 pub mod api;
@@ -58,6 +59,8 @@ impl Module for AddressModule {
             RecordInfo::of::<entity::UnitMapping>(),
         ])
         .events(events::all())
+        // Bản cài chưa có danh mục (hay vừa nâng lên bản đóng gói danh mục mới hơn) tự nhập bộ đóng gói.
+        .schedules([import::schedule()])
         .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
     }
@@ -71,6 +74,10 @@ impl Module for AddressModule {
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.task(import::task(service.clone()))?;
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            import::IMPORT_JOB,
+            Arc::new(import::ImportJob(service.clone())),
+        ))?;
         // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(context.kernel()?))?;

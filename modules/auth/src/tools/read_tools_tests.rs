@@ -168,3 +168,37 @@ async fn tool_doc_khong_thay_du_lieu_khach_khac() {
     .await
     .unwrap();
 }
+
+/// `auth.get_user_memberships`: cùng trang như REST `GET /users/{id}/memberships`, chỉ cần `auth.users.read`.
+#[tokio::test]
+async fn tool_membership_cua_mot_nguoi_khop_rest() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let (admin, _) = boss(&app, &services).await;
+        let tenant = services.tenant.clone();
+        let reader =
+            holder(&app, &services, &admin, ("rita@example.com", "reader"), &["auth.users.read"])
+                .await;
+        let rita =
+            services.users.find_by_email(&tenant, "rita@example.com").await.unwrap().unwrap().id;
+        let client = app.mcp(reader.trim_start_matches("Bearer ")).await.unwrap();
+
+        let page =
+            run(&client, "auth.get_user_memberships", json!({"user_id": rita, "count": true}))
+                .await;
+        let path = format!("/users/{rita}/memberships?count=true");
+        let (status, _, rest) = call(&app, "GET", &path, Some(&reader), None).await;
+        assert_eq!(status, StatusCode::OK, "{rest}");
+        assert_eq!(page["data"], rest["data"], "{page}");
+        assert_eq!(page["pagination"]["total"], 1, "{page}");
+        assert_eq!(page["data"][0]["roles"].as_array().unwrap().len(), 1, "{page}");
+        // Người lạ: cùng lỗi như REST.
+        let answer = client
+            .call_tool(tool("auth.get_user_memberships", json!({"user_id": Uuid::now_v7()})))
+            .await
+            .unwrap();
+        assert_eq!(refused(&answer), "auth.user_not_found");
+    })
+    .await
+    .unwrap();
+}

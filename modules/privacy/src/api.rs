@@ -28,7 +28,8 @@
 //!
 //! A child's consent counts only with the consent of a parent or guardian, and also their own from the age the law
 //! sets (both thresholds are data with effective dates, `GET /api/v1/privacy/rules`): record the person's birth date
-//! (`PUT /api/v1/privacy/subjects/{id}/birth-date`) when they may be a child. With no birth date the person counts as
+//! (`PUT /api/v1/privacy/subjects/{id}/birth-date` for staff, [`SubjectConsents::record_birth_date`] for a module,
+//! `PUT /api/v1/privacy/me/birth-date` for the user themselves) when they may be a child. With no birth date the person counts as
 //! an adult: checking a person's age before processing their data is the tenant's duty (Decree 330/2026/ND-CP Article
 //! 60), the module only applies the birth date it is given.
 //!
@@ -108,6 +109,14 @@ pub fn restriction(event: &Delivered) -> Option<(Uuid, Option<String>)> {
     Some((user, purpose))
 }
 
+/// Name of the event recorded when a data subject must be told how their request stands: it was extended once, or
+/// closed as completed or rejected. `payload` has `request_id`, `subject_id`, `user_id` (`null` for a person without an
+/// account), `kind`, `outcome` (`extended`, `completed` or `rejected`), `due_at`, `closed_at` and `guardian_relation`
+/// (set when a parent, guardian or legal representative made the request: tell them too); never the reason, which the
+/// person reads with the request. A module that sends notifications tells the user, once per `request_id` and
+/// `outcome`.
+pub const REQUEST_OUTCOME: &str = "privacy.request_outcome";
+
 /// Consent of data subjects to the purposes the tenant declared.
 //
 // `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
@@ -129,6 +138,26 @@ pub trait Consents: Send + Sync {
         user_id: Uuid,
         purpose: &str,
     ) -> Result<bool, Error>;
+
+    /// [`has_consent`](Consents::has_consent) for many users at once: the ids among `user_ids` whose consent to the
+    /// purpose with key `purpose` counts NOW, in input order, without repeats. The same rule and errors; a few queries
+    /// per thousand ids instead of a few per user — ask it before a run over many people (a mailing, an export).
+    /// The default asks [`has_consent`](Consents::has_consent) for each id.
+    async fn has_consent_many(
+        &self,
+        tenant: &TenantContext,
+        user_ids: &[Uuid],
+        purpose: &str,
+    ) -> Result<Vec<Uuid>, Error> {
+        let mut counted = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for id in user_ids {
+            if seen.insert(*id) && self.has_consent(tenant, *id, purpose).await? {
+                counted.push(*id);
+            }
+        }
+        Ok(counted)
+    }
 
     /// Whether user `user_id` of tenant `tenant` asked to restrict, or objected to, the processing of their data for
     /// the purpose with key `purpose`, and that request is in force NOW: a request of kind `restrict` or `object` for
@@ -186,6 +215,9 @@ pub struct CurrentNotice {
     pub text: String,
     /// Sensitive personal data is processed; the person must be told.
     pub sensitive: bool,
+    /// What the processing rests on: ask for consent only when it is `consent`; for another basis show the notice for
+    /// information — recording a consent is refused (`privacy.consent_not_basis`).
+    pub legal_basis: String,
 }
 
 /// One consent or withdrawal to record for a [`Subject`].
@@ -297,6 +329,17 @@ pub trait SubjectConsents: Send + Sync {
         tenant: &TenantContext,
         subject: &Subject,
     ) -> Result<String, Error>;
+
+    /// Records the birth date of `subject` (registering it the first time), replacing one recorded before: for example
+    /// the sign-up form of the tenant's app after checking the person's age (Decree 330/2026/ND-CP Article 60). From
+    /// then on a child needs the consent of a parent or guardian. A date in the future or before 1900 is a validation
+    /// error on `birth_date`. A signed-in user may also give their own once, at `PUT /api/v1/privacy/me/birth-date`.
+    async fn record_birth_date(
+        &self,
+        tenant: &TenantContext,
+        subject: &Subject,
+        birth_date: autoxide_kernel::time::Date,
+    ) -> Result<(), Error>;
 }
 
 /// Name of the event recorded when a person without an account asked for a new request link by email

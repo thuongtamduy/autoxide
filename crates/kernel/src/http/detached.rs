@@ -76,6 +76,8 @@ impl DetachedTasks {
         let alive = self.alive.subscribe();
         // Task chạy thay cho request: câu SQL của nó thuộc lần đo của request (`TestApp::statements`).
         let future = crate::database::carry_statement_scope(future);
+        // Lệnh vẫn là của request: event nó ghi mang nguồn request (id, IP, cổng).
+        let future = crate::event::origin::carry(future);
         tokio::spawn(async move {
             let output = future.await;
             drop(alive);

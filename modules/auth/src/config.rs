@@ -7,9 +7,10 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_
 pub(crate) const TOKEN_SECRET: Setting = Setting::new(
     "AUTOXIDE_AUTH_TOKEN_SECRET",
     "Secret key that signs access tokens: at least 32 characters, random. Generate one with \
-     `openssl rand -base64 48`. Every server of one deployment must use the same value. When \
-     unset, a random key is generated at startup: access tokens then stop working after a \
-     restart (clients refresh them), and several servers cannot share them.",
+     `openssl rand -base64 48`. Every server of one deployment must use the same value. Optional: \
+     when unset, the key is derived from AUTOXIDE_SECRET_KEY (or the key the server keeps in its \
+     database), so it is the same on every server and survives restarts. Set it only to rotate \
+     access-token keys on their own.",
 )
 .stable()
 .secret()
@@ -33,15 +34,25 @@ pub(crate) const ACCESS_TOKEN_SECONDS: Setting = Setting::new(
 .stable()
 .with_default("900");
 
-pub(crate) const REFRESH_TOKEN_DAYS: Setting = Setting::new(
-    "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
-    "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one \
-     with a fresh lifetime, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS; a session left unused \
-     this long must sign in again. A tenant may shorten it for itself with the setting \
-     `auth.session_days` at its root unit.",
+// Theo phút, không theo ngày: NIST SP 800-63B-4 §2.2.3 (AAL2) khuyên hết phiên sau khoảng một giờ không hoạt động —
+// đơn vị ngày không đặt được dưới 24 giờ. Mặc định 43200 phút = 30 ngày như trước.
+pub(crate) const SESSION_IDLE_MINUTES: Setting = Setting::new(
+    "AUTOXIDE_AUTH_SESSION_IDLE_MINUTES",
+    "How long a sign-in session may stay unused, in minutes (5 to 525600, a year): the lifetime of \
+     each refresh token, counted again at every refresh, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS. \
+     A session left unused this long must sign in again. NIST SP 800-63B-4 suggests about 60 for \
+     AAL2. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
 )
 .stable()
-.with_default("30");
+.with_default("43200");
+
+/// Biến cũ (theo ngày) đã gỡ: còn đặt thì từ chối khởi động — không âm thầm bỏ qua hạn người vận hành đã đặt.
+pub(crate) const REFRESH_TOKEN_DAYS_REMOVED: Setting = Setting::new(
+    "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
+    "Removed: replaced by AUTOXIDE_AUTH_SESSION_IDLE_MINUTES (the same lifetime in minutes; days × \
+     1440). Leave it unset: the server refuses to start while it is set, so a lifetime set in days \
+     is never silently dropped.",
+);
 
 /// Mặc định của `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, cũng là hạn của `SessionService` khi chưa gọi `with_session_max`.
 pub(crate) const SESSION_MAX_DAYS_DEFAULT: i64 = 30;
@@ -150,10 +161,11 @@ pub(crate) const OAUTH_CONSENT_URL: Setting = Setting::new(
 pub(crate) const OAUTH_DYNAMIC_REGISTRATION: Setting = Setting::new(
     "AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION",
     "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; \
-     deprecated by MCP 2026-07-28 in favour of client metadata documents, kept for clients that \
-     still use it) (`true` or `false`).",
+     deprecated by MCP 2026-07-28 in favour of client metadata documents) (`true` or `false`). \
+     Off by default: anyone can call it without signing in, and every registration stores a \
+     client. Turn it on only for MCP clients that cannot use a client metadata document.",
 )
-.with_default("true");
+.with_default("false");
 
 pub(crate) const OAUTH_ALLOW_PRIVATE_NETWORKS: Setting = Setting::new(
     "AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS",
@@ -418,7 +430,17 @@ impl AuthConfig {
         });
         let access =
             reader.get_with(&ACCESS_TOKEN_SECONDS, |raw| parse_in_range(raw, 60u64, 86_400));
-        let refresh = reader.get_with(&REFRESH_TOKEN_DAYS, |raw| parse_in_range(raw, 1u64, 365));
+        let refresh =
+            reader.get_with(&SESSION_IDLE_MINUTES, |raw| parse_in_range(raw, 5u64, 525_600));
+        let removed: Result<Option<()>, Invalid> =
+            reader.optional_with(&REFRESH_TOKEN_DAYS_REMOVED, |raw| {
+                let hint = raw
+                    .trim()
+                    .parse::<u64>()
+                    .map(|days| format!("set AUTOXIDE_AUTH_SESSION_IDLE_MINUTES={}", days * 1440))
+                    .unwrap_or_else(|_| "set AUTOXIDE_AUTH_SESSION_IDLE_MINUTES".to_owned());
+                Err(format!("was removed; {hint} and remove this variable"))
+            });
         let session_max = reader.get_with(&SESSION_MAX_DAYS, |raw| parse_in_range(raw, 1u64, 365));
         let max_failures =
             reader.get_with(&LOGIN_MAX_FAILURES, |raw| parse_in_range(raw, 1u32, 100));
@@ -512,7 +534,10 @@ impl AuthConfig {
             token_secret: token_secret?,
             token_secret_previous: token_secret_previous?.unwrap_or_default(),
             access_token_ttl: Duration::from_secs(access?),
-            refresh_token_ttl: Duration::from_secs(refresh? * 24 * 60 * 60),
+            refresh_token_ttl: {
+                removed?;
+                Duration::from_secs(refresh? * 60)
+            },
             session_max: Duration::from_secs(session_max? * 24 * 60 * 60),
             login_max_failures: max_failures?,
             login_lock: Duration::from_secs(lock? * 60),
@@ -665,11 +690,19 @@ mod tests {
     fn thoi_han_ngoai_khoang_bi_tu_choi() {
         let error = read(&[
             ("AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS", "5"),
-            ("AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS", "0"),
+            ("AUTOXIDE_AUTH_SESSION_IDLE_MINUTES", "4"),
         ])
         .unwrap_err();
 
         assert!(error.contains("(2 problems)"), "{error}");
+    }
+
+    #[test]
+    fn het_phien_khong_hoat_dong_tinh_theo_phut_bien_cu_bi_tu_choi() {
+        let config = read(&[("AUTOXIDE_AUTH_SESSION_IDLE_MINUTES", "60")]).unwrap();
+        assert_eq!(config.refresh_token_ttl, Duration::from_secs(60 * 60));
+        let error = read(&[("AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS", "1")]).unwrap_err();
+        assert!(error.contains("AUTOXIDE_AUTH_SESSION_IDLE_MINUTES=1440"), "{error}");
     }
 
     #[test]

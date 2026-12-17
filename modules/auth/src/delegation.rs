@@ -476,6 +476,22 @@ impl DelegationService {
         select.order_asc(DelegationRow::ID).all().await
     }
 
+    /// Role trong `roles` (role của khách nhà `home` mà uỷ quyền mở vào khách `child`) bị giữ vì người dùng `user_id` chưa
+    /// bật MFA: role đòi MFA, hay `auth.require_mfa` của khách nhà HAY của khách con đang vào — khách con đã bắt mọi
+    /// nhân sự có MFA thì người vào từ khách cha cũng không dùng quyền ở đó khi chưa có MFA (không thì cài đặt có lối
+    /// vòng). Một luật cho lúc vào (`enter`), `GET /me` và `GET /me/tenants`.
+    pub(crate) async fn withheld_by_mfa(
+        &self,
+        home: &TenantContext,
+        user_id: Uuid,
+        child: &TenantContext,
+        roles: &[Uuid],
+    ) -> Result<std::collections::HashSet<Uuid>, Error> {
+        let all_staff =
+            self.mfa_policy.all_staff(home).await? || self.mfa_policy.all_staff(child).await?;
+        crate::role::roles_blocked_by_mfa(home, user_id, roles, all_staff).await
+    }
+
     /// Người `principal` (đã xác thực ở khách nhà) vào khách `target` bằng uỷ quyền: quyền là
     /// permission của các role được uỷ quyền, gắn ở nút của uỷ quyền trong `target`. Không có uỷ
     /// quyền nào còn hiệu lực: `None`. API key và người dùng cuối không vào bằng uỷ quyền.
@@ -505,11 +521,7 @@ impl DelegationService {
         // giữ).
         // `auth.require_mfa` của khách nhà HAY của khách con đang vào: khách con đã bắt mọi nhân sự có MFA thì người vào
         // từ khách cha cũng không dùng quyền ở đó khi chưa có MFA (không thì cài đặt có lối vòng).
-        let all_staff =
-            self.mfa_policy.all_staff(&home).await? || self.mfa_policy.all_staff(target).await?;
-        let blocked =
-            crate::role::roles_blocked_by_mfa(&home, principal.user_id(), &roles, all_staff)
-                .await?;
+        let blocked = self.withheld_by_mfa(&home, principal.user_id(), target, &roles).await?;
         let mut grants = Vec::new();
         // Lệnh cấm của mọi role người này giữ ở khách nhà, không chỉ của role được uỷ quyền.
         let mut denied = home_bans(principal, &self.catalog);

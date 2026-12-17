@@ -1,4 +1,4 @@
-//! Yêu cầu hạn chế / phản đối xử lý (Luật 91/2025/QH15 Điều 4; Nghị định 356/2025 Điều 5–6): suy ra từ
+//! Yêu cầu hạn chế / phản đối xử lý (Luật 91/2025/QH15 Điều 4, Điều 10; Nghị định 356/2025 Điều 5 khoản 2): suy ra từ
 //! `privacy_request`, không có bảng riêng.
 //!
 //! - Có hiệu lực từ lúc GHI yêu cầu (chặt hơn hạn trả lời của nghị định): `has_consent` trả `false`, `is_restricted`
@@ -7,7 +7,7 @@
 //!   Hoàn tất (`completed`) thì giữ, tới khi nhân sự gỡ (`POST /privacy/requests/{id}/lift`, tool
 //!   `lift_privacy_restriction`, cần `privacy.requests.manage`): trạng thái `lifted`, ghi ai / lúc nào / vì sao, cùng
 //!   event `privacy.processing_resumed`. Lý do gỡ là việc của bên kiểm soát (chủ thể rút yêu cầu, căn cứ hạn chế không
-//!   còn — Luật 91/2025/QH15 Điều 4 khoản 1; Nghị định 356/2025/NĐ-CP Điều 5–6); gọi lại khi đã gỡ trả nguyên yêu cầu.
+//!   còn — Luật 91/2025/QH15 Điều 4 khoản 1, Điều 10; Nghị định 356/2025/NĐ-CP Điều 5 khoản 2); gọi lại khi đã gỡ trả nguyên yêu cầu.
 //! - Không nêu mục đích = mọi mục đích. Người đó ĐỒNG Ý lại một mục đích sau yêu cầu thì gỡ cho mục đích ấy (ý chí
 //!   mới nhất thắng); rút đồng ý không gỡ.
 //! - So "trước / sau" bằng thời điểm GHI yêu cầu (thời gian trong ID UUIDv7), không bằng `received_at`: nhân sự có thể
@@ -53,6 +53,19 @@ pub(crate) async fn restrictions(
         .await
 }
 
+/// Như [`restrictions`], cho nhiều chủ thể một câu (`consent_batch.rs`).
+pub(crate) async fn restrictions_of(
+    read: &TenantLatest<'_>,
+    user_ids: impl IntoIterator<Item = Uuid>,
+) -> Result<Vec<Request>, Error> {
+    read.find::<Request>()
+        .filter(Request::USER_ID.is_in(user_ids))
+        .filter(Request::KIND.is_in(RESTRICTING_KINDS.map(str::to_owned)))
+        .filter(Request::STATUS.is_in(RESTRICTING_STATUSES.map(str::to_owned)))
+        .all()
+        .await
+}
+
 /// Trong `requests` (của [`restrictions`]) có yêu cầu chặn mục đích `purpose_id`: nêu đúng mục đích đó hay không nêu
 /// mục đích nào (mọi mục đích), và GHI sau lần đồng ý gần nhất của người đó với mục đích (`consented_at`).
 pub(crate) fn restricts(
@@ -70,7 +83,7 @@ pub(crate) fn restricts(
 
 /// Lúc yêu cầu được ghi (mili giây Unix): thời gian trong ID UUIDv7 (sinh lúc ghi). ID không mang thời gian (không xảy
 /// ra với ID do module sinh) thì lấy `received_at`.
-fn recorded_millis(request: &Request) -> i64 {
+pub(crate) fn recorded_millis(request: &Request) -> i64 {
     request
         .id
         .get_timestamp()

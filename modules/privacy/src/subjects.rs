@@ -304,8 +304,70 @@ impl PrivacyService {
     ) -> Result<Subject, Error> {
         staff(principal, &CONSENTS_RECORD)?;
         let birth_date = birth_date.map(|text| parse_birth_date(&text)).transpose()?;
+        self.write_birth_date(tenant, Actor::from(principal), id, birth_date, false).await
+    }
+
+    /// Người dùng tự khai ngày sinh của mình (màn đăng ký hỏi tuổi), đăng ký chủ thể loại `user` lần đầu. Chỉ khai được
+    /// khi chưa có ngày nào: ngày đã ghi chỉ nhân sự sửa — không thì một trẻ em tự sửa thành người lớn để bỏ qua đồng ý
+    /// của cha mẹ. Khai lại đúng ngày đã ghi thì không đổi gì.
+    pub(crate) async fn set_own_birth_date(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        birth_date: &str,
+    ) -> Result<Subject, Error> {
+        crate::requests::require_person(principal)?;
+        let birth_date = parse_birth_date(birth_date)?;
+        let actor = Actor::from(principal);
+        let identifier = Identifier::of(&crate::api::Subject::User(principal.user_id()))?;
+        let subject = self.resolve(tenant, actor, &identifier).await?;
+        self.write_birth_date(tenant, actor, subject.subject_id, Some(birth_date), true).await
+    }
+
+    /// Module khác ghi ngày sinh của `subject` (đăng ký lần đầu), sau khi tự kiểm tuổi (Nghị định 330/2026/NĐ-CP Điều
+    /// 60): như nhân sự, được ghi đè.
+    pub(crate) async fn record_birth_date_by_module(
+        &self,
+        tenant: &TenantContext,
+        subject: &crate::api::Subject,
+        birth_date: Date,
+    ) -> Result<(), Error> {
+        let latest = crate::rules::vietnam_date(now());
+        if birth_date.year() < 1900 || birth_date > latest {
+            return Err(Error::validation(vec![FieldError::new(
+                "birth_date",
+                "range",
+                "must not be in the future nor before 1900",
+            )]));
+        }
+        let identifier = Identifier::of(subject)?;
+        let found = self.resolve(tenant, Actor::system(), &identifier).await?;
+        self.write_birth_date(tenant, Actor::system(), found.subject_id, Some(birth_date), false)
+            .await
+            .map(|_| ())
+    }
+
+    /// Ghi ngày sinh vào dòng chủ thể (khoá dòng), kèm event. `keep_recorded`: ngày khác đã ghi thì từ chối
+    /// (`privacy.birth_date_recorded`), cùng ngày thì không ghi gì.
+    async fn write_birth_date(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+        birth_date: Option<Date>,
+        keep_recorded: bool,
+    ) -> Result<Subject, Error> {
         let transaction = tenant.db().begin_write().await?;
         let before = live_for_update(&transaction, id).await?;
+        if keep_recorded && before.birth_date.is_some() {
+            if before.birth_date == birth_date {
+                return Ok(before);
+            }
+            return Err(Error::conflict(
+                "privacy.birth_date_recorded",
+                "A birth date is already recorded for you. Ask the staff handling personal data to correct it.",
+            ));
+        }
         let mut after = before.clone();
         after.birth_date = birth_date;
         after.updated_at = now();
@@ -319,7 +381,7 @@ impl PrivacyService {
         let change = Change::updated(SubjectSnapshot::from(&before), SubjectSnapshot::from(&after));
         let event = events::SubjectUpdated(change);
         let name = events::subject_subject(id);
-        self.outbox.record(&transaction, tenant, Actor::from(principal), name, &event).await?;
+        self.outbox.record(&transaction, tenant, actor, name, &event).await?;
         transaction.commit().await?;
         Ok(after)
     }

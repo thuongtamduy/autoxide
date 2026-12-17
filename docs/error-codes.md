@@ -283,6 +283,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="address.import_older"></a>`address.import_older` | [409](#status-409) | This list is in force from {effective_from}, earlier than the list in use ({newest}). Import lists in date order. |
 | <a id="address.import_unreadable"></a>`address.import_unreadable` | [400](#status-400) | Cannot read `{file}`: {reason}. |
 | <a id="address.mapping_not_found"></a>`address.mapping_not_found` | [404](#status-404) | No old administrative unit matches the given codes. |
+| <a id="address.unavailable"></a>`address.unavailable` | [503](#status-503) | The list of administrative units cannot be read right now. Retry in a few seconds. |
 | <a id="address.unit_not_found"></a>`address.unit_not_found` | [404](#status-404) | No administrative unit has this code.<br>There is no administrative unit with code `{code}`. |
 
 ## Module `audit`
@@ -345,6 +346,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
 | <a id="auth.login_throttled"></a>`auth.login_throttled` | [429](#status-429) | Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again. |
 | <a id="auth.mfa_already_enabled"></a>`auth.mfa_already_enabled` | [409](#status-409) | Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device. |
+| <a id="auth.mfa_enrollment_mailbox_required"></a>`auth.mfa_enrollment_mailbox_required` | [403](#status-403) | Your role needs two-step sign-in and this is your first second factor, so prove you own your mailbox first: ask for a confirmation token by mail with `POST /api/v1/auth/me/reauth` and `{"method": "email_link"}`, then send it as `reauth_token` instead of the current password. |
 | <a id="auth.mfa_locked"></a>`auth.mfa_locked` | [429](#status-429) | Too many wrong codes for this account. Wait {seconds} seconds, then try again, or ask an administrator to reset two-step sign-in. |
 | <a id="auth.mfa_not_enabled"></a>`auth.mfa_not_enabled` | [409](#status-409) | Two-step sign-in is not on. |
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
@@ -410,6 +412,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
+| <a id="auth.sso_required"></a>`auth.sso_required` | [403](#status-403) | This organization signs its staff in only through its sign-in provider. Use the "sign in with" button of your organization (`GET /api/v1/auth/oidc/providers`). |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
 | <a id="auth.support_duration_exceeded"></a>`auth.support_duration_exceeded` | [422](#status-422) | Support access lasts at most {max} hours. |
 | <a id="auth.support_grant_legal_request"></a>`auth.support_grant_legal_request` | [403](#status-403) | Access granted for a request of a competent authority cannot be revoked by the tenant. |
@@ -484,6 +487,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |
 | <a id="mail.message_not_found"></a>`mail.message_not_found` | [404](#status-404) | There is no mail `{id}` in the log. |
+| <a id="mail.sender_missing"></a>`mail.sender_missing` | [503](#status-503) | This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set `mail.connection.smtp.from` to an address that server may send from. |
 | <a id="mail.smtp_unreachable"></a>`mail.smtp_unreachable` | [503](#status-503) | Cannot use the SMTP server: {reason}. |
 | <a id="mail.test_throttled"></a>`mail.test_throttled` | [429](#status-429) | Too many test mails; try again in {seconds} seconds. |
 
@@ -518,6 +522,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |
 | <a id="notifications.test_send_throttled"></a>`notifications.test_send_throttled` | [429](#status-429) | Too many test sends in the last hour; try again later. |
 | <a id="notifications.test_send_unsupported"></a>`notifications.test_send_unsupported` | [422](#status-422) | A test can only be sent on the `email` channel (to your verified email) or the `in_app` channel (to your inbox). |
+| <a id="notifications.unsubscribe_invalid"></a>`notifications.unsubscribe_invalid` | [400](#status-400) | This unsubscribe link is not valid. Turn notification emails off in your notification settings instead. |
 
 ## Module `organizations`
 
@@ -529,10 +534,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="organizations.group_too_large"></a>`organizations.group_too_large` | [422](#status-422) | A group can have at most {max} units. |
 | <a id="organizations.invalid_transition"></a>`organizations.invalid_transition` | [409](#status-409) | A unit cannot go from `{from}` to `{to}`. Allowed: pending → active, active ↔ suspended, active or suspended → archived, archived → active. |
 | <a id="organizations.move_widens_access"></a>`organizations.move_widens_access` | [403](#status-403) | Moving this unit there would give you `{permission}` on it, which you do not have now. Ask someone who already has that permission on the unit, or on the whole tenant, to move it. |
+| <a id="organizations.parent_archived"></a>`organizations.parent_archived` | [409](#status-409) | The parent unit `{parent}` is archived. Reactivate it first. |
 | <a id="organizations.setting_invalid"></a>`organizations.setting_invalid` | [422](#status-422) | The value of `{key}` is invalid: {reason} |
 | <a id="organizations.setting_unknown"></a>`organizations.setting_unknown` | [404](#status-404) | There is no setting `{key}`; see `GET /api/v1/organizations/settings`. |
 | <a id="organizations.unit_changed"></a>`organizations.unit_changed` | [409](#status-409) | The unit `{id}` changed while your request ran (another request archived, reactivated or retyped it). Get it again and retry. |
 | <a id="organizations.unit_code_taken"></a>`organizations.unit_code_taken` | [409](#status-409) | The code `{code}` is already used by another unit. Choose another code. |
+| <a id="organizations.unit_has_children"></a>`organizations.unit_has_children` | [409](#status-409) | The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it). |
 | <a id="organizations.unit_not_found"></a>`organizations.unit_not_found` | [404](#status-404) | There is no organization unit `{id}`. |
 | <a id="organizations.unit_type_in_use"></a>`organizations.unit_type_in_use` | [409](#status-409) | The unit type `{code}` is used by {count} units, so it cannot be deleted; a type that units use stays in place. |
 | <a id="organizations.unit_type_not_found"></a>`organizations.unit_type_not_found` | [404](#status-404) | There is no unit type `{code}`; see `GET /api/v1/organizations/unit-types`. |
@@ -543,11 +550,14 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="privacy.birth_date_recorded"></a>`privacy.birth_date_recorded` | [409](#status-409) | A birth date is already recorded for you. Ask the staff handling personal data to correct it. |
 | <a id="privacy.breach_already_notified"></a>`privacy.breach_already_notified` | [409](#status-409) | The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
+| <a id="privacy.breach_confirmation_missing"></a>`privacy.breach_confirmation_missing` | [409](#status-409) | Breach `{id}` cannot be closed before the report confirming it is recorded (`confirmation_reference`, `confirmed_at`). |
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
 | <a id="privacy.breach_notification_overdue"></a>`privacy.breach_notification_overdue` | [409](#status-409) | The subjects of breach `{id}` were due to be notified already; record that notification first. |
 | <a id="privacy.breach_notification_pending"></a>`privacy.breach_notification_pending` | [409](#status-409) | Breach `{id}` cannot be closed before the authority (and the subjects, when required) are notified, and after a public notice, before each subject is notified too. |
+| <a id="privacy.consent_not_basis"></a>`privacy.consent_not_basis` | [409](#status-409) | The purpose `{key}` rests on `{basis}`, not on consent: do not ask for consent to it. |
 | <a id="privacy.controller_not_set"></a>`privacy.controller_not_set` | [404](#status-404) | The tenant has not set its legal-entity profile yet (`PUT /privacy/controller`). |
 | <a id="privacy.dossier_already_submitted"></a>`privacy.dossier_already_submitted` | [409](#status-409) | The filing of dossier `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.dossier_draft_exists"></a>`privacy.dossier_draft_exists` | [409](#status-409) | Dossier `{id}` already has a draft (`{draft}`); edit or complete that one. |
@@ -561,6 +571,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.invalid_withdrawal_token"></a>`privacy.invalid_withdrawal_token` | [400](#status-400) | This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent. |
 | <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded and has no legal representative recorded: a parent or guardian cannot act for them. Record the birth date (`PUT /api/v1/privacy/subjects/{id}/birth-date`) or the legal representative (`PUT /api/v1/privacy/subjects/{id}/representative`) first. |
 | <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
+| <a id="privacy.notice_not_found"></a>`privacy.notice_not_found` | [404](#status-404) | Purpose `{id}` has no notice version {version}. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |

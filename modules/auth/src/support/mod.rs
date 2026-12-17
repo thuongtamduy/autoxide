@@ -476,6 +476,24 @@ impl SupportService {
         select.order_asc(SupportGrantRow::ID).all().await
     }
 
+    /// Role `role_id` của lần cấp hỗ trợ vào `target` bị giữ vì nhân sự `user_id` chưa bật MFA: role đòi MFA, hay
+    /// `auth.require_mfa` của khách nền tảng HAY của khách được hỗ trợ — khách đã bắt mọi nhân sự có MFA thì nhân sự nền
+    /// tảng vào hỗ trợ cũng phải có MFA. Bị giữ thì không vào được bằng lần cấp đó. Một luật cho `enter` và
+    /// `GET /me/tenants`.
+    pub(crate) async fn withheld_by_mfa(
+        &self,
+        user_id: Uuid,
+        role_id: Uuid,
+        target: &TenantContext,
+    ) -> Result<bool, Error> {
+        let platform = self.platform()?;
+        let all_staff = self.mfa_policy.all_staff(&platform).await?
+            || self.mfa_policy.all_staff(target).await?;
+        let blocked =
+            crate::role::roles_blocked_by_mfa(&platform, user_id, &[role_id], all_staff).await?;
+        Ok(!blocked.is_empty())
+    }
+
     /// Nhân sự nền tảng `principal` vào khách `target` bằng lần cấp còn hạn: quyền của role được
     /// cấp, ở nút gốc của khách. Không có: `None`. Lần vào đầu ghi `auth.support_access_started`.
     /// Request `facts` phải thoả điều kiện (dải IP, khung giờ) của mọi membership có điều kiện của họ ở khách nền tảng.
@@ -512,16 +530,7 @@ impl SupportService {
         // có hiệu lực ở khách nền tảng (rà soát bảo mật 2026-11).
         // `auth.require_mfa` của khách nền tảng HAY của khách được hỗ trợ: khách đã bắt mọi nhân sự có MFA thì nhân sự
         // nền tảng vào hỗ trợ cũng phải có MFA.
-        let all_staff = self.mfa_policy.all_staff(&platform).await?
-            || self.mfa_policy.all_staff(target).await?;
-        let blocked = crate::role::roles_blocked_by_mfa(
-            &platform,
-            principal.user_id(),
-            &[grant.role_id],
-            all_staff,
-        )
-        .await?;
-        if !blocked.is_empty() {
+        if self.withheld_by_mfa(principal.user_id(), grant.role_id, target).await? {
             return Ok(None);
         }
         // Kiểm TRƯỚC khi đánh dấu lần dùng đầu: bị từ chối thì khách không nhận tin "hỗ trợ đã bắt đầu".

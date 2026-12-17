@@ -193,6 +193,7 @@ class Operations:
         actor_kind: str | None = None,
         from_: str | None = None,
         to: str | None = None,
+        request_id: str | None = None,
         include: Literal["actor"] | None = None,
         format: Literal["ndjson", "csv"] | None = None,
     ) -> str:
@@ -206,7 +207,7 @@ class Operations:
         """
         return cast(
             'str',
-            self._call('get', '/api/v1/audit/export', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'include': include, 'format': format}),
+            self._call('get', '/api/v1/audit/export', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'request_id': request_id, 'include': include, 'format': format}),
         )
 
     def audit_get_entry(
@@ -221,6 +222,21 @@ class Operations:
         return cast(
             'AuditEntryResponse',
             self._call('get', '/api/v1/audit/{id}', path_params={'id': id}),
+        )
+
+    def audit_get_verification(
+        self,
+    ) -> VerificationResponse:
+        """`GET /api/v1/audit/verification`: Get the result of the latest audit log check.
+
+        Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+        records). A check recomputes the tenant's whole hash chain and compares it with the latest
+        checkpoint kept outside the database (when one is configured): `intact` means no entry was
+        changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+        """
+        return cast(
+            'VerificationResponse',
+            self._call('get', '/api/v1/audit/verification'),
         )
 
     def audit_list_activity(
@@ -254,6 +270,7 @@ class Operations:
         actor_kind: str | None = None,
         from_: str | None = None,
         to: str | None = None,
+        request_id: str | None = None,
         include: Literal["actor"] | None = None,
         limit: int | None = None,
         cursor: str | None = None,
@@ -269,23 +286,24 @@ class Operations:
         """
         return cast(
             'Page_AuditEntryResponse',
-            self._call('get', '/api/v1/audit', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'include': include, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/audit', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'request_id': request_id, 'include': include, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def audit_verify_chain(
         self,
+        *,
+        idempotency_key: str | None = None,
     ) -> VerificationResponse:
-        """`GET /api/v1/audit/verification`: Check the audit log.
+        """`POST /api/v1/audit/verification`: Start a check of the audit log.
 
         Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-        records). Recomputes the tenant's whole hash chain and compares it with the
-        latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-        was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-        while on a large tenant; changes nothing.
+        records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+        while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+        result with `GET /api/v1/audit/verification` once `pending` is `false`.
         """
         return cast(
             'VerificationResponse',
-            self._call('get', '/api/v1/audit/verification'),
+            self._call('post', '/api/v1/audit/verification', headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_accept_invitation(
@@ -6338,6 +6356,24 @@ class Operations:
             self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/published', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def notifications_unsubscribe_from_email(
+        self,
+        token: str,
+    ) -> None:
+        """`POST /api/v1/notifications/public/unsubscribe/{token}`: Turn off one kind of notification email from the mail itself.
+
+        The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+        `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+        mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+        recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        scanner that GETs the address unsubscribes nobody.
+        """
+        return cast(
+            'None',
+            self._call('post', '/api/v1/notifications/public/unsubscribe/{token}', path_params={'token': token}),
+        )
+
     def notifications_update_my_notification(
         self,
         id: str,
@@ -6433,7 +6469,8 @@ class Operations:
 
         Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
         `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-        not active, nothing can be written to it or to any unit below it.
+        not active, nothing can be written to it or to any unit below it. A unit is archived only once
+        every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
         """
         return cast(
             'UnitResponse',
@@ -6687,6 +6724,7 @@ class Operations:
         self,
         *,
         parent_id: str | None = None,
+        under: str | None = None,
         type: str | None = None,
         status: Literal["pending", "active", "suspended", "archived"] | None = None,
         q: str | None = None,
@@ -6702,7 +6740,7 @@ class Operations:
         """
         return cast(
             'Page_UnitResponse',
-            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'under': under, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def organizations_move_unit(
@@ -6821,8 +6859,8 @@ class Operations:
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
-        Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-        history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+        Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
         closes the person's open requests by itself. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
@@ -6853,13 +6891,15 @@ class Operations:
         *,
         body: PurposeRequest,
         idempotency_key: str | None = None,
-    ) -> PurposeResponse:
+    ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes`: Declare a processing purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+        Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+        agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+        everyone.
         """
         return cast(
-            'PurposeResponse',
+            'PurposeResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/purposes', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -7049,7 +7089,8 @@ class Operations:
         """`GET /api/v1/privacy/notices/{key}`: Read the notice of a purpose without signing in.
 
         What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-        its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+        its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+        only under `consent`). Nothing else about the purpose.
         """
         return cast(
             'PublicNoticeResponse',
@@ -7067,6 +7108,20 @@ class Operations:
         return cast(
             'PurposeResponse',
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
+        )
+
+    def privacy_get_purpose_notice(
+        self,
+        id: str,
+        version: int,
+    ) -> NoticeResponse:
+        """`GET /api/v1/privacy/purposes/{id}/notices/{version}`: Get one version of the notice of a purpose.
+
+        What that version said, as proof of what a person consented to. Any signed-in user.
+        """
+        return cast(
+            'NoticeResponse',
+            self._call('get', '/api/v1/privacy/purposes/{id}/notices/{version}', path_params={'id': id, 'version': version}),
         )
 
     def privacy_get_subject(
@@ -7096,7 +7151,8 @@ class Operations:
         Needs no account: the token of the link names the person (the same token as for
         `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
         Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-        deadlines, date closed. The details of a request and who made it are never shown here.
+        deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+        request and who made it are never shown here.
         """
         return cast(
             'Page_SubjectRequestStatus',
@@ -7255,15 +7311,20 @@ class Operations:
         count: bool | None = None,
         status: str | None = None,
         user_id: str | None = None,
+        kind: str | None = None,
+        assignee_id: str | None = None,
+        due_before: str | None = None,
+        sort: str | None = None,
     ) -> Page_RequestResponse:
         """`GET /api/v1/privacy/requests`: List the data subject requests.
 
-        Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-        `user_id`.
+        Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+        deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+        moment: overdue, or soon due).
         """
         return cast(
             'Page_RequestResponse',
-            self._call('get', '/api/v1/privacy/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'user_id': user_id}),
+            self._call('get', '/api/v1/privacy/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'user_id': user_id, 'kind': kind, 'assignee_id': assignee_id, 'due_before': due_before, 'sort': sort}),
         )
 
     def privacy_list_privacy_rules(
@@ -7402,15 +7463,17 @@ class Operations:
         *,
         body: NoticeRequest,
         idempotency_key: str | None = None,
-    ) -> PurposeResponse:
+    ) -> PurposeResponse | dict[str, Any]:
         """`POST /api/v1/privacy/purposes/{id}/notices`: Publish a new version of the notice of a purpose.
 
-        Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+        Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+        change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+        version. Unless
         `reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
         until the person consents again.
         """
         return cast(
-            'PurposeResponse',
+            'PurposeResponse | dict[str, Any]',
             self._call('post', '/api/v1/privacy/purposes/{id}/notices', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
@@ -7608,6 +7671,23 @@ class Operations:
             self._call('put', '/api/v1/privacy/me/consents/{purpose_id}', path_params={'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def privacy_set_own_birth_date(
+        self,
+        *,
+        body: OwnBirthDateRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectResponse:
+        """`PUT /api/v1/privacy/me/birth-date`: Give your own birth date.
+
+        For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+        only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+        refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('put', '/api/v1/privacy/me/birth-date', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_set_subject_birth_date(
         self,
         id: str,
@@ -7673,8 +7753,8 @@ class Operations:
 
         Needs no account: the token of the link names the person. The server records when it was received and the legal
         deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-        was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-        (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+        was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+        same token: `POST /api/v1/privacy/subject-requests/status`.
         """
         return cast(
             'SubjectRequestReceipt',

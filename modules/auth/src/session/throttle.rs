@@ -61,8 +61,13 @@ impl Limit {
         self.slots.refund(tenant, key).await
     }
 
-    async fn fail(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
-        self.lock.record(tenant, &locked(key)).await
+    /// Ghi một lần sai; trả số giây còn khoá khi lần sai này làm `key` bị khoá.
+    async fn fail(&self, tenant: &TenantContext, key: &str) -> Result<Option<u64>, Error> {
+        self.lock.record(tenant, &locked(key)).await?;
+        Ok(match self.lock.check(tenant, &locked(key)).await? {
+            Outcome::Limited { retry_after } => Some(retry_after),
+            Outcome::Allowed => None,
+        })
     }
 
     async fn clear(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
@@ -87,6 +92,32 @@ pub(crate) struct LoginThrottle {
     /// dấu vân tay của hash mật khẩu đang lưu: đổi / đặt lại mật khẩu hay nhận tài khoản (gỡ mật khẩu) làm mọi dấu cũ
     /// của email đó hết hiệu lực — mạng của người đặt mật khẩu cũ không còn là mạng quen.
     known: Throttle,
+}
+
+/// Khoá đăng nhập vừa bật bởi một lần sai.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Lock {
+    pub scope: LockScope,
+    /// Giây tới khi kiểm mật khẩu lại.
+    pub retry_after: u64,
+}
+
+/// Phạm vi của khoá.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LockScope {
+    /// Cặp email + mạng.
+    Network,
+    /// Cả email (mọi mạng chưa quen).
+    Account,
+}
+
+impl LockScope {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            LockScope::Network => "network",
+            LockScope::Account => "account",
+        }
+    }
 }
 
 /// Lượt đăng nhập đang giữ, trả về bởi [`LoginThrottle::reserve_login`].
@@ -147,19 +178,26 @@ impl LoginThrottle {
         Ok(())
     }
 
-    /// Mật khẩu sai: lượt giữ lại là một lần sai.
+    /// Mật khẩu sai: lượt giữ lại là một lần sai. Trả khoá vừa bật (nếu lần sai này làm cặp email + mạng, hay cả
+    /// email, bị khoá) — để ghi event / log; mỗi lần khoá chỉ báo một lần vì lúc khoá không ai tới được `fail`.
     pub(crate) async fn fail(
         &self,
         tenant: &TenantContext,
         email: &str,
         ip: Option<IpAddr>,
         attempt: LoginAttempt,
-    ) -> Result<(), Error> {
-        self.pair.fail(tenant, &pair_key(email, ip)).await?;
-        if !attempt.known {
-            self.account.fail(tenant, &login_key(email)).await?;
+    ) -> Result<Option<Lock>, Error> {
+        let mut lock = self
+            .pair
+            .fail(tenant, &pair_key(email, ip))
+            .await?
+            .map(|retry_after| Lock { scope: LockScope::Network, retry_after });
+        if !attempt.known
+            && let Some(retry_after) = self.account.fail(tenant, &login_key(email)).await?
+        {
+            lock = Some(Lock { scope: LockScope::Account, retry_after });
         }
-        Ok(())
+        Ok(lock)
     }
 
     /// Đăng nhập đúng bằng mật khẩu có hash `password_hash`: quên các lần sai của cặp và của email, nhớ mạng này là

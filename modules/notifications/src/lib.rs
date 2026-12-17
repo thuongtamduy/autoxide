@@ -20,6 +20,7 @@ mod cross_tenant;
 mod custom;
 mod custom_preview;
 mod delivery;
+mod devices;
 mod digest;
 mod entity;
 mod events;
@@ -46,6 +47,7 @@ mod platform;
 mod privacy;
 mod provider;
 mod purge;
+mod recipients;
 mod registry;
 mod revoked_access;
 mod sandbox;
@@ -57,6 +59,7 @@ mod tools_admin;
 mod tools_group;
 mod tools_inbox;
 mod tools_me;
+mod unsubscribe;
 
 #[cfg(test)]
 mod tests;
@@ -187,6 +190,7 @@ impl Module for NotificationsModule {
                     .unwrap_or_default(),
                 &self.config.link_hosts,
             ),
+            entitlements: context.kernel()?,
             test_throttle: Throttle::new(
                 "notifications",
                 TEST_SENDS_PER_HOUR,
@@ -206,7 +210,8 @@ impl Module for NotificationsModule {
                 .merge(http_schedule::routes(service.clone()))
                 .merge(http_templates::routes(service.clone()))
                 .merge(http_admin::routes(service.clone()))
-                .merge(http_group::routes(service.clone())),
+                .merge(http_group::routes(service.clone()))
+                .merge(unsubscribe::routes(service.clone())),
         )?;
         context.tools(tools::all(&service))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
@@ -257,13 +262,22 @@ impl Module for NotificationsModule {
             ))?;
         }
         // Hạn luật định của yêu cầu chủ thể dữ liệu / báo vi phạm (module `privacy`): nhắc người quản trị.
-        for name in [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE] {
+        for name in
+            [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE, listeners::DOSSIER_DEADLINE]
+        {
             if context.events().contains(name) {
                 context.subscribe(Subscription::new(
                     name,
                     Arc::new(listeners::PrivacyDeadlineListener(service.clone())),
                 ))?;
             }
+        }
+        // Yêu cầu của chủ thể được gia hạn / đóng (module `privacy`): báo chính chủ thể.
+        if context.events().contains(listeners::REQUEST_OUTCOME) {
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_OUTCOME,
+                Arc::new(listeners::PrivacyOutcomeListener(service.clone())),
+            ))?;
         }
         // Chủ thể không tài khoản xin lại link yêu cầu (module `privacy`): thư tới đúng địa chỉ người đó gõ.
         if context.events().contains(listeners::REQUEST_LINK_REQUESTED) {

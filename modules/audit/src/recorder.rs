@@ -22,6 +22,28 @@ use crate::entity::{AuditEntry, ForgottenSubject};
 pub(crate) struct Recorder {
     /// Khoá chuỗi của mọi khách.
     pub keys: DataKeys,
+    /// Trường cần băm của từng event (`EventInfo::hashed` trong danh mục event của mọi module), theo tên event.
+    hashed: std::collections::HashMap<String, &'static [&'static str]>,
+}
+
+impl Recorder {
+    /// Bộ ghi chưa biết event nào khai trường cần băm (test dựng tay); chương trình dùng [`with_catalog`](Self::with_catalog).
+    pub(crate) fn new(keys: DataKeys) -> Self {
+        Recorder { keys, hashed: std::collections::HashMap::new() }
+    }
+
+    /// Đọc trường cần băm từ danh mục event của mọi module: thêm module không phải sửa audit.
+    pub(crate) fn with_catalog(
+        mut self,
+        events: &autoxide_kernel::unstable::event::EventCatalog,
+    ) -> Self {
+        self.hashed = events
+            .iter()
+            .filter(|event| !event.hashed_fields().is_empty())
+            .map(|event| (event.name().to_owned(), event.hashed_fields()))
+            .collect();
+        self
+    }
 }
 
 #[autoxide_kernel::async_trait]
@@ -38,7 +60,8 @@ impl EventHandler for Recorder {
             );
             return Ok(());
         }
-        let (before, after, details) = split(&redacted(event));
+        let hashed = self.hashed.get(&event.name).copied().unwrap_or_default();
+        let (before, after, details) = split(&redacted(event, hashed));
         let details = with_access(details, event.actor.access);
         let payload_hash =
             chain::payload_hash(before.as_deref(), after.as_deref(), details.as_deref());
@@ -62,12 +85,21 @@ impl EventHandler for Recorder {
             before,
             after,
             details,
-            occurred_at: event.occurred_at.truncate_to(TimeUnit::Microsecond),
+            occurred_at: occurred_at(event),
             recorded_at: Timestamp::now(),
             sequence: None,
             payload_hash: Some(payload_hash),
             chain_hash: None,
             chain_key_id: None,
+            // Nguồn request (`None` với event của job / lệnh); `chain::link` ký nó cùng lúc nối dòng.
+            request_id: event.origin.as_ref().map(|origin| origin.request_id.clone()),
+            client_ip: event
+                .origin
+                .as_ref()
+                .and_then(|origin| origin.client_ip)
+                .map(|ip| ip.to_string()),
+            client_port: event.origin.as_ref().and_then(|origin| origin.client_port).map(i32::from),
+            origin_mac: None,
         };
         // Khoá chuỗi lấy trước transaction: không gọi nhà cung cấp khoá khi đang giữ transaction ghi. Đầu chuỗi
         // thường ký bằng chính khoá đang hoạt động; ký bằng khoá khác (vừa xoay khoá) thì đọc mọi khoá rồi chạy lại —
@@ -214,16 +246,34 @@ impl Recorder {
     }
 }
 
+/// Lúc thay đổi xảy ra, ở độ chính xác micro giây (của cả hai database): `occurred_at` của event, trừ khi thời điểm trong
+/// `id` (UUIDv7) sớm hơn — event ghi bù với `id` cố định (bản xuất dữ liệu của kernel dựng `id` từ lúc đổi bản ghi, ghi
+/// lại được nhiều ngày sau) mang `occurred_at` là lúc ghi bù. Lấy lúc sớm hơn thì `id` và `occurred_at` của mọi dòng
+/// lệch nhau không quá vài mili giây, nên bộ lọc thời gian đi theo khoảng `id` được (`AuditService::condition`).
+pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
+    let at = event.occurred_at.truncate_to(TimeUnit::Microsecond);
+    let from_id = event.id.get_timestamp().and_then(|stamp| {
+        let (seconds, nanos) = stamp.to_unix();
+        Timestamp::from_unix(i64::try_from(seconds).ok()?, nanos)
+    });
+    // UUIDv7 chỉ giữ tới mili giây, nên lệch dưới một giây là cùng một lúc: giữ `occurred_at` (chính xác hơn).
+    match from_id {
+        Some(early) if early + autoxide_kernel::time::Duration::from_secs(1) < at => {
+            early.truncate_to(TimeUnit::Microsecond)
+        }
+        _ => at,
+    }
+}
+
 /// Tiền tố `subject` của event về một tài khoản (`auth.user:<id>`), cũng là subject của event xoá tài khoản.
 const USER_SUBJECT: &str = "auth.user:";
 
-/// Event mang địa chỉ email của người nhận mà không gắn với tài khoản nào (nên không xoá được
-/// theo `subject` khi tài khoản bị xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận
-/// khác (bản tin, webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường tới trường trong payload.
-/// Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời hạn — audit không giữ
-/// email của họ mãi.
-const EMAIL_FIELDS: [(&str, &[&str]); 4] = [
-    ("mail.delivery_failed", &["to"]),
+/// Tạm thời, tới khi `auth` khai `EventInfo::hashed` cho hai event lời mời (khi đó gỡ hằng này): event mang địa chỉ
+/// email của người không gắn với tài khoản nào (nên không xoá được theo `subject` khi tài khoản bị
+/// xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận khác (webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường
+/// tới trường trong payload. Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời
+/// hạn — audit không giữ email của họ mãi.
+const EMAIL_FIELDS: [(&str, &[&str]); 3] = [
     ("auth.invitation_created", &["after", "email"]),
     ("auth.invitation_revoked", &["before", "email"]),
     ("auth.invitation_revoked", &["after", "email"]),
@@ -329,18 +379,33 @@ fn redact_secrets(value: &mut Value) {
 
 /// Payload sẽ lưu: trường mang bí mật thay bằng [`REDACTED`]; các trường email ở [`EMAIL_FIELDS`] thay bằng
 /// `sha256:<hex>` của địa chỉ đã chuẩn hoá (chữ thường, bỏ khoảng trắng hai đầu).
-fn redacted(event: &Delivered) -> Value {
+fn redacted(event: &Delivered, hashed: &[&str]) -> Value {
     let mut payload = event.payload.clone();
     redact_secrets(&mut payload);
-    for (name, path) in EMAIL_FIELDS {
-        if event.name == name
-            && let Some(value) =
-                path.iter().try_fold(&mut payload, |value, field| value.get_mut(*field))
-            && let Some(email) = value.as_str()
-        {
-            let hash = autoxide_kernel::secret::sha256(&email.trim().to_lowercase());
-            *value = Value::String(format!("sha256:{hash}"));
-        }
+    // Trường event khai `hashed`; event chưa khai gì thì dùng danh sách cũ (`EMAIL_FIELDS`) tới khi module của nó khai.
+    let paths: Vec<Vec<&str>> = if hashed.is_empty() {
+        EMAIL_FIELDS
+            .iter()
+            .filter(|(name, _)| event.name == *name)
+            .map(|(_, path)| path.to_vec())
+            .collect()
+    } else {
+        hashed.iter().map(|path| path.split('.').collect()).collect()
+    };
+    for path in paths {
+        let Some(value) = path.iter().try_fold(&mut payload, |value, field| value.get_mut(*field))
+        else {
+            continue;
+        };
+        // Chuỗi (email, số điện thoại…): băm bản đã chuẩn hoá; giá trị khác (số, đối tượng): băm văn bản JSON của nó —
+        // không bao giờ để nguyên trường đã khai cần băm.
+        let text = match &*value {
+            Value::Null => continue,
+            Value::String(text) => text.trim().to_lowercase(),
+            other => other.to_string(),
+        };
+        let hash = autoxide_kernel::secret::sha256(&text);
+        *value = Value::String(format!("sha256:{hash}"));
     }
     payload
 }
@@ -457,29 +522,6 @@ mod database_tests {
     use uuid::Uuid;
 
     #[tokio::test]
-    async fn audit_khong_giu_email_cua_mail_bi_tu_choi() {
-        TestDatabase::run(async |test| {
-            let database = database(test).await;
-            let event = Delivered::new(
-                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
-                    .default_tenant(),
-                "mail",
-                "mail.delivery_failed".to_owned(),
-                json!({"to": " Ada@Example.com", "dedupe_key": null, "code": "550"}),
-            );
-            let stored = redacted(&event);
-            let expected = autoxide_kernel::secret::sha256("ada@example.com");
-            assert_eq!(stored["to"], format!("sha256:{expected}"));
-            assert_eq!(stored["code"], "550");
-            let mut other = event.clone();
-            other.name = "mail.something_else".to_owned();
-            assert_eq!(redacted(&other)["to"], " Ada@Example.com");
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
     async fn moi_event_mot_dong_ke_ca_khi_giao_lai() {
         TestDatabase::run(async |test| {
             let database = database(test).await;
@@ -531,7 +573,7 @@ mod database_tests {
                 ("auth.invitation_revoked", json!({"before": invited, "after": invited})),
             ] {
                 let event = Delivered::new(tenant.clone(), "auth", name.to_owned(), payload);
-                let stored = redacted(&event);
+                let stored = redacted(&event, &[]);
                 for side in ["before", "after"] {
                     if !stored[side].is_null() {
                         assert_eq!(stored[side]["email"], expected.as_str(), "{name} {side}");
@@ -539,6 +581,54 @@ mod database_tests {
                     }
                 }
             }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Trường event khai `EventInfo::hashed` chỉ còn bản băm, ở mọi module: bộ ghi đọc danh mục event, không cần sửa audit.
+    #[tokio::test]
+    async fn bam_truong_event_khai_trong_danh_muc() {
+        TestDatabase::run(async |test| {
+            let database = database(test).await;
+            let tenant =
+                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                    .default_tenant();
+            const SENT: autoxide_kernel::event::EventInfo = autoxide_kernel::event::EventInfo::new(
+                "shop.receipt_sent",
+                "A receipt was mailed.",
+            )
+            .hashed(&["after.to", "after.phone", "copy"]);
+            let catalog =
+                autoxide_kernel::unstable::event::EventCatalog::new(vec![("shop", vec![SENT])])
+                    .unwrap();
+            let recorder = crate::recorder::Recorder::new(crate::chain::tests::keys(&database))
+                .with_catalog(&catalog);
+            let event = Delivered::new(
+                tenant.clone(),
+                "shop",
+                "shop.receipt_sent".to_owned(),
+                json!({"after": {"to": " Bo@Example.com ", "total": 5, "phone": 84901234567_i64}, "copy": "cc@example.com"}),
+            );
+            recorder.handle(&event).await.unwrap();
+            let row = tenant
+                .db()
+                .read()
+                .find::<AuditEntry>()
+                .filter(AuditEntry::ID.eq(event.id))
+                .one()
+                .await
+                .unwrap()
+                .unwrap();
+            let after: serde_json::Value =
+                serde_json::from_str(row.after.as_deref().unwrap()).unwrap();
+            let details: serde_json::Value =
+                serde_json::from_str(row.details.as_deref().unwrap()).unwrap();
+            let hash = |text: &str| format!("sha256:{}", autoxide_kernel::secret::sha256(text));
+            assert_eq!(after["to"], hash("bo@example.com"));
+            assert_eq!(after["total"], 5);
+            assert_eq!(after["phone"], hash("84901234567"), "giá trị không phải chuỗi cũng băm");
+            assert_eq!(details["copy"], hash("cc@example.com"));
         })
         .await
         .unwrap();

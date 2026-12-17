@@ -161,10 +161,13 @@ export type Address = {
 
 /** An address to check: codes only; names are filled in. */
 export type AddressInput = {
+  /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
   commune_code: string;
+  /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
   country: string;
   /** House number, street, village… (1 to 300 characters). */
   line: string;
+  /** Code of the province (2 digits for Vietnam). */
   province_code: string;
 };
 
@@ -429,6 +432,7 @@ export type AuditEntryResponse = {
    * unit and the units below it.
    */
   org_id: string;
+  origin?: RequestOriginResponse | null;
   /** When the audit log recorded it (shortly after). */
   recorded_at: string;
   /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -605,6 +609,10 @@ export type BreachResponse = {
   authority_notified_at?: string | null;
   authority_reference?: string | null;
   closed_at?: string | null;
+  /** Number or code of the report confirming the breach, drawn up by the controller. */
+  confirmation_reference?: string | null;
+  /** When that report was drawn up; required before closing. */
+  confirmed_at?: string | null;
   consequences: string;
   /** Contact of the personal data protection staff. */
   contact: string;
@@ -826,6 +834,13 @@ export type ClientConfigResponse = {
 export type CloseRequest = {
   /** `completed` (done) or `rejected` (not done, for a reason the law allows). */
   outcome: string;
+  /**
+   * For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+   * `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+   * Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+   * only on such a ground. Not allowed with `completed` or another kind.
+   */
+  refusal_basis?: string | null;
   /** What was done, or why not; 1 to 5000 characters. */
   resolution: string;
 };
@@ -1143,6 +1158,13 @@ export type CreateScimGroupMappingRequest = {
 
 /** A new SCIM token. */
 export type CreateScimTokenRequest = {
+  /**
+   * Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+   * from elsewhere gets 401. Empty or left out: any address.
+   */
+  allowed_ips?: string[];
+  /** Days until the token stops working, 1 to 365 (default 365). Rotate before then. */
+  expires_in_days?: number | null;
   /** 1–100 characters, e.g. the identity provider it is for. */
   name: string;
 };
@@ -1211,6 +1233,20 @@ export type CreateShareLinkRequest = {
 
 /** A new unit. */
 export type CreateUnitRequest = {
+  /**
+   * Postal address; the commune must be in force today and in the province. Needs the `address` module
+   * (`organizations.address_unsupported` otherwise).
+   */
+  address?: {
+    /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
+    commune_code: string;
+    /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
+    country: string;
+    /** House number, street, village… (1 to 300 characters). */
+    line: string;
+    /** Code of the province (2 digits for Vietnam). */
+    province_code: string;
+  } | null;
   /** Internal code, 1 to 64 characters, unique in the tenant. */
   code?: string | null;
   /** 1 to 200 characters. */
@@ -1612,6 +1648,7 @@ export type Data_AuditEntryResponse = {
      * unit and the units below it.
      */
     org_id: string;
+    origin?: RequestOriginResponse | null;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1695,6 +1732,10 @@ export type Data_BreachResponse = {
     authority_notified_at?: string | null;
     authority_reference?: string | null;
     closed_at?: string | null;
+    /** Number or code of the report confirming the breach, drawn up by the controller. */
+    confirmation_reference?: string | null;
+    /** When that report was drawn up; required before closing. */
+    confirmed_at?: string | null;
     consequences: string;
     /** Contact of the personal data protection staff. */
     contact: string;
@@ -2089,6 +2130,16 @@ export type Data_DossierResponse = {
     /** The newer version that replaced this one, once that one is completed. */
     superseded_by?: string | null;
     title: string;
+    /**
+     * For a filed version still in force: the deadline to file an update after a change the law names (Decree
+     * 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+     */
+    update_due_at?: string | null;
+    /**
+     * What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+     * or `protection_contact` (the data protection unit or contact changed: 10 days).
+     */
+    update_reason?: string | null;
     updated_at: string;
     /** Starts at 1; updating a completed dossier drafts the next version. */
     version: number;
@@ -2569,9 +2620,10 @@ export type Data_MeResponse = {
      */
     locale?: string | null;
     /**
-     * `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-     * are left out of `permissions` until you turn on an authenticator app
-     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+     * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+     * role's permissions are left out of `permissions` until you turn on an authenticator app
+     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+     * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
      */
     mfa_required: boolean;
     /** Display name. */
@@ -2714,6 +2766,36 @@ export type Data_NavigationView = {
   data: {
     /** Groups in display order; a group without any visible item is left out. */
     groups: NavGroupView[];
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_NoticeResponse = {
+  /** One version of the notice of a purpose: what the person reads before consenting. */
+  data: {
+    /** For a basis other than `consent`: the agreement, the law or the reason. */
+    basis_detail?: string | null;
+    created_at: string;
+    /** Kinds of personal data processed, e.g. `email`, `phone`. */
+    data_kinds: string[];
+    id: string;
+    /**
+     * What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+     * `GET /api/v1/privacy/rules`).
+     */
+    legal_basis: string;
+    purpose_id: string;
+    /**
+     * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+     * versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+     */
+    reconsent: boolean;
+    /** Sensitive personal data is processed; the person must be told. */
+    sensitive: boolean;
+    /** The text shown to the person: the data processed, the purpose, who controls the data, the person's rights. */
+    text: string;
+    /** Starts at 1; each new text is a new version. A version never changes. */
+    version: number;
   };
 };
 
@@ -3170,6 +3252,11 @@ export type Data_ProviderResponse = {
 export type Data_PublicNoticeResponse = {
   /** The notice of a purpose, to read before consenting. */
   data: {
+    /**
+     * What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+     * information (consent is refused with `409 privacy.consent_not_basis`).
+     */
+    legal_basis: string;
     /** Key of the purpose. */
     purpose: string;
     /** Sensitive personal data is processed. */
@@ -3357,6 +3444,11 @@ export type Data_RequestResponse = {
     lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
+    /**
+     * For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+     * `GET /api/v1/privacy/rules`).
+     */
+    refusal_basis?: string | null;
     resolution?: string | null;
     /** Deadline for the first answer to the subject. */
     respond_by: string;
@@ -4093,6 +4185,7 @@ export type Data_TotpSetupResponse = {
 export type Data_UnitResponse = {
   /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
   data: {
+    address?: Address | null;
     /** Internal code, unique in the tenant when set. */
     code?: string | null;
     created_at: string;
@@ -4355,14 +4448,14 @@ export type Data_Vec_RoleResponse = {
 
 /** Envelope of a single result. */
 export type Data_VerificationResponse = {
-  /** Result of checking the audit log. */
+  /** Result of the latest check of the audit log, and whether a check waits or runs. */
   data: {
     /** Id of that entry, when it still exists. */
     broken_entry_id?: string | null;
     /** Position of the first entry that does not match, when `broken`. */
     broken_sequence?: number | null;
-    /** When the check ran. */
-    checked_at: string;
+    /** When the latest check finished; `null` when `unchecked`. */
+    checked_at?: string | null;
     /**
      * Position of the latest checkpoint kept outside the database that was compared; `null` when
      * none is configured or none was written yet.
@@ -4373,6 +4466,8 @@ export type Data_VerificationResponse = {
      * `broken_sequence` when `broken`.
      */
     entries: number;
+    /** `true` while a requested check waits or runs: read this again later for its result. */
+    pending: boolean;
     /** Why it is `broken`, in English, e.g. `its data was changed`. */
     reason?: string | null;
     /**
@@ -4381,7 +4476,12 @@ export type Data_VerificationResponse = {
      * was removed.
      */
     removed_before?: number | null;
-    /** `intact` (nothing was changed, removed or inserted) or `broken`. */
+    /** When the check that waits or runs was requested. */
+    requested_at?: string | null;
+    /**
+     * Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+     * `unchecked` (no check ran yet).
+     */
     status: string;
   };
 };
@@ -4702,6 +4802,16 @@ export type DossierResponse = {
   /** The newer version that replaced this one, once that one is completed. */
   superseded_by?: string | null;
   title: string;
+  /**
+   * For a filed version still in force: the deadline to file an update after a change the law names (Decree
+   * 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+   */
+  update_due_at?: string | null;
+  /**
+   * What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+   * or `protection_contact` (the data protection unit or contact changed: 10 days).
+   */
+  update_reason?: string | null;
   updated_at: string;
   /** Starts at 1; updating a completed dossier drafts the next version. */
   version: number;
@@ -4719,6 +4829,16 @@ export type DossierRule = {
   obligations: string;
   /** Days, from the start of the processing or transfer, to file it with the authority; `null`: kept, not filed. */
   submit_within_days?: number | null;
+  /**
+   * Once filed, days to update it after a reorganisation, a change of the party providing data protection services,
+   * or of the business lines; `null`: no update duty.
+   */
+  update_days?: number | null;
+  /**
+   * Once filed, months between updates (counted from the first filing) when a new purpose or a new party appears;
+   * `null`: not filed, no update duty.
+   */
+  update_months?: number | null;
 };
 
 /** The filing of a completed dossier with the personal data protection authority. */
@@ -5316,6 +5436,22 @@ export type LastDelivery = {
   status: string;
 };
 
+/** A legal basis to process personal data for a purpose, or a ground to refuse a data subject request. */
+export type LegalBasis = {
+  /** The legal basis (Vietnamese citation). */
+  basis: string;
+  /** What it covers, in English. */
+  description: string;
+  /** Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request). */
+  key: string;
+  /** The basis as the legal text names it (Vietnamese). */
+  label: string;
+  /** `true`: a purpose may rest on it. Every basis but `consent` processes data without consent. */
+  purpose: boolean;
+  /** The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none. */
+  refuses: string[];
+};
+
 /** Why a completed restriction or objection is lifted. */
 export type LiftRequest = {
   /** Why processing may resume (e.g. the subject withdrew the request); 1 to 1000 characters. */
@@ -5531,9 +5667,10 @@ export type MeResponse = {
    */
   locale?: string | null;
   /**
-   * `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-   * are left out of `permissions` until you turn on an authenticator app
-   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+   * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+   * role's permissions are left out of `permissions` until you turn on an authenticator app
+   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+   * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
    */
   mfa_required: boolean;
   /** Display name. */
@@ -5960,6 +6097,12 @@ export type MyTenantResponse = {
   access_id?: string | null;
   /** Send it in the header `Autoxide-Tenant` to work there. */
   id: string;
+  /**
+   * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+   * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+   * (`support`, which cannot be entered until then) are held back.
+   */
+  mfa_required: boolean;
   name: string;
   slug: string;
 };
@@ -6052,13 +6195,17 @@ export type NewTenantDomain = {
 
 /** A new version of the notice of a purpose. */
 export type NoticeRequest = {
+  /** See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays. */
+  basis_detail?: string | null;
   data_kinds?: string[];
+  /** See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use. */
+  legal_basis?: string | null;
   /**
    * `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
    * consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
    * consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
    * `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-   * merged tenant.
+   * merged tenant, or changes `legal_basis`.
    */
   reconsent?: boolean | null;
   sensitive?: boolean;
@@ -6068,10 +6215,17 @@ export type NoticeRequest = {
 
 /** One version of the notice of a purpose: what the person reads before consenting. */
 export type NoticeResponse = {
+  /** For a basis other than `consent`: the agreement, the law or the reason. */
+  basis_detail?: string | null;
   created_at: string;
   /** Kinds of personal data processed, e.g. `email`, `phone`. */
   data_kinds: string[];
   id: string;
+  /**
+   * What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+   * `GET /api/v1/privacy/rules`).
+   */
+  legal_basis: string;
   purpose_id: string;
   /**
    * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -6789,6 +6943,12 @@ export type OpsBacklog = {
   databases: DatabaseBacklog[];
 };
 
+/** Your own birth date. */
+export type OwnBirthDateRequest = {
+  /** `YYYY-MM-DD`; not in the future, not before 1900. */
+  birth_date: string;
+};
+
 /** One page of a list. */
 export type Page_ActivationResponse = {
   /** The items of this page, in the requested order. */
@@ -7036,6 +7196,7 @@ export type Page_AuditEntryResponse = {
      * unit and the units below it.
      */
     org_id: string;
+    origin?: RequestOriginResponse | null;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -7103,6 +7264,10 @@ export type Page_BreachResponse = {
     authority_notified_at?: string | null;
     authority_reference?: string | null;
     closed_at?: string | null;
+    /** Number or code of the report confirming the breach, drawn up by the controller. */
+    confirmation_reference?: string | null;
+    /** When that report was drawn up; required before closing. */
+    confirmed_at?: string | null;
     consequences: string;
     /** Contact of the personal data protection staff. */
     contact: string;
@@ -7378,6 +7543,16 @@ export type Page_DossierResponse = {
     /** The newer version that replaced this one, once that one is completed. */
     superseded_by?: string | null;
     title: string;
+    /**
+     * For a filed version still in force: the deadline to file an update after a change the law names (Decree
+     * 356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+     */
+    update_due_at?: string | null;
+    /**
+     * What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+     * or `protection_contact` (the data protection unit or contact changed: 10 days).
+     */
+    update_reason?: string | null;
     updated_at: string;
     /** Starts at 1; updating a completed dossier drafts the next version. */
     version: number;
@@ -8009,6 +8184,12 @@ export type Page_MyTenantResponse = {
     access_id?: string | null;
     /** Send it in the header `Autoxide-Tenant` to work there. */
     id: string;
+    /**
+     * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+     * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+     * (`support`, which cannot be entered until then) are held back.
+     */
+    mfa_required: boolean;
     name: string;
     slug: string;
   }[];
@@ -8019,10 +8200,17 @@ export type Page_MyTenantResponse = {
 export type Page_NoticeResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** For a basis other than `consent`: the agreement, the law or the reason. */
+    basis_detail?: string | null;
     created_at: string;
     /** Kinds of personal data processed, e.g. `email`, `phone`. */
     data_kinds: string[];
     id: string;
+    /**
+     * What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+     * `GET /api/v1/privacy/rules`).
+     */
+    legal_basis: string;
     purpose_id: string;
     /**
      * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -8448,6 +8636,11 @@ export type Page_RequestResponse = {
     lifted_by?: string | null;
     purpose_id?: string | null;
     received_at: string;
+    /**
+     * For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+     * `GET /api/v1/privacy/rules`).
+     */
+    refusal_basis?: string | null;
     resolution?: string | null;
     /** Deadline for the first answer to the subject. */
     respond_by: string;
@@ -8536,6 +8729,11 @@ export type Page_RuleVersion = {
     };
     /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
     effective_from: string;
+    /**
+     * The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+     * a request.
+     */
+    legal_bases: LegalBasis[];
     reminders: Reminders;
     /** Deadlines by request kind. */
     requests: {
@@ -8634,6 +8832,8 @@ export type Page_ScimGroupSummaryResponse = {
 export type Page_ScimTokenResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Addresses or ranges the identity provider may call from; empty: any. */
+    allowed_ips: string[];
     created_at: string;
     /** The user who created it. */
     created_by: string;
@@ -8645,6 +8845,11 @@ export type Page_ScimTokenResponse = {
      * creator still holds every role your group mappings give.
      */
     creator_status: ScimTokenCreatorStatus;
+    /**
+     * When the token stops working; the identity provider then gets 401 until it holds a new
+     * token.
+     */
+    expires_at?: string | null;
     id: string;
     /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
     last_used_at?: string | null;
@@ -8804,9 +9009,17 @@ export type Page_SubjectRequestStatus = {
     closed_at?: string | null;
     /** Legal deadline to carry it out, including the one extension the law allows, if used. */
     due_at: string;
+    /** Days added by the one extension the law allows (0: none). */
+    extension_days: number;
+    /** Why it was extended, as written for the person. */
+    extension_reason?: string | null;
     /** See `kind` of `POST /api/v1/privacy/me/requests`. */
     kind: string;
     received_at: string;
+    /** For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`). */
+    refusal_basis?: string | null;
+    /** What was done, or why it was refused, as written for the person when it was closed. */
+    resolution?: string | null;
     /** Legal deadline for the first answer. */
     respond_by: string;
     /**
@@ -9117,6 +9330,7 @@ export type Page_UnitMapping = {
 export type Page_UnitResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    address?: Address | null;
     /** Internal code, unique in the tenant when set. */
     code?: string | null;
     created_at: string;
@@ -9602,6 +9816,11 @@ export type ProviderResponse = {
 
 /** The notice of a purpose, to read before consenting. */
 export type PublicNoticeResponse = {
+  /**
+   * What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+   * information (consent is refused with `409 privacy.consent_not_basis`).
+   */
+  legal_basis: string;
   /** Key of the purpose. */
   purpose: string;
   /** Sensitive personal data is processed. */
@@ -9625,12 +9844,20 @@ export type PublicProviderResponse = {
 
 /** A new processing purpose and the first version of its notice. */
 export type PurposeRequest = {
+  /** Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason. */
+  basis_detail?: string | null;
   /** Kinds of personal data processed (up to 30), e.g. `email`. */
   data_kinds?: string[];
   /** Up to 5000 characters. */
   description?: string;
   /** Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`. */
   key: string;
+  /**
+   * What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+   * `legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+   * not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+   */
+  legal_basis?: string | null;
   /** 1 to 200 characters. */
   name: string;
   /**
@@ -9980,6 +10207,8 @@ export type RelocationWarning = {
 /** How long before a deadline the reminder event is sent. */
 export type Reminders = {
   breach_hours_before: number;
+  /** Before the deadline to update a filed dossier. */
+  dossier_hours_before: number;
   request_hours_before: number;
 };
 
@@ -9997,6 +10226,16 @@ export type RepresentativeRequest = {
 export type RequestLinkBody = {
   /** Your email address, the one the sender knows you by. */
   email: string;
+};
+
+/** The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months). */
+export type RequestOriginResponse = {
+  /** The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit. */
+  client_ip?: string | null;
+  /** The client's source port; `null` when unknown or without `audit.read_origin`. */
+  client_port?: number | null;
+  /** The request id (`x-request-id`), as in the server's request log. */
+  request_id?: string | null;
 };
 
 /** A data subject request and its legal deadlines. */
@@ -10039,6 +10278,11 @@ export type RequestResponse = {
   lifted_by?: string | null;
   purpose_id?: string | null;
   received_at: string;
+  /**
+   * For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+   * `GET /api/v1/privacy/rules`).
+   */
+  refusal_basis?: string | null;
   resolution?: string | null;
   /** Deadline for the first answer to the subject. */
   respond_by: string;
@@ -10301,6 +10545,11 @@ export type RuleVersion = {
   };
   /** First day (Vietnam time, `YYYY-MM-DD`) this version applies to. */
   effective_from: string;
+  /**
+   * The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+   * a request.
+   */
+  legal_bases: LegalBasis[];
   reminders: Reminders;
   /** Deadlines by request kind. */
   requests: {
@@ -10460,6 +10709,8 @@ export type ScimTokenCreatorStatus = "active" | "disabled" | "deleted" | "missin
 
 /** A SCIM token of the tenant, without its secret. */
 export type ScimTokenResponse = {
+  /** Addresses or ranges the identity provider may call from; empty: any. */
+  allowed_ips: string[];
   created_at: string;
   /** The user who created it. */
   created_by: string;
@@ -10471,6 +10722,11 @@ export type ScimTokenResponse = {
    * creator still holds every role your group mappings give.
    */
   creator_status: ScimTokenCreatorStatus;
+  /**
+   * When the token stops working; the identity provider then gets 401 until it holds a new
+   * token.
+   */
+  expires_at?: string | null;
   id: string;
   /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
   last_used_at?: string | null;
@@ -10789,15 +11045,23 @@ export type SubjectRequestReceipt = {
   status: string;
 };
 
-/** Where one of your requests stands: its kind, status and dates, nothing more. */
+/** Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome. */
 export type SubjectRequestStatus = {
   /** When it was closed (completed, rejected or cancelled); `null` while open. */
   closed_at?: string | null;
   /** Legal deadline to carry it out, including the one extension the law allows, if used. */
   due_at: string;
+  /** Days added by the one extension the law allows (0: none). */
+  extension_days: number;
+  /** Why it was extended, as written for the person. */
+  extension_reason?: string | null;
   /** See `kind` of `POST /api/v1/privacy/me/requests`. */
   kind: string;
   received_at: string;
+  /** For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`). */
+  refusal_basis?: string | null;
+  /** What was done, or why it was refused, as written for the person when it was closed. */
+  resolution?: string | null;
   /** Legal deadline for the first answer. */
   respond_by: string;
   /**
@@ -11513,6 +11777,7 @@ export type UnitMapping = {
 
 /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
 export type UnitResponse = {
+  address?: Address | null;
   /** Internal code, unique in the tenant when set. */
   code?: string | null;
   created_at: string;
@@ -11562,6 +11827,13 @@ export type UnitTypeResponse = {
 
 /** Changes to an open breach record; omitted fields stay as they are. */
 export type UpdateBreachBody = {
+  /**
+   * Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+   * Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+   */
+  confirmation_reference?: string | null;
+  /** When that report was drawn up; not in the future, not before `detected_at`. */
+  confirmed_at?: string | null;
   consequences?: string | null;
   contact?: string | null;
   data_kinds?: string[] | null;
@@ -11571,7 +11843,10 @@ export type UpdateBreachBody = {
   sensitive?: boolean | null;
   severity?: string | null;
   special_data?: boolean | null;
-  /** `open`, `contained` or `closed`. Closing needs every required notification recorded first. */
+  /**
+   * `open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+   * recorded first.
+   */
   status?: string | null;
   subjects_affected?: number | null;
   title?: string | null;
@@ -11682,10 +11957,23 @@ export type UpdateServiceAccountRequest = {
 
 /** Changes to a unit; omitted fields stay as they are. */
 export type UpdateUnitRequest = {
+  /** New postal address (checked as on create). */
+  address?: {
+    /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
+    commune_code: string;
+    /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
+    country: string;
+    /** House number, street, village… (1 to 300 characters). */
+    line: string;
+    /** Code of the province (2 digits for Vietnam). */
+    province_code: string;
+  } | null;
   /** New internal code, 1 to 64 characters; an empty string removes the code. */
   code?: string | null;
   /** New name, 1 to 200 characters. */
   name?: string | null;
+  /** `true` removes the address; not together with `address`. */
+  remove_address?: boolean | null;
   /**
    * New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
    * Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -11878,14 +12166,14 @@ export type VerificationConfirmation = {
   token: string;
 };
 
-/** Result of checking the audit log. */
+/** Result of the latest check of the audit log, and whether a check waits or runs. */
 export type VerificationResponse = {
   /** Id of that entry, when it still exists. */
   broken_entry_id?: string | null;
   /** Position of the first entry that does not match, when `broken`. */
   broken_sequence?: number | null;
-  /** When the check ran. */
-  checked_at: string;
+  /** When the latest check finished; `null` when `unchecked`. */
+  checked_at?: string | null;
   /**
    * Position of the latest checkpoint kept outside the database that was compared; `null` when
    * none is configured or none was written yet.
@@ -11896,6 +12184,8 @@ export type VerificationResponse = {
    * `broken_sequence` when `broken`.
    */
   entries: number;
+  /** `true` while a requested check waits or runs: read this again later for its result. */
+  pending: boolean;
   /** Why it is `broken`, in English, e.g. `its data was changed`. */
   reason?: string | null;
   /**
@@ -11904,7 +12194,12 @@ export type VerificationResponse = {
    * was removed.
    */
   removed_before?: number | null;
-  /** `intact` (nothing was changed, removed or inserted) or `broken`. */
+  /** When the check that waits or runs was requested. */
+  requested_at?: string | null;
+  /**
+   * Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+   * `unchecked` (no check ran yet).
+   */
   status: string;
 };
 
@@ -12202,6 +12497,7 @@ export interface paths {
         200: Data_Address;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12221,7 +12517,7 @@ export interface paths {
   "/api/v1/audit": {
     /** List the audit log. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; include?: "actor"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; request_id?: string; include?: "actor"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AuditEntryResponse;
         401: Problem;
@@ -12248,7 +12544,7 @@ export interface paths {
   "/api/v1/audit/export": {
     /** Export the audit log. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; include?: "actor"; format?: "ndjson" | "csv" }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; request_id?: string; include?: "actor"; format?: "ndjson" | "csv" }; };
       responses: {
         200: string | string;
         401: Problem;
@@ -12260,11 +12556,22 @@ export interface paths {
     };
   };
   "/api/v1/audit/verification": {
-    /** Check the audit log. */
+    /** Get the result of the latest audit log check. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; };
       responses: {
         200: Data_VerificationResponse;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a check of the audit log. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      responses: {
+        202: Data_VerificationResponse;
         401: Problem;
         403: Problem;
         429: Problem;
@@ -13571,6 +13878,7 @@ export interface paths {
       responses: {
         204: void;
         400: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -17011,6 +17319,19 @@ export interface paths {
       };
     };
   };
+  "/api/v1/notifications/public/unsubscribe/{token}": {
+    /** Turn off one kind of notification email from the mail itself. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; };
+      responses: {
+        204: void;
+        400: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/notifications/public/web-push-key": {
     /** Get the web push public key. */
     get: {
@@ -17371,7 +17692,7 @@ export interface paths {
   "/api/v1/organizations/units": {
     /** List the organization units in your scope. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { parent_id?: string; type?: string; status?: "pending" | "active" | "suspended" | "archived"; q?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { parent_id?: string; under?: string; type?: string; status?: "pending" | "active" | "suspended" | "archived"; q?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_UnitResponse;
         401: Problem;
@@ -17762,6 +18083,23 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/me/birth-date": {
+    /** Give your own birth date. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: OwnBirthDateRequest;
+      responses: {
+        200: Data_SubjectResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/me/consents": {
     /** List your answers to each purpose. */
     get: {
@@ -17882,11 +18220,13 @@ export interface paths {
       requestBody: PurposeRequest;
       responses: {
         201: Data_PurposeResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -17940,10 +18280,27 @@ export interface paths {
       requestBody: NoticeRequest;
       responses: {
         201: Data_PurposeResponse;
+        202: Record<string, unknown>;
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/purposes/{id}/notices/{version}": {
+    /** Get one version of the notice of a purpose. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string; version: number }; };
+      responses: {
+        200: Data_NoticeResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -17952,7 +18309,7 @@ export interface paths {
   "/api/v1/privacy/requests": {
     /** List the data subject requests. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; user_id?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; user_id?: string; kind?: string; assignee_id?: string; due_before?: string; sort?: string }; };
       responses: {
         200: Page_RequestResponse;
         401: Problem;

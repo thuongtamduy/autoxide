@@ -6,7 +6,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
-use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
+use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
@@ -100,6 +100,12 @@ pub(crate) struct CloseRequest {
     pub outcome: String,
     /// What was done, or why not; 1 to 5000 characters.
     pub resolution: String,
+    /// For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+    /// `GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+    /// Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+    /// only on such a ground. Not allowed with `completed` or another kind.
+    #[schema(example = "legal_obligation")]
+    pub refusal_basis: Option<String>,
 }
 
 /// Why a completed restriction or objection is lifted.
@@ -119,6 +125,18 @@ pub(crate) struct RequestsFilter {
     pub status: Option<String>,
     /// Only the requests of this data subject.
     pub user_id: Option<Uuid>,
+    /// Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.
+    #[param(example = "delete")]
+    pub kind: Option<String>,
+    /// Only the requests assigned to this staff member.
+    pub assignee_id: Option<Uuid>,
+    /// Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue
+    /// requests, a few days ahead for those soon due.
+    pub due_before: Option<Timestamp>,
+    /// `received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless
+    /// `order=desc`).
+    #[param(example = "due")]
+    pub sort: Option<String>,
 }
 
 impl From<SubmitRequest> for NewRequest {
@@ -255,30 +273,37 @@ pub(super) async fn record_privacy_request(
 
 /// List the data subject requests.
 ///
-/// Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-/// `user_id`.
+/// Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+/// deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+/// moment: overdue, or soon due).
 #[endpoint(
     get,
     path = "/requests",
     permission = "privacy.requests.read",
-    params(PageQuery, RequestsFilter),
+    params(SortChoicePageQuery, RequestsFilter),
     responses(
         (status = 200, description = "One page of requests.", body = Page<RequestResponse>),
         (status = 403, description = "Missing permission `privacy.requests.read` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
-        (status = 422, description = "`status` or a paging parameter is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "`status`, `kind`, `sort` or a paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
 pub(super) async fn list_privacy_requests(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
-    Query(query): Query<PageQuery>,
+    Query(query): Query<SortChoicePageQuery>,
     Query(filter): Query<RequestsFilter>,
 ) -> Result<Page<RequestResponse>, Error> {
     principal.require(&REQUESTS_READ)?;
-    let filter = RequestFilter { status: filter.status, user_id: filter.user_id };
-    let page =
-        service.list_requests(&tenant, &principal, filter, &PageRequest::try_from(query)?).await?;
+    let filter = RequestFilter {
+        status: filter.status,
+        user_id: filter.user_id,
+        kind: filter.kind,
+        assignee_id: filter.assignee_id,
+        due_before: filter.due_before,
+        sort: filter.sort,
+    };
+    let page = service.list_requests(&tenant, &principal, filter, query).await?;
     Ok(page.map(RequestResponse::from))
 }
 
@@ -372,8 +397,8 @@ pub(super) async fn extend_privacy_request(
 
 /// Close a request as completed or rejected.
 ///
-/// Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-/// history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+/// Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+/// `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
 /// closes the person's open requests by itself. A closed request cannot be reopened. Requires
 /// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 #[endpoint(
@@ -399,8 +424,16 @@ pub(super) async fn close_privacy_request(
     ValidJson(input): ValidJson<CloseRequest>,
 ) -> Result<Data<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
-    let request =
-        service.close_request(&tenant, &principal, id, input.outcome, input.resolution).await?;
+    let request = service
+        .close_request(
+            &tenant,
+            &principal,
+            id,
+            input.outcome,
+            input.resolution,
+            input.refusal_basis,
+        )
+        .await?;
     Ok(Data { data: request.into() })
 }
 

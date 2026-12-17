@@ -101,7 +101,7 @@ impl Authenticator for RequestAuthenticator {
         }
         // Chữ ký kiểm bằng khoá của khách ghi trong token TRƯỚC khi tra khách: `tid` giả không
         // dò được khách nào tồn tại.
-        let verified = self.sessions.verify_access(token)?;
+        let verified = self.sessions.verify_access(token).await?;
         let (tenant, user_id) = (verified.tenant, verified.user);
         let tenant = self.tenant(tenant, crate::token::invalid_token).await?;
         // Token "xem như": quyền của người bị xem, chỉ đọc, mang người xem — không bao giờ đi đường phiên thường.
