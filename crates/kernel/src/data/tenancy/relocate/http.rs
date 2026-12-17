@@ -361,8 +361,8 @@ pub(crate) struct RelocationAskInput {
 #[derive(Debug, serde::Serialize, ToSchema)]
 #[serde(untagged)]
 pub(crate) enum RelocationStarted {
-    DryRun(RelocationPlan),
-    // `Box`: hai nhánh lệch cỡ nhiều; serde in như không có `Box`.
+    // `Box` cả hai: cỡ hai nhánh lệch nhiều; serde in như không có `Box`.
+    DryRun(Box<RelocationPlan>),
     Run(Box<TenantRelocation>),
 }
 
@@ -396,7 +396,7 @@ pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
                     if input.dry_run {
                         // Tool không có header `Accept-Language`: báo cáo bằng tiếng Anh, ngôn ngữ mặc định.
                         let plan = service.plan(&relocation, Language::En).await?;
-                        return Ok::<_, Error>(RelocationStarted::DryRun(plan));
+                        return Ok::<_, Error>(RelocationStarted::DryRun(Box::new(plan)));
                     }
                     let started = service
                         .start(Actor::from(&principal), &relocation, input.request_id, true)
