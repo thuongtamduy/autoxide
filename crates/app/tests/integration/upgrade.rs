@@ -223,7 +223,7 @@ enum Body {
 impl Api {
     fn new(port: u16) -> Self {
         // reqwest dùng rustls không kèm provider; chương trình chọn `ring` (`kernel::tls`).
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         Api {
             http: reqwest::Client::new(),
             base: format!("http://127.0.0.1:{port}"),

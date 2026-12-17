@@ -78,7 +78,7 @@ impl Module for NotesModule {
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
 
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
-  `ControlPlane`, `DatabaseRegistry`, `PersonalDataExport`… (types that implement `KernelHandle`).
+  `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
   `SwitchHook`, `PersonalData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
@@ -383,6 +383,10 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
   `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), and delete what you keep outside the tenant's database
   with `context.before_tenant_erased`.
+- Fields holding personal data: without `<module>.read_personal` (`principal.sees_personal(&…)`), the service masks them
+  (`privacy::mask_email`, `mask_phone`, `mask_url`, `mask_text`), and the handler wraps the answer in
+  `version::Masked` so the masked body gets its own `ETag`. Record each unmasked read of sensitive data with
+  `privacy::SensitiveReads::record` (`context.require::<SensitiveReads>()`).
 
 ## Money
 
@@ -503,7 +507,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()`, `app.module_names()`,
   `app.control_plane_tables()`.
-- Fakes: `autoxide_testkit::FakeMailer`, `FakeProviderServer`; `autoxide_notifications::api::testing::FakeNotifier`
+- Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
+  `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).
 - Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
@@ -649,6 +654,24 @@ types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 Any other library (`reqwest`, `image`…) is the module's own; keep its types out of `api`. A new major of a wrapped
 library changes the kernel, not your module.
+
+### Experimental parts of the sample
+
+`modules/notes` sticks to the stable contract except for these advanced features, which it shows on purpose. They come
+from `autoxide_kernel::unstable::…`, so the crate turns on the kernel feature `unstable`; each may change in a minor
+release. A module without them needs no `unstable` feature.
+
+| Feature | Unstable items | Where in `notes` |
+| --- | --- | --- |
+| [Offline sync](#offline-sync) | `unstable::sync` (`SyncResource`, `SyncLog`, `SyncChange`, `ChangesQuery`, `create_table`), `Manifest::unstable(…).sync_resources` | `service.rs`, `http.rs`, `lib.rs`, `migration/m0001_create_note.rs` |
+| Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
+| [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
+| Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
+| [Search](#search) without accents | `unstable::search::fold`, `unstable::db::SqlQueries` (a data step) | `listing.rs`, `service.rs`, `migration/m0003_title_search.rs` |
+| Bulk import | `unstable::imports` | `import.rs` |
+| [Splitting and merging tenants](#splitting-and-merging-tenants) | `unstable::tenancy::Relocation` (`Manifest::relocation`) | `lib.rs` |
+
+Its tests also use fakes of experimental contracts from the test kit's `unstable` feature (`MemoryIdempotencyStore`).
 
 ## Checklist
 

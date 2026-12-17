@@ -26,7 +26,6 @@
 //! an index on `(column, id)`, with the same two advantages. The endpoint declares its own `sort` parameter
 //! (e.g. `sort=name`); the kernel handles the cursor.
 
-use crate::time::Timestamp;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -50,6 +49,10 @@ pub(crate) use raw::{
     fetch_statement_page, fetch_statement_page_filtered, try_map_page, with_filter_problems,
 };
 pub use sort_choice::SortChoicePageQuery;
+// Giá trị cột sắp trong con trỏ: chỉ kernel dùng (tầng `db` đọc / ghi con trỏ). Khai `pub` trong mô-đun riêng tư vì
+// hàm ẩn của trait niêm phong `db::GroupKey` nhắc tới nó; không có đường công khai.
+mod sort_value;
+pub(crate) use sort_value::SortValue;
 /// Number of rows per page when the client gives no `limit`.
 pub(crate) const DEFAULT_LIMIT: u32 = 50;
 /// Maximum number of rows per page.
@@ -117,29 +120,6 @@ pub struct PageRequest {
 enum Position {
     Id(Uuid),
     Key(KeyCursor),
-}
-
-/// Value of the sort column (other than the ID) that the cursor carries. The cursor records the value type
-/// (`{"i": …}`, `{"s": …}`, `{"t": …}`) so that a string that looks like a date is not misread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum SortValue {
-    #[serde(rename = "i")]
-    Integer(i64),
-    #[serde(rename = "s")]
-    Text(String),
-    #[serde(rename = "t")]
-    Time(Timestamp),
-}
-
-impl From<SortValue> for sea_orm::Value {
-    fn from(value: SortValue) -> Self {
-        match value {
-            SortValue::Integer(number) => number.into(),
-            SortValue::Text(text) => text.into(),
-            SortValue::Time(time) => time.into(),
-        }
-    }
 }
 
 // Con trỏ không ký, không gắn khách: chỉ là vị trí (giá trị cột + id) trong truy vấn đã lọc theo khách và quyền của
@@ -472,6 +452,7 @@ impl<T: Serialize> IntoResponse for Page<T> {
 mod tests {
     use super::*;
     use crate::error::ErrorKind;
+    use crate::time::Timestamp;
 
     // Con trỏ khoá chữ (danh sách sắp theo tổng): đọc lại đúng khoá; con trỏ của thứ tự khác hay của id là 422.
     #[test]

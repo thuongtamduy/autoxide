@@ -15,6 +15,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQu
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): đồng bộ ngoại tuyến (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange};
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};

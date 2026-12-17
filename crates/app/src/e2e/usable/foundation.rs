@@ -143,7 +143,7 @@ async fn file_lon_tai_thang_len_s3_bang_rest_va_tool() {
             builder.setting("AUTOXIDE_FILES_UPLOAD_PART_BYTES", "5242880")
         })
         .await;
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let http = reqwest::Client::new();
         let put = async |target: &serde_json::Value, content: Vec<u8>| {
             let mut put = http.put(target["url"].as_str().unwrap()).body(content);

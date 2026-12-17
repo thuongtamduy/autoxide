@@ -12,6 +12,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "unstable")]
 use autoxide_kernel::unstable::http::AppRouter;
 use axum::Router;
 use axum::body::Body;
@@ -22,9 +23,7 @@ use serde_json::{Map, Value, json};
 use tower::ServiceExt as _;
 
 /// Latest version of the spec: no handshake, every request carries `_meta`.
-pub const MODERN_VERSION: &str = "2026-07-28";
-/// Latest old version (still has `initialize`).
-pub const LEGACY_VERSION: &str = "2025-11-25";
+pub(crate) const MODERN_VERSION: &str = "2026-07-28";
 
 /// Error when calling MCP: HTTP failure, or the server returned a JSON-RPC error (its `message` is printed).
 #[derive(Debug, Clone)]
@@ -99,9 +98,17 @@ impl fmt::Debug for McpClient {
 
 impl McpClient {
     /// New-version client (`2026-07-28`) for `path` of `router`, authenticating with `Bearer <token>`.
+    // Hạng thử nghiệm (feature `unstable`): nhận router của `unstable::http::build`. Test của module lấy client bằng
+    // `TestApp::mcp` (ổn định).
+    #[cfg(feature = "unstable")]
     pub fn new(router: AppRouter, path: &str, token: Option<&str>) -> Self {
+        McpClient::attached(router.into_axum(), path, token)
+    }
+
+    /// New-version client for `path` of the axum router `router` (what `TestApp::mcp` builds).
+    pub(crate) fn attached(router: Router, path: &str, token: Option<&str>) -> Self {
         McpClient {
-            router: router.into_axum(),
+            router,
             path: path.to_owned(),
             token: token.map(str::to_owned),
             headers: Vec::new(),
@@ -115,6 +122,7 @@ impl McpClient {
     /// Like [`McpClient::new`] but speaks the old version `version`: sends `initialize` (+
     /// `notifications/initialized`), then every later request carries the header
     /// `MCP-Protocol-Version: <version the server chose>`.
+    #[cfg(feature = "unstable")]
     pub async fn legacy(
         router: AppRouter,
         path: &str,
@@ -227,6 +235,7 @@ impl McpClient {
         Ok(result)
     }
 
+    #[cfg(feature = "unstable")]
     async fn notify(&self, method: &str) -> Result<(), McpClientError> {
         let builder = match &self.legacy {
             Some(version) => self.builder().header("mcp-protocol-version", version.as_str()),

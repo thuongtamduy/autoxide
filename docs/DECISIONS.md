@@ -147,9 +147,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide_kernel::unstable::…` sau feature `unstable`, đổi ở minor; nội bộ = `autoxide-host`, `host::…`. Lên hạng ổn
   định là quyết định mới.
 - **`xtask/stable-surface.txt` là nguồn duy nhất** của đường ổn định; gate `stable-signatures` chặn mục `pub` mới ngoài
-  danh sách (thêm vào là hứa SemVer, ghi ở đây); mục cũ ở `xtask/stable-surface-baseline.txt`, chỉ giảm.
+  danh sách (thêm vào là hứa SemVer, ghi ở đây); không có baseline: mọi mục `pub` của bản dựng mặc định đã xếp hạng.
 - **Mục nào vào tập ổn định:** chỉ kiểu mà chữ ký một mục ổn định cần hay `examples/external-module` dùng (do AI chọn,
   06/12); phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
+- **Xếp hạng mục `pub` cũ (16/12/2026, do AI chọn).** Lên ổn định khi module nghiệp vụ thường cần, thiết kế đã dùng thật
+  và chữ ký không lộ thư viện bọc, hay khi chữ ký một mục ổn định đã nhắc nó: kernel `privacy::{DataCategory, Keep,
+  RetentionPolicy, MASK, mask_*, SensitiveReads}`, `pagination::{PageRequest, Pagination, Order, MAX_LIMIT, page_of,
+  text_key_cursor}`, `response::{Accepted, AcceptedAt}`, `version::Masked`, `time::{TimeOfDay, Precision, TimeUnit,
+  ParseError}`, `secret::{Sealer, is_sealed}`, `database::Database` (chỉ `backend()`; hàm khác sau feature `host`),
+  `graphql::Relation`; testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
+  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `module_openapi`, `check_openapi_snapshot`,
+  `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, graphql, response, db::is_transient}`,
+  `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
+  `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
+  Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -2572,7 +2583,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`; `0.x` cảnh báo, `1.x` chặn.
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
-  (`xtask/stable-surface-baseline.txt`, chỉ giảm).
+  (không baseline).
 - **Baseline bảo mật:** chỗ cũ vi phạm `tenant-scope` / `mcp-principal` ở `xtask/security-baseline.txt`, chỉ giảm.
 - **`toolchain`:** `rust-toolchain.toml` gốc, của `examples/external-module` và `RUST_VERSION` của Dockerfile phải khớp.
 - **SDK TypeScript:** `cargo xtask sdk` (bộ sinh Rust) sinh `schema.ts`, `client.ts` viết tay không phụ thuộc; gate

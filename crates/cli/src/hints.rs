@@ -250,7 +250,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "stable-surface",
-        "A new `pub` item is reachable from outside the crate but is not in xtask/stable-surface.txt: make it `pub(crate)`, move it under `unstable::` / `host::`, or add its path to the list on purpose (that makes it a stable contract, recorded in docs/DECISIONS.md). The old entries in xtask/stable-surface-baseline.txt may only go down (`cargo xtask stable-signatures --update-baseline`).",
+        "A new `pub` item is reachable from outside the crate but is not in xtask/stable-surface.txt: make it `pub(crate)`, move it under `unstable::` / `host::`, or add its path to the list on purpose (that makes it a stable contract, recorded in docs/DECISIONS.md).",
     ),
     (
         "stable-surface-list",
