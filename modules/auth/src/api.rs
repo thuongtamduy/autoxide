@@ -241,14 +241,15 @@ pub trait AccountRecovery: Send + Sync {
         email: &str,
     ) -> Result<(User, u64), Error>;
 
-    /// Turns on two-step sign-in (TOTP) for the account with email `email` with the authenticator `secret` the
-    /// operator hands to its owner (base32, at least 128 bits) — e.g. the administrator `autoxide demo` creates. No
-    /// recovery codes are made; the owner makes them later. Errors: `auth.account_not_found`, two-step sign-in
-    /// already on (`auth.mfa_already_enabled`), a bad secret (`validation_failed` on `secret`).
-    async fn turn_on_totp(
+    /// Creates an account (like [`Accounts::create`]) with two-step sign-in (TOTP) already on, using the
+    /// authenticator `secret` the operator hands to its owner (base32, at least 128 bits) — e.g. the administrator
+    /// `autoxide demo` creates. Both happen in one transaction: on any error nothing is created. No recovery codes
+    /// are made; the owner makes them later. Errors: those of [`Accounts::create`], a bad secret
+    /// (`validation_failed` on `secret`).
+    async fn create_with_totp(
         &self,
         tenant: &TenantContext,
-        email: &str,
+        account: NewAccount,
         secret: &str,
     ) -> Result<User, Error>;
 }

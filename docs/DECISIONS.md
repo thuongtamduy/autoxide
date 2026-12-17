@@ -945,8 +945,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giá của "không khoá chết khách mới". Bật MFA ngay khi tạo quản trị viên (`autoxide demo` bật sẵn); nghi bị lộ thì
   `autoxide user reset-mfa` và đổi mật khẩu.
 - **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
-  `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên rồi bật TOTP bằng secret đó
-  (`AccountRecovery::turn_on_totp`, việc của người vận hành — không có biến cấu hình, chỉ demo đặt
+  `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên KÈM TOTP bằng secret đó trong MỘT
+  transaction (`AccountRecovery::create_with_totp`: lỗi thì không tạo gì, không còn quản trị viên thiếu TOTP mà lần
+  chạy sau bỏ qua; việc của người vận hành — không có biến cấu hình, chỉ demo đặt
   `AdminBootstrap::totp_secret`), banner in secret, URI `otpauth://` và lệnh `oathtool --totp -b <secret>`: người thử
   nhập mã là vào được. Thư mục demo cũ (file trạng thái ba dòng) đã có quản trị viên: banner in cách tự bật.
 - **`auth.require_mfa`** (cài đặt khách của kernel, đổi cần step-up): `true` thì mọi nhân sự là tài khoản người coi như
