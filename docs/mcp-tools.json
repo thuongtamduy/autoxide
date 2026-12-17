@@ -29376,12 +29376,20 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, exact `path` (e.g. `mcp:notes.create_note`), `status` or `status_class` (e.g. `5xx`).",
+      "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, `access_id` (a support grant or delegation), `view_session_id` (a \"view as\" session), exact `path` (e.g. `mcp:notes.create_note`), `status` or `status_class` (e.g. `5xx`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which calls to list (the same filters as the REST endpoint).",
         "maxProperties": 1000,
         "properties": {
+          "access_id": {
+            "description": "Only calls made under this delegation or support grant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "actor_kind": {
             "description": "Kinds of actor, comma-separated, e.g. `agent`.",
             "type": [
@@ -29458,6 +29466,14 @@
               "string",
               "null"
             ]
+          },
+          "view_session_id": {
+            "description": "Only calls made in this \"view as\" session.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -29468,13 +29484,26 @@
           "LoggedRequest": {
             "description": "One call in the log of the tenant.",
             "properties": {
+              "access": {
+                "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform\nstaff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.",
+                "example": "support",
+                "type": "string"
+              },
+              "access_id": {
+                "description": "The delegation or support grant the caller entered through; filter by it to see every call made under\none grant.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "actor_kind": {
                 "description": "`user`, `agent`, `service`, `system`, `support`, `app` or `scim`.",
                 "example": "agent",
                 "type": "string"
               },
               "api_key_id": {
-                "description": "The API key used, when the call came with one.",
+                "description": "The API key used, when the call came with one; for an OAuth client, its grant.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29550,6 +29579,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "view_session_id": {
+                "description": "The \"view as\" session the call was made in (`user_id` is then the person viewing); filter by it to see\nevery call of one session.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -29559,7 +29596,8 @@
               "method",
               "path",
               "status",
-              "duration_ms"
+              "duration_ms",
+              "access"
             ],
             "type": "object"
           },

@@ -604,6 +604,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::ApprovalPendingUnique),
         Box::new(schema::DeadDeliveriesPage),
         Box::new(schema::TenantPath),
+        Box::new(schema::RequestLogAccess),
     ]
 }
 

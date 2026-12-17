@@ -123,6 +123,21 @@ fn vao_chi_doc_chan_moi_method_ghi() {
     assert!(viewer.snapshot().restore().ensure_may_write(&Method::POST).is_err());
 }
 
+// Phiên "xem như": chỉ có hiệu lực khi đang có người xem; bản chụp cho job giữ cả người xem lẫn phiên.
+#[test]
+fn phien_xem_nhu_chi_co_khi_dang_xem() {
+    let session = Uuid::now_v7();
+    let normal = Principal::new(Uuid::now_v7(), ["notes.read".to_owned()]);
+    assert!(!normal.is_viewing());
+    assert_eq!(normal.clone().in_view_session(session).view_session(), None);
+    let viewing = normal.viewed_by(Uuid::now_v7()).in_view_session(session);
+    assert!(viewing.is_viewing());
+    assert_eq!(viewing.view_session(), Some(session));
+    let restored = viewing.snapshot().restore();
+    assert!(restored.is_viewing());
+    assert_eq!(restored.view_session(), Some(session));
+}
+
 mod principal;
 mod tree;
 mod values;
