@@ -314,7 +314,8 @@ impl NoteService {
             .await?;
         let mut notes: Vec<&mut Note> =
             page.data.iter_mut().filter_map(|change| change.data.as_mut()).collect();
-        personal::mask_unless_allowed(&tenant.db().read(), principal, &mut notes).await?;
+        // Như `mask_all`: quyết che đọc bản vừa commit (chia sẻ vừa thu hồi không còn bỏ che).
+        personal::mask_unless_allowed(&tenant.db().read_latest(), principal, &mut notes).await?;
         Ok(page)
     }
 
