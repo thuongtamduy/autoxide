@@ -319,7 +319,7 @@ impl Manifest {
     /// [`retained_tables`](Self::retained_tables): when a tenant is erased, their keys are kept and wrapped again
     /// with the installation key before the tenant key is destroyed, so the kept rows stay readable. Every other key
     /// of the tenant is deleted and the tenant key destroyed (crypto-shredding). A module that declares keys must
-    /// declare at least one retained table; it discards the keys itself once the kept rows are gone
+    /// declare at least one retained table, and only its own purposes (`<module>.…`); it discards the keys itself once the kept rows are gone
     /// (`DataKeysOn::discard`).
     #[autoxide_macros::unstable_pub]
     pub fn retained_keys(mut self, purposes: impl IntoIterator<Item = &'static str>) -> Self {

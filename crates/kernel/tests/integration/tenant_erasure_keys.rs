@@ -199,3 +199,35 @@ async fn xoa_khach_giu_khoa_cua_bang_giu_lai_va_huy_khoa_khac() {
     .await
     .unwrap();
 }
+
+/// Module chỉ giữ được khoá của chính nó: khai purpose của module khác, hay giữ khoá mà không có bảng giữ lại, là lỗi
+/// khởi động.
+#[tokio::test]
+async fn module_chi_giu_duoc_khoa_cua_chinh_no() {
+    struct Greedy(&'static str, bool);
+
+    impl Module for Greedy {
+        fn manifest(&self) -> Manifest {
+            let manifest = Manifest::new("greedy", "Test module.").retained_keys([self.0]);
+            if self.1 { manifest.retained_tables(["greedy_docs"]) } else { manifest }
+        }
+
+        fn start(&mut self, _context: &mut StartContext<'_>) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    TestDatabase::run(async |test| {
+        for (purpose, tables, wanted) in [
+            ("auth.secret", true, "of another module"),
+            ("kernel.audit_chain", true, "of another module"),
+            ("greedy.docs", false, "declares no retained table"),
+        ] {
+            let built = TestApp::builder(test).module(Greedy(purpose, tables)).build().await;
+            let error = built.err().map(|error| error.to_string()).unwrap_or_default();
+            assert!(error.contains(wanted), "{purpose}: {error}");
+        }
+    })
+    .await
+    .unwrap();
+}

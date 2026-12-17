@@ -1334,7 +1334,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ghi database cắt chuỗi về ≤ mốc, băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
 - **Xoá khách = crypto-shredding** (`TenantAdmin::erase` huỷ tenant key). Backup kho khoá giữ không lâu hơn hạn phải
   xoá; khôi phục cần backup kho khoá mới bằng hoặc hơn backup database. Xoá theo chủ thể: giá trị + blind index.
-  **Khoá của bảng giữ lại**: module khai purpose bằng `Manifest::retained_keys` (phải có `retained_tables`); trước khi
+  **Khoá của bảng giữ lại**: module khai purpose bằng `Manifest::retained_keys` (phải có `retained_tables`; chỉ purpose
+  của chính nó `<module>.…`, ngoại lệ `kernel.<module>_…` vì khoá chuỗi audit đặt tên vậy từ trước); trước khi
   xoá dòng và huỷ tenant key, `erase` bọc lại các DEK đó bằng khoá bản cài (`kernel_data_keys.wrapped_with =
   'installation'`, migration `m0006_retained_data_keys`, cùng AAD) và chỉ giữ chúng; DEK khác của khách bị xoá. Module
   tự bỏ khoá khi hết dòng giữ lại (`DataKeysOn::discard`). Bọc lại lỗi hay còn khoá chưa bọc lại (kiểm trong

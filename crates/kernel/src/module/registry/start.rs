@@ -203,6 +203,19 @@ impl Modules {
                 }
                 crate::security::keys::check_purpose(purpose)
                     .map_err(|error| ModuleError(error.to_string()))?;
+                // Chỉ khoá của chính module: giữ khoá của module khác là phá việc huỷ khoá dữ liệu của nó khi xoá khách.
+                // Ngoại lệ `kernel.<module>_…`: khoá kernel đặt tên cho module từ trước (chuỗi audit:
+                // `kernel.audit_chain`, `kernel.audit_anchor`), đổi tên thì khoá đã lưu không mở được.
+                let own = purpose.starts_with(&format!("{}.", module.name()))
+                    || purpose.starts_with(&format!("kernel.{}_", module.name()));
+                if !own {
+                    return Err(ModuleError(format!(
+                        "module `{}` retains the data keys `{purpose}` of another module: only its own \
+                         (`{}.…`) can be retained",
+                        module.name(),
+                        module.name()
+                    )));
+                }
                 retained_keys.push(purpose);
             }
         }
