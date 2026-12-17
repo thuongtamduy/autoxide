@@ -86,6 +86,9 @@ pub(crate) struct NotificationsService {
     pub secret: Option<SecretKey>,
     pub users: Option<Arc<dyn Users>>,
     pub admins: Option<Arc<dyn TenantAdmins>>,
+    /// Số điện thoại đã xác minh của tài khoản (module `auth`): kênh `sms` tới người dùng. Không có (auth tắt) thì tin
+    /// SMS tới người dùng là `no_address`.
+    pub phones: Option<Arc<dyn autoxide_auth::api::VerifiedPhones>>,
     /// Ai giữ permission X ở đơn vị Y (module `auth`); không có thì gửi theo nhóm báo lỗi (`crate::group`).
     pub holders: Option<Arc<dyn autoxide_kernel::unstable::access::PermissionHolders>>,
     /// Danh mục permission của mọi module: đổi tên permission người gọi nêu thành khai báo của nó.
@@ -237,6 +240,8 @@ pub(crate) struct Resolved {
     user_id: Option<Uuid>,
     pub(crate) email: Option<String>,
     phone: Option<String>,
+    /// Tài khoản còn hoạt động (người nhận `Recipient::User`; địa chỉ thô: `false`, không dùng).
+    active: bool,
     locale: Option<String>,
     /// Múi giờ của tài khoản (giờ yên lặng, gom tin hằng ngày).
     time_zone: Option<String>,
@@ -319,6 +324,20 @@ impl NotificationsService {
         Ok(outcome)
     }
 
+    /// Số điện thoại đã xác minh (E.164) của tài khoản `user` còn hoạt động; `None` khi tài khoản bị khoá, không có số
+    /// đã xác minh, hay không có `auth`. Số chưa xác minh không bao giờ được dùng: có thể là của người khác.
+    pub(crate) async fn account_phone(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+        active: bool,
+    ) -> Result<Option<String>, Error> {
+        let Some(phones) = self.phones.as_ref().filter(|_| active) else {
+            return Ok(None);
+        };
+        Ok(phones.verified_phone(tenant, user).await?.map(|phone| phone.as_str().to_owned()))
+    }
+
     pub(crate) async fn resolve(
         &self,
         tenant: &TenantContext,
@@ -326,7 +345,7 @@ impl NotificationsService {
     ) -> Result<Resolved, Error> {
         Ok(match recipient {
             Recipient::User(id) => {
-                let (email, locale, time_zone) = match &self.users {
+                let (email, active, locale, time_zone) = match &self.users {
                     Some(users) => {
                         let user = users.find(tenant, *id).await?.ok_or_else(recipient_unknown)?;
                         // Tài khoản chỉ có số điện thoại (`auth`) có email rỗng: không có hộp mail.
@@ -339,14 +358,15 @@ impl NotificationsService {
                             && !user.email.is_empty()
                             && user.email_verified_at.is_some())
                         .then(|| user.email.clone());
-                        (email, user.locale.clone(), user.time_zone.clone())
+                        (email, user.is_active(), user.locale.clone(), user.time_zone.clone())
                     }
-                    None => (None, None, None),
+                    None => (None, false, None, None),
                 };
                 Resolved {
                     user_id: Some(*id),
                     email,
                     phone: None,
+                    active,
                     locale,
                     time_zone,
                     recipient_key: user_key(*id),
@@ -366,6 +386,7 @@ impl NotificationsService {
                     recipient_key: address_key("email", &email),
                     email: Some(email),
                     phone: None,
+                    active: false,
                     locale: None,
                     time_zone: None,
                 }
@@ -385,6 +406,7 @@ impl NotificationsService {
                     recipient_key: address_key("phone", &phone),
                     email: None,
                     phone: Some(phone),
+                    active: false,
                     locale: None,
                     time_zone: None,
                 }
@@ -554,12 +576,25 @@ impl NotificationsService {
         for channel in
             kind.channels.iter().copied().filter(|c| extras.is_none() || *c == Channel::Email)
         {
-            let address = match channel {
-                Channel::Email => who.email.clone(),
-                Channel::Sms => who.phone.clone(),
+            // Kênh có thể gửi nếu có địa chỉ: đã đồng ý, tuỳ chọn không tắt, máy chủ có bên gửi.
+            let may_send = consented
+                && preferences.get(channel.as_str()) != Some(&false)
+                && self.channel_available(channel);
+            // Số của tài khoản: số đã xác minh ở `auth`, chỉ tra khi kênh SMS thật sự sẽ gửi (không tốn query, không
+            // ghi số vào dòng bị bỏ); job gửi còn kiểm lại ngay trước khi gửi.
+            let account_sms = channel == Channel::Sms && who.user_id.is_some();
+            let address = match (channel, who.user_id) {
+                (Channel::Email, _) => who.email.clone(),
+                (Channel::Sms, Some(user)) if may_send => {
+                    self.account_phone(tenant, user, who.active).await?
+                }
+                (Channel::Sms, Some(_)) => None,
+                (Channel::Sms, None) => who.phone.clone(),
                 _ => None,
             };
             let reachable = match channel {
+                // Chưa tra (sẽ bị bỏ vì lý do khác): để lý do đó hiện ra, không phải `no_address`.
+                Channel::Sms if account_sms && !may_send => true,
                 Channel::Email | Channel::Sms => address.is_some(),
                 Channel::InApp => who.user_id.is_some(),
                 Channel::WebPush | Channel::MobilePush => match who.user_id {
@@ -591,6 +626,14 @@ impl NotificationsService {
         {
             for plan in plans.iter_mut().filter(|plan| plan.skip.is_none()) {
                 plan.skip = Some(SkipReason::Throttled);
+            }
+        }
+        // Số của tài khoản không nằm lại trên dòng SMS bị bỏ (nhật ký gửi không thành chỗ đọc số của người khác).
+        if who.user_id.is_some() {
+            for plan in
+                plans.iter_mut().filter(|plan| plan.channel == Channel::Sms && plan.skip.is_some())
+            {
+                plan.address = None;
             }
         }
         // Giờ yên lặng và gom tin: chỉ tin giao dịch tới một người dùng.
