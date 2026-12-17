@@ -296,7 +296,11 @@ async fn request_id_cua_client_duoc_giu_neu_hop_le() {
     assert_eq!(response.headers()["x-request-id"], "trace-2026.11:abc_DEF");
 
     // ID có ký tự lạ hoặc quá dài bị thay bằng ID mới: thứ này đi vào log.
-    for untrusted in ["has space", "<script>", &"a".repeat(129)] {
+    // Đúng 64 ký tự (độ dài event lưu): giữ nguyên.
+    let longest = "a".repeat(64);
+    let response = send(app(), with_id(&longest)).await;
+    assert_eq!(response.headers()["x-request-id"], longest.as_str());
+    for untrusted in ["has space", "<script>", &"a".repeat(65)] {
         let response = send(app(), with_id(untrusted)).await;
         let returned = response.headers()["x-request-id"].to_str().unwrap();
         assert!(Uuid::parse_str(returned).is_ok(), "{untrusted} -> {returned}");

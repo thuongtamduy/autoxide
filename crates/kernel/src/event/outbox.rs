@@ -95,6 +95,9 @@ impl Outbox {
     /// Records `event` of tenant `tenant` caused by `actor`, about the record `subject` (in the form
     /// `<kind>:<id>`, if any). Call it with the transaction that writes the change: the event exists only
     /// when the transaction commits.
+    ///
+    /// Inside an HTTP request (REST, GraphQL, MCP) the event also records where the request came from
+    /// ([`Delivered::origin`](super::Delivered::origin)): its id, the client's address and source port.
     pub async fn record<C, E>(
         &self,
         connection: &C,
@@ -227,6 +230,16 @@ impl Outbox {
             0i32.into(),
             now.into(),
         ];
+        // Nguồn request (id, IP, cổng) do lớp HTTP đặt cho request đang xử lý; ngoài request (job, CLI, handler của
+        // event khác) thì bỏ trống. Bảng chưa có cột (bước nâng cấp `h0002`): bỏ qua.
+        if super::origin::carries_origin(&self.table)
+            && let Some(origin) = super::origin::current()
+        {
+            columns.extend(super::migration::ORIGIN_COLUMN_NAMES.map(Alias::new));
+            values.push(origin.request_id.into());
+            values.push(origin.client_ip.map(|ip| ip.to_string()).into());
+            values.push(origin.client_port.map(i32::from).into());
+        }
         // Trace của request ghi event: lần giao nối span vào đó. Bảng chưa có cột: bỏ qua.
         if crate::telemetry::carries_trace(&self.table)
             && let Some(traceparent) = crate::telemetry::current_traceparent()

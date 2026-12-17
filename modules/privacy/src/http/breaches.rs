@@ -90,8 +90,15 @@ pub(crate) struct UpdateBreachBody {
     pub consequences: Option<String>,
     pub measures: Option<String>,
     pub contact: Option<String>,
-    /// `open`, `contained` or `closed`. Closing needs every required notification recorded first.
+    /// `open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+    /// recorded first.
     pub status: Option<String>,
+    /// Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+    /// Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+    #[schema(example = "BB-2026-014")]
+    pub confirmation_reference: Option<String>,
+    /// When that report was drawn up; not in the future, not before `detected_at`.
+    pub confirmed_at: Option<Timestamp>,
 }
 
 /// A notification that was sent.
@@ -212,7 +219,7 @@ pub(super) async fn get_breach(
         (status = 200, description = "The breach after the change.", body = Data<BreachResponse>),
         (status = 403, description = "Missing permission `privacy.breaches.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No breach with this id; code `privacy.breach_not_found`.", body = Problem),
-        (status = 409, description = "Closed (`privacy.breach_closed`), or closing before the required notifications are recorded (`privacy.breach_notification_pending`).", body = Problem),
+        (status = 409, description = "Closed (`privacy.breach_closed`), or closing before the required notifications (`privacy.breach_notification_pending`) or the confirmation report (`privacy.breach_confirmation_missing`) are recorded.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -237,6 +244,8 @@ pub(super) async fn update_breach(
         measures: input.measures,
         contact: input.contact,
         status: input.status,
+        confirmation_reference: input.confirmation_reference,
+        confirmed_at: input.confirmed_at,
     };
     let breach = service.update_breach(&tenant, &principal, id, changes).await?;
     Ok(Data { data: breach.into() })

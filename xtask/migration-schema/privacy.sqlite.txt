@@ -183,6 +183,34 @@
     index privacy_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index privacy_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
+## h0002_events_request_origin
+~ table privacy_events
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(128) NOT NULL
+    column actor_user_id uuid_text NULL
+    column recipient_user_id uuid_text NULL
+    column actor_api_key_id uuid_text NULL
+    column subject varchar(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp_with_timezone_text NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp_with_timezone_text NOT NULL
+    column claimed_until timestamp_with_timezone_text NULL
+    column delivered_at timestamp_with_timezone_text NULL
+    column failed_at timestamp_with_timezone_text NULL
+    column last_error text NULL
+    column actor_kind varchar(16) NULL
+    column actor_access varchar(16) NULL
+    column actor_access_id uuid_text NULL
+    column traceparent varchar(64) NULL
+    column request_id varchar(64) NULL
+    column client_ip varchar(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index privacy_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index privacy_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_notice_reconsent
 ~ table privacy_notice
     column tenant_id uuid_text NOT NULL
@@ -480,3 +508,191 @@
     UNIQUE index (auto) (id)
     UNIQUE index privacy_subject_id_unique (tenant_id, subject_id)
     UNIQUE index privacy_subject_lookup_unique (tenant_id, lookup_hash)
+
+## m0012_request_lists
+~ table privacy_request
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column kind varchar(30) NOT NULL
+    column status varchar(20) NOT NULL
+    column details text NOT NULL
+    column purpose_id uuid_text NULL
+    column channel varchar(20) NOT NULL
+    column submitted_by uuid_text NULL
+    column received_at timestamp_with_timezone_text NOT NULL
+    column respond_by timestamp_with_timezone_text NOT NULL
+    column due_at timestamp_with_timezone_text NOT NULL
+    column third_parties boolean NOT NULL
+    column extension_days integer NOT NULL
+    column extension_reason varchar(1000) NULL
+    column responded_at timestamp_with_timezone_text NULL
+    column assignee_id uuid_text NULL
+    column resolution text NULL
+    column closed_at timestamp_with_timezone_text NULL
+    column closed_by uuid_text NULL
+    column remind_at timestamp_with_timezone_text NULL
+    column rule_version varchar(10) NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column evidence text NULL
+    column lifted_at timestamp_with_timezone_text NULL
+    column lifted_by uuid_text NULL
+    column lift_reason text NULL
+    column subject_deleted_at timestamp_with_timezone_text NULL
+    column guardian_relation varchar(20) NULL
+    column guardian_name varchar(200) NULL
+    UNIQUE index (auto) (id)
+    index privacy_request_assignee_idx (tenant_id, assignee_id, id)
+    index privacy_request_due_idx (tenant_id, due_at, id)
+    index privacy_request_list_idx (tenant_id, id)
+    index privacy_request_open_due_idx (tenant_id, closed_at, due_at, id)
+    index privacy_request_remind_sweep_idx (remind_at, id)
+    index privacy_request_status_due_idx (tenant_id, status, due_at, id)
+    index privacy_request_status_idx (tenant_id, status, id)
+    index privacy_request_user_idx (tenant_id, user_id, id)
+    index privacy_request_user_status_idx (tenant_id, user_id, status, id)
+
+## m0013_legal_basis
+~ table privacy_notice
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column purpose_id uuid_text NOT NULL
+    column version integer NOT NULL
+    column text text NOT NULL
+    column data_kinds text NOT NULL
+    column sensitive boolean NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column created_by uuid_text NULL
+    column reconsent boolean NOT NULL DEFAULT FALSE
+    column legal_basis varchar(50) NOT NULL DEFAULT 'consent'
+    column basis_detail text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_notice_version_unique (tenant_id, purpose_id, version)
+    index privacy_notice_list_idx (tenant_id, purpose_id, id)
+~ table privacy_purpose
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column key varchar(100) NOT NULL
+    column name varchar(200) NOT NULL
+    column description text NOT NULL
+    column version integer NOT NULL
+    column active boolean NOT NULL
+    column controller_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column consent_from_version integer NOT NULL DEFAULT 1
+    column legal_basis varchar(50) NOT NULL DEFAULT 'consent'
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_purpose_key_unique (tenant_id, key)
+    index privacy_purpose_list_idx (tenant_id, id)
+~ table privacy_request
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column kind varchar(30) NOT NULL
+    column status varchar(20) NOT NULL
+    column details text NOT NULL
+    column purpose_id uuid_text NULL
+    column channel varchar(20) NOT NULL
+    column submitted_by uuid_text NULL
+    column received_at timestamp_with_timezone_text NOT NULL
+    column respond_by timestamp_with_timezone_text NOT NULL
+    column due_at timestamp_with_timezone_text NOT NULL
+    column third_parties boolean NOT NULL
+    column extension_days integer NOT NULL
+    column extension_reason varchar(1000) NULL
+    column responded_at timestamp_with_timezone_text NULL
+    column assignee_id uuid_text NULL
+    column resolution text NULL
+    column closed_at timestamp_with_timezone_text NULL
+    column closed_by uuid_text NULL
+    column remind_at timestamp_with_timezone_text NULL
+    column rule_version varchar(10) NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column evidence text NULL
+    column lifted_at timestamp_with_timezone_text NULL
+    column lifted_by uuid_text NULL
+    column lift_reason text NULL
+    column subject_deleted_at timestamp_with_timezone_text NULL
+    column guardian_relation varchar(20) NULL
+    column guardian_name varchar(200) NULL
+    column refusal_basis varchar(50) NULL
+    UNIQUE index (auto) (id)
+    index privacy_request_assignee_idx (tenant_id, assignee_id, id)
+    index privacy_request_due_idx (tenant_id, due_at, id)
+    index privacy_request_list_idx (tenant_id, id)
+    index privacy_request_open_due_idx (tenant_id, closed_at, due_at, id)
+    index privacy_request_remind_sweep_idx (remind_at, id)
+    index privacy_request_status_due_idx (tenant_id, status, due_at, id)
+    index privacy_request_status_idx (tenant_id, status, id)
+    index privacy_request_user_idx (tenant_id, user_id, id)
+    index privacy_request_user_status_idx (tenant_id, user_id, status, id)
+
+## m0014_breach_record
+~ table privacy_breach
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column title varchar(200) NOT NULL
+    column description text NOT NULL
+    column severity varchar(10) NOT NULL
+    column data_kinds text NOT NULL
+    column sensitive boolean NOT NULL
+    column special_data boolean NOT NULL
+    column subjects_affected integer NULL
+    column records_affected integer NULL
+    column occurred_at timestamp_with_timezone_text NULL
+    column detected_at timestamp_with_timezone_text NOT NULL
+    column consequences text NOT NULL
+    column measures text NOT NULL
+    column contact varchar(500) NOT NULL
+    column status varchar(20) NOT NULL
+    column authority_due_at timestamp_with_timezone_text NOT NULL
+    column authority_notified_at timestamp_with_timezone_text NULL
+    column authority_reference varchar(200) NULL
+    column subjects_due_at timestamp_with_timezone_text NULL
+    column subjects_notified_at timestamp_with_timezone_text NULL
+    column subjects_notice_method varchar(20) NULL
+    column remind_at timestamp_with_timezone_text NULL
+    column rule_version varchar(10) NOT NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column closed_at timestamp_with_timezone_text NULL
+    column subjects_individually_notified_at timestamp_with_timezone_text NULL
+    column confirmation_reference varchar(200) NULL
+    column confirmed_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    index privacy_breach_closed_sweep_idx (closed_at, id)
+    index privacy_breach_list_idx (tenant_id, id)
+    index privacy_breach_remind_sweep_idx (remind_at, id)
+    index privacy_breach_status_idx (tenant_id, status, id)
+
+## m0015_dossier_updates
+~ table privacy_dossier
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column series_id uuid_text NOT NULL
+    column version integer NOT NULL
+    column kind varchar(30) NOT NULL
+    column title varchar(200) NOT NULL
+    column status varchar(20) NOT NULL
+    column content text NOT NULL
+    column rule_version varchar(10) NOT NULL
+    column superseded_by uuid_text NULL
+    column finalized_at timestamp_with_timezone_text NULL
+    column submitted_at timestamp_with_timezone_text NULL
+    column submission_reference varchar(200) NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column update_due_at timestamp_with_timezone_text NULL
+    column update_reason varchar(50) NULL
+    column remind_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index privacy_dossier_series_unique (tenant_id, series_id, version)
+    index privacy_dossier_kind_idx (tenant_id, kind, id)
+    index privacy_dossier_list_idx (tenant_id, id)
+    index privacy_dossier_live_idx (tenant_id, status, superseded_by, id)
+    index privacy_dossier_remind_sweep_idx (remind_at, id)
+    index privacy_dossier_series_idx (tenant_id, series_id, id)
+    index privacy_dossier_status_idx (tenant_id, status, id)

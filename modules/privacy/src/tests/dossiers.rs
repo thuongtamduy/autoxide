@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use super::{ALL, app, events, purpose, rest};
 
 /// Mọi trường bắt buộc của loại `kind` theo bộ quy định đang hiệu lực, điền giá trị mẫu.
-async fn complete_content(app: &TestApp, kind: &str) -> Value {
+pub(super) async fn complete_content(app: &TestApp, kind: &str) -> Value {
     let (_, rules) = rest(app, "GET", "/rules", "dpo", None).await;
     let fields = rules["data"][0]["dossiers"][kind]["fields"].as_array().unwrap().clone();
     let mut content = Map::new();

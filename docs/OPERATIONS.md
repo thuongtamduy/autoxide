@@ -166,9 +166,10 @@ the `GRANT SELECT ON ALL TABLES` line.
   can forge the header. `AUTOXIDE_HTTP_TRUSTED_PROXIES=<pod CIDR>` is the alternative: it also trusts `Forwarded` /
   `X-Forwarded-Host` from that range, and ingress-nginx does not remove a client's `Forwarded` by default, so use it only
   when the ingress strips both (see [Reverse proxy](#reverse-proxy-and-client-addresses)).
-- The first administrator and the reference data come from `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` /
-  `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (in the `Secret`) and `AUTOXIDE_STARTUP_TASKS=address.import`; without them a
-  fresh install has no account and no provinces. Change the password after the first sign-in.
+- The first administrator comes from `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` / `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD` (in the
+  `Secret`); without them a fresh install has no account. Change the password after the first sign-in. The reference
+  data (provinces) is imported by a worker shortly after start (job `address.import_bundled`);
+  `AUTOXIDE_STARTUP_TASKS=address.import` loads it before the first request.
 - Pods run as `10001` without extra privileges.
 - Separate workers: copy the `Deployment` with `AUTOXIDE_PROCESS_ROLE=worker` (no `Service`), set `api` on the first.
 

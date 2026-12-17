@@ -200,6 +200,7 @@ fn purposes_plan(
                 created_at: created,
                 // Mục đích đã tắt: tắt lúc chạy, sau mọi lần đồng ý (đồng ý chỉ ghi được khi mục đích bật).
                 updated_at: if active { published.last().copied().unwrap_or(created) } else { now },
+                legal_basis: crate::rules::CONSENT_BASIS.to_owned(),
             };
             PurposePlan { purpose, published }
         })
@@ -235,6 +236,8 @@ async fn write_purposes(
                 reconsent: version > 1,
                 created_at: *published,
                 created_by: Some(subjects.staff),
+                legal_basis: crate::rules::CONSENT_BASIS.to_owned(),
+                basis_detail: None,
             });
         }
     }
@@ -404,6 +407,7 @@ async fn write_requests(
             subject_deleted_at: None,
             guardian_relation: None,
             guardian_name: None,
+            refusal_basis: None,
         };
         if open {
             if random.below(2) == 0 {
@@ -515,6 +519,9 @@ async fn write_breaches(
             created_at: detected,
             updated_at: detected + Duration::from_days(10),
             closed_at: closed.then(|| detected + Duration::from_days(10)),
+            // Đóng được chỉ khi đã lập biên bản xác nhận.
+            confirmation_reference: closed.then(|| format!("BB-{index:05}")),
+            confirmed_at: closed.then(|| detected + Duration::from_days(9)),
         };
         // Hạn như service tính; mọi hạn đã báo xong nên không còn lần nhắc.
         crate::breaches::plan(&mut breach, rules.at(detected), now);

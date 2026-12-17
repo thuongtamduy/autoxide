@@ -7,7 +7,11 @@
 //! `m0008_request_guardian` records the parent or guardian who made a request for a child; `m0009_request_links` keeps,
 //! for a day at most, the address of a person without an account who asked for a new request link, and counts those
 //! asks; `m0010_breach_individual_notice` records when the subjects of a breach were notified one by one after a public
-//! notice; `m0011_subject_representative` records why an adult has a legal representative.
+//! notice; `m0011_subject_representative` records why an adult has a legal representative; `m0012_request_lists`
+//! indexes the staff lists of requests by deadline, assignee, and subject with status; `m0013_legal_basis` records the
+//! legal basis of each purpose and notice version, and the ground a request was refused on; `m0014_breach_record`
+//! records the report confirming a breach and indexes closed breaches for deletion after the keeping period;
+//! `m0015_dossier_updates` keeps the deadline to update a filed impact assessment and its reminders.
 
 mod m0001_create_privacy;
 mod m0002_notice_reconsent;
@@ -20,6 +24,10 @@ mod m0008_request_guardian;
 mod m0009_request_links;
 mod m0010_breach_individual_notice;
 mod m0011_subject_representative;
+mod m0012_request_lists;
+mod m0013_legal_basis;
+mod m0014_breach_record;
+mod m0015_dossier_updates;
 
 use autoxide_kernel::migration::Migration;
 
@@ -36,5 +44,9 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0009_request_links::Migration),
         Box::new(m0010_breach_individual_notice::Migration),
         Box::new(m0011_subject_representative::Migration),
+        Box::new(m0012_request_lists::Migration),
+        Box::new(m0013_legal_basis::Migration),
+        Box::new(m0014_breach_record::Migration),
+        Box::new(m0015_dossier_updates::Migration),
     ]
 }

@@ -1098,6 +1098,14 @@ type BreachResponse {
 	authority_notified_at: String
 	authority_reference: String
 	closed_at: String
+	"""
+	Number or code of the report confirming the breach, drawn up by the controller.
+	"""
+	confirmation_reference: String
+	"""
+	When that report was drawn up; required before closing.
+	"""
+	confirmed_at: String
 	consequences: String
 	"""
 	Contact of the personal data protection staff.
@@ -1396,6 +1404,13 @@ input CloseRequestInput {
 	`completed` (done) or `rejected` (not done, for a reason the law allows).
 	"""
 	outcome: String!
+	"""
+	For `rejected`: the legal ground it is refused on, one of `legal_bases` whose `refuses` lists the kind, in
+	`GET /api/v1/privacy/rules` (e.g. `contract`, `legal_obligation`; `others_rights` for `delete` only).
+	Required to refuse a `delete`, `withdraw_consent`, `restrict` or `object` request: the law lets those be refused
+	only on such a ground. Not allowed with `completed` or another kind.
+	"""
+	refusal_basis: String
 	"""
 	What was done, or why not; 1 to 5000 characters.
 	"""
@@ -2556,6 +2571,16 @@ type DossierResponse {
 	"""
 	superseded_by: ID
 	title: String
+	"""
+	For a filed version still in force: the deadline to file an update after a change the law names (Decree
+	356/2025/ND-CP, Article 20) that the server saw; `null` while nothing needs updating.
+	"""
+	update_due_at: String
+	"""
+	What set that deadline: `new_purpose` (a purpose was declared: the next six-month mark from the first filing)
+	or `protection_contact` (the data protection unit or contact changed: 10 days).
+	"""
+	update_reason: String
 	updated_at: String
 	"""
 	Starts at 1; updating a completed dossier drafts the next version.
@@ -3672,6 +3697,36 @@ type LastDelivery {
 	(kept in the sandbox message box) — the same values as a delivery's `status`.
 	"""
 	status: String
+}
+
+"""
+A legal basis to process personal data for a purpose, or a ground to refuse a data subject request.
+"""
+type LegalBasis {
+	"""
+	The legal basis (Vietnamese citation).
+	"""
+	basis: String
+	"""
+	What it covers, in English.
+	"""
+	description: String
+	"""
+	Key to name it by (`legal_basis` of a purpose, `refusal_basis` of a closed request).
+	"""
+	key: String
+	"""
+	The basis as the legal text names it (Vietnamese).
+	"""
+	label: String
+	"""
+	`true`: a purpose may rest on it. Every basis but `consent` processes data without consent.
+	"""
+	purpose: Boolean
+	"""
+	The request kinds it is a ground to refuse (`delete`, `withdraw_consent`, `restrict`, `object`); empty: none.
+	"""
+	refuses: [String]
 }
 
 """
@@ -8593,8 +8648,8 @@ type Mutation {
 	"""
 	Close a request as completed or rejected.
 	
-	Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-	history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
 	closes the person's open requests by itself. A closed request cannot be reopened. Requires
 	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 	
@@ -8632,7 +8687,9 @@ type Mutation {
 	"""
 	Declare a processing purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1.
+	Requires `privacy.purposes.manage` for the whole tenant (a grant at the root unit). The notice becomes version 1. An AI
+	agent's call waits for a person's approval (202): a purpose not resting on consent lets processing go on for
+	everyone.
 	
 	REST: `POST /api/v1/privacy/purposes`. Permission: `privacy.purposes.manage`.
 	"""
@@ -8640,7 +8697,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!,		input: PurposeRequestInput!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: PurposeRequestInput!
 	): PurposeResponse
 	"""
 	Discard a draft dossier.
@@ -8759,7 +8820,8 @@ type Mutation {
 	Needs no account: the token of the link names the person (the same token as for
 	`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
 	Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-	deadlines, date closed. The details of a request and who made it are never shown here.
+	deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+	request and who made it are never shown here.
 	
 	REST: `POST /api/v1/privacy/subject-requests/status`.
 	"""
@@ -8812,7 +8874,9 @@ type Mutation {
 	"""
 	Publish a new version of the notice of a purpose.
 	
-	Requires `privacy.purposes.manage` for the whole tenant. New consents must be given to the new version. Unless
+	Requires `privacy.purposes.manage` for the whole tenant; an AI agent's call waits for a person's approval (202): a
+	change of `legal_basis` decides whether everyone's data may be processed. New consents must be given to the new
+	version. Unless
 	`reconsent` is `false`, consents to earlier versions stop counting (`has_consent` is `false`, `effective: false`)
 	until the person consents again.
 	
@@ -8826,7 +8890,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!,		input: NoticeRequestInput!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: NoticeRequestInput!
 	): PurposeResponse
 	"""
 	Record a personal data breach.
@@ -9034,6 +9102,21 @@ type Mutation {
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
 	"""
+	Give your own birth date.
+	
+	For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+	only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+	refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+	
+	REST: `PUT /api/v1/privacy/me/birth-date`.
+	"""
+	privacy_set_own_birth_date(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: OwnBirthDateRequestInput!
+	): SubjectResponse
+	"""
 	Record or clear the birth date of a data subject.
 	
 	From then on a child (by age, with the thresholds in force) needs the consent of a parent or guardian, and from the
@@ -9094,8 +9177,8 @@ type Mutation {
 	
 	Needs no account: the token of the link names the person. The server records when it was received and the legal
 	deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-	was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-	(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+	was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+	same token: `POST /api/v1/privacy/subject-requests/status`.
 	
 	REST: `POST /api/v1/privacy/subject-requests`.
 	"""
@@ -9646,13 +9729,21 @@ input NewTenantInput {
 A new version of the notice of a purpose.
 """
 input NoticeRequestInput {
+	"""
+	See `basis_detail` of `POST /api/v1/privacy/purposes`; omitted: kept from the notice in use when the basis stays.
+	"""
+	basis_detail: String
 	data_kinds: [String]
+	"""
+	See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.
+	"""
+	legal_basis: String
 	"""
 	`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
 	consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
 	consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
 	`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-	merged tenant.
+	merged tenant, or changes `legal_basis`.
 	"""
 	reconsent: Boolean
 	sensitive: Boolean
@@ -9666,12 +9757,21 @@ input NoticeRequestInput {
 One version of the notice of a purpose: what the person reads before consenting.
 """
 type NoticeResponse {
+	"""
+	For a basis other than `consent`: the agreement, the law or the reason.
+	"""
+	basis_detail: String
 	created_at: String
 	"""
 	Kinds of personal data processed, e.g. `email`, `phone`.
 	"""
 	data_kinds: [String]
 	id: ID
+	"""
+	What the processing rests on: `consent`, or a case where the law needs no consent (`legal_bases` in
+	`GET /api/v1/privacy/rules`).
+	"""
+	legal_basis: String
 	purpose_id: ID
 	"""
 	This version changed what the person must know (data, purpose, controller or rights): consents to earlier
@@ -10853,6 +10953,16 @@ type OpsBacklog {
 }
 
 """
+Your own birth date.
+"""
+input OwnBirthDateRequestInput {
+	"""
+	`YYYY-MM-DD`; not in the future, not before 1900.
+	"""
+	birth_date: String!
+}
+
+"""
 Where a page ends. Lists page forward only: `hasPreviousPage` is always false.
 """
 type PageInfo {
@@ -11385,6 +11495,11 @@ The notice of a purpose, to read before consenting.
 """
 type PublicNoticeResponse {
 	"""
+	What the processing rests on. Ask for consent only when it is `consent`; otherwise show the notice for
+	information (consent is refused with `409 privacy.consent_not_basis`).
+	"""
+	legal_basis: String
+	"""
 	Key of the purpose.
 	"""
 	purpose: String
@@ -11450,6 +11565,10 @@ A new processing purpose and the first version of its notice.
 """
 input PurposeRequestInput {
 	"""
+	Required for a basis other than `consent`, 1 to 1000 characters: the agreement, the law or the reason.
+	"""
+	basis_detail: String
+	"""
 	Kinds of personal data processed (up to 30), e.g. `email`.
 	"""
 	data_kinds: [String]
@@ -11461,6 +11580,12 @@ input PurposeRequestInput {
 	Stable key, unique in the tenant: 1 to 100 lowercase letters, digits, `_` or `.`.
 	"""
 	key: String!
+	"""
+	What the processing rests on: `consent` (the default), or a case where the law needs no consent (`contract`,
+	`legal_obligation`…; the list is `legal_bases` with `purpose: true` in `GET /api/v1/privacy/rules`). A purpose
+	not resting on consent takes no consent, and `has_consent` answers whether processing may go on.
+	"""
+	legal_basis: String
 	"""
 	1 to 200 characters.
 	"""
@@ -15344,7 +15469,8 @@ type Query {
 	Read the notice of a purpose without signing in.
 	
 	What a person reads before consenting, including people without an account (a form, a link in a mail): the text,
-	its version (to send with the consent) and whether sensitive data is processed. Nothing else about the purpose.
+	its version (to send with the consent), whether sensitive data is processed, and the legal basis (ask for consent
+	only under `consent`). Nothing else about the purpose.
 	
 	REST: `GET /api/v1/privacy/notices/{key}`.
 	"""
@@ -15367,6 +15493,23 @@ type Query {
 		"""
 		id: ID!
 	): PurposeResponse
+	"""
+	Get one version of the notice of a purpose.
+	
+	What that version said, as proof of what a person consented to. Any signed-in user.
+	
+	REST: `GET /api/v1/privacy/purposes/{id}/notices/{version}`.
+	"""
+	privacy_get_purpose_notice(
+		"""
+		Id of the purpose.
+		"""
+		id: ID!,
+		"""
+		Version of the notice, from 1.
+		"""
+		version: Int!
+	): NoticeResponse
 	"""
 	Get a data subject.
 	
@@ -15561,8 +15704,9 @@ type Query {
 	"""
 	List the data subject requests.
 	
-	Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-	`user_id`.
+	Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+	deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+	moment: overdue, or soon due).
 	
 	REST: `GET /api/v1/privacy/requests`. Permission: `privacy.requests.read`.
 	"""
@@ -15576,7 +15720,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. Text is ordered by the database's collation. Keep the same order and `sort` while following `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).
 		"""
 		order: String,
 		"""
@@ -15590,7 +15734,25 @@ type Query {
 		"""
 		Only the requests of this data subject.
 		"""
-		user_id: ID
+		user_id: ID,
+		"""
+		Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.
+		"""
+		kind: String,
+		"""
+		Only the requests assigned to this staff member.
+		"""
+		assignee_id: ID,
+		"""
+		Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue
+		requests, a few days ahead for those soon due.
+		"""
+		due_before: String,
+		"""
+		`received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless
+		`order=desc`).
+		"""
+		sort: String
 	): RequestResponseConnection
 	"""
 	List the legal deadlines this server applies.
@@ -16457,6 +16619,10 @@ How long before a deadline the reminder event is sent.
 """
 type Reminders {
 	breach_hours_before: Int64
+	"""
+	Before the deadline to update a filed dossier.
+	"""
+	dossier_hours_before: Int64
 	request_hours_before: Int64
 }
 
@@ -16538,6 +16704,11 @@ type RequestResponse {
 	lifted_by: ID
 	purpose_id: ID
 	received_at: String
+	"""
+	For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
+	`GET /api/v1/privacy/rules`).
+	"""
+	refusal_basis: String
 	resolution: String
 	"""
 	Deadline for the first answer to the subject.
@@ -16924,6 +17095,11 @@ type RuleVersion {
 	First day (Vietnam time, `YYYY-MM-DD`) this version applies to.
 	"""
 	effective_from: String
+	"""
+	The bases a purpose may rest on (`consent`, or a case where the law needs no consent), and the grounds to refuse
+	a request.
+	"""
+	legal_bases: [LegalBasis]
 	reminders: Reminders
 	"""
 	Deadlines by request kind.
@@ -17802,7 +17978,7 @@ type SubjectRequestReceipt {
 }
 
 """
-Where one of your requests stands: its kind, status and dates, nothing more.
+Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.
 """
 type SubjectRequestStatus {
 	"""
@@ -17814,10 +17990,26 @@ type SubjectRequestStatus {
 	"""
 	due_at: String
 	"""
+	Days added by the one extension the law allows (0: none).
+	"""
+	extension_days: Int
+	"""
+	Why it was extended, as written for the person.
+	"""
+	extension_reason: String
+	"""
 	See `kind` of `POST /api/v1/privacy/me/requests`.
 	"""
 	kind: String
 	received_at: String
+	"""
+	For a refused request: the legal ground (`legal_bases` in `GET /api/v1/privacy/rules`).
+	"""
+	refusal_basis: String
+	"""
+	What was done, or why it was refused, as written for the person when it was closed.
+	"""
+	resolution: String
 	"""
 	Legal deadline for the first answer.
 	"""
@@ -19236,6 +19428,15 @@ type UnitTypeResponseEdge {
 Changes to an open breach record; omitted fields stay as they are.
 """
 input UpdateBreachBodyInput {
+	"""
+	Number or code of the report confirming the breach, which the controller must draw up (Law 91/2025/QH15
+	Article 23 clause 2); 1 to 200 characters, given with `confirmed_at`.
+	"""
+	confirmation_reference: String
+	"""
+	When that report was drawn up; not in the future, not before `detected_at`.
+	"""
+	confirmed_at: String
 	consequences: String
 	contact: String
 	data_kinds: [String]
@@ -19246,7 +19447,8 @@ input UpdateBreachBodyInput {
 	severity: String
 	special_data: Boolean
 	"""
-	`open`, `contained` or `closed`. Closing needs every required notification recorded first.
+	`open`, `contained` or `closed`. Closing needs every required notification and the confirmation report
+	recorded first.
 	"""
 	status: String
 	subjects_affected: Int64

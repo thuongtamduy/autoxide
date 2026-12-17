@@ -70,7 +70,7 @@ RUN="docker run --rm --env-file autoxide.env -v autoxide-data:/var/lib/autoxide/
 
 $RUN $IMAGE migrate up                                            # required before serve, and after every update
 $RUN $IMAGE user create --email you@example.com --name "Your Name" --admin   # prints a password once
-$RUN $IMAGE task address.import                                   # reference data; safe to repeat
+$RUN $IMAGE task address.import                                   # reference data now (the worker also imports it); safe to repeat
 docker run -d --name autoxide --restart unless-stopped --env-file autoxide.env \
   -v autoxide-data:/var/lib/autoxide/data -p 127.0.0.1:8080:8080 $IMAGE serve
 

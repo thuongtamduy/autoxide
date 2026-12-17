@@ -5,6 +5,7 @@
 //!   sau (`docs/COMPATIBILITY.md`).
 //! - Đổi `scope` là phá vỡ: `unit` → khác thì payload thôi nêu `org_id`, người nhận giới hạn theo nhánh mất event.
 //! - Đổi permission nhận qua luồng (`stream_permission`) hay bỏ `audience`: cảnh báo (người đăng ký cũ có thể thôi nhận).
+//! - Bỏ một trường khỏi `hashed` (`EventInfo::hashed`): cảnh báo (audit thôi băm trường đó).
 //! - Payload (`payload`, JSON Schema của `data.payload`, khai bằng `EventInfo::of`) so theo chiều người nhận
 //!   (như response): bỏ trường, đổi kiểu, trường thành tuỳ chọn là phá vỡ; thêm trường tuỳ chọn không phá. Thêm
 //!   trường bắt buộc (hay trường cũ thành bắt buộc) cũng phá vỡ: event bản cũ ghi còn nằm trong outbox, giao sau khi
@@ -63,6 +64,21 @@ pub fn diff_events(old: &Value, new: &Value) -> Report {
                         "event.audience_removed",
                         at.clone(),
                         "the people named in `audience` no longer receive it",
+                    );
+                }
+                // Bỏ một trường khỏi `hashed`: audit thôi băm, bắt đầu giữ nguyên dữ liệu cá nhân đó.
+                let hashed = |event: &Value| -> Vec<Value> {
+                    event.get("hashed").and_then(Value::as_array).cloned().unwrap_or_default()
+                };
+                let new_hashed = hashed(new_event);
+                for removed in hashed(old_event).iter().filter(|path| !new_hashed.contains(path)) {
+                    inner.push(
+                        Level::Warning,
+                        "event.hashed_removed",
+                        at.clone(),
+                        format!(
+                            "{removed} is no longer hashed: long-term stores keep it as written"
+                        ),
                     );
                 }
                 payload(&at, old_event, new_event, &mut inner);
@@ -263,6 +279,24 @@ mod tests {
         let report = diff_events(&catalog(vec![event("notes.a")]), &catalog(vec![stricter]));
         assert_eq!(report.breaking().count(), 0);
         assert_eq!(report.findings[0].rule, "event.stream_permission_changed");
+    }
+
+    #[test]
+    fn bo_truong_bam_chi_canh_bao() {
+        let mut hashed = event("notes.a");
+        hashed["hashed"] = json!(["after.email", "to"]);
+        let mut fewer = event("notes.a");
+        fewer["hashed"] = json!(["to"]);
+        let report = diff_events(&catalog(vec![hashed.clone()]), &catalog(vec![fewer]));
+        assert_eq!(report.breaking().count(), 0);
+        let rules: Vec<&str> = report.findings.iter().map(|finding| finding.rule).collect();
+        assert_eq!(rules, ["event.hashed_removed"]);
+        // Thêm trường băm (hay khai lần đầu): không nêu gì.
+        assert!(
+            diff_events(&catalog(vec![event("notes.a")]), &catalog(vec![hashed]))
+                .findings
+                .is_empty()
+        );
     }
 
     #[test]
