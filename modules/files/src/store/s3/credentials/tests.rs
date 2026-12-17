@@ -3,7 +3,7 @@
 use super::*;
 
 fn http() -> reqwest::Client {
-    autoxide_kernel::tls::install_crypto_provider();
+    autoxide_kernel::unstable::tls::install_crypto_provider();
     reqwest::Client::new()
 }
 

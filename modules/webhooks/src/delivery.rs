@@ -145,7 +145,7 @@ impl Sender {
         timeout: Duration,
         allow_private_networks: bool,
     ) -> Result<reqwest::Client, Error> {
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let mut builder = reqwest::Client::builder()
             .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
@@ -452,7 +452,7 @@ impl Sender {
             request = request.header(name.as_str(), value.as_str());
         }
         // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
-        let mut request = autoxide_kernel::telemetry::propagate(request)
+        let mut request = autoxide_kernel::unstable::telemetry::propagate(request)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())

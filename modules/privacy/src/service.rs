@@ -14,12 +14,11 @@ use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
-use autoxide_kernel::privacy::{
-    DataProcessorRegistry, PersonalData, PersonalDataExport, RetentionCatalog, deleted_user,
-};
+use autoxide_kernel::privacy::{DataProcessorRegistry, PersonalData, deleted_user};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::privacy::{PersonalDataExport, RetentionCatalog};
 use serde_json::Value;
 use uuid::Uuid;
 

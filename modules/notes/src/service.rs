@@ -22,6 +22,8 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ, cờ tính năng, tìm kiếm bỏ dấu, đồng bộ ngoại tuyến, hạn mức
+// theo gói (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::search::fold;

@@ -6,16 +6,15 @@
 //!
 //! - Chữ ký (kiểu thư viện bọc, kiểu thử nghiệm) chỉ kiểm cho mục thuộc danh sách: [`Surface::covered_ids`].
 //! - Luật `stable-surface` ([`check`]): mọi **đường công khai** của bản dựng mặc định (kể cả đường do `pub use`) phải
-//!   nằm trong danh sách, nếu không là vi phạm — bề mặt không âm thầm phình lại khi ai đó thêm `pub`. Mục `pub` cũ
-//!   chưa gỡ nằm ở `xtask/stable-surface-baseline.txt` (theo số mục mỗi file, chỉ giảm) cho tới khi
-//!   đưa chúng sang `unstable::` / `host::` / `pub(crate)`. Luật `stable-surface-list`: dòng của danh sách không khớp
+//!   nằm trong danh sách, nếu không là vi phạm — bề mặt không âm thầm phình lại khi ai đó thêm `pub`. Không có chỗ
+//!   cũ (baseline): mọi mục `pub` đã được xếp hạng. Luật `stable-surface-list`: dòng của danh sách không khớp
 //!   đường nào (gõ sai, hay mục ổn định đã bị xoá / đổi tên) cũng là vi phạm.
 //!
 //! Định dạng danh sách: mỗi dòng một đường đầy đủ (`autoxide_kernel::db::Find`), `#` mở chú thích. Một dòng phủ chính
 //! nó và mọi thứ nằm dưới nó (`autoxide_kernel::error` phủ cả mô-đun `error`). Hàm, trường, biến thể của một kiểu
 //! đi theo kiểu đó; thêm hàm vào kiểu ổn định là thay đổi tương thích nên không cần ghi từng cái.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use serde_json::Value;
 
@@ -24,9 +23,6 @@ use crate::stable_signatures::{Doc, id_of, ids, is_public, location};
 
 /// File danh sách đường ổn định.
 pub const LIST: &str = "xtask/stable-surface.txt";
-
-/// Chỗ cũ của luật `stable-surface` (cùng định dạng `security-baseline.txt`): mục `pub` chưa thuộc danh sách.
-pub const BASELINE: &str = "xtask/stable-surface-baseline.txt";
 
 /// Một dòng của danh sách: đường và số dòng (để báo lỗi).
 #[derive(Debug, Clone)]
@@ -233,64 +229,6 @@ pub fn check(json: &Value, surface: &Surface) -> Result<Vec<Violation>, String> 
     Ok(violations)
 }
 
-/// Nội dung mới của [`BASELINE`] từ các vi phạm `stable-surface` hiện có (`cargo xtask stable-signatures
-/// --update-baseline`). Chỉ giảm: chưa có file (hay file rỗng) thì ghi mới hoàn toàn; đã có mà file nào nhiều mục hơn số
-/// đã ghi thì từ chối (đó là mục `pub` mới: gỡ nó hay thêm vào danh sách, không ghi vào chỗ cũ).
-pub fn render_baseline(violations: &[Violation], existing: &str) -> Result<String, String> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for violation in violations.iter().filter(|violation| violation.rule == "stable-surface") {
-        let file =
-            violation.location.rsplit_once(':').map_or(&*violation.location, |(file, _)| file);
-        *counts.entry(file).or_default() += 1;
-    }
-    let old = parse_baseline(existing)?;
-    if !old.is_empty() {
-        let grown: Vec<String> = counts
-            .iter()
-            .filter(|(file, count)| **count > old.get(**file).copied().unwrap_or(0))
-            .map(|(file, count)| {
-                format!("{file} ({count} > {})", old.get(*file).copied().unwrap_or(0))
-            })
-            .collect();
-        if !grown.is_empty() {
-            return Err(format!(
-                "the stable-surface baseline only shrinks, but these files have more public items than recorded: {}",
-                grown.join(", ")
-            ));
-        }
-    }
-    let mut text = String::from(HEADER);
-    for (file, count) in counts {
-        text.push_str(&format!("stable-surface {count} {file}\n"));
-    }
-    Ok(text)
-}
-
-const HEADER: &str = "# Chỗ cũ của luật `stable-surface` (`cargo xtask stable-signatures`): mục `pub` của kernel / testkit / `autoxide` đi\n\
-# tới được bằng đường công khai của bản dựng mặc định nhưng chưa nằm trong `xtask/stable-surface.txt`. Lý do còn đây: chúng\n\
-# có từ trước luật và được chuyển dần sang `unstable::` / `host::` / `pub(crate)`; mỗi lần chuyển xong thì chạy\n\
-# `cargo xtask stable-signatures --update-baseline` để hạ số. Chỉ giảm: mục `pub` mới thì đừng thêm vào đây — làm nó\n\
-# `pub(crate)`, hay thêm vào danh sách ổn định có chủ ý. Định dạng `<luật> <số mục tối đa> <file khai>`; file do lệnh\n\
-# trên sinh, không sửa tay.\n";
-
-fn parse_baseline(text: &str) -> Result<BTreeMap<String, usize>, String> {
-    let mut map = BTreeMap::new();
-    for line in text.lines() {
-        let line = line.split('#').next().unwrap_or_default().trim();
-        if line.is_empty() {
-            continue;
-        }
-        let fields: Vec<&str> = line.split_whitespace().collect();
-        let [_, count, file] = fields.as_slice() else {
-            return Err(format!("{BASELINE}: expected `<rule> <count> <path>`, got `{line}`"));
-        };
-        let count =
-            count.parse::<usize>().map_err(|_| format!("{BASELINE}: `{count}` is not a count"))?;
-        map.insert((*file).to_owned(), count);
-    }
-    Ok(map)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,18 +308,5 @@ mod tests {
         let doc_json = doc();
         let doc = Doc::new(&doc_json).unwrap();
         assert_eq!(surface.covered_ids(&doc), ["2"]);
-    }
-
-    #[test]
-    fn baseline_chi_giam() {
-        let violations = check(&doc(), &Surface::parse("")).unwrap();
-        // Chưa có file: ghi mới.
-        let text = render_baseline(&violations, "").unwrap();
-        assert!(text.contains("stable-surface 5 src/lib.rs\n"), "{text}");
-        // Số không đổi hay giảm: được ghi lại.
-        assert!(render_baseline(&violations, &text).is_ok());
-        // Một file nhiều mục hơn số đã ghi: từ chối.
-        let smaller = text.replace("stable-surface 5", "stable-surface 4");
-        assert!(render_baseline(&violations, &smaller).unwrap_err().contains("src/lib.rs (5 > 4)"));
     }
 }
