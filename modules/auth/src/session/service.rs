@@ -44,6 +44,7 @@ use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::tenancy::link_token;
 
 mod devices;
+mod failures;
 mod issue;
 mod proof;
 mod refresh;
@@ -127,11 +128,11 @@ pub(crate) enum LoginOutcome {
 
 /// Hash mật khẩu đang lưu (bản mới nhất) của tài khoản `realm` có email `email`; `None` khi không có tài khoản hay mật
 /// khẩu (email rỗng không phải khoá của tài khoản nào).
-async fn current_password_hash(
+async fn current_account(
     tenant: &TenantContext,
     realm: Realm,
     email: &str,
-) -> Result<Option<String>, Error> {
+) -> Result<Option<(Uuid, Option<String>)>, Error> {
     use crate::user::entity::{UserRow, realm_str};
     let email = autoxide_kernel::unstable::email::normalize(email);
     if email.is_empty() {
@@ -145,7 +146,7 @@ async fn current_password_hash(
         .filter(UserRow::EMAIL.eq(email))
         .one()
         .await?;
-    Ok(row.and_then(|row| row.password_hash))
+    Ok(row.map(|row| (row.id, row.password_hash)))
 }
 
 #[cfg(test)]
@@ -240,19 +241,29 @@ impl SessionService {
         let throttled = throttle_key(realm, email);
         let email_for_check = email;
         let email = throttled.as_str();
-        // Mật khẩu đang lưu (nếu có tài khoản): dấu "mạng quen" gắn với nó.
-        let current = current_password_hash(tenant, realm, email_for_check).await?;
+        // Tài khoản (nếu có) và mật khẩu đang lưu: dấu "mạng quen" gắn với nó; ID cho event / log khi sai.
+        let account = current_account(tenant, realm, email_for_check).await?;
+        let account_id = account.as_ref().map(|(id, _)| *id);
+        let current = account.and_then(|(_, hash)| hash);
         // Lượt thử được giữ TRƯỚC khi kiểm mật khẩu; sai thì giữ làm một lần sai, đúng thì trả / xoá bên dưới. Mọi lỗi
         // giữa chừng không do mật khẩu trả lượt. Request bị huỷ giữa chừng (client ngắt) thì lượt nằm lại tới hết cửa
         // sổ, tính như một lần thử: không bao giờ vượt trần, chỉ chậm hơn — `Drop` không chạy được việc async để trả.
-        let attempt = self.throttle.reserve_login(tenant, email, ip, current.as_deref()).await?;
+        let attempt = match self.throttle.reserve_login(tenant, email, ip, current.as_deref()).await
+        {
+            Ok(attempt) => attempt,
+            Err(error) => {
+                failures::refused(&error, account_id);
+                return Err(error);
+            }
+        };
         let checked =
             self.users.verify_credentials_in(tenant, realm, email_for_check, password).await;
         let (user, hash) = match checked {
             Ok(found) => found,
             Err(error) => {
                 if error.code() == "auth.invalid_credentials" {
-                    self.throttle.fail(tenant, email, ip, attempt).await?;
+                    let lock = self.throttle.fail(tenant, email, ip, attempt).await?;
+                    failures::wrong_password(tenant, &self.outbox, account_id, lock).await;
                 } else {
                     // Lỗi không do mật khẩu (database…): không tính là lần sai.
                     self.throttle.refund(tenant, email, ip, attempt).await?;

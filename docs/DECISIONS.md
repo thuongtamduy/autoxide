@@ -1176,6 +1176,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.login_busy` (thử lại sau), không phải `auth.login_throttled`. Mạng đã đăng nhập đúng cho email đó trong 30
   ngày bỏ trần theo email (gắn với mật khẩu hiện tại: đổi mật khẩu thì mất dấu). Tài khoản bị vô hiệu đăng nhập bằng
   mật khẩu trả cùng `invalid_credentials`. Vì: người lạ chỉ khoá được cặp của chính họ, trần email vẫn chặn đoán phân tán.
+- **Đăng nhập sai để lại dấu vết gắn tài khoản** (OWASP ASVS 5.0 V16.3.1): mỗi lần sai mật khẩu với tài khoản có thật ghi
+  event `auth.sign_in_failed` (`after.locked`), lần sai bật khoá ghi thêm `auth.login_throttled` (`after.scope`
+  `network` / `account`, một lần mỗi khoá); log có `user_id`; số đo `auth_login_failures_total{reason}` với `reason`
+  ∈ `wrong_password`, `throttled`, `busy`. Email lạ: chỉ log không email và số đo, không event (không có tài khoản để
+  gắn; người lạ không đẻ được dòng event tuỳ ý — số event bị chặn bởi chính trần lần sai). Response không đổi. Ghi
+  event lỗi thì chỉ log. Giới hạn: lần gõ lúc đang khoá chỉ có log + số đo (event đã ghi lúc khoá bật).
 - **Địa chỉ client** giải một lần mỗi request (`ClientInfo` / `ClientIp`); sau proxy dùng `AUTOXIDE_HTTP_CLIENT_IP_HEADER`
   + `AUTOXIDE_HTTP_TRUSTED_PROXIES` (nên dùng hơn `_TRUSTED_PROXY_COUNT`). `X-Forwarded-Host` chỉ đọc từ dải tin cậy.
 

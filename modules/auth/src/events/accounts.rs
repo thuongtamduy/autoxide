@@ -156,6 +156,34 @@ pub(crate) struct SignInMethod {
     pub method: String,
 }
 
+/// A failed password sign-in, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SignInFailure {
+    /// This failure locked password sign-in to the account for a while.
+    pub locked: bool,
+}
+
+/// Payload of `auth.sign_in_failed`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SignInFailed {
+    pub after: SignInFailure,
+}
+
+/// A lock of password sign-in, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LoginLock {
+    /// `network`: this email from one network; `account`: this email from every network not used before.
+    pub scope: String,
+    /// Seconds until a password is checked again.
+    pub retry_after_seconds: u64,
+}
+
+/// Payload of `auth.login_throttled`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LoginThrottled {
+    pub after: LoginLock,
+}
+
 /// Payload of `auth.signed_in`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct SignedIn {
