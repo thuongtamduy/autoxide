@@ -6711,6 +6711,10 @@ class RecordRequestBody(TypedDict):
     #: `paper`, `call`, `sms`, `email` or `other`.
     channel: str
 
+    #: Email address to tell how the request stands, for a person without an account or the parent or guardian who
+    #: made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+    contact_email: NotRequired[str | None]
+
     details: NotRequired[str]
 
     guardian: NotRequired[GuardianInput | None]
@@ -7938,6 +7942,11 @@ class SubjectExport(TypedDict):
 class SubjectRequestBody(TypedDict):
     """A data subject request made through a request link, without an account."""
 
+    #: Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
+    #: guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
+    #: the token.
+    contact_email: NotRequired[str | None]
+
     #: What you ask, up to 5000 characters.
     details: NotRequired[str]
 
@@ -8046,6 +8055,10 @@ class SubjectResponse(TypedDict):
 
 class SubmitRequest(TypedDict):
     """A data subject request."""
+
+    #: Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
+    #: the app and by their account mail). Deleted a day after the request closes.
+    contact_email: NotRequired[str | None]
 
     #: What you ask, up to 5000 characters.
     details: NotRequired[str]

@@ -1965,17 +1965,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   role mang mọi permission). Giới hạn: tối đa 100 người giữ quyền nhận một nhắc (hay
   `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn), vì gửi ngay trong lượt nhận event, mà mọi bên nhận một
   event dùng chung quỹ thời gian của bộ phát.
-- **Báo chủ thể khi yêu cầu được gia hạn / đóng** (`privacy.request_outcome`): `notifications` gửi chính người có tài
-  khoản (`user_id`) một tin bảo mật (trong ứng dụng và email, không tắt được) cho mỗi kết quả `extended` /
-  `completed` / `rejected`, khoá chống trùng theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi
-  hai lần). Event không mang chữ tự do nên tin chỉ nêu ID yêu cầu, hạn mới hay giờ đóng và trỏ về yêu cầu: lý do gia hạn
-  / căn cứ từ chối đọc ở chính yêu cầu sau đăng nhập, không đi qua email. Căn cứ: Nghị định 356/2025/NĐ-CP Điều 5 (hiệu
-  lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải thông báo lý do cần gia hạn cho chủ thể), Luật
-  91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn
-  (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được từ máy này, thuvienphapluat.vn trả 403 — chưa đối
-  chiếu văn bản gốc. Giới hạn: người không tài khoản (`user_id` null) và người giám hộ (`guardian_relation`) chưa được
-  báo, vì `privacy` chưa công bố địa chỉ của họ cho bên gửi tin (cần trait kiểu `RequestLinks` cho kết quả yêu cầu);
-  chỉ ghi log không kèm địa chỉ hay tên. Người không tài khoản xem ở trang trạng thái yêu cầu. Email chưa xác minh thì chỉ có tin trong ứng dụng (như mọi tin của `notifications`).
+- **Báo chủ thể khi yêu cầu được gia hạn / đóng** (`privacy.request_outcome`): `notifications` gửi một tin bảo mật
+  (trong ứng dụng và email, không tắt được) cho mỗi kết quả `extended` / `completed` / `rejected`, khoá chống trùng
+  theo ID yêu cầu + kết quả (giao lại, hay hai event cùng kết quả, không gửi hai lần). Event không mang chữ tự do nên
+  tin chỉ nêu ID yêu cầu, hạn mới hay giờ đóng và trỏ về yêu cầu: lý do gia hạn / căn cứ từ chối đọc ở chính yêu cầu
+  (người có tài khoản sau đăng nhập; người không tài khoản ở trang trạng thái theo token), không đi qua email. Căn cứ:
+  Nghị định 356/2025/NĐ-CP Điều 5 (hiệu lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải
+  thông báo lý do cần gia hạn cho chủ thể), Luật 91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI
+  rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được
+  từ máy này, thuvienphapluat.vn trả 403 — chưa đối chiếu văn bản gốc. Người nhận:
+  - chủ thể có tài khoản (`user_id`): tin vào tài khoản; tài khoản đã xoá thì bỏ;
+  - chủ thể không tài khoản và cha mẹ / người giám hộ gửi thay (`guardian_relation`; trẻ có tài khoản thì báo cả tài
+    khoản và người giám hộ): thư tới địa chỉ họ để lại cùng yêu cầu. Địa chỉ KHÔNG nằm trong event; `notifications` hỏi
+    `privacy` lúc gửi qua trait `OutcomeRecipients` (`autoxide_privacy::api`), `None` thì không gửi. `privacy` đọc event
+    bằng `api::request_outcome`, không bằng tên trường viết tay.
+  Email chưa xác minh thì chỉ có tin trong ứng dụng (như mọi tin của `notifications`).
+- **Địa chỉ nhận tin của yêu cầu** (`privacy`): trường tuỳ chọn `contact_email` khi gửi yêu cầu (người không tài khoản
+  qua link, nhân sự ghi thay, người gửi thay qua `me/requests` và tool MCP). Vì: người không tài khoản chỉ có mã băm
+  email trong sổ chủ thể, người giám hộ chỉ có tên và quan hệ — không có địa chỉ nào để báo, mà luật bắt báo. Thu thập ít
+  nhất có thể: chỉ lưu khi có người cần (có `guardian` hay chủ thể không tài khoản; người dùng được báo qua tài khoản nên
+  địa chỉ bị bỏ, không lưu), chuẩn hoá và kiểm dạng email; không bao giờ ra API, event, log hay bản xuất. Giữ trên dòng
+  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`requests::CONTACT_KEEP_HOURS`, đủ cho
+  bên gửi thư nhận event kể cả giao lại), job nhắc hạn hằng giờ xoá; xoá ngay khi chủ thể bị xoá hay tài khoản bị xoá.
+  Yêu cầu bị huỷ không phát event nên địa chỉ cũng xoá theo hạn đó. Yêu cầu còn mở giữ địa chỉ đến khi đóng (cần cho
+  tin gia hạn và kết quả).
 - **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
   `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai

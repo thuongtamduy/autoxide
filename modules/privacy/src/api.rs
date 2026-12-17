@@ -114,8 +114,92 @@ pub fn restriction(event: &Delivered) -> Option<(Uuid, Option<String>)> {
 /// account), `kind`, `outcome` (`extended`, `completed` or `rejected`), `due_at`, `closed_at` and `guardian_relation`
 /// (set when a parent, guardian or legal representative made the request: tell them too); never the reason, which the
 /// person reads with the request. A module that sends notifications tells the user, once per `request_id` and
-/// `outcome`.
+/// `outcome`; [`request_outcome`] reads it, and [`OutcomeRecipients`] gives the address of a person without an
+/// account or of the parent or guardian.
 pub const REQUEST_OUTCOME: &str = "privacy.request_outcome";
+
+/// What a [`REQUEST_OUTCOME`] event says, read by [`request_outcome`]. Never has the reason, the grounds or an address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RequestOutcome {
+    /// The request.
+    pub request_id: Uuid,
+    /// The data subject.
+    pub subject_id: Uuid,
+    /// The user to tell; `None` for a person without an account (use [`OutcomeRecipients`]).
+    pub user_id: Option<Uuid>,
+    /// `extended`, `completed` or `rejected`.
+    pub outcome: String,
+    /// Deadline to carry it out, extension included.
+    pub due_at: Timestamp,
+    /// When it was closed; `None` for `extended`.
+    pub closed_at: Option<Timestamp>,
+    /// `parent`, `guardian` or `court_appointed` when a parent or guardian made the request: tell them too
+    /// ([`OutcomeRecipients`]); `None`: the person themselves.
+    pub guardian_relation: Option<String>,
+}
+
+/// The [`RequestOutcome`] of a [`REQUEST_OUTCOME`] event; `None` for another event, an unknown `outcome` or a wrong
+/// shape.
+pub fn request_outcome(event: &Delivered) -> Option<RequestOutcome> {
+    if event.name != REQUEST_OUTCOME {
+        return None;
+    }
+    let payload = &event.payload;
+    let id = |key: &str| payload.get(key)?.as_str()?.parse::<Uuid>().ok();
+    let time =
+        |key: &str| payload.get(key)?.as_str().and_then(|raw| Timestamp::parse_rfc3339(raw).ok());
+    let outcome = payload.get("outcome")?.as_str()?;
+    if !["extended", "completed", "rejected"].contains(&outcome) {
+        return None;
+    }
+    Some(RequestOutcome {
+        request_id: id("request_id")?,
+        subject_id: id("subject_id")?,
+        user_id: id("user_id"),
+        outcome: outcome.to_owned(),
+        due_at: time("due_at")?,
+        closed_at: time("closed_at"),
+        guardian_relation: payload.get("guardian_relation")?.as_str().map(str::to_owned),
+    })
+}
+
+/// Where to tell a person without an account, or the parent or guardian who made a request, how it stands.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct OutcomeRecipient {
+    /// The address given with the request, normalized. Send only there; never log it.
+    pub email: String,
+    /// `vi` or `en`; `None`: the sender's default.
+    pub locale: Option<String>,
+}
+
+impl std::fmt::Debug for OutcomeRecipient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OutcomeRecipient").field("locale", &self.locale).finish_non_exhaustive()
+    }
+}
+
+impl OutcomeRecipient {
+    /// An address in `locale` (`None`: default).
+    pub fn new(email: impl Into<String>, locale: Option<String>) -> Self {
+        OutcomeRecipient { email: email.into(), locale }
+    }
+}
+
+/// The address to tell about a [`REQUEST_OUTCOME`] when [`RequestOutcome::user_id`] is `None` or a parent or guardian
+/// made the request. The module providing [`Consents`] provides this too.
+#[autoxide_kernel::async_trait]
+pub trait OutcomeRecipients: Send + Sync {
+    /// The address given with request `request_id` (by the person, the parent or guardian, or the staff who recorded
+    /// it), if one was given for someone who needs it and it is still kept: it is deleted a day after the request
+    /// closes, and when the subject is erased. `None` otherwise: nothing to send.
+    async fn outcome_recipient(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<OutcomeRecipient>, Error>;
+}
 
 /// Consent of data subjects to the purposes the tenant declared.
 //

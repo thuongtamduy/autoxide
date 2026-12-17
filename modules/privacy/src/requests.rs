@@ -65,7 +65,21 @@ pub(crate) struct NewRequest {
     pub purpose_id: Option<Uuid>,
     /// Cha, mẹ hay người giám hộ gửi thay trẻ em; `None`: chính chủ thể.
     pub guardian: Option<crate::api::Guardian>,
+    /// Nơi báo kết quả cho người không tài khoản hay người gửi thay; bỏ qua (không lưu) với người dùng tự gửi.
+    pub contact: Option<Contact>,
 }
+
+/// Địa chỉ nhận tin về yêu cầu: giữ trên dòng yêu cầu tới [`CONTACT_KEEP_HOURS`] giờ sau khi đóng (xem
+/// [`PrivacyService::purge_contacts`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Contact {
+    pub email: String,
+    /// `vi` / `en` từ `Accept-Language`; `None`: mặc định của bên gửi (tool MCP không có ngôn ngữ).
+    pub locale: Option<String>,
+}
+
+/// Số giờ giữ địa chỉ nhận tin sau khi yêu cầu đóng: đủ cho bên gửi thư nhận event, kể cả giao lại sau sự cố.
+pub(crate) const CONTACT_KEEP_HOURS: i64 = 24;
 
 /// Yêu cầu nhân sự ghi thay (nhận qua thư, giấy, điện thoại…).
 #[derive(Debug, Clone)]
@@ -166,6 +180,17 @@ impl PrivacyService {
             one_of(&mut problems, "guardian.relation", &guardian.relation, &GUARDIAN_RELATIONS);
             text(&mut problems, "guardian.name", &guardian.name, 1, 200);
         }
+        let contact = input.contact.as_ref().and_then(|contact| {
+            let email = crate::subjects::normalize_email(&contact.email);
+            if email.is_none() {
+                problems.push(FieldError::new(
+                    "contact_email",
+                    "email",
+                    "must be an email address",
+                ));
+            }
+            email.map(|email| (email, contact.locale.clone()))
+        });
         invalid(problems)?;
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
@@ -210,6 +235,7 @@ impl PrivacyService {
             let found = transaction.find::<Purpose>().filter(Purpose::ID.eq(purpose)).one().await?;
             found.ok_or_else(|| purpose_not_found(purpose))?;
         }
+        let has_guardian = input.guardian.is_some();
         let mut request = Request {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
@@ -242,7 +268,17 @@ impl PrivacyService {
             guardian_relation: input.guardian.as_ref().map(|guardian| guardian.relation.clone()),
             guardian_name: input.guardian.map(|guardian| guardian.name.trim().to_owned()),
             refusal_basis: None,
+            contact_email: None,
+            contact_locale: None,
         };
+        // Địa chỉ chỉ giữ khi có ai cần nó: người gửi thay, hay chủ thể không có tài khoản (người dùng được báo qua tài
+        // khoản). Thu thập ít nhất có thể.
+        let needs_contact = has_guardian
+            || subject.as_ref().is_some_and(|subject| subject.kind != crate::subjects::USER);
+        if let (Some((email, locale)), true) = (contact, needs_contact) {
+            request.contact_email = Some(email);
+            request.contact_locale = locale;
+        }
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
         request.remind_at = first_reminder(&pending(&request), lead, now());
@@ -676,6 +712,59 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
         })
         .collect();
     Ok(Value::Array(requests))
+}
+
+impl PrivacyService {
+    /// Xoá địa chỉ nhận tin của yêu cầu đã đóng quá [`CONTACT_KEEP_HOURS`] giờ, của mọi khách (job nhắc hạn gọi mỗi giờ).
+    /// Trả số yêu cầu đã xoá địa chỉ.
+    pub(crate) async fn purge_contacts(
+        sweep: &autoxide_kernel::db::AllTenants<'_>,
+    ) -> Result<u64, Error> {
+        let cutoff = now() - Duration::from_hours(CONTACT_KEEP_HOURS);
+        let transaction = sweep.begin_write().await?;
+        let cleared = transaction
+            .update::<Request>()
+            .set(Request::CONTACT_EMAIL, None::<String>)
+            .set(Request::CONTACT_LOCALE, None::<String>)
+            .filter(Request::CLOSED_AT.lte(Some(cutoff)))
+            .filter(Request::CONTACT_EMAIL.is_not_null())
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(cleared)
+    }
+
+    /// Địa chỉ báo kết quả của yêu cầu `request_id` (xem [`crate::api::OutcomeRecipients`]); `None` khi không có hay đã
+    /// xoá, hay chủ thể đã bị xoá.
+    pub(crate) async fn outcome_recipient(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<crate::api::OutcomeRecipient>, Error> {
+        let request = tenant
+            .db()
+            .read_latest()
+            .find::<Request>()
+            .filter(Request::ID.eq(request_id))
+            .one()
+            .await?;
+        Ok(request.filter(|request| request.subject_deleted_at.is_none()).and_then(|request| {
+            request
+                .contact_email
+                .map(|email| crate::api::OutcomeRecipient::new(email, request.contact_locale))
+        }))
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::OutcomeRecipients for PrivacyService {
+    async fn outcome_recipient(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<crate::api::OutcomeRecipient>, Error> {
+        PrivacyService::outcome_recipient(self, tenant, request_id).await
+    }
 }
 
 /// Tài khoản dịch vụ (bên gọi mang `ActorKind::Service`) không dùng được việc tự phục vụ: gửi yêu cầu về dữ liệu, đồng ý /

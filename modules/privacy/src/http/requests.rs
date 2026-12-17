@@ -17,8 +17,9 @@ use uuid::Uuid;
 
 use super::{GuardianInput, RequestResponse};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
-use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
+use crate::requests::{Contact, NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
 use crate::service::PrivacyService;
+use autoxide_kernel::i18n::Language;
 
 /// A data subject request.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -38,6 +39,10 @@ pub(crate) struct SubmitRequest {
     /// child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw consent,
     /// restrict or object.
     pub guardian: Option<GuardianInput>,
+    /// Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
+    /// the app and by their account mail). Deleted a day after the request closes.
+    #[schema(format = "email")]
+    pub contact_email: Option<String>,
 }
 
 /// A request a data subject made on another channel (letter, paper form, phone), recorded by staff.
@@ -59,6 +64,10 @@ pub(crate) struct RecordRequestBody {
     /// a child (by the birth date recorded) or a person with a legal representative recorded, except to withdraw
     /// consent, restrict or object.
     pub guardian: Option<GuardianInput>,
+    /// Email address to tell how the request stands, for a person without an account or the parent or guardian who
+    /// made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+    #[schema(format = "email")]
+    pub contact_email: Option<String>,
 }
 
 /// Changes to an open request; omitted fields stay as they are.
@@ -139,13 +148,19 @@ pub(crate) struct RequestsFilter {
     pub sort: Option<String>,
 }
 
-impl From<SubmitRequest> for NewRequest {
-    fn from(input: SubmitRequest) -> Self {
+/// `contact_email` của đầu vào kèm ngôn ngữ của người gọi.
+pub(super) fn contact(email: Option<String>, language: Language) -> Option<Contact> {
+    email.map(|email| Contact { email, locale: Some(language.tag().to_owned()) })
+}
+
+impl SubmitRequest {
+    fn into_new(self, language: Language) -> NewRequest {
         NewRequest {
-            kind: input.kind,
-            details: input.details,
-            purpose_id: input.purpose_id,
-            guardian: input.guardian.map(Into::into),
+            kind: self.kind,
+            details: self.details,
+            purpose_id: self.purpose_id,
+            guardian: self.guardian.map(Into::into),
+            contact: contact(self.contact_email, language),
         }
     }
 }
@@ -173,9 +188,10 @@ pub(super) async fn submit_my_request(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     ValidJson(input): ValidJson<SubmitRequest>,
 ) -> Result<Created<RequestResponse>, Error> {
-    let request = service.submit_own_request(&tenant, &principal, input.into()).await?;
+    let request = service.submit_own_request(&tenant, &principal, input.into_new(language)).await?;
     Ok(Created::new(format!("/privacy/me/requests/{}", request.id), request.into()))
 }
 
@@ -253,6 +269,7 @@ pub(super) async fn record_privacy_request(
     State(service): State<Arc<PrivacyService>>,
     tenant: TenantContext,
     principal: Principal,
+    language: Language,
     ValidJson(input): ValidJson<RecordRequestBody>,
 ) -> Result<Created<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
@@ -263,6 +280,7 @@ pub(super) async fn record_privacy_request(
             details: input.details,
             purpose_id: input.purpose_id,
             guardian: input.guardian.map(Into::into),
+            contact: contact(input.contact_email, language),
         },
         channel: input.channel,
         received_at: input.received_at,

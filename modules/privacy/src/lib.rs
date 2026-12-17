@@ -221,6 +221,7 @@ impl Module for PrivacyModule {
         context.tools(tools::all(&service))?;
         context.provide::<dyn api::SubjectConsents>(service.clone())?;
         context.provide::<dyn api::RequestLinks>(service.clone())?;
+        context.provide::<dyn api::OutcomeRecipients>(service.clone())?;
         context.provide::<dyn api::Consents>(service)
     }
 
