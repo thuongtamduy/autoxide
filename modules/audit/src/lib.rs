@@ -24,6 +24,8 @@ mod history_tests;
 mod http;
 #[cfg(test)]
 mod http_tests;
+#[cfg(test)]
+mod list_plan_tests;
 mod migration;
 mod personal;
 #[cfg(test)]

@@ -41,9 +41,24 @@ async fn record(
         Delivered::new(app.default_tenant(), "auth", "auth.user_updated".to_owned(), payload)
             .actor(Actor::user(actor))
             .subject(Some(format!("auth.user:{}", Uuid::now_v7())))
-            .occurred_at(at);
+            .occurred_at(at)
+            // Như outbox: id là UUIDv7 sinh lúc event xảy ra.
+            .id(id_at(at));
     recorder(app).handle(&event).await.unwrap();
     event.id
+}
+
+/// UUIDv7 sinh lúc `at`.
+fn id_at(at: Timestamp) -> Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap();
+    uuid::Builder::from_unix_timestamp_millis(millis, &rand_bytes()).into_uuid()
+}
+
+fn rand_bytes() -> [u8; 10] {
+    let random = Uuid::now_v7();
+    let mut bytes = [0; 10];
+    bytes.copy_from_slice(&random.as_bytes()[6..]);
+    bytes
 }
 
 /// Gọi tool MCP `name` với token `who`: phần `structured_content` của kết quả (lỗi cũng nằm ở đó, có `code`).

@@ -76,6 +76,19 @@ pub(crate) struct ActivityLine {
 /// thì không có tên).
 const USER_KIND: &str = "auth.user";
 
+/// Độ lệch tối đa giữa thời điểm trong `id` (UUIDv7) và `occurred_at` của cùng một dòng: hai giá trị gán trong cùng một lần
+/// ghi event (bản xuất dữ liệu dựng `id` từ lúc đổi bản ghi, vài mili giây trước). Nới rộng không đổi kết quả, chỉ đọc thêm
+/// vài dòng ở hai đầu khoảng.
+const ID_TIME_SLACK: autoxide_kernel::time::Duration =
+    autoxide_kernel::time::Duration::from_secs(60);
+
+/// UUIDv7 nhỏ nhất của mili giây `at` (trước 1970: UUIDv7 nhỏ nhất). UUID so theo byte trên cả hai database, và UUIDv7 bắt
+/// đầu bằng thời điểm tạo, nên khoảng thời gian thành khoảng `id`.
+fn lowest_id_at(at: Timestamp) -> uuid::Uuid {
+    let millis = u64::try_from(at.as_unix_millis()).unwrap_or(0);
+    uuid::Builder::from_unix_timestamp_millis(millis, &[0; 10]).into_uuid()
+}
+
 impl AuditService {
     pub(crate) fn new(resources: autoxide_kernel::unstable::resource::ResourceDirectory) -> Self {
         AuditService {
@@ -460,10 +473,15 @@ impl AuditService {
         if let Some(module) = filter.module {
             all = all.with(AuditEntry::MODULE.eq(module));
         }
+        // `id` là UUIDv7 sinh cùng lúc `occurred_at` (outbox gán cả hai khi ghi event; dời khách giữ nguyên cả hai): khoảng
+        // `id` nới thêm `ID_TIME_SLACK` mỗi bên cho index `(tenant_id, id)` — cùng index sắp trang — tìm khoảng, còn so
+        // `occurred_at` giữ kết quả đúng tới từng micro giây.
         if let Some(from) = filter.from {
+            all = all.with(AuditEntry::ID.gte(lowest_id_at(from - ID_TIME_SLACK)));
             all = all.with(AuditEntry::OCCURRED_AT.gte(from));
         }
         if let Some(to) = filter.to {
+            all = all.with(AuditEntry::ID.lt(lowest_id_at(to + ID_TIME_SLACK)));
             all = all.with(AuditEntry::OCCURRED_AT.lt(to));
         }
         if !kinds.is_empty() {
