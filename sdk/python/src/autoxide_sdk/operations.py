@@ -3183,7 +3183,9 @@ class Operations:
         Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
         your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
         Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
-        most 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells
+        most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
+        `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+        provider fails, nothing is kept (no number waits for a code) and the attempt does not count: try again. Once a number is verified, a security mail tells
         you.
         """
         return cast(

@@ -868,12 +868,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   số. Module khác đọc qua `autoxide_auth::api::VerifiedPhones`.
   Đổi / xoá số có thư bảo mật tới chủ; số chờ hết hạn do job dọn bỏ; `verified_by` ghi `sms` hay `administrator`.
   Vì: SMS OTP dễ bị chiếm (đổi SIM), nên không dùng để đăng nhập, đặt lại mật khẩu hay làm yếu tố thứ hai.
-  Giới hạn: hạn mức đếm theo khách (như mọi `Throttle`); máy chủ nhiều khách tự tạo được thì mỗi khách thêm 5 mã/giờ
-  tới cùng một số; không có trần SMS chung mỗi khách.
-  Căn cứ: NĐ 147/2024/NĐ-CP (ban hành 09/11/2024, hiệu lực 25/12/2024, sửa đổi bởi NĐ 116/2026/NĐ-CP) Điều 23 khoản 3
-  điểm e buộc nhà cung cấp mạng xã hội xác thực tài khoản bằng số di động tại Việt Nam — core không phải mạng xã hội,
-  chỉ cung cấp số đã xác minh để sản phẩm như vậy dùng (do AI rà 17/12/2026; nguồn: bản đăng trên luatvietnam.vn và
-  thuvienphapluat.vn, chưa đọc được bản gốc trên vbpl.moj.gov.vn vì máy không kết nối được).
+  Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
+  `auth.platform`): nhiều khách không nhân được SMS tới một số. Gửi SMS lỗi thì bỏ số chờ và hoàn mọi lượt đã đếm.
+  Giới hạn: chưa có trần SMS tổng mỗi khách (một khách vẫn gửi tới nhiều số khác nhau trong hạn mức từng tài khoản).
+  Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
+  tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
+  khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh
+  (`verified_by = sms`) cho sản phẩm như vậy dùng. NĐ 116/2026/NĐ-CP (hiệu lực 08/04/2026) sửa NĐ 147 nhưng không sửa
+  hai điểm này. Do AI rà 17/12/2026: đọc bản gốc ký số của NĐ 147 trên datafiles.chinhphu.vn (trang 1, 31–33, 45,
+  106); danh sách điều NĐ 116/2026 sửa đọc qua bản tóm tắt của luatvietnam.vn, chưa đọc được bản gốc.
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
   đăng nhập.
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu

@@ -302,6 +302,14 @@ pub(crate) const PHONE_COUNTRY_CODE: Setting = Setting::new(
 )
 .with_example("84");
 
+pub(crate) const PHONE_CODES_PER_NUMBER: Setting = Setting::new(
+    "AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER",
+    "Most phone verification codes sent by SMS to one phone number per hour, counted across every tenant of the \
+     server (1 to 1000), so many tenants or accounts cannot flood one number or run up the SMS bill. Each tenant \
+     also allows at most 5 per number and 5 per account per hour.",
+)
+.with_default("10");
+
 pub(crate) const PASSKEY_RP_ID: Setting = Setting::new(
     "AUTOXIDE_AUTH_PASSKEY_RP_ID",
     "Domain that passkeys belong to (the WebAuthn relying party id), usually your site's \
@@ -352,6 +360,8 @@ pub(crate) struct AuthConfig {
     pub country_header: Option<String>,
     /// Mã nước gọi (không `+`) cho số điện thoại viết dạng trong nước; `None`: chỉ nhận số quốc tế.
     pub phone_country_code: Option<String>,
+    /// Số mã xác minh gửi tới một số mỗi giờ trên toàn máy chủ.
+    pub phone_codes_per_number: u32,
     /// `None`: passkey tắt.
     pub passkey: Option<PasskeyConfig>,
     /// Hạn của token xác nhận lại.
@@ -516,6 +526,8 @@ impl AuthConfig {
                 Err("must be a country calling code of 1 to 3 digits, like `84`".to_owned())
             }
         });
+        let phone_codes_per_number =
+            reader.get_with(&PHONE_CODES_PER_NUMBER, |raw| parse_in_range(raw, 1u32, 1000));
         let rp_id = reader.optional_with(&PASSKEY_RP_ID, |raw| {
             let domain = raw.trim().to_ascii_lowercase();
             let valid = !domain.is_empty()
@@ -569,6 +581,7 @@ impl AuthConfig {
             email_change_report_url: email_change_report_url?,
             country_header: country_header?,
             phone_country_code: phone_country_code?,
+            phone_codes_per_number: phone_codes_per_number?,
             passkey: passkey_config(reader, rp_id?, origins?)?,
             reauth_ttl: Duration::from_secs(reauth? * 60),
             antispam: antispam?,

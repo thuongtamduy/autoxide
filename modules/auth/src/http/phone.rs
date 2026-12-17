@@ -112,7 +112,9 @@ async fn get_phone(
 /// Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
 /// your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
 /// Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
-/// most 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells
+/// most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
+/// `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
+/// provider fails, nothing is kept (no number waits for a code) and the attempt does not count: try again. Once a number is verified, a security mail tells
 /// you.
 #[endpoint(
     put,
@@ -128,7 +130,7 @@ async fn get_phone(
         (status = 409, description = "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number; `errors` names the field `phone`.", body = Problem),
         (status = 429, description = "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
-        (status = 503, description = "The server cannot send SMS (no SMS provider installed); code `auth.sms_unavailable`.", body = Problem),
+        (status = 503, description = "The server cannot send SMS (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
     )
 )]
 async fn start_phone(

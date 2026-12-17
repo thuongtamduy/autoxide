@@ -280,6 +280,15 @@
       "tier": "stable"
     },
     {
+      "default": "10",
+      "description": "Most phone verification codes sent by SMS to one phone number per hour, counted across every tenant of the server (1 to 1000), so many tenants or accounts cannot flood one number or run up the SMS bill. Each tenant also allows at most 5 per number and 5 per account per hour.",
+      "name": "AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": null,
       "description": "Country calling code (1 to 3 digits, without `+`) for phone numbers an account owner writes in national form (`0912 345 678`) when adding their phone number. Unset: the number must be international (`+84912345678` or `0084912345678`); a national number is refused.",
       "name": "AUTOXIDE_AUTH_PHONE_COUNTRY_CODE",

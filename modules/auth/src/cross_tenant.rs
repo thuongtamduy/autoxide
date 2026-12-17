@@ -40,7 +40,8 @@ pub(crate) const CREDENTIAL_TENANT: CrossTenant = CrossTenant::new(
 pub(crate) const PLATFORM: CrossTenant = CrossTenant::new(
     "auth.platform",
     "Records kept in the operator's platform tenant: the OAuth issuer's dynamically registered clients and pending \
-     authorizations, support requests and grants, and the `doctor` check that the platform has an administrator.",
+     authorizations, support requests and grants, the `doctor` check that the platform has an administrator, and the \
+     server-wide count of verification codes sent by SMS to one phone number.",
 );
 
 /// Người đang làm việc ở khách khác (uỷ quyền, hỗ trợ): tài khoản của họ nằm ở khách nhà.

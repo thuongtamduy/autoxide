@@ -86,7 +86,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "start_phone_verification",
             "Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call \
              `confirm_phone` with the code. Your current verified number stays until then. At most 5 codes per hour \
-             for an account and 5 per hour to one number. Needs a password session.",
+             for an account and 5 per hour to one number (fewer across the server). If the SMS fails, nothing is \
+             kept and the try does not count. Needs a password session.",
             move |tenant: TenantContext, principal: Principal, input: StartPhoneInput| {
                 let state = start.clone();
                 async move {

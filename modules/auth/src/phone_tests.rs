@@ -573,3 +573,75 @@ async fn job_don_bo_so_cho_het_han() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn tran_chung_toan_may_chu_theo_so() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let sms = Arc::new(FakeSmsSender::new());
+        let mut phones = phones(&services, Some(sms.clone()), None);
+        phones.server_per_number = 2;
+        let ada = person(&services, "ada@example.com").await;
+        let bob = person(&services, "bob@example.com").await;
+        phones.start(tenant, ada, NUMBER, Language::En).await.unwrap();
+        phones.start(tenant, bob, NUMBER, Language::En).await.unwrap();
+        // Hạn mức của khách (5 mỗi số) còn, nhưng trần chung của máy chủ (2) đã hết.
+        let refused = phones.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.phone_code_throttled");
+        assert_eq!(sms.sent.lock().unwrap().len(), 2);
+        phones.start(tenant, ada, "+84987654321", Language::En).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Bên gửi SMS luôn lỗi (nhà cung cấp tạm hỏng).
+struct BrokenSms;
+
+#[autoxide_kernel::async_trait]
+impl SmsSender for BrokenSms {
+    fn provider(&self) -> &'static str {
+        "broken"
+    }
+
+    async fn send(
+        &self,
+        _: autoxide_kernel::unstable::sms::SmsMessage,
+    ) -> Result<autoxide_kernel::unstable::sms::SmsReceipt, autoxide_kernel::error::Error> {
+        Err(autoxide_kernel::error::Error::internal("the SMS gateway is down"))
+    }
+}
+
+#[tokio::test]
+async fn gui_sms_loi_khong_de_so_cho_va_khong_ton_luot() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let ada = person(&services, "ada@example.com").await;
+        let broken: Arc<dyn SmsSender> = Arc::new(BrokenSms);
+        let failing = crate::testing::phone_service(&services, Some(broken), None);
+        for _ in 0..crate::phone::SENDS_PER_HOUR + 1 {
+            let refused = failing.start(tenant, ada, NUMBER, Language::En).await.unwrap_err();
+            assert_eq!(refused.kind(), autoxide_kernel::error::ErrorKind::Internal);
+        }
+        let status = failing.status(tenant, ada).await.unwrap();
+        assert!(status.pending_number.is_none() && status.number.is_none());
+        assert_eq!(crate::testing::count_rows(&services.database, "auth_user_phone").await, 0);
+
+        // Nhà cung cấp hoạt động lại: các lần lỗi không tốn hạn mức.
+        let sms = Arc::new(FakeSmsSender::new());
+        let working = phones(&services, Some(sms.clone()), None);
+        for _ in 0..crate::phone::SENDS_PER_HOUR {
+            working.start(tenant, ada, NUMBER, Language::En).await.unwrap();
+        }
+        // Số đã xác minh giữ nguyên khi lần đổi sau gửi lỗi.
+        working.confirm(tenant, ada, &last_code(&sms, NUMBER)).await.unwrap();
+        failing.start(tenant, ada, "+84987654321", Language::En).await.unwrap_err();
+        let status = failing.status(tenant, ada).await.unwrap();
+        assert_eq!(status.number.as_deref(), Some(NUMBER));
+        assert!(status.pending_number.is_none());
+    })
+    .await
+    .unwrap();
+}
