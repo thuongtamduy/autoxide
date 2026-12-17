@@ -263,7 +263,7 @@ impl NotificationsService {
             mail_extras: None,
         };
         let rendered = self.render(tenant, kind, &probe).await?;
-        let content = self.email_content(tenant, &rendered, link).await?;
+        let content = self.email_content(tenant, &rendered, link, locale).await?;
         Ok((content, rendered.fallback))
     }
 

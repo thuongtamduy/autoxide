@@ -412,6 +412,7 @@ async fn write_requests(
             contact_locale: None,
             contact_confirm_by: None,
             contact_confirmed_at: None,
+            contact_counted_at: None,
         };
         if open {
             if random.below(2) == 0 {
