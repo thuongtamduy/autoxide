@@ -14,6 +14,7 @@ mod events;
 mod groups;
 mod http;
 mod http_groups;
+mod http_settings;
 mod migration;
 mod permissions;
 mod service;
