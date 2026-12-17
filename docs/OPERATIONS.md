@@ -38,6 +38,7 @@ their tier.
 | `AUTOXIDE_PROCESS_ROLE` | `api` / `worker`: API and background work in separate processes |
 | `AUTOXIDE_HTTP_METRICS` with `AUTOXIDE_HTTP_METRICS_ADDRESS` | Prometheus `/metrics` on its own address ([monitoring](#monitoring)) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run it next to the server) |
+| `AUTOXIDE_LOG_LEVEL`, `AUTOXIDE_LOG_FORMAT` | What to log and how ([logs](#logs)) |
 
 ## Secrets and key rotation
 
@@ -630,6 +631,24 @@ tenant active or suspended. One transaction per table; a unique-key clash names 
 
 ## Monitoring
 
+### Logs
+
+Logs go to stderr: `AUTOXIDE_LOG_FORMAT=text` (default) for people, `json` (one object per line) for collectors.
+`AUTOXIDE_LOG_LEVEL` takes comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error`, `off`)
+for everything, and `target=level` for one crate or module path and the paths below it; the most specific target wins.
+To look into one module without the debug output of the HTTP and TLS libraries:
+
+```sh
+AUTOXIDE_LOG_LEVEL=info,autoxide_notes=debug        # module `notes` in detail, everything else at `info`
+AUTOXIDE_LOG_LEVEL=debug,hyper=warn,h2=warn,rustls=warn,reqwest=warn
+```
+
+Targets are crate names with `_` (`autoxide_kernel`, `autoxide_auth`, …) or module paths (`autoxide_kernel::job`). A
+value that does not parse stops the server at start with an error naming the bad directive (`autoxide config` and
+`autoxide doctor` report it too). The same filter applies to logs sent over OTLP (`AUTOXIDE_OTEL_LOGS`).
+
+### Metrics and traces
+
 `AUTOXIDE_HTTP_METRICS=true` with `AUTOXIDE_HTTP_METRICS_ADDRESS` (`127.0.0.1:9090` on a machine, `0.0.0.0:9090` in a
 container, published to Prometheus only): `/metrics` has no authentication, so `AUTOXIDE_HTTP_METRICS=true` without
 `AUTOXIDE_HTTP_METRICS_ADDRESS` stops `autoxide serve` at start with an error that says so (`autoxide doctor` reports it too); `/metrics` is never
@@ -639,7 +658,9 @@ metrics and logs to the OTLP collector.
 Traces: `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, and the `parentbased_` forms; default
 `parentbased_always_on`) with `OTEL_TRACES_SAMPLER_ARG` (the fraction for `traceidratio`, for example `0.1`) record
 only some traces on a busy server; `OTEL_EXPORTER_OTLP_HEADERS` (`api-key=…,tenant=prod`) adds headers, such as the key a
-hosted backend asks for, to every export. These are the standard OpenTelemetry variables.
+hosted backend asks for, to every export. `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment.name=prod,service.namespace=shop`)
+adds attributes to the resource of every trace, metric and log, to tell environments or regions apart;
+`OTEL_SERVICE_NAME` wins over a `service.name` given there. These are the standard OpenTelemetry variables.
 
 Readiness: `/health/ready` follows the main database only. A read replica (`DATABASE_READ_URL`) that stops answering
 does not take every server out of rotation, and a hanging one cannot slow the probes: a background task asks it every
@@ -673,4 +694,5 @@ background work set them (and stop exporting them when they stop), which is what
 **Traces** follow OpenTelemetry semantic conventions: requests `<METHOD> <route>`, jobs and events `process <kind>`
 (`messaging.*`), outgoing calls are client spans (`server.address`, never the URL). Outgoing calls carry
 `traceparent` (random ids only); jobs and events keep the `traceparent` of the request that queued them, so they join
-its trace. Resource: `service.name`, `service.version`.
+its trace. Resource: `service.name`, `service.version`, the `telemetry.sdk.*` attributes and those of
+`OTEL_RESOURCE_ATTRIBUTES`.

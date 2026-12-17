@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_host::logging;
 use autoxide_host::telemetry::{self, OtlpExport};
-use autoxide_kernel::host::config::{LogConfig, LogFormat, LogLevel, TraceConfig};
+use autoxide_kernel::host::config::{LogConfig, LogFilter, LogFormat, LogLevel, TraceConfig};
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -76,7 +76,7 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     let (layers, export) = OtlpExport::start(&config).unwrap().unwrap();
     // Bật lần hai với metrics là lỗi: meter là toàn tiến trình.
     assert!(OtlpExport::start(&config).is_err());
-    let log = LogConfig::new(LogLevel::Info, LogFormat::Text);
+    let log = LogConfig::new(LogFilter::level(LogLevel::Info), LogFormat::Text);
     let subscriber = logging::subscriber(&log, std::io::sink, layers);
     // Số đo ghi vào meter đi tới `/v1/metrics` (cầu nối từ macro `metrics` có test riêng trong `src`).
     telemetry::otlp_meter()
