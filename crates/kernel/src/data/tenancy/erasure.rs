@@ -16,7 +16,8 @@
 //!   Accounting Law 88/2015 Article 41; system logs at least 12 months, Decree 333/2026/ND-CP Article 16(6)(c)). The
 //!   module that declares them removes the kept rows itself once their retention period ends (e.g. the `audit`
 //!   purge job), and listens to `kernel.tenant_deleted` to drop what it need not keep. The tenant key is destroyed
-//!   anyway: data in retained tables must stay readable without it.
+//!   anyway: data keys of the purposes a module declares for its retained tables (`Manifest::retained_keys`) are
+//!   wrapped again with the installation key first and kept, every other data key of the tenant is deleted.
 //! - Deletes every file under `tenants/<id>/` in the shared storage and the placement's own storage (data
 //!   exports included), and the tenant's domains and exports on the control plane.
 //! - Keeps the `kernel_tenants` row with status `deleted` (a tombstone): control-plane tables of other modules
@@ -229,6 +230,7 @@ impl TenantAdmin {
         let setup = self.setup()?;
         let (modules, control_plane) = setup.tenant_tables()?;
         let retained = setup.retained()?;
+        let retained_keys = setup.retained_keys()?;
         // Database của khách: mở theo placement VỪA ĐỌC ở sổ khách, không theo bản trong cache (máy chủ này có thể còn
         // giữ placement cũ của khách vừa dời — xoá ở đó thì sót toàn bộ dữ liệu ở placement mới).
         self.registry().invalidate(tenant_id);
@@ -265,6 +267,12 @@ impl TenantAdmin {
         for copy in &copies {
             erased_copies.push(self.erase_copy(copy, tenant_id).await?);
         }
+        // Khoá dữ liệu của bảng giữ lại: bọc lại bằng khoá bản cài ngay trước khi xoá dòng (cần khoá của khách, mà dòng
+        // của nó sắp bị xoá rồi khoá bị huỷ; sau bước bản sao: lượt dừng ở đó rồi khách được mở lại thì khoá vẫn do khoá
+        // của khách bọc). Lỗi thì dừng, khách vẫn `suspended`; chạy lại bỏ qua khoá đã bọc lại.
+        if let Some(keys) = self.data_keys() {
+            keys.retain(&database, tenant_id, &retained_keys).await?;
+        }
         let tables =
             crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
                 .await
@@ -274,11 +282,29 @@ impl TenantAdmin {
             .count(&database, tenant_id)
             .await
             .map_err(|error| Error::internal(error.to_string()))?;
+        let data_keys = crate::security::keys::schema::DATA_KEYS;
         let transaction = database.begin_write().await?;
-        let rows = tables
-            .delete(&transaction, tenant_id, |table| !keep(table))
+        let mut rows = tables
+            .delete(&transaction, tenant_id, |table| !keep(table) && table != data_keys)
             .await
             .map_err(|error| Error::internal(error.to_string()))?;
+        // Khoá dữ liệu: xoá mọi khoá trừ khoá của bảng giữ lại (đã bọc bằng khoá bản cài ở trên).
+        if tables.names().contains(&data_keys) {
+            // Khoá của bảng giữ lại tạo hay đổi sau bước bọc lại (còn bọc bằng khoá của khách) sẽ mất khi huỷ khoá: dừng,
+            // không xoá gì (transaction lùi), xoá lại thì bọc lại nốt.
+            if !retained_keys.is_empty() {
+                let count = crate::security::keys::unretained_count(tenant_id, &retained_keys);
+                let left: i64 = match transaction.query_one(&count).await? {
+                    Some(row) => row.try_get_by_index(0)?,
+                    None => 0,
+                };
+                if left > 0 {
+                    return Err(crate::security::keys::data_key_changed());
+                }
+            }
+            let delete = crate::security::keys::delete_unretained(tenant_id, &retained_keys);
+            rows += transaction.execute(&delete).await?.rows_affected();
+        }
         transaction.commit().await?;
         // File: nơi lưu chung (bản xuất, file của module) và nơi lưu riêng của placement nếu có.
         // Lượt xuất của khách: bỏ TRƯỚC khi xoá file. Job còn đang ghi thấy dòng đã mất thì xoá file của mình (kể cả ghi

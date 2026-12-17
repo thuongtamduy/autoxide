@@ -222,6 +222,53 @@ impl Migration for RequestLogAccess {
     }
 }
 
+/// Which key wraps each data key, when not the one its kind decides (`kernel_data_keys.wrapped_with`): `installation`
+/// for the keys of a retained table (`Manifest::retained_keys`) wrapped again with the installation key when their
+/// tenant was erased, so the kept rows stay readable after the tenant key is destroyed. Empty: the kind decides.
+pub(crate) struct RetainedDataKeys;
+
+impl Migration for RetainedDataKeys {
+    fn name(&self) -> &'static str {
+        "m0007_retained_data_keys"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("kernel_data_keys")
+                .add_column(schema::string_len_null("wrapped_with", 16)),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        // Lùi khi còn khoá đã bọc lại: khoá đó sẽ bị mở bằng khoá của khách (đã huỷ) — mất dữ liệu phải giữ. Từ chối.
+        plan.data(RefuseRetainedKeyLoss);
+        plan.alter_table(Alter::table("kernel_data_keys").drop_column("wrapped_with"));
+    }
+}
+
+/// Refuses to revert `m0007_retained_data_keys` while a data key is wrapped again for a retained table.
+struct RefuseRetainedKeyLoss;
+
+#[async_trait::async_trait]
+impl DataStep for RefuseRetainedKeyLoss {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // tenant-scope: kiểm trước khi lùi migration, đếm khoá của mọi khách.
+        let rows = db
+            .sql("SELECT COUNT(id) FROM kernel_data_keys WHERE wrapped_with IS NOT NULL")
+            .all::<(i64,)>()
+            .await?
+            .first()
+            .map_or(0, |(rows,)| *rows);
+        if rows > 0 {
+            return Err(Error::internal(format!(
+                "{rows} data key(s) of erased tenants are kept for retained tables: rolling back would make \
+                 the data they protect unreadable"
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Fills `kernel_tenants.path` from `parent_id`. A parent that is missing (or a loop in old data) ends the chain there:
 /// the tenant counts as a top tenant rather than being left without a path.
 struct FillTenantPaths;

@@ -1,0 +1,203 @@
+//! What a module does itself for a `Custom` table of a split / merge ([`RelocateTable`]), and what it is told about
+//! the run ([`RelocationContext`]).
+
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
+use std::collections::HashSet;
+use std::sync::Arc;
+use uuid::Uuid;
+
+use super::RelocationConflict;
+use super::RelocationKind;
+use crate::database::Database;
+use crate::error::Error;
+use crate::tenancy::{OrgId, TenantId};
+
+/// What a module does itself for one table ([`TablePolicy::Custom`]). Every function is re-runnable:
+/// [`copy_into`](Self::copy_into) writes in batches, each in its own transaction at the target, and may stop
+/// midway (the run then fails and is run again); [`clean_from`](Self::clean_from) runs in a transaction at the
+/// source and deletes only rows that already exist at the target. Read the source with
+/// [`RelocationContext::source_snapshot`].
+///
+/// Implement `plan`, `copy_into` and `clean_from`.
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait RelocateTable: Send + Sync {
+    /// Number of rows that will go, conflicts, warnings; changes nothing. Count with a counting query, never by
+    /// reading every row.
+    async fn plan(&self, context: &RelocationContext) -> Result<TableReport, Error>;
+
+    /// Runs before the kernel writes anything at the target in the copy step: refuse here (read only) whatever would
+    /// make [`copy_into`](Self::copy_into) fail for good — tampered data, unfinished work of the module — so a failed
+    /// check leaves the target untouched. Default: nothing.
+    async fn check(&self, _context: &RelocationContext) -> Result<(), Error> {
+        Ok(())
+    }
+
+    /// Writes the table's part to the target, rows written with the receiving tenant's ID; returns the number of rows
+    /// written. Runs after the kernel committed the tables it copies itself. Read the source in batches (keyset on an
+    /// indexed column) and write each batch in its own short transaction opened with
+    /// [`RelocationContext::begin_target`]: a tenant's table can hold millions of rows. Fetch keys and do other work of
+    /// your own before opening a transaction (on SQLite it holds the only write connection).
+    ///
+    /// Re-runnable: when it fails midway, the run is run again and this is called again from the start; it must then
+    /// leave exactly one copy of each row — skip what an earlier call already wrote (on a split the kernel first
+    /// deletes every row of the new tenant, except its keys).
+    async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error>;
+
+    /// Deletes at the source, through `source` (a transaction at the source database across every tenant), the
+    /// part that has moved; returns the number of rows deleted.
+    async fn clean_from(
+        &self,
+        context: &RelocationContext,
+        source: &crate::db::AllTenantsTx,
+    ) -> Result<u64, Error>;
+}
+
+/// Plan of one `Custom` table.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TableReport {
+    pub rows: u64,
+    pub conflicts: Vec<RelocationConflict>,
+    pub warnings: Vec<String>,
+}
+
+impl TableReport {
+    pub fn rows(rows: u64) -> Self {
+        TableReport { rows, ..TableReport::default() }
+    }
+}
+
+// Nhãn `module` của số đo `kernel_all_tenant_queries` cho các handle quét mọi khách mà việc tách / gộp mở.
+const RELOCATION_METRIC: &str = "relocation";
+
+/// Why a split / merge reads the source and writes the target across every tenant of a database.
+const RELOCATION: crate::tenancy::CrossTenant = crate::tenancy::CrossTenant::new(
+    "kernel.relocation",
+    "Read the source and copy into or clean the target of a tenant split or merge.",
+);
+
+/// What a `Custom` table needs to know about the split / merge run.
+#[derive(Clone)]
+pub struct RelocationContext {
+    id: Uuid,
+    kind: RelocationKind,
+    source_tenant: TenantId,
+    target_tenant: TenantId,
+    source: Database,
+    target: Database,
+    org: OrgId,
+    moved: Arc<HashSet<Uuid>>,
+}
+
+impl RelocationContext {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        id: Uuid,
+        kind: RelocationKind,
+        source_tenant: TenantId,
+        target_tenant: TenantId,
+        source: Database,
+        target: Database,
+        org: OrgId,
+        moved: HashSet<Uuid>,
+    ) -> Self {
+        RelocationContext {
+            id,
+            kind,
+            source_tenant,
+            target_tenant,
+            source,
+            target,
+            org,
+            moved: Arc::new(moved),
+        }
+    }
+
+    /// ID of the split / merge run.
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn kind(&self) -> RelocationKind {
+        self.kind
+    }
+
+    /// The tenant whose data leaves (T on a split, T' on a merge).
+    pub fn source_tenant(&self) -> TenantId {
+        self.source_tenant
+    }
+
+    /// The tenant that receives the data (T' on a split, T on a merge).
+    pub fn target_tenant(&self) -> TenantId {
+        self.target_tenant
+    }
+
+    /// Database of the source tenant.
+    pub fn source(&self) -> &Database {
+        &self.source
+    }
+
+    /// Database of the target tenant.
+    pub fn target(&self) -> &Database {
+        &self.target
+    }
+
+    /// A read-only `Snapshot` of the source database across every tenant that sees every
+    /// committed change (never a lagging read replica), the way the kernel reads the source when it copies the
+    /// tables it handles. It can be open while the target transaction is, even when source and target are the
+    /// same database. The source tenant takes no writes from the moment it is frozen, before the copy step.
+    /// Filter by [`source_tenant`](Self::source_tenant) yourself.
+    pub async fn source_snapshot(&self) -> Result<crate::db::AllTenantsSnapshot, Error> {
+        crate::db::AllTenants::counted(&self.source, RELOCATION_METRIC, &RELOCATION)
+            .begin_fresh_snapshot()
+            .await
+    }
+
+    /// Opens a write transaction at the target database across every tenant, for one batch of
+    /// [`RelocateTable::copy_into`]. Keep it short: write a batch, commit, open the next.
+    pub async fn begin_target(&self) -> Result<crate::db::AllTenantsTx, Error> {
+        Self::begin_on(&self.target).await
+    }
+
+    /// Opens the transaction the kernel copies its own tables in, or hands to [`RelocateTable::clean_from`], on
+    /// `database`.
+    pub(crate) async fn begin_on(database: &Database) -> Result<crate::db::AllTenantsTx, Error> {
+        crate::db::AllTenants::counted(database, RELOCATION_METRIC, &RELOCATION).begin_write().await
+    }
+
+    /// Split: the branch root node (= the new tenant's ID). Merge: the node of the receiving tenant under which
+    /// the root of the merged tenant becomes a child.
+    pub fn org(&self) -> OrgId {
+        self.org
+    }
+
+    /// Split: `id` is a node of the branch, or the primary key of a row that goes / is copied under the general
+    /// policy. Merge: always `true` (everything of the merged tenant goes).
+    pub fn moved(&self, id: Uuid) -> bool {
+        self.kind == RelocationKind::Merge || self.moved.contains(&id)
+    }
+
+    /// Condition "a source tenant row whose `column` is a node of the branch" (split), or "a source tenant row"
+    /// (merge). Read at the source database.
+    pub(crate) fn branch_condition(&self, column: &str) -> Condition {
+        let mine = Condition::all()
+            .add(Expr::col(Alias::new("tenant_id")).eq(self.source_tenant.as_uuid()));
+        match self.kind {
+            RelocationKind::Merge => mine,
+            RelocationKind::Split => mine.add(
+                Expr::col(Alias::new(column)).in_subquery(
+                    Query::select()
+                        .column(Alias::new("descendant_id"))
+                        .from(Alias::new("kernel_org_closure"))
+                        .and_where(
+                            Expr::col(Alias::new("tenant_id")).eq(self.source_tenant.as_uuid()),
+                        )
+                        .and_where(Expr::col(Alias::new("ancestor_id")).eq(self.org.as_uuid()))
+                        .to_owned(),
+                ),
+            ),
+        }
+    }
+}

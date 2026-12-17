@@ -272,6 +272,8 @@ pub(crate) struct Setup {
     pub(crate) placements: super::Placements,
     /// Tables kept when a tenant is deleted for good (`Manifest::retained_tables`).
     pub(crate) retained: Vec<&'static str>,
+    /// Purposes of the data keys kept when a tenant is deleted for good (`Manifest::retained_keys`).
+    pub(crate) retained_keys: Vec<&'static str>,
     /// Columns left out of tenant data exports (`Manifest::secret_columns`).
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     /// Split / merge policy of every module (`Manifest::relocation`).
@@ -376,6 +378,11 @@ impl MoveSetup {
     /// Tables that every module declares kept when a tenant is deleted for good.
     pub(crate) fn retained(&self) -> Result<Vec<&'static str>, Error> {
         Ok(self.get()?.retained.clone())
+    }
+
+    /// Purposes of the data keys kept when a tenant is deleted for good.
+    pub(crate) fn retained_keys(&self) -> Result<Vec<&'static str>, Error> {
+        Ok(self.get()?.retained_keys.clone())
     }
 
     /// Columns every module declares secret (left out of tenant data exports).

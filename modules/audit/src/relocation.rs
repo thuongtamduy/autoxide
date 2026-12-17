@@ -7,12 +7,8 @@
 //! không gãy. Gộp: mọi dòng của khách bị gộp được ghi lại vào chuỗi của khách nhận, trừ dòng mà khách
 //! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử); sau đó dòng của khách bị gộp được dọn ở nguồn.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use autoxide_kernel::db::{AcceptedBy, AllTenantsTx, Handle, Queries as _, Tenant, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
 use autoxide_kernel::unstable::tenancy::{
     RelocateTable, RelocationContext, RelocationKind, TableReport,
@@ -41,14 +37,7 @@ impl KeySlot {
 /// bằng khoá của khách nhận.
 pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::Relocation {
     autoxide_kernel::unstable::tenancy::Relocation::new()
-        .custom(
-            "audit_entry",
-            std::sync::Arc::new(AuditRelocation {
-                keys,
-                prepared: Mutex::new(HashMap::new()),
-                sources: Mutex::new(HashMap::new()),
-            }),
-        )
+        .custom("audit_entry", std::sync::Arc::new(AuditRelocation { keys }))
         .handled_by("audit_chain", "audit_entry")
         .handled_by("audit_forgotten", "audit_entry")
         // Kết quả kiểm chuỗi nói về chuỗi của chính khách nguồn: không chép (khách nhận kiểm lại chuỗi của mình), gộp thì
@@ -61,14 +50,6 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::R
 
 struct AuditRelocation {
     keys: KeySlot,
-    // Khoá chuỗi đang ký và mọi khoá chuỗi của khách nhận, lấy ở `before_copy` (ngoài transaction chép).
-    prepared: Mutex<HashMap<TenantId, (DataKey, chain::ChainKeys)>>,
-    // Mọi khoá chuỗi của khách nguồn, lấy ở `before_copy`.
-    sources: Mutex<HashMap<TenantId, chain::ChainKeys>>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Mọi UUID viết trong `text`.
@@ -205,70 +186,58 @@ impl RelocateTable for AuditRelocation {
         Ok(TableReport::rows(rows?))
     }
 
-    async fn before_copy(&self, context: &RelocationContext) -> Result<(), Error> {
-        // Khoá chuỗi của nguồn, để `copy_into` kiểm chuỗi nguồn trước khi ký lại dòng ở đích (trong transaction chép
-        // chỉ được đọc snapshot).
-        let source = context.source_tenant();
-        let known = chain::keys_of(&self.keys.get()?.relocation_source(context)).await?;
-        lock(&self.sources).insert(source, known);
-        let tenant = context.target_tenant();
-        let keys = self.keys.get()?.relocation_target(context);
-        // Khoá đang hoạt động lấy từ danh sách vừa nạp (bản nhớ đệm có thể là khoá vừa nghỉ).
-        let mut target_keys = chain::keys_of(&keys).await?;
-        let key = chain::signing_key(&keys, &target_keys).await?;
-        if !target_keys.contains_key(&key.id()) {
-            target_keys = chain::keys_of(&keys).await?;
-        }
-        lock(&self.prepared).insert(tenant, (key, target_keys));
-        Ok(())
+    async fn check(&self, context: &RelocationContext) -> Result<(), Error> {
+        // Chuỗi nguồn, chuỗi của khách nhận, lượt xoay khoá dở: kiểm trước khi kernel ghi gì ở đích (gộp: khách nhận có
+        // sẵn dữ liệu, lỗi sau khi kernel commit để nó nửa chừng). `copy_into` kiểm lại trong lúc chép.
+        let keys = self.keys.get()?;
+        let known = chain::keys_of(&keys.relocation_source(context)).await?;
+        let target_keys = chain::keys_of(&keys.relocation_target(context)).await?;
+        let snapshot = context.source_snapshot().await?;
+        let source = SourceRows::open(&snapshot, context, Some(&known)).await.map(|_| ());
+        snapshot.finish().await?;
+        source?;
+        let tenant = TenantKey::new(context.target_tenant());
+        let target = context.begin_target().await?;
+        let checked = check_target(&target, tenant, &target_keys).await;
+        target.rollback().await?;
+        checked
     }
 
-    async fn copy_into(
-        &self,
-        context: &RelocationContext,
-        target: &AllTenantsTx,
-    ) -> Result<u64, Error> {
-        let (key, target_keys) = lock(&self.prepared)
-            .get(&context.target_tenant())
-            .cloned()
-            .ok_or_else(|| Error::internal("the audit chain key of the target was not prepared"))?;
+    async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Khoá lấy trước mọi transaction ở đích (trên SQLite transaction giữ kết nối ghi duy nhất).
+        let keys = self.keys.get()?;
+        let known = chain::keys_of(&keys.relocation_source(context)).await?;
+        let on = keys.relocation_target(context);
+        // Khoá đang hoạt động lấy từ danh sách vừa nạp (bản nhớ đệm có thể là khoá vừa nghỉ).
+        let mut target_keys = chain::keys_of(&on).await?;
+        let key = chain::signing_key(&on, &target_keys).await?;
+        if !target_keys.contains_key(&key.id()) {
+            target_keys = chain::keys_of(&on).await?;
+        }
         let tenant = TenantKey::new(context.target_tenant());
-        chain::seed_head(target, tenant, &key).await?;
-        let locked = chain::lock_head(target, tenant).await?;
-        // Chuỗi của khách nhận phải nguyên vẹn trước khi nối thêm và ký lại đầu chuỗi (kẻo ký lại "rửa" chuỗi đã sửa).
-        if let chain::Verdict::Broken { sequence, reason, .. } =
-            chain::verify(target, tenant, &target_keys).await?
-        {
-            return Err(Error::internal(format!(
-                "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
-                 nothing is copied; run `autoxide doctor`"
-            )));
-        }
-        // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).
-        if crate::forgotten::handover_pending(target, tenant, &locked, &target_keys).await? {
-            return Err(crate::forgotten::rotation_unfinished(tenant));
-        }
-        let mut head = locked.clone();
-        // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
-        // nhận giữ bằng chứng đã xoá của chúng, ký bằng khoá của nó — dòng xoá tài khoản có thể đã bị dọn ở nguồn.
-        let mut forgotten = std::collections::BTreeSet::new();
-        let known =
-            lock(&self.sources).get(&context.source_tenant()).cloned().ok_or_else(|| {
-                Error::internal("the audit chain keys of the source were not prepared")
-            })?;
+        // Chuỗi của khách nhận phải nguyên vẹn trước khi nối thêm và ký lại đầu chuỗi (kẻo ký lại "rửa" chuỗi đã sửa):
+        // kiểm một lần, trong transaction riêng, trước lô đầu.
+        let check = context.begin_target().await?;
+        chain::seed_head(&check, tenant, &key).await?;
+        chain::lock_head(&check, tenant).await?;
+        check_target(&check, tenant, &target_keys).await?;
+        check.commit().await?;
+        let target = Target { context, key: &key, keys: &target_keys, tenant };
         let snapshot = context.source_snapshot().await?;
         let copied = async {
             let mut source = SourceRows::open(&snapshot, context, Some(&known)).await?;
-            copy_batches(&mut source, context, target, &key, tenant, &mut head, &mut forgotten)
-                .await
+            let mut written = 0;
+            loop {
+                let rows = source.next(context).await?;
+                if rows.is_empty() {
+                    return Ok(written);
+                }
+                written += target.write(rows).await?;
+            }
         }
         .await;
         snapshot.finish().await?;
-        let written = copied?;
-        crate::forgotten::remember(target, tenant, &key, forgotten).await?;
-        chain::advance(target, tenant, &key, &target_keys, &locked, head.sequence, &head.hash)
-            .await?;
-        Ok(written)
+        copied
     }
 
     async fn clean_from(
@@ -297,30 +266,62 @@ impl RelocateTable for AuditRelocation {
     }
 }
 
-/// Chép từng lô của nguồn sang chuỗi của khách nhận, nối sau `head`; trả số dòng đã ghi. `forgotten` nhận subject của
-/// các dòng đã bỏ dữ liệu được chép.
-async fn copy_batches<H: Handle>(
-    source: &mut SourceRows<'_, H>,
-    context: &RelocationContext,
-    target: &AllTenantsTx,
-    key: &DataKey,
+/// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi
+/// (khách mới của lượt tách) thì không có gì để kiểm.
+async fn check_target(
+    handle: &AllTenantsTx,
     tenant: TenantKey,
-    head: &mut ChainHead,
-    forgotten: &mut std::collections::BTreeSet<String>,
-) -> Result<u64, Error>
-where
-    Tenant: AcceptedBy<H::Access>,
-{
-    let empty = chain::payload_hash(None, None, None);
-    let mut written = 0;
-    loop {
-        let rows = source.next(context).await?;
-        if rows.is_empty() {
-            return Ok(written);
-        }
-        // Khoá chính chỉ là `id`: dòng đã có ở đích (ghi lại khi tách) là cùng một lịch sử. Một câu cho cả lô.
+    keys: &chain::ChainKeys,
+) -> Result<(), Error> {
+    let Some(head) = handle
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(tenant))
+        .filter(ChainHead::NAME.eq(chain::HEAD.to_owned()))
+        .one()
+        .await?
+    else {
+        return Ok(());
+    };
+    if let chain::Verdict::Broken { sequence, reason, .. } =
+        chain::verify(handle, tenant, keys).await?
+    {
+        return Err(Error::internal(format!(
+            "the audit log of the target tenant was tampered with at entry #{sequence} ({reason}): \
+             nothing is copied; run `autoxide doctor`"
+        )));
+    }
+    // Lượt xoay khoá chuỗi của khách nhận chưa xong: không nối (bằng chứng chưa ký lại sẽ không còn được nhận).
+    if crate::forgotten::handover_pending(handle, tenant, &head, keys).await? {
+        return Err(crate::forgotten::rotation_unfinished(tenant));
+    }
+    Ok(())
+}
+
+/// Chuỗi của khách nhận: mỗi lô dòng của nguồn ghi trong một transaction ngắn ở đích.
+struct Target<'a> {
+    context: &'a RelocationContext,
+    /// Khoá chuỗi đang ký của khách nhận.
+    key: &'a DataKey,
+    /// Mọi khoá chuỗi của khách nhận.
+    keys: &'a chain::ChainKeys,
+    tenant: TenantKey,
+}
+
+impl Target<'_> {
+    /// Nối lô `rows` của nguồn vào chuỗi của khách nhận trong MỘT transaction (khoá đầu chuỗi, ghi dòng, ký lại đầu
+    /// chuỗi, nhớ bằng chứng xoá); trả số dòng đã ghi. Dòng khách nhận đã có (cùng `id`: lần chạy trước đã chép, hay bản
+    /// ghi lại khi tách) bỏ qua — chạy lại sau lỗi không chép hai lần.
+    async fn write(&self, rows: Vec<AuditEntry>) -> Result<u64, Error> {
+        let (tenant, key) = (self.tenant, self.key);
+        let transaction = self.context.begin_target().await?;
+        let locked = chain::lock_head(&transaction, tenant).await?;
+        let mut head = locked.clone();
+        // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
+        // nhận giữ bằng chứng đã xoá của chúng, ký bằng khoá của nó — dòng xoá tài khoản có thể đã bị dọn ở nguồn.
+        let mut forgotten = std::collections::BTreeSet::new();
+        // Khoá chính chỉ là `id`. Một câu cho cả lô.
         // tenant-scope: khoá chính `id` duy nhất mọi khách; tra ở database đích khi dời khách.
-        let present: std::collections::HashSet<Uuid> = target
+        let present: std::collections::HashSet<Uuid> = transaction
             .find::<AuditEntry>()
             .filter(AuditEntry::ID.is_in(rows.iter().map(|row| row.id)))
             .select((AuditEntry::ID,))
@@ -329,6 +330,8 @@ where
             .into_iter()
             .map(|(id,)| id)
             .collect();
+        let empty = chain::payload_hash(None, None, None);
+        let mut written = 0;
         for row in rows {
             if present.contains(&row.id) {
                 continue;
@@ -348,18 +351,53 @@ where
                 forgotten.insert(subject.clone());
             }
             let moved = AuditEntry { tenant_id: tenant, payload_hash: Some(payload), ..row };
-            let linked = chain::link(key, tenant, head, &moved);
+            let linked = chain::link(key, tenant, &head, &moved);
             head.sequence = linked.sequence.unwrap_or_default();
             head.hash = linked.chain_hash.clone().unwrap_or_default();
-            target.insert(linked).exec().await?;
+            transaction.insert(linked).exec().await?;
             written += 1;
         }
+        if written == 0 {
+            transaction.rollback().await?;
+            return Ok(0);
+        }
+        crate::forgotten::remember(&transaction, tenant, key, forgotten).await?;
+        chain::advance(&transaction, tenant, key, self.keys, &locked, head.sequence, &head.hash)
+            .await?;
+        #[cfg(test)]
+        tests::fail_after_batch(tenant)?;
+        transaction.commit().await?;
+        Ok(written)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    // Lỗi giả sau n lô đã ghi xong (trước khi commit lô kế) cho khách nhận nêu rõ: test chạy lại sau lỗi giữa chừng. Theo
+    // khách (ID mỗi test khác nhau): test khác chạy song song không bị chạm.
+    static FAIL_AFTER: std::sync::Mutex<Option<(uuid::Uuid, u32)>> = std::sync::Mutex::new(None);
+
+    /// Đặt lỗi giả sau `batches` lô ghi xong vào chuỗi của khách nhận `tenant`.
+    pub(crate) fn fail_after(tenant: uuid::Uuid, batches: u32) {
+        *FAIL_AFTER.lock().unwrap() = Some((tenant, batches));
+    }
+
+    pub(super) fn fail_after_batch(tenant: TenantKey) -> Result<(), Error> {
+        let mut slot = FAIL_AFTER.lock().unwrap();
+        match *slot {
+            Some((target, 0)) if target == tenant.as_uuid() => {
+                *slot = None;
+                Err(Error::internal("injected failure in the middle of an audit relocation"))
+            }
+            Some((target, left)) if target == tenant.as_uuid() => {
+                *slot = Some((target, left - 1));
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
 
     #[test]
     fn tim_uuid_trong_subject() {

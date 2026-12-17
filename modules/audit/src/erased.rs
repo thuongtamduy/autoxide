@@ -12,8 +12,10 @@
 //!   thời hạn lưu như với khách đang chạy; hết dòng thì bỏ luôn đầu chuỗi và bằng chứng, khách không còn gì ở module.
 //!
 //! Dữ liệu audit không mã hoá bằng khoá của khách (chỉ ký HMAC bằng khoá chuỗi), nên huỷ khoá lúc xoá khách không làm mất
-//! khả năng đọc phần giữ lại. Đổi lại chuỗi băm của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách): job xoá
-//! theo tuổi mà không kiểm chuỗi, và bước kiểm của doctor bỏ qua khách đã xoá.
+//! khả năng đọc phần giữ lại. Khoá chuỗi và khoá ký checkpoint (bọc bằng khoá bản cài) được giữ cùng các bảng
+//! (`Manifest::retained_keys`), và ngay trước khi xoá, audit ký checkpoint cuối ra nơi lưu ngoài (`erase_seal.rs`): mốc
+//! đó kiểm được về sau. Chuỗi trong database thì không kiểm lại được trọn (dữ liệu dòng đã bỏ mà dòng xoá tài khoản tương
+//! ứng không có), nên job xoá theo tuổi mà không kiểm chuỗi, và bước kiểm của doctor bỏ qua khách đã xoá.
 
 use std::sync::Arc;
 
@@ -22,6 +24,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::security::{DataKeys, DataKeysOn, KeyKind};
 use autoxide_kernel::unstable::tenancy::{TenantDirectory, TenantStatus};
 use uuid::Uuid;
 
@@ -40,12 +43,13 @@ type Payload = (Uuid, Option<String>, Option<String>, Option<String>);
 const BATCH: u64 = 1000;
 
 /// Nghe `kernel.tenant_deleted` để bỏ dữ liệu của dòng audit còn giữ.
-pub(crate) fn subscription(tenants: TenantDirectory) -> Subscription {
-    Subscription::new(TENANT_DELETED, Arc::new(ErasedTenant { tenants }))
+pub(crate) fn subscription(tenants: TenantDirectory, keys: DataKeys) -> Subscription {
+    Subscription::new(TENANT_DELETED, Arc::new(ErasedTenant { tenants, keys }))
 }
 
 struct ErasedTenant {
     tenants: TenantDirectory,
+    keys: DataKeys,
 }
 
 #[autoxide_kernel::async_trait]
@@ -68,6 +72,9 @@ impl EventHandler for ErasedTenant {
             )));
         }
         let cleared = clear(&tenant, BATCH).await?;
+        // Khách không còn dòng audit nào (đã gộp đi, hay chưa từng có dòng): job dọn không tìm lại nó (chỉ theo đầu chuỗi có
+        // dòng), nên bỏ khoá giữ lại và đầu chuỗi ngay.
+        finish_if_empty(&tenant, &self.keys.for_tenant(&tenant)).await?;
         tracing::info!(tenant_id = %gone, rows = cleared, "audit entries of an erased tenant cleared");
         Ok(())
     }
@@ -126,10 +133,11 @@ pub(crate) async fn clear(tenant: &TenantContext, batch: u64) -> Result<u64, Err
 }
 
 /// Xoá dòng ghi trước `cutoff` của khách đã xoá hẳn `tenant`, theo lô `batch` dòng ở đầu chuỗi (index
-/// `(tenant_id, sequence)`), không kiểm chuỗi. Hết dòng thì bỏ đầu chuỗi và bằng chứng. Trả số dòng đã xoá. Chạy lại vô
-/// hại.
+/// `(tenant_id, sequence)`), không kiểm chuỗi. Hết dòng thì bỏ khoá chuỗi và khoá ký checkpoint của khách (`keys`; giữ
+/// khi xoá khách để kiểm phần giữ lại), rồi đầu chuỗi và bằng chứng. Trả số dòng đã xoá. Chạy lại vô hại.
 pub(crate) async fn prune(
     tenant: &TenantContext,
+    keys: &DataKeysOn,
     cutoff: Timestamp,
     batch: u64,
 ) -> Result<u64, Error> {
@@ -162,25 +170,10 @@ pub(crate) async fn prune(
                 .filter(ChainedEntry::RECORDED_AT.lt(cutoff))
                 .exec()
                 .await?;
-            if rows.is_empty()
-                && !transaction
-                    .find::<ChainedEntry>()
-                    .filter(ChainedEntry::TENANT_ID.eq(id))
-                    .exists()
-                    .await?
-            {
-                transaction
-                    .delete::<ChainHead>()
-                    .filter(ChainHead::TENANT_ID.eq(id))
-                    .exec()
-                    .await?;
-                transaction
-                    .delete::<ForgottenSubject>()
-                    .filter(ForgottenSubject::TENANT_ID.eq(id))
-                    .exec()
-                    .await?;
-            }
             transaction.commit().await?;
+            if rows.is_empty() {
+                finish_if_empty(tenant, keys).await?;
+            }
             return Ok(removed);
         }
         removed += transaction
@@ -191,6 +184,41 @@ pub(crate) async fn prune(
             .await?;
         transaction.commit().await?;
     }
+}
+
+/// Khách đã xoá hẳn `tenant` không còn dòng audit nào: bỏ khoá chuỗi và khoá ký checkpoint (`keys`; giữ khi xoá khách
+/// để kiểm phần giữ lại), rồi đầu chuỗi và bằng chứng. Còn dòng thì không làm gì. Chạy lại vô hại.
+pub(crate) async fn finish_if_empty(
+    tenant: &TenantContext,
+    keys: &DataKeysOn,
+) -> Result<(), Error> {
+    let id = TenantKey::new(tenant.id());
+    let db = tenant.db();
+    if db
+        .read_latest()
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(id))
+        .exists()
+        .await?
+    {
+        return Ok(());
+    }
+    // Khoá trước, đầu chuỗi sau (ngoài transaction: trên SQLite bỏ khoá cần kết nối ghi): lỗi giữa chừng thì đầu chuỗi
+    // còn, lần sau (job, event giao lại) làm nốt.
+    keys.discard(crate::chain::KEY_PURPOSE, KeyKind::Chain).await?;
+    keys.discard(crate::anchor::SIGN_PURPOSE, KeyKind::Sign).await?;
+    let transaction = db.begin_write().await?;
+    // Dòng mới chen vào giữa lúc đó (không xảy ra với khách đã xoá; phòng hờ): giữ đầu chuỗi.
+    if transaction.find::<ChainedEntry>().filter(ChainedEntry::TENANT_ID.eq(id)).exists().await? {
+        return transaction.rollback().await;
+    }
+    transaction.delete::<ChainHead>().filter(ChainHead::TENANT_ID.eq(id)).exec().await?;
+    transaction
+        .delete::<ForgottenSubject>()
+        .filter(ForgottenSubject::TENANT_ID.eq(id))
+        .exec()
+        .await?;
+    transaction.commit().await
 }
 
 #[cfg(test)]

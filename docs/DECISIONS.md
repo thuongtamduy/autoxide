@@ -413,11 +413,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trừ trường hợp pháp luật có quy định khác; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf). Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
   Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`); event tới muộn ở khách `merged` /
   `deleted` không được ghi (bộ ghi bỏ qua, có log). Chi tiết: `modules/audit/src/erased.rs`.
-  Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
-  cuối cùng là bằng chứng nguyên vẹn tới lúc ký). Không làm được trong module: `kernel.tenant_deleted` ghi SAU khi khoá
-  đã huỷ, kernel không có bước nào cho module chạy trước lúc huỷ; muốn kiểm được thì cần kernel thêm bước "trước khi
-  huỷ khoá khách" để audit kiểm chuỗi rồi ký (khoá `sign` của bản cài) một dấu niêm không cần khoá khách — chuỗi
-  SHA-256 không khoá qua `chain_hash` từng dòng, đầu chuỗi ký Ed25519 — mà job dọn theo tuổi vẫn giữ được mốc. Doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
+  **Niêm chuỗi trước khi xoá**: audit đóng góp `BeforeTenantErased` (chạy trước khi kernel xoá dòng và huỷ khoá; lỗi
+  → không xoá gì) ký checkpoint cuối của đầu chuỗi ra nơi lưu ngoài (`erase_seal.rs`; không có nơi lưu thì bỏ qua);
+  khoá chuỗi và khoá ký giữ cùng bảng (`retained_keys`), bỏ khi khách đã xoá không còn dòng (event
+  `kernel.tenant_deleted` hay job dọn). Giới hạn: chuỗi lỗi khi có nơi lưu thì chặn xoá tới khi người vận hành sửa.
+  Giới hạn (chấp nhận): chuỗi trong database của khách đã xoá không kiểm lại trọn (dữ liệu dòng đã bỏ mà không có dòng
+  xoá tài khoản); bằng chứng là checkpoint cuối. Doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
   tới khi cache hết hạn; truy xuất phần giữ lại chỉ bằng SQL của người vận hành (API trả `tenant_not_found`); dòng ghi
   lại khi gộp có `recorded_at` cũ nằm cuối chuỗi nên bị dọn muộn hơn hạn (giữ thừa, không thiếu).
   Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026) Điều 16 khoản 6 điểm c — thời gian lưu trữ nhật ký hệ
@@ -459,8 +460,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `broken`; khoá đã ký đã nghỉ → `unchecked`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
   Giới hạn: kẻ ghi được database có thể xoá dòng (→ `unchecked`) hay đặt lại một kết quả cũ đã ký (lộ qua `checked_at`
   cũ); bằng chứng thật vẫn là checkpoint ngoài database và `autoxide doctor`.
-- **Tách / gộp khách đọc audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn.
-  Giới hạn: mọi dòng chép vẫn trong MỘT transaction của kernel ở đích (`RelocateTable::copy_into`), dài theo số dòng.
+- **Tách / gộp khách chép audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn, mỗi lô một
+  transaction ở đích (khoá đầu chuỗi, ghi, ký lại đầu chuỗi); chạy lại bỏ dòng đã có (`id`). Hợp đồng
+  `RelocateTable::copy_into`: chạy sau khi phần kernel tự chép đã commit, bảng tự mở transaction mỗi lô
+  (`RelocationContext::begin_target`), chạy lại được từ đầu; lỗi chắc chắn (chuỗi bị sửa) báo ở `check` chỉ đọc, chạy
+  trước khi kernel ghi gì ở đích (gộp không để khách nhận nửa chừng); `plan` đếm bằng câu đếm (tách: audit lọc theo `subject`
+  nên vẫn đọc qua từng lô, không giữ dòng). Giới hạn: `clean_from` khi gộp vẫn một transaction ở nguồn.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
@@ -1335,7 +1340,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ghi database cắt chuỗi về ≤ mốc, băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
 - **Xoá khách = crypto-shredding** (`TenantAdmin::erase` huỷ tenant key). Backup kho khoá giữ không lâu hơn hạn phải
   xoá; khôi phục cần backup kho khoá mới bằng hoặc hơn backup database. Xoá theo chủ thể: giá trị + blind index.
-  Chưa làm: bọc lại DEK của `Manifest::retained_tables` bằng retention key trước khi huỷ.
+  **Khoá của bảng giữ lại**: module khai purpose bằng `Manifest::retained_keys` (phải có `retained_tables`; chỉ purpose
+  của chính nó `<module>.…`, ngoại lệ `kernel.<module>_…` vì khoá chuỗi audit đặt tên vậy từ trước); trước khi
+  xoá dòng và huỷ tenant key, `erase` bọc lại các DEK đó bằng khoá bản cài (`kernel_data_keys.wrapped_with =
+  'installation'`, migration `m0007_retained_data_keys`, cùng AAD) và chỉ giữ chúng; DEK khác của khách bị xoá. Module
+  tự bỏ khoá khi hết dòng giữ lại (`DataKeysOn::discard`). Bọc lại lỗi hay còn khoá chưa bọc lại (kiểm trong
+  transaction xoá) → dừng trước khi xoá dòng của khách.
+  Vì: dòng luật bắt giữ (Luật Kế toán 88/2015/QH13 Điều 41) có thể chứa giá trị mã hoá; đơn giản nhất là đổi khoá bọc
+  tại chỗ, không thêm "retention key" hay kiểu khoá mới. Giới hạn: giá trị đó mở được bằng khoá bản cài tới khi module bỏ.
 
 ### Chống spam
 

@@ -157,7 +157,7 @@ impl TenantRelocations {
 
     /// `frozen` → `copied`: (split) creates the new tenant as `provisioning`; copies in ONE transaction at
     /// the target every table according to policy, keeping primary keys and changing `tenant_id`; then the
-    /// `Custom` tables.
+    /// `Custom` tables, each in batches of its own transactions (re-runnable).
     pub(super) async fn copy(&self, row: &Model, runner: &str) -> Result<(), Error> {
         let (mut prepared, tables, resolved, context) = self.reopen(row).await?;
         if !prepared.blockers.is_empty() {
@@ -179,19 +179,21 @@ impl TenantRelocations {
         let policies = self.setup.policies()?;
         let merge = prepared.kind == RelocationKind::Merge;
         let target_tenant = context.target_tenant();
-        // Bảng `Custom` lấy trước thứ cần ở ngoài transaction (khoá…): trong transaction, SQLite chỉ có một kết nối ghi.
+        // Bảng `Custom` kiểm trước (chỉ đọc): lỗi chắc chắn của bước chép (dữ liệu bị sửa…) dừng lượt khi đích chưa có gì
+        // đổi — sau khi phần của kernel commit, khách nhận của lượt gộp đã mang dữ liệu nửa chừng.
         for table in &resolved {
             if let Treatment::Custom(handler) = &table.treatment {
-                handler.before_copy(&context).await?;
+                handler.check(&context).await?;
             }
         }
-        // Một transaction ở đích cho mọi bảng; bảng `Custom` nhận nó dạng handle của `db` (quét mọi khách: dòng ghi với
-        // ID khách nhận), các bước của kernel dùng transaction bên trong.
+        // Một transaction ở đích cho mọi bảng kernel tự chép (chạy lại thì: tách — xoá rồi chép lại; gộp — bỏ dòng đã
+        // có); các bước của kernel dùng transaction bên trong handle.
         let target = RelocationContext::begin_on(context.target()).await?;
         let transaction = &target.transaction;
         if !merge {
             // Lần chép trước bị ngắt sau khi commit: đích có dòng của khách mới — chép lại từ đầu.
-            // Trừ khoá của khách đích: `before_copy` vừa tạo chúng (khoá chuỗi audit…), và khoá không bao giờ bị xoá ngầm.
+            // Trừ khoá của khách đích: lần chép trước của bảng `Custom` đã tạo chúng (khoá chuỗi audit…), và khoá không bao
+            // giờ bị xoá ngầm.
             let keep = crate::security::keys::schema::KEY_TABLES;
             tables
                 .delete(transaction, target_tenant, |table| !keep.contains(&table))
@@ -222,13 +224,16 @@ impl TenantRelocations {
         for table in resolved.iter().filter(|table| policies.is_sync_table(&table.table)) {
             sync::mark_reset(transaction, &table.table, target_tenant, row.id).await?;
         }
+        target.commit().await?;
+        // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự chép theo lô, mỗi lô một transaction ngắn (bảng
+        // của một khách có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu). Lỗi giữa
+        // chừng thì lượt dừng ở `frozen`, chạy lại từ đầu bước này; bảng bỏ qua dòng đã chép.
         for table in &resolved {
             if let Treatment::Custom(handler) = &table.treatment {
-                let rows = handler.copy_into(&context, &target).await?;
+                let rows = handler.copy_into(&context).await?;
                 copied.push(CopiedTable::new(table.table.clone(), rows));
             }
         }
-        target.commit().await?;
         if prepared.kind == RelocationKind::Split {
             let tenant = TenantContext::new(
                 target_tenant,
