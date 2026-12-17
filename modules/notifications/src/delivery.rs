@@ -606,6 +606,63 @@ impl JobHandler for DeliverJob {
 pub(crate) fn recipient_account(mail: Mail, row: &Message) -> Mail {
     match row.user_id {
         Some(user) => mail.to_user(user),
+        // Địa chỉ thô của người không tài khoản / người giám hộ (tin về yêu cầu dữ liệu cá nhân): nhật ký của `mail`
+        // không hiện, không lọc ra được người nhận.
+        None if crate::registry::is_private_address_kind(&row.kind) => mail.private_recipient(),
         None => mail,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::db::TenantKey;
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+
+    use super::*;
+
+    fn row(kind: &str, user_id: Option<Uuid>) -> Message {
+        Message {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(DEFAULT_TENANT),
+            kind: kind.to_owned(),
+            category: "security".to_owned(),
+            reason: "security".to_owned(),
+            channel: "email".to_owned(),
+            user_id,
+            address: Some("someone@example.com".to_owned()),
+            locale: "en".to_owned(),
+            params: "{}".to_owned(),
+            link: None,
+            status: "queued".to_owned(),
+            skip_reason: String::new(),
+            attempts: 0,
+            provider_reference: None,
+            error_code: None,
+            dedupe_key: String::new(),
+            recipient_key: String::new(),
+            created_at: crate::service::now(),
+            sent_at: None,
+            deliver_after: None,
+            mail_extras: None,
+        }
+    }
+
+    /// Mọi thư `privacy` tới địa chỉ thô: người nhận riêng tư ở nhật ký của `mail`; thư theo tài khoản gắn tài khoản;
+    /// thư khác tới địa chỉ thô (gửi tay): như thường.
+    #[test]
+    fn thu_privacy_toi_dia_chi_tho_la_nguoi_nhan_rieng_tu() {
+        let mail = || Mail::new("someone@example.com", "Subject", "Text");
+        for kind in crate::registry::PRIVATE_ADDRESS_KINDS {
+            let sent = recipient_account(mail(), &row(kind.key(), None));
+            assert!(sent.private_recipient, "{}", kind.key());
+        }
+        let user = Uuid::now_v7();
+        let sent = recipient_account(
+            mail(),
+            &row(crate::registry::PRIVACY_REQUEST_LINK.key(), Some(user)),
+        );
+        assert_eq!((sent.to_user, sent.private_recipient), (Some(user), false));
+        let sent = recipient_account(mail(), &row("shop.invoice", None));
+        assert!(!sent.private_recipient);
     }
 }
