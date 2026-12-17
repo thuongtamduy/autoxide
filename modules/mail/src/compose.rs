@@ -1,14 +1,17 @@
 //! Dựng thư MIME của một job `mail.send`.
 
 use autoxide_kernel::error::Error;
-use lettre::Message;
 use lettre::address::Envelope;
 use lettre::message::header::ContentType;
 use lettre::message::header::{HeaderName, HeaderValue};
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
+use lettre::{Address, Message};
 
 use crate::attachments::Loaded;
 use crate::service::SendMail;
+
+/// Header đánh dấu thư tự động (RFC 3834).
+const AUTO_SUBMITTED: &str = "Auto-Submitted";
 
 /// Dựng thư của một job: header `To` / `Cc` như thư gốc, envelope CHỈ có người nhận `rcpt` của job — không bao giờ có
 /// header `Bcc` (người nhận bcc chỉ nằm trong envelope của job của chính họ). `token`: phần trước `@` của `Message-ID`
@@ -16,12 +19,12 @@ use crate::service::SendMail;
 pub(crate) fn compose(
     mail: &SendMail,
     token: Option<String>,
-    from: Mailbox,
+    (from, envelope_from): (Mailbox, Address),
     to: Mailbox,
     rcpt: Mailbox,
     loaded: Vec<Loaded>,
 ) -> Result<Message, Error> {
-    let envelope = Envelope::new(Some(from.email.clone()), vec![rcpt.email])
+    let envelope = Envelope::new(Some(envelope_from), vec![rcpt.email])
         .map_err(|error| Error::internal(format!("cannot build the envelope: {error}")))?;
     let message_id = token.map(|token| format!("<{token}@{}>", from.email.domain()));
     let mut builder = Message::builder()
@@ -46,6 +49,12 @@ pub(crate) fn compose(
         let name = HeaderName::new_from_ascii(name.clone())
             .map_err(|error| Error::internal(format!("invalid header name: {error}")))?;
         builder = builder.raw_header(HeaderValue::new(name, value.clone()));
+    }
+    // Mọi thư của máy chủ do hệ thống gửi (RFC 3834 §5): hộp thư trả lời tự động (vắng mặt, máy chủ danh sách) không trả
+    // lời, tránh vòng thư qua lại. Bên gửi đã tự đặt thì giữ giá trị của họ.
+    if !mail.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case(AUTO_SUBMITTED)) {
+        let name = HeaderName::new_from_ascii_str(AUTO_SUBMITTED);
+        builder = builder.raw_header(HeaderValue::new(name, "auto-generated".to_owned()));
     }
     let text = mail.text.clone();
     let body = match &mail.html {
@@ -109,7 +118,10 @@ mod tests {
         let message = compose(
             &mail,
             mail.message_id.map(|id| id.to_string()),
-            "Shop <no-reply@shop.example>".parse().unwrap(),
+            (
+                "Shop <no-reply@shop.example>".parse().unwrap(),
+                "bounces@mail.example".parse().unwrap(),
+            ),
             mail.to.parse().unwrap(),
             "spy@example.com".parse().unwrap(),
             loaded,
@@ -117,10 +129,14 @@ mod tests {
         .unwrap();
         let to: Vec<String> = message.envelope().to().iter().map(ToString::to_string).collect();
         assert_eq!(to, ["spy@example.com"]);
+        // Envelope sender (thư báo dội về đây) tách khỏi `From`; mọi thư mang `Auto-Submitted` (RFC 3834).
+        assert_eq!(message.envelope().from().unwrap().to_string(), "bounces@mail.example");
         let text = String::from_utf8(message.formatted()).unwrap();
         assert!(!text.contains("spy@example.com"), "{text}");
         assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
         assert!(text.contains("Cc: bob@example.com"), "{text}");
+        assert!(text.contains("From: Shop <no-reply@shop.example>"), "{text}");
+        assert!(text.contains("Auto-Submitted: auto-generated"), "{text}");
         assert!(text.contains("application/octet-stream"), "{text}");
         assert!(
             text.contains("Message-ID: <00000000-0000-0000-0000-000000000000@shop.example>"),

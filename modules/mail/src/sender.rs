@@ -8,9 +8,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::unstable::job::Deferred;
 use autoxide_kernel::unstable::mail::DELIVERY_FAILED;
+use lettre::Address;
 use lettre::message::Mailbox;
 use serde::Serialize;
 
@@ -27,8 +28,11 @@ use crate::transport::{Delivery, Transport};
 /// Payload of `mail.delivery_failed`: a mail refused for good because of its recipient.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct DeliveryFailed {
-    /// The recipient address.
-    to: String,
+    /// The mail in the mail log (`GET /api/v1/mail/messages/{id}`: masked recipient, status). The event never carries
+    /// the address itself.
+    message_id: uuid::Uuid,
+    /// The account the mail was sent to, when the sender said so (`to` recipient only); `null` otherwise.
+    user_id: Option<uuid::Uuid>,
     /// The sender's deduplication key, if it gave one.
     dedupe_key: Option<String>,
     /// The SMTP reply code.
@@ -38,7 +42,7 @@ pub(crate) struct DeliveryFailed {
     /// Whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when
     /// `true`.
     hard: bool,
-    /// Which recipient of the mail `to` was: `to`, `cc` or `bcc`.
+    /// Which recipient of the mail this was: `to`, `cc` or `bcc`.
     copy: String,
 }
 
@@ -49,10 +53,30 @@ impl Event for DeliveryFailed {
 /// Kết nối SMTP (của khách, hay của máy chủ) trong sổ kết nối ra ngoài của kernel.
 pub(crate) const CONNECTION: &str = "mail.connection.smtp";
 
+/// Mã lỗi (nhật ký thư, trạng thái kết nối) khi khách đặt máy chủ SMTP riêng mà chưa đặt người gửi riêng.
+pub(crate) const SENDER_MISSING: &str = "mail.sender_missing";
+
+/// Đường gửi của một thư: kết nối, người gửi (`From`), người gửi trong envelope SMTP (`MAIL FROM`, nơi thư báo dội về).
+pub(crate) struct Route {
+    pub(crate) transport: Arc<Transport>,
+    pub(crate) from: Mailbox,
+    pub(crate) envelope_from: Address,
+}
+
+/// Một kết nối SMTP riêng của khách trong bộ đệm.
+struct Cached {
+    built: Instant,
+    /// SHA-256 của URL: URL (có mật khẩu) không nằm làm khoá trong bộ nhớ; khách đổi URL thì không khớp, dựng lại.
+    url_hash: String,
+    transport: Arc<Transport>,
+}
+
 /// Bộ chạy job gửi mail.
 pub(crate) struct Sender {
     transport: Arc<Transport>,
     from: Mailbox,
+    /// `AUTOXIDE_MAIL_RETURN_PATH`: envelope sender của thư qua máy chủ chung; `None`: địa chỉ của `from`.
+    return_path: Option<Address>,
     outbox: Outbox,
     settings: Arc<dyn TenantSettings>,
     bounces: Arc<Bounces>,
@@ -64,16 +88,17 @@ pub(crate) struct Sender {
     messages: Arc<MessageLog>,
     /// Đọc đính kèm lúc gửi, bằng quyền hiện tại của người gửi.
     attachments: Arc<Attachments>,
-    /// Kết nối SMTP riêng của khách, theo URL: dựng một lần (đã phân giải IP), dùng lại (pool của
-    /// lettre) tới hết [`TENANT_TRANSPORT_TTL`].
-    tenant_transports: Mutex<HashMap<String, (Instant, Arc<Transport>)>>,
+    /// Kết nối SMTP riêng của khách, theo khách: dựng một lần (đã phân giải IP), dùng lại (pool của lettre) tới hết
+    /// [`TENANT_TRANSPORT_TTL`]. Mục quá hạn được gỡ mỗi lần thêm mục mới, để kết nối (kèm thông tin đăng nhập) của
+    /// URL cũ hay khách đã xoá không nằm lại trong bộ nhớ.
+    tenant_transports: Mutex<HashMap<TenantId, Cached>>,
 }
 
 impl Sender {
-    /// `server`: đường gửi và người gửi của máy chủ (khi khách không đặt SMTP riêng). `records`: nhật ký thư và bộ
-    /// đọc đính kèm.
+    /// `server`: đường gửi, người gửi và envelope sender (`AUTOXIDE_MAIL_RETURN_PATH`) của máy chủ (khi khách không
+    /// đặt SMTP riêng). `records`: nhật ký thư và bộ đọc đính kèm.
     pub(crate) fn new(
-        server: (Arc<Transport>, Mailbox),
+        server: (Arc<Transport>, Mailbox, Option<Address>),
         outbox: Outbox,
         settings: Arc<dyn TenantSettings>,
         bounces: Arc<Bounces>,
@@ -81,11 +106,12 @@ impl Sender {
         rate: SendRate,
         records: (Arc<MessageLog>, Arc<Attachments>),
     ) -> Self {
-        let (transport, from) = server;
+        let (transport, from, return_path) = server;
         let (messages, attachments) = records;
         Sender {
             transport,
             from,
+            return_path,
             outbox,
             settings,
             bounces,
@@ -97,42 +123,70 @@ impl Sender {
         }
     }
 
-    /// Đường gửi và người gửi của `tenant`: của riêng khách khi đã đặt, không thì của máy chủ.
-    async fn delivery_for(
-        &self,
-        tenant: &TenantContext,
-    ) -> Result<(Arc<Transport>, Mailbox), Error> {
+    /// Đường gửi của `tenant`: của riêng khách khi đã đặt, không thì của máy chủ. Khách đặt máy chủ SMTP riêng mà
+    /// chưa đặt người gửi riêng: lỗi [`SENDER_MISSING`] (thử lại vô ích tới khi khách đặt).
+    async fn route_for(&self, tenant: &TenantContext) -> Result<Route, Error> {
         // Người gửi riêng chỉ đi cùng máy chủ SMTP riêng của khách: qua máy chủ của người vận hành, một khách tự đặt
         // `From` thì gửi được thư mang địa chỉ bất kỳ — kể cả tên miền của người vận hành, mà máy chủ đó ký hợp lệ.
         let Some(url) = self.settings.get(tenant, &TENANT_SMTP_URL).await? else {
-            return Ok((self.transport.clone(), self.from.clone()));
+            let envelope_from = self.return_path.clone().unwrap_or_else(|| self.from.email.clone());
+            return Ok(Route {
+                transport: self.transport.clone(),
+                from: self.from.clone(),
+                envelope_from,
+            });
         };
-        let from = match self.settings.get(tenant, &TENANT_FROM).await? {
-            Some(value) => value.as_str().trim().parse::<Mailbox>().map_err(|error| {
-                Error::internal(format!(
-                    "tenant setting `{}` is not a mailbox: {error}",
-                    TENANT_FROM.name()
-                ))
-            })?,
-            None => self.from.clone(),
+        // Không mượn `From` của máy chủ: tên miền của người vận hành qua máy chủ SMTP của khách thì hỏng SPF / DMARC (thư
+        // bị từ chối, thử lại tới hết lượt), và là thư mạo tên miền người vận hành.
+        let Some(from) = self.settings.get(tenant, &TENANT_FROM).await? else {
+            return Err(sender_missing());
         };
+        let from = from.as_str().trim().parse::<Mailbox>().map_err(|error| {
+            Error::internal(format!(
+                "tenant setting `{}` is not a mailbox: {error}",
+                TENANT_FROM.name()
+            ))
+        })?;
+        let url_hash = autoxide_kernel::secret::sha256(url.as_str());
         // Khoá chỉ giữ trong lúc tra / thêm vào bảng (không qua `await`); lỗi khoá (một thread
         // khác đã panic) thì dựng kết nối mới, không dùng bảng.
         if let Ok(cache) = self.tenant_transports.lock()
-            && let Some((built, found)) = cache.get(url.as_str())
-            && built.elapsed() < TENANT_TRANSPORT_TTL
+            && let Some(found) = cache.get(&tenant.id())
+            && found.url_hash == url_hash
+            && found.built.elapsed() < TENANT_TRANSPORT_TTL
         {
-            return Ok((found.clone(), from));
+            let envelope_from = from.email.clone();
+            return Ok(Route { transport: found.transport.clone(), from, envelope_from });
         }
         let transport = Transport::tenant_smtp(url.as_str(), self.allow_private_networks)
             .await
             .map_err(smtp_unreachable)?;
         let transport = Arc::new(transport);
         if let Ok(mut cache) = self.tenant_transports.lock() {
-            cache.insert(url.as_str().to_owned(), (Instant::now(), transport.clone()));
+            remember(
+                &mut cache,
+                tenant.id(),
+                Cached { built: Instant::now(), url_hash, transport: transport.clone() },
+            );
         }
-        Ok((transport, from))
+        let envelope_from = from.email.clone();
+        Ok(Route { transport, from, envelope_from })
     }
+}
+
+/// Thêm (hay thay) kết nối của `tenant` vào bộ đệm, gỡ mọi mục đã quá [`TENANT_TRANSPORT_TTL`]: bộ đệm chỉ giữ khách
+/// vừa gửi thư trong khoảng đó.
+fn remember(cache: &mut HashMap<TenantId, Cached>, tenant: TenantId, cached: Cached) {
+    cache.retain(|_, old| old.built.elapsed() < TENANT_TRANSPORT_TTL);
+    cache.insert(tenant, cached);
+}
+
+fn sender_missing() -> Error {
+    Error::unavailable(
+        SENDER_MISSING,
+        "This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set \
+         `mail.connection.smtp.from` to an address that server may send from.",
+    )
 }
 
 #[autoxide_kernel::async_trait]
@@ -197,15 +251,28 @@ impl JobHandler for Sender {
                 return Ok(());
             }
         };
-        let (transport, from) = self.delivery_for(tenant).await?;
+        let route = match self.route_for(tenant).await {
+            Ok(route) => route,
+            // Khách chưa đặt người gửi cho máy chủ SMTP riêng: thử lại vô ích; thư `failed` có mã, người quản trị thấy lỗi
+            // ở trạng thái kết nối.
+            Err(error) if error.code() == SENDER_MISSING => {
+                tracing::warn!(job_id = %job.id, "mail not sent: the tenant's own SMTP server has no sender set");
+                autoxide_kernel::unstable::connections::ConnectionStatus
+                    .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
+                    .await;
+                self.fail(tenant, job.id, SENDER_MISSING).await;
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         // `Message-ID` mang khách gửi (như token trong link): phản hồi của nhà cung cấp về thư này, qua máy chủ SMTP chung
         // của mọi khách, gán được về đúng khách và đúng thư (`bounces/feedback.rs`).
         let token = mail
             .message_id
             .map(|id| autoxide_kernel::unstable::tenancy::link_token(tenant, &id.to_string()));
-        let message = compose(&mail, token, from, to, rcpt, loaded)?;
+        let message = compose(&mail, token, (route.from, route.envelope_from), to, rcpt, loaded)?;
         // Ghi lần dùng của kết nối SMTP: người quản trị thấy lỗi cuối mà không đọc log.
-        let delivered = transport.deliver(message).await;
+        let delivered = route.transport.deliver(message).await;
         let error = delivered.as_ref().err().map(|failed| failed.public.clone());
         autoxide_kernel::unstable::connections::ConnectionStatus
             .record(tenant, CONNECTION, error.as_deref())
@@ -231,18 +298,22 @@ impl JobHandler for Sender {
                 // Sổ dội cùng transaction với event: không bao giờ có cái này mà thiếu cái kia.
                 // Chỉ mã chắc chắn về NGƯỜI NHẬN mới vào sổ dội (lỗi của bên gửi không làm chặn oan người nhận).
                 let hard = crate::bounces::counts_as_hard(enhanced.as_deref());
+                // Tài khoản nhận của thư này (nếu bên gửi cho biết; chỉ bản `to`).
+                let user = self.messages.user_of(&transaction, job.id).await?;
                 if let Some(address) = &address
                     && hard
                 {
                     let label = enhanced.as_deref().map_or(code.clone(), |e| format!("{code} {e}"));
                     self.bounces.record_hard(&transaction, tenant, address, &label).await?;
-                    // Sổ dội gắn với tài khoản nhận của thư này (nếu bên gửi cho biết): xoá khi tài khoản bị xoá.
-                    let user = self.messages.user_of(&transaction, job.id).await?;
+                    // Sổ dội gắn với tài khoản đó: xoá khi tài khoản bị xoá.
                     self.bounces.link_user(&transaction, address, user).await?;
                 }
+                // Event không mang địa chỉ: bảng event và webhook không giữ email sau khi tài khoản bị xoá. Ai cần
+                // địa chỉ (đã che) đọc nhật ký thư theo `message_id`.
                 let event = DeliveryFailed {
                     copy: copy.as_str().to_owned(),
-                    to: recipient,
+                    message_id: job.id,
+                    user_id: user,
                     dedupe_key: mail.dedupe_key,
                     code,
                     enhanced,
@@ -327,8 +398,8 @@ impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
     }
 
     async fn test(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let (transport, _) = self.delivery_for(tenant).await?;
-        match transport.as_ref() {
+        let route = self.route_for(tenant).await?;
+        match route.transport.as_ref() {
             crate::transport::Transport::File(_) => {
                 Err(smtp_unreachable("no SMTP server is set; mail is written to files".to_owned()))
             }
@@ -339,5 +410,37 @@ impl autoxide_kernel::unstable::connections::ConnectionProbe for Sender {
                 Err(error) => Err(smtp_unreachable(crate::transport::describe(&error))),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cached(age: Duration, url: &str) -> Cached {
+        let transport = Arc::new(Transport::new(None, "unused".into()).unwrap());
+        let built = Instant::now().checked_sub(age).unwrap();
+        Cached { built, url_hash: autoxide_kernel::secret::sha256(url), transport }
+    }
+
+    /// Bộ đệm kết nối SMTP của khách: mục quá hạn bị gỡ khi thêm mục mới; khách đổi URL thì thay mục cũ (khoá theo
+    /// khách, không theo URL có mật khẩu).
+    #[test]
+    fn bo_dem_ket_noi_go_muc_qua_han() {
+        let (a, b, c) = (
+            TenantId::from_uuid(uuid::Uuid::from_u128(1)),
+            TenantId::from_uuid(uuid::Uuid::from_u128(2)),
+            TenantId::from_uuid(uuid::Uuid::from_u128(3)),
+        );
+        let mut cache = HashMap::new();
+        remember(&mut cache, a, cached(TENANT_TRANSPORT_TTL * 2, "smtps://u:old@a.example"));
+        remember(&mut cache, b, cached(Duration::from_secs(1), "smtps://u:p@b.example"));
+        remember(&mut cache, c, cached(Duration::ZERO, "smtps://u:p@c.example"));
+        let mut kept: Vec<TenantId> = cache.keys().copied().collect();
+        kept.sort();
+        assert_eq!(kept, [b, c], "the stale entry of `a` is gone");
+        remember(&mut cache, b, cached(Duration::ZERO, "smtps://u:new@b.example"));
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache[&b].url_hash, autoxide_kernel::secret::sha256("smtps://u:new@b.example"));
     }
 }

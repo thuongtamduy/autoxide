@@ -21,6 +21,12 @@ use crate::messages::{MessageLog, Status};
 /// Loại job gửi một mail.
 pub(crate) const SEND: &str = "mail.send";
 
+/// Số lần chạy tối đa của job `mail.send`. Chờ giữa hai lần do kernel quyết: 2, 4, 8… giây, từ lần 12 trở đi một giờ,
+/// mỗi lần nhân hệ số ngẫu nhiên 0,5–1. 120 lần: thư thử lại khoảng 2,3 tới 4,5 ngày (68 phút đầu rồi 108 lần chờ tới
+/// một giờ) trước khi vào dead-letter — RFC 5321 §4.5.4.1 gợi ý ít nhất 4–5 ngày; relay SMTP ngừng vài giờ không làm mất
+/// thư (kể cả link đặt lại mật khẩu). Hạn mức của khách hoãn job không tính lần chạy.
+pub(crate) const SEND_ATTEMPTS: i32 = 120;
+
 /// Payload của job: chính nội dung mail, cho MỘT người nhận. Nằm trong `mail_jobs` tới khi job xong và
 /// được dọn (7 ngày) — đừng gửi mật khẩu qua mail.
 ///
@@ -296,7 +302,7 @@ impl Mailer for MailService {
                 continue;
             }
             // Khoá chống trùng của bên gửi thành `unique_key` của job: chạy lại không gửi hai lần — cho từng người nhận.
-            let mut options = EnqueueOptions::default();
+            let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
             if let Some(key) = dedupe {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
                 options = options.unique_key(unique_key(key, copy, &address));

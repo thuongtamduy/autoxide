@@ -12,8 +12,9 @@ use lettre::message::Mailbox;
 pub(crate) const TENANT_SMTP_URL: TenantSetting = TenantSetting::new(
     "mail.connection.smtp.url",
     "SMTP server this tenant's mail goes through, like `smtps://user:password@smtp.example.com`; \
-     with a password the connection must be encrypted (`smtps://` or `smtp://…?tls=required`). Unset: the \
-     server's own (`AUTOXIDE_MAIL_SMTP_URL`).",
+     with a password the connection must be encrypted (`smtps://` or `smtp://…?tls=required`). Set \
+     `mail.connection.smtp.from` with it: without a sender, this tenant's mail fails (`mail.sender_missing`). Unset: \
+     the server's own (`AUTOXIDE_MAIL_SMTP_URL`).",
 )
 .secret()
 .group(CONNECTION_GROUP)
@@ -81,8 +82,9 @@ pub(crate) const TENANT_TRANSPORT_TTL: Duration = Duration::from_secs(600);
 pub(crate) const TENANT_FROM: TenantSetting = TenantSetting::new(
     "mail.connection.smtp.from",
     "Sender of this tenant's mail through its own SMTP server (`mail.connection.smtp.url`), like \
-     `Shop <no-reply@shop.example>`; its domain must be allowed to send through that server. Unset, or \
-     without the tenant's own SMTP server: the server's own (`AUTOXIDE_MAIL_FROM`).",
+     `Shop <no-reply@shop.example>`; its domain must be allowed to send through that server (SPF, DKIM, DMARC). \
+     Required with `mail.connection.smtp.url`: the server's own sender is never used through a tenant's server. \
+     Without the tenant's own SMTP server it is not used: mail goes out as the server's own (`AUTOXIDE_MAIL_FROM`).",
 )
 .group(CONNECTION_GROUP)
 .checked(check_mailbox);
