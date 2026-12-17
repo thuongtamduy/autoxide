@@ -198,7 +198,8 @@ async fn downgrade(
         let (Some(sequence), Some(payload)) = (row.sequence, row.payload_hash.as_deref()) else {
             continue;
         };
-        let hash = chain::chain_hash(&previous, &chain::Link::of_chained(&row, sequence, payload));
+        let hash =
+            chain::chain_hash(&previous, &chain::Link::of_chained(&row, sequence, payload, None));
         transaction
             .update::<ChainedEntry>()
             .set(ChainedEntry::CHAIN_HASH, Some(hash.clone()))

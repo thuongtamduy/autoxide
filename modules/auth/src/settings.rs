@@ -42,7 +42,7 @@ pub(crate) const SESSION_DAYS: OrgSetting = OrgSetting::new(
     "auth.session_days",
     "How long a sign-in lasts in this tenant, in days (1 to 365): the lifetime of each refresh \
      token, counted again at every refresh. It can only shorten the server's \
-     AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS, never lengthen it; sessions already open keep their \
+     AUTOXIDE_AUTH_SESSION_IDLE_MINUTES, never lengthen it; sessions already open keep their \
      current token until it is refreshed. Read at the root unit.",
 )
 .with_schema(r#"{"type":"integer"}"#)
@@ -58,6 +58,20 @@ pub(crate) const SESSION_MAX_DAYS: OrgSetting = OrgSetting::new(
 )
 .with_schema(r#"{"type":"integer"}"#)
 .checked(session_days);
+
+/// Khách chỉ cho nhân sự đăng nhập qua nhà cung cấp danh tính (OIDC); tài khoản khẩn cấp được miễn.
+pub(crate) const SSO_ONLY: OrgSetting = OrgSetting::new(
+    "auth.sso_only",
+    "Staff of this tenant sign in only through one of its sign-in providers (OpenID Connect): \
+     password, sign-in links by email and passkeys open no session (403 `auth.sso_required`), and \
+     no password-reset or sign-in-link mail is sent. Emergency (break-glass) accounts keep every \
+     way in, so mark one before turning this on. End users are not affected. Changing it needs a \
+     recent sign-in. Read at the root unit.",
+)
+.with_default("false")
+.with_schema(r#"{"type":"boolean"}"#)
+.checked(boolean)
+.needs_step_up();
 
 /// Tên hiện cạnh tài khoản trong app xác thực của khách.
 pub(crate) const TOTP_ISSUER: OrgSetting = OrgSetting::new(
@@ -77,6 +91,7 @@ pub(crate) fn all() -> Vec<OrgSetting> {
         PASSWORD_MIN_LENGTH,
         SESSION_DAYS,
         SESSION_MAX_DAYS,
+        SSO_ONLY,
         TOTP_ISSUER,
     ]
 }

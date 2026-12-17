@@ -316,3 +316,36 @@ async fn doan_ma_song_song_deu_bi_dem() {
     .await
     .unwrap();
 }
+
+/// Người bị xem được báo: mở phiên "xem như" → một thư tới chính người đó, nêu người xem và hạn của phiên; không thư
+/// tới người xem.
+#[tokio::test]
+async fn nguoi_bi_xem_nhan_thu() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let (admin, ada) = setup(&app, &services).await;
+        let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
+        let dispatcher = app.modules().dispatcher().unwrap();
+        let settle = async || {
+            for _ in 0..10 {
+                let events = dispatcher.run_once().await.unwrap();
+                if worker.run_once().await.unwrap() + events == 0 {
+                    break;
+                }
+            }
+        };
+        settle().await;
+        services.mails.clear();
+        let (status, opened) = open(&app, &admin, json!({"target_user_id": ada})).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        settle().await;
+        let mails = services.mails.to("ada@example.com");
+        assert_eq!(mails.len(), 1, "{:?}", mails.iter().map(|m| &m.subject).collect::<Vec<_>>());
+        assert_eq!(mails[0].subject, "Someone is viewing your account");
+        assert!(mails[0].text.contains("read-only"), "{}", mails[0].text);
+        assert!(mails[0].dedupe_key.is_some());
+        assert!(services.mails.to("root@example.com").is_empty());
+    })
+    .await
+    .unwrap();
+}

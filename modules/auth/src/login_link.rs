@@ -168,7 +168,8 @@ impl LoginLinks {
         let Some(user) = self.users.find_by_email_in(tenant, job.realm, &job.email).await? else {
             return Ok(());
         };
-        if !user.is_active() {
+        // Khách chỉ cho đăng nhập qua SSO: không gửi link (link cũng không mở phiên được).
+        if !user.is_active() || self.users.tenant_policy().sso_only_for(tenant, &user).await? {
             return Ok(());
         }
         let language = self.users.mail_language(tenant, user.id, fallback).await?;
@@ -256,6 +257,13 @@ impl LoginLinks {
         let peeked = tokens().peek(&transaction, &tenant, PURPOSE, raw).await?;
         if let Some(user_id) = peeked.and_then(|token| token.subject.parse::<Uuid>().ok()) {
             crate::user::lock_row_in(&transaction, user_id).await?;
+            // Khách chỉ cho đăng nhập qua SSO: từ chối TRƯỚC khi tiêu link (không ghi "đã dùng link", không nhận tài khoản).
+            if let Some(user) = self.users.get_latest(&tenant, user_id).await?
+                && self.users.tenant_policy().sso_only_for(&tenant, &user).await?
+            {
+                transaction.rollback().await?;
+                return Err(crate::session::sso_required());
+            }
         }
         let consumed = tokens().consume(&transaction, &tenant, PURPOSE, raw).await?;
         let Some(consumed) = consumed else {

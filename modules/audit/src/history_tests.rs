@@ -69,7 +69,7 @@ async fn hoat_dong_cua_ban_ghi_doc_tu_audit() {
             .await
             .unwrap();
         let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         let ada = Uuid::now_v7();
         let record = |name: &str, subject: &str| {
             Delivered::new(

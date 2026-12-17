@@ -432,6 +432,7 @@ export type AuditEntryResponse = {
    * unit and the units below it.
    */
   org_id: string;
+  origin?: RequestOriginResponse | null;
   /** When the audit log recorded it (shortly after). */
   recorded_at: string;
   /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1157,6 +1158,13 @@ export type CreateScimGroupMappingRequest = {
 
 /** A new SCIM token. */
 export type CreateScimTokenRequest = {
+  /**
+   * Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
+   * from elsewhere gets 401. Empty or left out: any address.
+   */
+  allowed_ips?: string[];
+  /** Days until the token stops working, 1 to 365 (default 365). Rotate before then. */
+  expires_in_days?: number | null;
   /** 1–100 characters, e.g. the identity provider it is for. */
   name: string;
 };
@@ -1640,6 +1648,7 @@ export type Data_AuditEntryResponse = {
      * unit and the units below it.
      */
     org_id: string;
+    origin?: RequestOriginResponse | null;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -2611,9 +2620,10 @@ export type Data_MeResponse = {
      */
     locale?: string | null;
     /**
-     * `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-     * are left out of `permissions` until you turn on an authenticator app
-     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+     * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+     * role's permissions are left out of `permissions` until you turn on an authenticator app
+     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+     * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
      */
     mfa_required: boolean;
     /** Display name. */
@@ -5657,9 +5667,10 @@ export type MeResponse = {
    */
   locale?: string | null;
   /**
-   * `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-   * are left out of `permissions` until you turn on an authenticator app
-   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+   * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+   * role's permissions are left out of `permissions` until you turn on an authenticator app
+   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+   * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
    */
   mfa_required: boolean;
   /** Display name. */
@@ -6086,6 +6097,12 @@ export type MyTenantResponse = {
   access_id?: string | null;
   /** Send it in the header `Autoxide-Tenant` to work there. */
   id: string;
+  /**
+   * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+   * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+   * (`support`, which cannot be entered until then) are held back.
+   */
+  mfa_required: boolean;
   name: string;
   slug: string;
 };
@@ -7179,6 +7196,7 @@ export type Page_AuditEntryResponse = {
      * unit and the units below it.
      */
     org_id: string;
+    origin?: RequestOriginResponse | null;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -8166,6 +8184,12 @@ export type Page_MyTenantResponse = {
     access_id?: string | null;
     /** Send it in the header `Autoxide-Tenant` to work there. */
     id: string;
+    /**
+     * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+     * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+     * (`support`, which cannot be entered until then) are held back.
+     */
+    mfa_required: boolean;
     name: string;
     slug: string;
   }[];
@@ -8808,6 +8832,8 @@ export type Page_ScimGroupSummaryResponse = {
 export type Page_ScimTokenResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Addresses or ranges the identity provider may call from; empty: any. */
+    allowed_ips: string[];
     created_at: string;
     /** The user who created it. */
     created_by: string;
@@ -8819,6 +8845,11 @@ export type Page_ScimTokenResponse = {
      * creator still holds every role your group mappings give.
      */
     creator_status: ScimTokenCreatorStatus;
+    /**
+     * When the token stops working; the identity provider then gets 401 until it holds a new
+     * token.
+     */
+    expires_at?: string | null;
     id: string;
     /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
     last_used_at?: string | null;
@@ -10197,6 +10228,16 @@ export type RequestLinkBody = {
   email: string;
 };
 
+/** The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months). */
+export type RequestOriginResponse = {
+  /** The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit. */
+  client_ip?: string | null;
+  /** The client's source port; `null` when unknown or without `audit.read_origin`. */
+  client_port?: number | null;
+  /** The request id (`x-request-id`), as in the server's request log. */
+  request_id?: string | null;
+};
+
 /** A data subject request and its legal deadlines. */
 export type RequestResponse = {
   assignee_id?: string | null;
@@ -10668,6 +10709,8 @@ export type ScimTokenCreatorStatus = "active" | "disabled" | "deleted" | "missin
 
 /** A SCIM token of the tenant, without its secret. */
 export type ScimTokenResponse = {
+  /** Addresses or ranges the identity provider may call from; empty: any. */
+  allowed_ips: string[];
   created_at: string;
   /** The user who created it. */
   created_by: string;
@@ -10679,6 +10722,11 @@ export type ScimTokenResponse = {
    * creator still holds every role your group mappings give.
    */
   creator_status: ScimTokenCreatorStatus;
+  /**
+   * When the token stops working; the identity provider then gets 401 until it holds a new
+   * token.
+   */
+  expires_at?: string | null;
   id: string;
   /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
   last_used_at?: string | null;
@@ -12469,7 +12517,7 @@ export interface paths {
   "/api/v1/audit": {
     /** List the audit log. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; include?: "actor"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; request_id?: string; include?: "actor"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AuditEntryResponse;
         401: Problem;
@@ -12496,7 +12544,7 @@ export interface paths {
   "/api/v1/audit/export": {
     /** Export the audit log. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; include?: "actor"; format?: "ndjson" | "csv" }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; request_id?: string; include?: "actor"; format?: "ndjson" | "csv" }; };
       responses: {
         200: string | string;
         401: Problem;
@@ -13830,6 +13878,7 @@ export interface paths {
       responses: {
         204: void;
         400: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

@@ -35,9 +35,12 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
-/// Điền `name_folded` (từ `name`) cho mọi người dùng có sẵn của mọi khách (cột tính trong Rust nên không viết được bằng một câu
-/// `UPDATE`), đọc từng lô theo `id` để không nạp cả bảng vào bộ nhớ. Cả migration chạy trong một transaction: bảng
-/// bị khoá ghi tới khi xong, mỗi dòng một câu `UPDATE` — chấp nhận ở 0.x (bảng người dùng nhỏ so với bảng nghiệp vụ).
+/// Điền `name_folded` (từ `name`) cho mọi người dùng có sẵn của mọi khách (cột tính trong Rust nên không viết được bằng
+/// một câu `UPDATE` thuần SQL), đọc từng lô theo `id` để không nạp cả bảng vào bộ nhớ, và ghi MỖI LÔ bằng một câu
+/// `UPDATE … SET name_folded = CASE id WHEN … END WHERE id IN (…)` — không một câu mỗi dòng: bảng trăm nghìn người
+/// dùng là vài trăm câu thay vì trăm nghìn lượt đi về database. Cú pháp `CASE` / `IN` chuẩn SQL, chạy như nhau trên
+/// SQLite và Postgres; 500 dòng là 1500 tham số, dưới trần của cả hai (SQLite 32766, Postgres 65535). Cả migration
+/// chạy trong một transaction: bảng bị khoá ghi tới khi xong.
 struct FillNameFolded;
 
 #[autoxide_kernel::async_trait]
@@ -54,13 +57,39 @@ impl DataStep for FillNameFolded {
                 .await?;
             let Some((last, _)) = rows.last() else { return Ok(()) };
             after = *last;
-            for (id, name) in &rows {
-                db.sql("UPDATE auth_user SET name_folded = :folded WHERE id = :id")
-                    .bind("folded", fold(name))
-                    .bind("id", *id)
-                    .execute()
-                    .await?;
+            let (sql, binds) = batch_update(&rows);
+            let mut update = db.sql(&sql);
+            for (name, value) in binds {
+                update = match value {
+                    Bound::Id(id) => update.bind(&name, id),
+                    Bound::Text(text) => update.bind(&name, text),
+                };
             }
+            update.execute().await?;
         }
     }
+}
+
+/// Giá trị gắn vào câu lệnh của một lô.
+enum Bound {
+    Id(Uuid),
+    Text(String),
+}
+
+/// Câu `UPDATE` cho một lô `rows` (id, tên) và các tham số của nó (`:i<n>` id, `:f<n>` tên đã fold).
+fn batch_update(rows: &[(Uuid, String)]) -> (String, Vec<(String, Bound)>) {
+    let mut cases = String::new();
+    let mut ids = Vec::with_capacity(rows.len());
+    let mut binds = Vec::with_capacity(rows.len() * 2);
+    for (index, (id, name)) in rows.iter().enumerate() {
+        cases.push_str(&format!(" WHEN :i{index} THEN :f{index}"));
+        ids.push(format!(":i{index}"));
+        binds.push((format!("i{index}"), Bound::Id(*id)));
+        binds.push((format!("f{index}"), Bound::Text(fold(name))));
+    }
+    let sql = format!(
+        "UPDATE auth_user SET name_folded = CASE id{cases} END WHERE id IN ({})",
+        ids.join(", ")
+    );
+    (sql, binds)
 }

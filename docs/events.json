@@ -130,6 +130,13 @@
                 ],
                 "x-autoxide-untrusted": true
               },
+              "request_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "subject": {
                 "type": [
                   "string",
@@ -1413,7 +1420,9 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).",
-      "hashed": [],
+      "hashed": [
+        "after.email"
+      ],
       "module": "auth",
       "name": "auth.invitation_created",
       "payload": {
@@ -1537,7 +1546,10 @@
       "audience": false,
       "deprecation": null,
       "description": "An invitation was revoked; its link stopped working.",
-      "hashed": [],
+      "hashed": [
+        "before.email",
+        "after.email"
+      ],
       "module": "auth",
       "name": "auth.invitation_revoked",
       "payload": {
@@ -1668,6 +1680,55 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Payload of `auth.login_link_used`: empty (`{}`); the subject names the user.",
         "title": "LoginLinkUsed",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Password sign-in to an account was locked after too many wrong passwords (`after.scope`: `network` for this email from one network, `account` for this email from every network not used before; `after.retry_after_seconds`). Tell the owner: someone may be guessing their password.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.login_throttled",
+      "payload": {
+        "$defs": {
+          "LoginLock": {
+            "description": "A lock of password sign-in, as events tell it.",
+            "properties": {
+              "retry_after_seconds": {
+                "description": "Seconds until a password is checked again.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "description": "`network`: this email from one network; `account`: this email from every network not used before.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "scope",
+              "retry_after_seconds"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.login_throttled`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/LoginLock"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "LoginThrottled",
         "type": "object"
       },
       "recipient": false,
@@ -1984,6 +2045,54 @@
           "after"
         ],
         "title": "MfaLocked",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user signed in from a country (two-letter code from the trusted proxy's header) none of their sessions still on record was opened from, while some were (`after`: session_id, country). Not recorded for a first sign-in, nor when the proxy sends no country.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.new_country_sign_in",
+      "payload": {
+        "$defs": {
+          "NewCountry": {
+            "description": "A sign-in from a new country.",
+            "properties": {
+              "country": {
+                "description": "Two-letter ISO 3166-1 code.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "session_id": {
+                "description": "The new session.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "session_id",
+              "country"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.new_country_sign_in`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/NewCountry"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "NewCountrySignIn",
         "type": "object"
       },
       "recipient": false,
@@ -5007,6 +5116,47 @@
           "after"
         ],
         "title": "SessionsRevoked",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A wrong password was given to sign in to an existing account (`after.locked`: this failure locked password sign-in to it for a while; `auth.login_throttled` follows). Never the password, nor the address it came from. Failures for unknown emails are not recorded.",
+      "hashed": [],
+      "module": "auth",
+      "name": "auth.sign_in_failed",
+      "payload": {
+        "$defs": {
+          "SignInFailure": {
+            "description": "A failed password sign-in, as events tell it.",
+            "properties": {
+              "locked": {
+                "description": "This failure locked password sign-in to the account for a while.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "locked"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.sign_in_failed`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/SignInFailure"
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "SignInFailed",
         "type": "object"
       },
       "recipient": false,

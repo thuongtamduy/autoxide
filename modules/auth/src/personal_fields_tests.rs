@@ -131,3 +131,53 @@ async fn tim_theo_ten_co_dau_cung_ket_qua_hai_database() {
     .await
     .unwrap();
 }
+
+/// Bước dữ liệu của `m0012_user_name_search` điền `name_folded` cho bảng nhiều lô (hơn 500 dòng: nhiều câu `UPDATE …
+/// CASE`), mỗi dòng đúng giá trị của chính nó, trên SQLite và Postgres.
+#[tokio::test]
+async fn migration_dien_name_folded_theo_lo() {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = &services.tenant;
+        let mut random = autoxide_testkit::bench_seed::Pseudo::new(7);
+        let now = autoxide_kernel::time::Timestamp::now();
+        autoxide_testkit::bench_seed::insert_generated(&tenant.db(), 1_203, |index| {
+            let mut row =
+                crate::bench_seed::user(TenantKey::new(tenant.id()), index, "x", now, &mut random);
+            row.name = format!("Đặng Ưu {index}");
+            row
+        })
+        .await
+        .unwrap();
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        write.sql("UPDATE auth_user SET name_folded = ''").execute().await.unwrap();
+        write.commit().await.unwrap();
+        let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
+            autoxide_kernel::migration::ModuleMigrations::new("auth", crate::migration::all()),
+        ])
+        .unwrap();
+        let all = crate::migration::all();
+        let at = all.iter().position(|step| step.name() == "m0012_user_name_search").unwrap();
+        migrator
+            .down(&services.database, "auth", u32::try_from(all.len() - at).unwrap())
+            .await
+            .unwrap();
+        migrator.up(&services.database).await.unwrap();
+
+        let rows = tenant.db().read().find::<crate::user::entity::UserRow>().all().await.unwrap();
+        assert!(rows.len() >= 1_203, "{}", rows.len());
+        for row in rows.into_iter().filter(|row| row.email.starts_with("bench-user-")) {
+            assert_eq!(
+                row.name_folded,
+                autoxide_kernel::unstable::search::fold(&row.name),
+                "{}",
+                row.name
+            );
+            assert!(row.name_folded.starts_with("dang uu "), "{}", row.name_folded);
+        }
+    })
+    .await
+    .unwrap();
+}

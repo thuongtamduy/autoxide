@@ -76,6 +76,11 @@ among failed events after 10 attempts.
 - Emails of people without an account (invitations) are stored only as a SHA-256 hash.
 - Account deleted → before / after / details of every entry about it are erased; who did what and when stays, and the
   chain still checks.
+- **Request origin:** an entry recorded during an API request keeps its request id, client IP address and source port
+  (`origin`; filter `request_id=` to match the server's request log). This is the system log of sign-ins
+  (`auth.signed_in`, `auth.signed_out`…) and changes the law requires (Decree 333/2026/ND-CP Article 16(6)(b)–(c)): it
+  is kept for the whole retention period, also after the account or the tenant is deleted, and signed so a change
+  shows as `broken`. IP and port are personal data: shown only with `audit.read_origin` at the root unit.
 
 ## How long entries are kept
 

@@ -544,8 +544,9 @@ server):
 | `auth.staff_registration` | `true` / `false`: self sign-up of staff. Unset: `AUTOXIDE_AUTH_SELF_REGISTRATION` |
 | `auth.end_user_registration` | `false` closes end-user sign-up |
 | `auth.password_min_length` | 15–128; only raises the minimum of 15 |
-| `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS` |
+| `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_IDLE_MINUTES` |
 | `auth.session_max_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (absolute session lifetime) |
+| `auth.sso_only` | `true`: staff sign in only through the tenant's sign-in providers; emergency accounts exempt (step-up to change) |
 | `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
 
 - **Two-step sign-in**: the built-in `admin` role requires it (an administrator without it gets 403

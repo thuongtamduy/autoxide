@@ -128,3 +128,75 @@ async fn dat_lai_mat_khau_chan_mat_khau_da_lo() {
     .await
     .unwrap();
 }
+
+/// Mật khẩu chứa email (`ada@example.com2026`), tên ("Grace Hopper"), tên khách hay tên dịch vụ: cùng lỗi
+/// `common_password` (NIST SP 800-63B-4 §3.1.1.2, chữ theo ngữ cảnh).
+#[tokio::test]
+async fn mat_khau_chua_email_ten_hay_ten_dich_vu_bi_chan() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app_with(test, true).await;
+        // Đăng ký: chứa chính email, hay tên người đăng ký (viết khác hoa thường, cách khoảng trắng).
+        for (password, name) in [
+            ("grace@example.com2026", "Grace Hopper"),
+            ("i am GRACEHOPPER for real", "Grace Hopper"),
+            ("my autoxide password 2026", "Grace Hopper"),
+        ] {
+            let body = json!({"email": "grace@example.com", "name": name, "password": password});
+            let (status, _, problem) = call(&app, "POST", "/registrations", None, Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{password}: {problem}");
+            assert_eq!(problem["errors"][0]["code"], "common_password", "{problem}");
+            assert_eq!(problem["errors"][0]["field"], "password", "{problem}");
+        }
+        // Tên khách (`slug` / `name` của khách đang dùng).
+        let slug = services.tenant.slug().to_owned();
+        let body = json!({"email": "grace@example.com", "name": "Grace", "password": format!("{slug} rocks every day")});
+        let (status, _, problem) = call(&app, "POST", "/registrations", None, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+
+        // Đổi mật khẩu: email của chính tài khoản (đọc từ tài khoản, không từ đầu vào).
+        let session = bearer(&app, "ada@example.com", PASSWORD).await;
+        let body = json!({"current_password": PASSWORD, "new_password": "ada@example.com2026"});
+        let (status, _, problem) =
+            call(&app, "POST", "/me/password", Some(&session), Some(body)).await;
+        assert_refused(status, &problem, "new_password");
+
+        // Đặt lại bằng mail: chủ token là Ada; bị từ chối thì token vẫn dùng được.
+        let body = json!({"email": "ada@example.com"});
+        let (status, _, _) = call(&app, "POST", "/password-reset", None, Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        crate::testing::send_resets(&services).await;
+        let token = crate::testing::last_token(&services);
+        let body = json!({"token": token, "password": "ada@example.com2026"});
+        let (status, _, problem) =
+            call(&app, "POST", "/password-reset/confirm", None, Some(body)).await;
+        assert_refused(status, &problem, "password");
+        let body = json!({"token": token, "password": GOOD});
+        let (status, _, done) =
+            call(&app, "POST", "/password-reset/confirm", None, Some(body)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{done}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt mật khẩu có dấu dạng dựng sẵn (NFC), đăng nhập bằng dạng tách rời (NFD, bàn phím macOS): vào được.
+#[tokio::test]
+async fn mat_khau_co_dau_nfc_dang_nhap_bang_nfd() {
+    use unicode_normalization::UnicodeNormalization as _;
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let nfc = "m\u{1EAD}t kh\u{1EA9}u r\u{1EA5}t d\u{00E0}i n\u{00E8}";
+        let nfd: String = nfc.nfd().collect();
+        assert_ne!(nfc, nfd);
+        let session = bearer(&app, "ada@example.com", PASSWORD).await;
+        let body = json!({"current_password": PASSWORD, "new_password": nfc});
+        let (status, _, changed) =
+            call(&app, "POST", "/me/password", Some(&session), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+
+        bearer(&app, "ada@example.com", &nfd).await;
+        bearer(&app, "ada@example.com", nfc).await;
+    })
+    .await
+    .unwrap();
+}

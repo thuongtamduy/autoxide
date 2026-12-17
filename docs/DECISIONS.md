@@ -414,12 +414,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phải truy xuất được đủ 12 tháng kể từ lúc ghi. Do AI rà 16/12/2026: đọc toàn văn bản Công báo ký số
   (congbaocdn.chinhphu.vn, Công báo số 499/2026, trang 46–84) — Điều 1, 2, 16, 20, 30, 31; chưa thấy văn bản sửa đổi /
   thay thế (tìm trên chinhphu.vn và các trang tin luật ngày 16/12/2026; vbpl.vn không vào được từ máy rà).
-- **Nhật ký đăng nhập chưa có IP / cổng nguồn.** NĐ 333 Điều 16 khoản 6 điểm b bắt nhật ký hệ thống có tối thiểu tài
-  khoản, giờ đăng nhập / đăng xuất, địa chỉ IP, cổng nguồn khi đăng nhập / đăng xuất và nhật ký xử lý thông tin được
-  đăng tải, truy xuất được 12 tháng (điểm c). Audit giữ `auth.signed_in` / `signed_out` / `session_expired` nhưng event
-  không mang IP, cổng: cần kernel ghi nguồn request (request id, IP, cổng) vào outbox và `Delivered`; audit sẽ giữ phần
-  đó trong chuỗi băm và giữ lại khi bỏ dữ liệu của tài khoản / khách đã xoá (nhật ký theo luật, không phải dữ liệu bản
-  ghi). Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
+- **Nguồn request trên dòng audit** (NĐ 333/2026 Điều 16 khoản 6 điểm b: nhật ký hệ thống có tối thiểu tài khoản, giờ
+  đăng nhập / đăng xuất, IP, cổng nguồn khi đăng nhập / đăng xuất, nhật ký xử lý thông tin đăng tải; điểm c: truy xuất
+  được 12 tháng): bộ ghi lưu `Delivered::origin` (request id, IP, cổng nguồn; trống với job / lệnh) vào cột riêng của
+  `audit_entry` (`m0005_request_origin`), cả `auth.signed_in` / `signed_out` / `session_expired`. Ký HMAC riêng
+  (`origin_mac`, khoá đã ký dòng; dòng mới nào cũng có, kể cả khi không có nguồn) và `origin_mac` nằm trong mã băm `v2`
+  của dòng, nên sửa hay xoá nguồn đều bị kiểm chuỗi phát hiện, mà bỏ dữ liệu khi xoá tài khoản / khách (chỉ
+  `before` / `after` / `details`) không đụng tới — nguồn mất cùng dòng khi hết hạn lưu (sàn 12 tháng). Bản xuất dữ liệu
+  cá nhân kèm nguồn của chính thao tác của người đó. IP và cổng chỉ hiện với `audit.read_origin` ở nút gốc; lọc
+  `request_id`. Khai `RetentionPolicy` `audit.request_origin` (`security`).
+  Vì: nguồn trong `details` sẽ mất khi bỏ dữ liệu tài khoản (chuỗi đòi `details` trống), mà luật bắt giữ nó.
+  Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
+- **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
+  `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
+  audit. Hai event lời mời của `auth` chưa khai thì
+  tạm dùng danh sách cũ trong `recorder.rs` (chỉ cho event không khai gì), gỡ khi `auth` khai.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,
@@ -895,13 +904,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khoá dòng người tạo (`lock_grant`) rồi mới xét phiên khi ghi, cùng thứ tự khoá với đổi mật khẩu / khoá tài khoản; nhận lại
   chen giữa đã kết thúc phiên thì không tạo gì, đến sau thì chờ rồi thu hồi cả thứ vừa tạo.
 - **Token SCIM cần xác thực gần đây** (`step_up_required` nếu không): nó là quyền bền làm thay người tạo như API key.
+- **Token SCIM có hạn và dải IP như API key:** `expires_in_days` 1–365 (mặc định 365), `allowed_ips` tuỳ chọn (≤ 50 dải,
+  cùng luật đọc với API key); quá hạn hay gọi từ ngoài dải → 401 SCIM như token lạ, log nêu lý do. Token có trước
+  (`m0013_scim_token_limits`) được hạn 365 ngày tính từ lúc tạo, nhưng không sớm hơn 30 ngày sau lúc nâng cấp; dòng
+  không có hạn coi như đã hết hạn; token hết hạn không tính vào trần 5 token. Vì: token lộ ra
+  (cấu hình IdP, log) không được sống mãi hay dùng được từ bất kỳ đâu.
 
 ### Token và phiên
 
 - **Access token: JWT HS256 tự viết**, chỉ nhận `alg = HS256`, sống ngắn (15 phút).
   Vì: `jsonwebtoken` kéo RSA / đường cong elliptic có lỗ hổng chưa vá; khoá cứng thuật toán loại lỗi `alg: none`.
-- **Khoá ký theo khách**, dẫn xuất từ `AUTOXIDE_AUTH_TOKEN_SECRET`: đổi `tid` thì chữ ký không khớp. Xoay khoá qua
-  `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
+- **Khoá ký access token** mặc định dẫn từ khoá gốc của kernel (`SecretKey::derive("auth.access_token")`, như mọi khoá
+  của module); `AUTOXIDE_AUTH_TOKEN_SECRET` là tuỳ chọn, chỉ để xoay khoá token riêng. Vì: khoá ngẫu nhiên lúc khởi
+  động làm nhiều máy sau load balancer từ chối token của nhau (401 ngẫu nhiên) và mọi token chết khi khởi động lại;
+  khoá gốc đã bắt buộc khi `https://` / nhiều khách, không thì kernel giữ nó trong database, nên chung mọi tiến trình.
+  Xoay: `AUTOXIDE_SECRET_KEY_PREVIOUS` (khoá dẫn), hay `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (khoá cấu hình).
+- **Khoá ký theo khách**, dẫn xuất từ khoá ký ở trên: đổi `tid` thì chữ ký không khớp. Xoay khoá qua
+  `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
   Giới hạn: khách mặc định ký bằng chính khoá cấu hình.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
@@ -918,7 +937,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phút) dùng tới hết hạn của chúng; họ bị thu hồi ở lần refresh / xác nhận lại kế. Chấp nhận: cùng khoảng hở như đổi
   quyền giữa chừng, không thêm đọc cài đặt khách ở mỗi request. Dòng
   cũ thiếu `session_started_at` tính từ `created_at` của chính dòng đó rồi ghi mốc ấy vào token mới (phiên cũ sống tối
-  đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`) vẫn là hạn không hoạt động.
+  đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_SESSION_IDLE_MINUTES`, theo phút để đặt được ~1 giờ cho AAL2; biến cũ theo ngày còn đặt thì từ chối khởi động) vẫn là hạn không hoạt động.
   Vì: NIST SP 800-63B-4 §2.1.3 (AAL1) — phải có hạn xác thực lại tổng thể, nên không quá 30 ngày; AAL2 là 24 giờ
   (đặt 1), §2.2.3 (do AI rà 11/12/2026, nguồn: pages.nist.gov/800-63-4/sp800-63b.html). Không thì phiên refresh đều
   sống mãi.
@@ -937,11 +956,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
   Giới hạn: người biết mật khẩu khoá được MFA của chủ tới 24 giờ; đặt lại mật khẩu không gỡ khoá (không thì hộp thư mở
-  thêm lượt đoán). Chưa gửi mail báo chủ tài khoản khi bị khoá: module khác nghe event.
+  thêm lượt đoán). Chủ tài khoản nhận thư cảnh báo (tối đa một thư mỗi giờ, mục dưới).
 - **Thư cảnh báo bảo mật tới chủ tài khoản** (`security_mail.rs`) khi bật / tắt TOTP (quản trị viên tắt: thư riêng),
   thay mã dự phòng, dùng một mã dự phòng (đăng nhập hay xác nhận; thư nêu số mã còn lại), thêm passkey, tạo API key
   (key của tài khoản dịch vụ: thư tới người tạo), liên kết OIDC (trừ lúc tự đăng ký bằng chính nhà cung cấp đó), dùng
-  lại refresh token, gửi lại refresh token của phiên đã kết thúc. Đổi mật khẩu có thư của `notifications`, đổi email
+  lại refresh token, gửi lại refresh token của phiên đã kết thúc, duyệt client OAuth / MCP (quyền bền tới 90 ngày mà kẻ
+  chiếm phiên tự duyệt được), khoá mã MFA (`auth.mfa_locked`), khoá đăng nhập vì sai mật khẩu (`auth.login_throttled`),
+  tạo token SCIM (thư tới người tạo: token làm việc bằng quyền của họ), đăng nhập từ quốc gia chưa phiên nào còn lưu
+  từng có (`auth.new_country_sign_in`, ghi khi proxy tin cậy báo quốc gia; lần đầu, hay chưa phiên nào có quốc gia, thì
+  không). Khoá MFA, khoá đăng nhập, quốc gia mới: tối đa một thư mỗi loại mỗi người mỗi giờ (người khác kích hoạt lặp
+  lại được). Không báo "thiết bị mới": `User-Agent` do client tự khai, kẻ gian giả được, còn thư chèn chữ đó thì thành
+  kênh lừa đảo. Đổi mật khẩu có thư của `notifications`, đổi email
   báo địa chỉ cũ (mục trên). `auth` nghe chính event của nó: event ghi cùng transaction với thay đổi nên rollback thì
   không có thư; thư gửi sau commit, gửi lỗi thì bộ phát thử lại, thao tác chính không bị chặn. Chống trùng bằng
   `dedupe_key` theo ID event; dùng lại refresh token tối đa một thư mỗi người mỗi giờ (mở nhiều phiên rồi phát lại
@@ -1004,12 +1029,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   MFA tắt lại `requires_mfa` của role `admin` bằng `testing::admin_without_mfa` (cấu hình khách tự chọn được); test
   e2e của binary, hướng dẫn trong `docs/guides` bật TOTP qua REST như người thật (`e2e::usable::kit::admin_sign_in`,
   runner tính `$(oathtool --totp -b "$TOTP_SECRET")`).
-  Giới hạn: quản trị viên chưa bật MFA mà lộ mật khẩu thì kẻ có mật khẩu tự bật TOTP của chúng rồi có toàn quyền — cái
-  giá của "không khoá chết khách mới". Bật MFA ngay khi tạo quản trị viên (`autoxide demo` bật sẵn); nghi bị lộ thì
+- **Yếu tố thứ hai ĐẦU TIÊN của tài khoản bị role đòi MFA cần chứng minh giữ hộp thư** khi email đã xác minh: bật TOTP /
+  thêm passkey lúc `mfa_required` chỉ nhận `reauth_token` phát qua mail (`POST /me/reauth`, `email_link`); mật khẩu
+  hay token có bằng mật khẩu → 403 `auth.mfa_enrollment_mailbox_required` (mật khẩu bị từ chối trước khi kiểm, không
+  tính lần sai). Bật xong có thư bảo mật như thường. Vì: kẻ chỉ biết mật khẩu của quản trị viên chưa bật MFA không
+  được tự bật TOTP của chúng rồi giữ toàn quyền; mail là kênh ngoài đơn giản nhất core đã có, không thêm endpoint.
+  Đổi email lúc đó cũng đòi token qua mail (không thì kẻ có mật khẩu đổi email sang hộp thư của chúng rồi qua bước này).
+  Giới hạn: chỉ xét role ở khách nhà — role được uỷ quyền bị khách con giữ vì `auth.require_mfa` không tính.
+  Giới hạn: email CHƯA xác minh (tài khoản người vận hành tạo — có thể chưa có SMTP) thì mật khẩu vẫn đủ: đòi hộp thư
+  thì khoá chết quản trị viên đầu tiên. Với họ: bật MFA ngay khi tạo (`autoxide demo` tạo kèm TOTP); nghi lộ thì
   `autoxide user reset-mfa` và đổi mật khẩu.
 - **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
-  `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên rồi bật TOTP bằng secret đó
-  (`AccountRecovery::turn_on_totp`, việc của người vận hành — không có biến cấu hình, chỉ demo đặt
+  `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên KÈM TOTP bằng secret đó trong MỘT
+  transaction (`AccountRecovery::create_with_totp`: lỗi thì không tạo gì, không còn quản trị viên thiếu TOTP mà lần
+  chạy sau bỏ qua; việc của người vận hành — không có biến cấu hình, chỉ demo đặt
   `AdminBootstrap::totp_secret`), banner in secret, URI `otpauth://` và lệnh `oathtool --totp -b <secret>`: người thử
   nhập mã là vào được. Thư mục demo cũ (file trạng thái ba dòng) đã có quản trị viên: banner in cách tự bật.
 - **`auth.require_mfa`** (cài đặt khách của kernel, đổi cần step-up): `true` thì mọi nhân sự là tài khoản người coi như
@@ -1022,6 +1055,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhà / nền tảng HAY khách đích bật (điều phối, 16/12/2026: không thì cài đặt của khách đích có lối vòng); bật / tắt có hiệu lực ở máy chủ khác sau
   tối đa một chu kỳ cache cài đặt khách; khoá tài khoản, đặt lại mật khẩu, link đăng nhập đọc cài đặt (thường từ
   cache) trong transaction ghi đang mở.
+- **Cờ `mfa_required` nói về khách ĐANG VÀO** (`GET /me`, như `permissions`) và có ở từng dòng `GET /me/tenants`: uỷ
+  quyền theo role được uỷ quyền và `auth.require_mfa` của khách nhà HAY khách đích, hỗ trợ theo role của lần cấp —
+  cùng một hàm với lúc vào (`DelegationService::withheld_by_mfa`, `SupportService::withheld_by_mfa`). Vì: client cần
+  biết vì sao một khách trong danh sách không dùng được và phải bật MFA, không đoán từ 403.
 - **Mức xác thực `acr` (RFC 9470):** `mfa` chỉ khi có TOTP / passkey; OIDC là `pwd`.
 
 ### Step-up
@@ -1229,6 +1266,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.login_busy` (thử lại sau), không phải `auth.login_throttled`. Mạng đã đăng nhập đúng cho email đó trong 30
   ngày bỏ trần theo email (gắn với mật khẩu hiện tại: đổi mật khẩu thì mất dấu). Tài khoản bị vô hiệu đăng nhập bằng
   mật khẩu trả cùng `invalid_credentials`. Vì: người lạ chỉ khoá được cặp của chính họ, trần email vẫn chặn đoán phân tán.
+- **Đăng nhập sai để lại dấu vết gắn tài khoản** (OWASP ASVS 5.0 V16.3.1): mỗi lần sai mật khẩu với tài khoản có thật ghi
+  event `auth.sign_in_failed` (`after.locked`), lần sai bật khoá ghi thêm `auth.login_throttled` (`after.scope`
+  `network` / `account`, một lần mỗi khoá); log có `user_id`; số đo `auth_login_failures_total{reason}` với `reason`
+  ∈ `wrong_password`, `throttled`, `busy`. Event ghi trên task riêng SAU khi trả lời: transaction ghi thêm chỉ cho tài
+  khoản có thật thì thời gian trả lời lộ email nào đã đăng ký. Email lạ: chỉ log không email và số đo, không event (không có tài khoản để
+  gắn; người lạ không đẻ được dòng event tuỳ ý — số event bị chặn bởi chính trần lần sai). Response không đổi. Ghi
+  event lỗi thì chỉ log. Giới hạn: lần gõ lúc đang khoá chỉ có log + số đo (event đã ghi lúc khoá bật).
 - **Địa chỉ client** giải một lần mỗi request (`ClientInfo` / `ClientIp`); sau proxy dùng `AUTOXIDE_HTTP_CLIENT_IP_HEADER`
   + `AUTOXIDE_HTTP_TRUSTED_PROXIES` (nên dùng hơn `_TRUSTED_PROXY_COUNT`). `X-Forwarded-Host` chỉ đọc từ dải tin cậy.
 
@@ -1311,7 +1355,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đồng ý; nhân viên — người xem bao trùm mọi quyền, không ai xem chủ khách; nhân sự nền tảng chỉ qua `support`. Token
   ký bằng khoá dẫn riêng `auth.view_as_token`, để bản cũ chạy song song lúc nâng cấp không đọc thành access token
   thường. Chi tiết: doc `modules/auth/src/view_as.rs`.
-  Chưa làm: header `Autoxide-View-As`, cột phiên xem trong `kernel_request_log`, báo người bị xem, chặn ghi phụ.
+  Người bị xem nhận thư bảo mật lúc phiên mở (người xem là nhân sự nền tảng thì thư nói "bộ phận hỗ trợ"), vì nhân
+  viên bị xem không cần đồng ý.
+  Chưa làm (cần kernel): header `Autoxide-View-As`, cột phiên xem trong `kernel_request_log`, chặn ghi phụ.
   Giới hạn: step-up khách đánh dấu cho GET không đòi lại trong phiên xem.
 - **Quyền tạm không tự kéo dài bằng chia sẻ bản ghi:** chia cho chính mình / role / nút của mình thì hạn không vượt
   hạn kích hoạt; membership có điều kiện IP / giờ → 403 `kernel.share_self_temporary`. Giới hạn hạn thay vì cấm để người
@@ -1331,6 +1377,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
   permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.
+- **Khách chỉ đăng nhập qua SSO** (`auth.sso_only`, đổi cần step-up): nhân sự (tài khoản người, realm `staff`) không mở
+  phiên bằng mật khẩu, link email, passkey (403 `auth.sso_required`), không nhận thư đặt lại mật khẩu / link đăng
+  nhập, không đặt mật khẩu bằng token phát trước đó; OIDC vẫn vào. Tài khoản khẩn cấp (break-glass) được miễn mọi
+  điều trên; người dùng cuối không bị. Mật khẩu kiểm TRƯỚC chính sách: email lạ / mật khẩu sai vẫn cùng lỗi, không lộ
+  ai là tài khoản khẩn cấp (đổi lại: lộ mật khẩu đúng hay sai với tài khoản không dùng mật khẩu được nữa). Vì: khách
+  dùng IdP muốn khoá ở IdP là hết đường vào; không thì người bị khoá ở IdP vẫn đặt lại mật khẩu qua mail.
+  Nhận lời mời ở khách đó tạo tài khoản không mật khẩu và không mở phiên; link đăng nhập bị từ chối trước khi tiêu.
+  Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; lượt chờ mã MFA mở
+  ngay trước lúc bật chính sách vẫn hoàn tất được trong hạn của nó (vài phút); tắt IdP mà chưa đánh dấu tài khoản khẩn
+  cấp thì chỉ người vận hành (CLI) gỡ được.
 - **SCIM 2.0** với token riêng `axscim1_…`; lệch envelope chung có chủ đích (`application/scim+json`, OFFSET, lỗi SCIM)
   để tương thích Entra / Okta. SCIM không bao giờ ghi mật khẩu, MFA, passkey.
 - **SCIM không mạnh hơn người chịu trách nhiệm:** token mạnh đúng bằng quyền HIỆN TẠI của người tạo; luật nhóm chỉ cấp
@@ -1357,7 +1413,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Việc chỉ dành cho phiên** (tạo / duyệt credential, duyệt grant, vào khách khác) kiểm `Principal::is_session()`, không
   bao giờ kiểm "không có API key". Hạn mức, khoá chống gọi trùng gắn `credential_id()`; principal OAuth luôn `agent`,
   không vào khách khác.
-- **Client:** CIMD là đường chính; DCR deprecated, tắt được. Chỉ public client, `authorization_code` + PKCE `S256`.
+- **Client:** CIMD là đường chính; DCR deprecated, mặc định tắt (`AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION`), vì ai không đăng nhập cũng gọi được và mỗi lần ghi một client vào khách nền tảng. Chỉ public client, `authorization_code` + PKCE `S256`.
   Code / refresh token dùng lại → thu hồi grant, không ân hạn.
 - **Refresh token OAuth đã xoay vòng bị gửi lại → cảnh báo người duyệt** (`auth.oauth_refresh_token_reused` + thư
   `security_mail.rs`): event ghi cùng transaction với lần thu hồi grant (`auth.oauth_revoked`, `refresh_reused`), chỉ

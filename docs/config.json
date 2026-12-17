@@ -217,8 +217,8 @@
       "tier": "advanced"
     },
     {
-      "default": "true",
-      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents, kept for clients that still use it) (`true` or `false`).",
+      "default": "false",
+      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents) (`true` or `false`). Off by default: anyone can call it without signing in, and every registration stores a client. Turn it on only for MCP clients that cannot use a client metadata document.",
       "name": "AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION",
       "old_names": [],
       "required": false,
@@ -289,18 +289,27 @@
       "tier": "advanced"
     },
     {
-      "default": "30",
-      "description": "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one with a fresh lifetime, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS; a session left unused this long must sign in again. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
+      "default": null,
+      "description": "Removed: replaced by AUTOXIDE_AUTH_SESSION_IDLE_MINUTES (the same lifetime in minutes; days × 1440). Leave it unset: the server refuses to start while it is set, so a lifetime set in days is never silently dropped.",
       "name": "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Let anyone create an account with `POST /api/v1/auth/registrations` (`true` or `false`). New accounts get no role. When `false`, only users with the `auth.users.manage` permission create accounts. A tenant may decide for itself with the setting `auth.staff_registration` at its root unit.",
+      "name": "AUTOXIDE_AUTH_SELF_REGISTRATION",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "stable"
     },
     {
-      "default": "false",
-      "description": "Let anyone create an account with `POST /api/v1/auth/registrations` (`true` or `false`). New accounts get no role. When `false`, only users with the `auth.users.manage` permission create accounts. A tenant may decide for itself with the setting `auth.staff_registration` at its root unit.",
-      "name": "AUTOXIDE_AUTH_SELF_REGISTRATION",
+      "default": "43200",
+      "description": "How long a sign-in session may stay unused, in minutes (5 to 525600, a year): the lifetime of each refresh token, counted again at every refresh, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS. A session left unused this long must sign in again. NIST SP 800-63B-4 suggests about 60 for AAL2. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
+      "name": "AUTOXIDE_AUTH_SESSION_IDLE_MINUTES",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -335,7 +344,7 @@
     },
     {
       "default": null,
-      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. When unset, a random key is generated at startup: access tokens then stop working after a restart (clients refresh them), and several servers cannot share them.",
+      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. Optional: when unset, the key is derived from AUTOXIDE_SECRET_KEY (or the key the server keeps in its database), so it is the same on every server and survives restarts. Set it only to rotate access-token keys on their own.",
       "name": "AUTOXIDE_AUTH_TOKEN_SECRET",
       "old_names": [],
       "required": false,
@@ -776,7 +785,7 @@
     },
     {
       "default": null,
-      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`. Set it only when every request goes through your proxies: clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address is found by counting proxies, so a client that reaches this port directly chooses its own address (the server warns at startup): list your proxies there, or open the port only to them. When unset, the address of the connection is used.",
+      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`, or `Forwarded` (RFC 7239, its `for=` values). The client's source port, stored with events, comes from the same chosen entry (`ip:port`, `for=\"ip:port\"`) or is left out. Set it only when every request goes through your proxies: clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address is found by counting proxies, so a client that reaches this port directly chooses its own address (the server warns at startup): list your proxies there, or open the port only to them. When unset, the address of the connection is used.",
       "name": "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
       "old_names": [],
       "required": false,
@@ -1091,7 +1100,7 @@
     },
     {
       "default": "info",
-      "description": "What to log, as comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error` or `off`) for everything, and `target=level` for one crate or module path and everything below it, the most specific match winning. Example: `info,autoxide_notes=debug,hyper=warn` logs module `notes` in detail without the debug output of the HTTP libraries.",
+      "description": "What to log, as comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error` or `off`) for everything, and `target=level` for the event targets starting with that crate or module path, the longest match winning. Example: `info,autoxide_notes=debug,hyper=warn` logs module `notes` in detail without the debug output of the HTTP libraries.",
       "name": "AUTOXIDE_LOG_LEVEL",
       "old_names": [],
       "required": false,
@@ -1820,7 +1829,7 @@
     },
     {
       "default": null,
-      "description": "Attributes added to the resource of every exported trace, metric and log, to tell deployments apart: `key=value` pairs separated by commas (`deployment.environment.name=prod,service.namespace=shop`); a value may use `%XX` escapes. OTEL_SERVICE_NAME wins over a `service.name` given here. Standard OpenTelemetry variable.",
+      "description": "Attributes added to the resource of every exported trace, metric and log, to tell deployments apart: `key=value` pairs separated by commas (`deployment.environment.name=prod,service.namespace=shop`); a value may use `%XX` escapes. `service.name` always comes from OTEL_SERVICE_NAME (default `autoxide`), so one given here is ignored. Standard OpenTelemetry variable.",
       "name": "OTEL_RESOURCE_ATTRIBUTES",
       "old_names": [],
       "required": false,

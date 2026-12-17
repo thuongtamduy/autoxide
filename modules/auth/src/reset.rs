@@ -134,7 +134,8 @@ impl PasswordResets {
         let Some(user) = self.users.find_by_email_in(tenant, job.realm, &job.email).await? else {
             return Ok(());
         };
-        if !user.is_active() {
+        // Khách chỉ cho đăng nhập qua SSO: không thư đặt lại mật khẩu (mật khẩu không mở phiên được nữa).
+        if !user.is_active() || self.users.tenant_policy().sso_only_for(tenant, &user).await? {
             return Ok(());
         }
         let language = self.users.mail_language(tenant, user.id, language).await?;
@@ -199,19 +200,25 @@ impl PasswordResets {
             return Err(invalid_token().with_reason(TokenRejection::Unknown.as_str()));
         };
         let tenant = &tenant;
-        // Luật của khách (`auth.password_min_length`) biết khi đã biết khách; vẫn trước khi dùng token.
-        if let Some(problem) =
-            self.users.password_problem(tenant, "password", &new_password).await?
-        {
-            return Err(Error::validation(vec![problem]));
-        }
         // Token lạ / đã dùng / hết hạn: từ chối TRƯỚC khi hash (hash tốn CPU; ai cũng gọi được endpoint này).
         let latest = &tenant.db().read_latest();
-        if tokens().peek(latest, tenant, PURPOSE, token).await?.is_none() {
+        let Some(owner) = tokens()
+            .peek(latest, tenant, PURPOSE, token)
+            .await?
+            .and_then(|token| token.subject.parse::<Uuid>().ok())
+        else {
             let why = tokens().rejection(latest, tenant, PURPOSE, token).await?;
             return Err(invalid_token().with_reason(why.as_str()));
+        };
+        // Token phát trước khi khách bật `auth.sso_only`: mật khẩu không còn là đường vào, không đặt.
+        if let Some(user) = self.users.get_latest(tenant, owner).await?
+            && self.users.tenant_policy().sso_only_for(tenant, &user).await?
+        {
+            return Err(crate::session::sso_required());
         }
-        let hash = self.users.new_password_hash(tenant, "password", new_password).await?;
+        // Luật của khách (`auth.password_min_length`, chữ theo ngữ cảnh của chủ token) biết khi đã biết khách và
+        // chủ token; vẫn trước khi dùng token — mật khẩu bị từ chối thì token còn dùng lại được.
+        let hash = self.users.new_password_hash(tenant, owner, "password", new_password).await?;
         // MỘT transaction: dùng token, đặt mật khẩu mới, thu hồi phiên, passkey, API key, mọi token đang chờ. Lần đổi
         // mật khẩu commit trước thì đã thu hồi token này (dùng không được); commit sau thì nó so mật khẩu vừa kiểm
         // với bản đang lưu và thua — không lần nào đè lên lần kia bằng điều đã cũ.

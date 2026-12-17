@@ -33,6 +33,8 @@ pub(super) async fn oauth_services(
             .setting("AUTOXIDE_AUTH_OAUTH_CONSENT_URL", CONSENT)
             // Máy chủ tài liệu metadata của client trong test chạy ở 127.0.0.1.
             .setting("AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS", "true")
+            // Mặc định tắt; các bài ở đây dùng cả đăng ký động. Bài "mặc định tắt" tự dựng app không đặt biến này.
+            .setting("AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION", "true")
     })
     .await;
     let boss = NewUser {

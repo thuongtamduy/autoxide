@@ -78,7 +78,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | _Varies with the cause._ The request headers are too large. |
 | <a id="http_error"></a>`http_error` | — | _Varies with the cause._ |
 | <a id="idempotency_key_in_progress"></a>`idempotency_key_in_progress` | [409](#status-409) | A request with this `Idempotency-Key` is still running. Retry in a moment to get its result. |
-| <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters; a random UUID is a good choice. |
+| <a id="idempotency_key_invalid"></a>`idempotency_key_invalid` | [400](#status-400) | The `Idempotency-Key` header must be 1 to {max} visible ASCII characters, bare or quoted as a Structured Field string (`"…"`); a random UUID is a good choice. |
 | <a id="idempotency_key_required"></a>`idempotency_key_required` | [400](#status-400) | This request needs an `Idempotency-Key` header: send a new random UUID with each new request, and the same one when you retry it. |
 | <a id="idempotency_key_reused"></a>`idempotency_key_reused` | [422](#status-422) | This `Idempotency-Key` was already used for a different request. Use a new key for each distinct request. |
 | <a id="idempotency_key_used_streamed"></a>`idempotency_key_used_streamed` | [409](#status-409) | This `Idempotency-Key` was already used for a request whose body was too large to compare, so its stored response is not replayed. Check whether the earlier request took effect, or send it again with a new key. |
@@ -346,6 +346,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.login_link_passkey_required"></a>`auth.login_link_passkey_required` | [403](#status-403) | This account's email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in: sign in with the passkey. |
 | <a id="auth.login_throttled"></a>`auth.login_throttled` | [429](#status-429) | Too many failed sign-in attempts for this email. Wait {seconds} seconds, then try again. |
 | <a id="auth.mfa_already_enabled"></a>`auth.mfa_already_enabled` | [409](#status-409) | Two-step sign-in is already on.<br>Two-step sign-in is already on. Turn it off first to set up a new device. |
+| <a id="auth.mfa_enrollment_mailbox_required"></a>`auth.mfa_enrollment_mailbox_required` | [403](#status-403) | Your role needs two-step sign-in and this is your first second factor, so prove you own your mailbox first: ask for a confirmation token by mail with `POST /api/v1/auth/me/reauth` and `{"method": "email_link"}`, then send it as `reauth_token` instead of the current password. |
 | <a id="auth.mfa_locked"></a>`auth.mfa_locked` | [429](#status-429) | Too many wrong codes for this account. Wait {seconds} seconds, then try again, or ask an administrator to reset two-step sign-in. |
 | <a id="auth.mfa_not_enabled"></a>`auth.mfa_not_enabled` | [409](#status-409) | Two-step sign-in is not on. |
 | <a id="auth.mfa_setup_not_started"></a>`auth.mfa_setup_not_started` | [409](#status-409) | There is no two-step sign-in setup to confirm. Start the setup again. |
@@ -411,6 +412,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
+| <a id="auth.sso_required"></a>`auth.sso_required` | [403](#status-403) | This organization signs its staff in only through its sign-in provider. Use the "sign in with" button of your organization (`GET /api/v1/auth/oidc/providers`). |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
 | <a id="auth.support_duration_exceeded"></a>`auth.support_duration_exceeded` | [422](#status-422) | Support access lasts at most {max} hours. |
 | <a id="auth.support_grant_legal_request"></a>`auth.support_grant_legal_request` | [403](#status-403) | Access granted for a request of a competent authority cannot be revoked by the tenant. |

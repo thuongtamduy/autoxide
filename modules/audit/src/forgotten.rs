@@ -312,6 +312,10 @@ fn key_changed(tenant: TenantKey, previous: &[Uuid], next: Uuid) -> AuditEntry {
         sequence: None,
         chain_hash: None,
         chain_key_id: None,
+        request_id: None,
+        client_ip: None,
+        client_port: None,
+        origin_mac: None,
     }
 }
 

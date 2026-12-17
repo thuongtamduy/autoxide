@@ -10,7 +10,7 @@ mod oauth_grants;
 mod service_accounts;
 mod tenant_admin;
 mod user_admin;
-use memberships::{ListMembershipsInput, SetMembershipsInput};
+use memberships::{ListMembershipsInput, SetMembershipsInput, UserMembershipsInput};
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
@@ -701,7 +701,24 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
 /// Tool về membership theo nút: cùng service với `/api/v1/auth/memberships`.
 fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
     let (list, set, count) = (state.clone(), state.clone(), state.clone());
+    let of_user = state.clone();
     vec![
+        Tool::new(
+            "get_user_memberships",
+            "List the organization units one user works in, with the roles there (one entry per \
+             unit, by unit id).",
+            move |tenant: TenantContext, _: Principal, input: UserMembershipsInput| {
+                let state = of_user.clone();
+                async move {
+                    // Cùng kiểu tham số trang và cùng hàm với REST `GET /users/{id}/memberships`.
+                    let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
+                    let list = state.roles.memberships_page(&tenant, input.user_id, &page).await?;
+                    crate::http::memberships::membership_page(&state, &tenant, list).await
+                }
+            },
+        )
+        .requires(USERS_READ)
+        .read_only(),
         Tool::new(
             "count_memberships",
             "Count the people of every organization unit: `direct` (memberships on the unit) and \

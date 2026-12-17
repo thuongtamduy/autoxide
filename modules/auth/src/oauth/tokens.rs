@@ -398,18 +398,24 @@ impl OAuthService {
         autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)?;
         let now = Timestamp::now();
         // Bản vừa commit: grant vừa thu hồi (người dùng, đổi mật khẩu, khoá tài khoản) bị từ chối ngay.
+        // MỘT câu cho token và grant (đường nóng, mỗi request của client): grant còn sống có access token này còn hạn.
+        // Trước: hai câu (token, rồi grant).
         let read = tenant.db().read_latest();
-        let row = read
-            .find::<TokenRow>()
+        let token_grant = read
+            .sub(TokenRow::GRANT_ID)
             .filter(TokenRow::TOKEN_HASH.eq(token_digest(token)))
             .filter(TokenRow::KIND.eq(ACCESS.to_owned()))
-            .filter(TokenRow::EXPIRES_AT.gt(now))
+            .filter(TokenRow::EXPIRES_AT.gt(now));
+        let grant = read
+            .find::<GrantRow>()
+            .filter(GrantRow::ID.in_sub(token_grant))
+            .filter(GrantRow::REVOKED_AT.is_null())
+            .filter(GrantRow::EXPIRES_AT.gt(now))
             .one()
             .await?
             .ok_or_else(invalid)?;
-        let grant = self.live_grant(&read, row.grant_id).await?.ok_or_else(invalid)?;
         // Grant con (đổi token): grant cha cũng phải còn — lớp bảo vệ thứ hai, ngoài việc thu hồi cha thu hồi con.
-        // Chỉ tốn thêm một câu đọc cho token con.
+        // Một câu thêm chỉ cho token con (hiếm): `parent_grant_id` cho phép NULL nên không lồng được vào câu trên.
         if let Some(parent) = grant.parent_grant_id
             && self.live_grant(&read, parent).await?.is_none()
         {

@@ -35,7 +35,6 @@ rest-only GET /api/v1/auth/support-grants # cấp quyền, duyệt hay mạo dan
 rest-only GET /api/v1/auth/support-grants/allowed # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only GET /api/v1/auth/support-requests # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only GET /api/v1/auth/support-requests/{id} # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
-rest-only GET /api/v1/auth/users/{id}/memberships # chưa có tool MCP; thêm khi chủ dự án giao
 rest-only GET /api/v1/kernel/events/stream # luồng SSE giữ kết nối mở: tool MCP trả một kết quả rồi xong; agent đọc event qua resource / tool của từng module
 rest-only GET /api/v1/kernel/sync/resources # danh mục cho app offline: đường dẫn feed thay đổi và lô ghi REST đi cùng `sync/batch` (chỉ REST); agent đọc / ghi bản ghi qua tool của từng module
 rest-only GET /api/v1/me/flags # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`

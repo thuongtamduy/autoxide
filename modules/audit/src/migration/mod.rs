@@ -1,12 +1,14 @@
 //! Migrations of module `audit`: `m0001_create_audit` creates every table; `m0002_events` adds the module's event
 //! table (it records `audit.log_exported`); `m0003_drop_occurred_index` drops the
 //! `occurred_at` index (time filters go by the UUIDv7 `id` range); `m0004_verification` keeps the latest chain check of
-//! each tenant.
+//! each tenant; `m0005_request_origin` adds the request id, client
+//! address and source port of each entry.
 
 mod m0001_create_audit;
 mod m0002_events;
 mod m0003_drop_occurred_index;
 mod m0004_verification;
+mod m0005_request_origin;
 pub(crate) mod u0001_sign_chain_heads;
 
 use autoxide_kernel::migration::Migration;
@@ -17,6 +19,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0002_events::Migration),
         Box::new(m0003_drop_occurred_index::Migration),
         Box::new(m0004_verification::Migration),
+        Box::new(m0005_request_origin::Migration),
     ]
 }
 

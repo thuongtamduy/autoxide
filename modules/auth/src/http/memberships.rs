@@ -163,7 +163,7 @@ pub(crate) struct MembershipsQuery {
 }
 
 /// Một trang membership kèm tên nút (như [`memberships`]).
-async fn membership_page(
+pub(crate) async fn membership_page(
     state: &HttpState,
     tenant: &TenantContext,
     page: Page<Membership>,

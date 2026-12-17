@@ -26,6 +26,14 @@ pub(crate) const AUDIT_READ: ScopedPermission = ScopedPermission::new(
 );
 
 /// Kiểm chuỗi băm của cả khách: chỉ trả kết quả (đếm, số thứ tự hỏng), không trả dữ liệu dòng nào.
+/// Thấy IP và cổng nguồn của request đằng sau mỗi dòng audit (dữ liệu cá nhân; NĐ 333/2026 Điều 16 khoản 6 điểm b).
+pub(crate) const AUDIT_READ_ORIGIN: Permission = Permission::new(
+    "audit.read_origin",
+    "See the client IP address and source port of the request behind each audit entry you can read \
+         (personal data, kept for the legal log of sign-ins and changes).",
+)
+.with_risk(Risk::Read);
+
 pub(crate) const AUDIT_VERIFY: Permission = Permission::new(
     "audit.verify",
     "Check that the tenant's audit log was not changed, removed or inserted into after it was \
@@ -83,6 +91,19 @@ pub(crate) struct AuditEntryResponse {
     occurred_at: Timestamp,
     /// When the audit log recorded it (shortly after).
     recorded_at: Timestamp,
+    /// The request that made the change, when it came through the API (`null` for background jobs and commands).
+    origin: Option<RequestOriginResponse>,
+}
+
+/// The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct RequestOriginResponse {
+    /// The request id (`x-request-id`), as in the server's request log.
+    request_id: Option<String>,
+    /// The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.
+    client_ip: Option<String>,
+    /// The client's source port; `null` when unknown or without `audit.read_origin`.
+    client_port: Option<i32>,
 }
 
 impl From<AuditEntry> for AuditEntryResponse {
@@ -106,6 +127,11 @@ impl From<AuditEntry> for AuditEntryResponse {
             details: json(row.details),
             occurred_at: row.occurred_at,
             recorded_at: row.recorded_at,
+            origin: row.request_id.map(|request_id| RequestOriginResponse {
+                request_id: Some(request_id),
+                client_ip: row.client_ip,
+                client_port: row.client_port,
+            }),
         }
     }
 }
@@ -132,6 +158,8 @@ pub(crate) struct AuditFilter {
     /// Only changes that happened before this time (RFC 3339); must be later than `from`.
     #[param(example = "2026-12-08T00:00:00Z")]
     to: Option<Timestamp>,
+    /// Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.
+    request_id: Option<String>,
     /// `actor`: add `actor_name`, the display name of who made each change, in the same answer.
     #[param(inline)]
     include: Option<AuditInclude>,
@@ -216,6 +244,7 @@ impl AuditFilter {
             actor_kind: self.actor_kind,
             from: self.from,
             to: self.to,
+            request_id: self.request_id,
         };
         (filter, with_actor)
     }
