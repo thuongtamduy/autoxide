@@ -1,8 +1,8 @@
 //! REST for splitting / merging tenants: platform staff run it (`/api/v1/kernel/relocations`, dry
 //! run by default, a real run is done by a job); a tenant only submits a request
 //! (`/api/v1/kernel/tenant/relocation-requests`), and the request goes into the platform staff's work inbox
-//! ([`RelocationRequestsWork`]). There is no MCP tool: it is operator work that cannot be undone with a
-//! single command.
+//! ([`RelocationRequestsWork`]). The MCP tools call the same functions with the same checks; a real run (not a dry
+//! run) started by an AI agent waits for a person's approval, as over REST.
 
 use std::sync::Arc;
 
@@ -265,6 +265,199 @@ pub(crate) fn routes(service: Arc<TenantRelocations>) -> OpenApiRouter {
         .routes(routes!(request_relocation))
         .routes(routes!(get_relocation_request))
         .with_state(service)
+}
+
+// ---- MCP -------------------------------------------------------------------------------------
+
+/// Which split / merge, or which request of your tenant.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RelocationRef {
+    /// Id of the split / merge (or of the request).
+    id: Uuid,
+}
+
+// Đầu vào của tool phải phẳng (client MCP không giải `$ref`): `kind` là chuỗi, đọc lại bằng serde như REST.
+fn kind_of(raw: &str) -> Result<RelocationKind, Error> {
+    serde_json::from_value(serde_json::Value::String(raw.to_owned())).map_err(|_| {
+        Error::validation(vec![crate::error::FieldError::new(
+            "kind",
+            "invalid",
+            "must be `split` or `merge`",
+        )])
+    })
+}
+
+/// A split or merge of tenants to run (platform staff), for `kernel.relocate_tenant`.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RelocateInput {
+    /// `split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`.
+    #[schema(example = "split")]
+    kind: String,
+    /// Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the tenant that is merged).
+    #[validate(length(min = 1, max = 63))]
+    tenant: String,
+    /// Split: the root unit of the branch. The new tenant gets this id.
+    org_id: Option<Uuid>,
+    /// Merge: id or slug of the tenant that receives the rows.
+    #[validate(length(min = 1, max = 63))]
+    into: Option<String>,
+    /// Merge: the unit of `into` that the root of the merged tenant goes under.
+    under_org: Option<Uuid>,
+    /// Split: slug of the new tenant.
+    #[validate(length(min = 1, max = 63))]
+    slug: Option<String>,
+    /// Split: name of the new tenant.
+    #[validate(length(min = 1, max = 200))]
+    name: Option<String>,
+    /// Split: placement (database) of the new tenant, another database than the source tenant's.
+    #[validate(length(min = 1, max = 63))]
+    placement: Option<String>,
+    /// Split: the new tenant is a child of the source tenant. Defaults to `true`.
+    #[serde(default = "yes")]
+    #[schema(default = true)]
+    keep_parent: bool,
+    /// Why the data moves between tenants (contract, consent); kept with the run and in the audit log.
+    #[validate(length(min = 1, max = 500))]
+    reason: String,
+    /// Carry out this request of a tenant (from `kernel.request_relocation`); the other fields still apply.
+    request_id: Option<Uuid>,
+    /// Only report what would happen, changing nothing. Defaults to `true`: send `false` to run.
+    #[serde(default = "yes")]
+    #[schema(default = true)]
+    dry_run: bool,
+}
+
+/// What your tenant asks the platform staff to do, for `kernel.request_relocation`.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RelocationAskInput {
+    /// `split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins `into`.
+    #[schema(example = "split")]
+    kind: String,
+    /// Split: the root unit of the branch.
+    org_id: Option<Uuid>,
+    /// Merge: id or slug of the tenant to join.
+    #[validate(length(min = 1, max = 63))]
+    into: Option<String>,
+    /// Merge: the unit of `into` to go under.
+    under_org: Option<Uuid>,
+    /// Split: wished slug of the new tenant.
+    #[validate(length(min = 1, max = 63))]
+    slug: Option<String>,
+    /// Split: wished name of the new tenant.
+    #[validate(length(min = 1, max = 200))]
+    name: Option<String>,
+    /// Split: wished placement (database), if the platform offers a choice.
+    #[validate(length(min = 1, max = 63))]
+    placement: Option<String>,
+    /// Why (contract, consent of the people whose data moves).
+    #[validate(length(min = 1, max = 500))]
+    reason: String,
+}
+
+/// What `kernel.relocate_tenant` gives: the dry run's report, or the run just started.
+#[derive(Debug, serde::Serialize, ToSchema)]
+#[serde(untagged)]
+pub(crate) enum RelocationStarted {
+    // `Box` cả hai: cỡ hai nhánh lệch nhiều; serde in như không có `Box`.
+    DryRun(Box<RelocationPlan>),
+    Run(Box<TenantRelocation>),
+}
+
+/// MCP tools: the same checks and functions as the REST routes above.
+pub(crate) fn tools(service: Arc<TenantRelocations>) -> Vec<crate::mcp::Tool> {
+    use crate::mcp::Tool;
+    let (relocate, get, ask, own) = (service.clone(), service.clone(), service.clone(), service);
+    vec![
+        Tool::new(
+            "relocate_tenant",
+            "Split a branch of a tenant into a tenant of its own, or merge a tenant into another (platform staff \
+             only). With `dry_run` (the default) nothing changes and the answer lists what blocks, the conflicts \
+             and the rows of every table; with `dry_run: false` a background job runs it (follow it with \
+             `kernel.get_relocation`).",
+            move |_tenant: TenantContext, principal: Principal, input: RelocateInput| {
+                let service = relocate.clone();
+                async move {
+                    require_platform(&principal)?;
+                    let relocation = RelocationInput {
+                        kind: kind_of(&input.kind)?,
+                        tenant: input.tenant,
+                        org_id: input.org_id,
+                        into: input.into,
+                        under_org: input.under_org,
+                        slug: input.slug,
+                        name: input.name,
+                        placement: input.placement,
+                        keep_parent: input.keep_parent,
+                        reason: input.reason,
+                    };
+                    if input.dry_run {
+                        // Tool không có header `Accept-Language`: báo cáo bằng tiếng Anh, ngôn ngữ mặc định.
+                        let plan = service.plan(&relocation, Language::En).await?;
+                        return Ok::<_, Error>(RelocationStarted::DryRun(Box::new(plan)));
+                    }
+                    let started = service
+                        .start(Actor::from(&principal), &relocation, input.request_id, true)
+                        .await?;
+                    Ok(RelocationStarted::Run(Box::new(started)))
+                }
+            },
+        )
+        .destructive()
+        .requires_approval_for_agent()
+        .requires(TENANTS_RELOCATE),
+        Tool::new(
+            "get_relocation",
+            "Get a split or merge of tenants (platform staff only): its `state` (`planned` → `frozen` → `copied` → \
+             `verified` → `switched` → `cleaned` → `done`, or `failed`) and `error`.",
+            move |_tenant: TenantContext, principal: Principal, input: RelocationRef| {
+                let service = get.clone();
+                async move {
+                    require_platform(&principal)?;
+                    service.get(input.id).await
+                }
+            },
+        )
+        .requires(TENANTS_READ)
+        .read_only(),
+        Tool::new(
+            "request_relocation",
+            "Ask the platform staff to split a branch of your tenant into a tenant of its own, or to merge your \
+             tenant into another. Nothing changes now: the request goes to their work inbox; follow it with \
+             `kernel.get_relocation_request`.",
+            move |tenant: TenantContext, principal: Principal, input: RelocationAskInput| {
+                let service = ask.clone();
+                async move {
+                    let request = RelocationInput {
+                        kind: kind_of(&input.kind)?,
+                        tenant: tenant.id().to_string(),
+                        org_id: input.org_id,
+                        into: input.into,
+                        under_org: input.under_org,
+                        slug: input.slug,
+                        name: input.name,
+                        placement: input.placement,
+                        keep_parent: true,
+                        reason: input.reason,
+                    };
+                    service.request(Actor::from(&principal), &tenant, request).await
+                }
+            },
+        )
+        .requires(RELOCATIONS_REQUEST),
+        Tool::new(
+            "get_relocation_request",
+            "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+            move |tenant: TenantContext, _principal: Principal, input: RelocationRef| {
+                let service = own.clone();
+                async move { service.get_own(&tenant, input.id).await }
+            },
+        )
+        .requires(RELOCATIONS_REQUEST)
+        .read_only(),
+    ]
 }
 
 /// The platform staff's work inbox: tenants' pending split / merge requests.

@@ -23,8 +23,9 @@ use crate::job::{JobContext, JobHandler};
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
-/// Rows checked and written together.
-pub(crate) const BATCH_ROWS: usize = 500;
+/// Rows checked and written together. Small, because the person is checked again before each batch: someone whose
+/// access is revoked mid-run gets at most one batch more written.
+pub(crate) const BATCH_ROWS: usize = 50;
 
 /// How long a run the tenant's plan blocks waits before it checks again.
 const PLAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);

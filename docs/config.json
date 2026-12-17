@@ -1109,7 +1109,7 @@
     },
     {
       "default": "info",
-      "description": "Least severe level to log: `trace`, `debug`, `info`, `warn` or `error`.",
+      "description": "What to log, as comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error` or `off`) for everything, and `target=level` for the event targets starting with that crate or module path, the longest match winning. Example: `info,autoxide_notes=debug,hyper=warn` logs module `notes` in detail without the debug output of the HTTP libraries.",
       "name": "AUTOXIDE_LOG_LEVEL",
       "old_names": [],
       "required": false,
@@ -1831,6 +1831,15 @@
       "default": "60000",
       "description": "With AUTOXIDE_OTEL_METRICS=true: milliseconds between two metric exports.",
       "name": "OTEL_METRIC_EXPORT_INTERVAL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Attributes added to the resource of every exported trace, metric and log, to tell deployments apart: `key=value` pairs separated by commas (`deployment.environment.name=prod,service.namespace=shop`); a value may use `%XX` escapes. `service.name` always comes from OTEL_SERVICE_NAME (default `autoxide`), so one given here is ignored. Standard OpenTelemetry variable.",
+      "name": "OTEL_RESOURCE_ATTRIBUTES",
       "old_names": [],
       "required": false,
       "secret": false,

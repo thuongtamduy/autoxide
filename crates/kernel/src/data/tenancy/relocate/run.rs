@@ -672,6 +672,10 @@ impl Wiring {
         self.service.clone().map_or_else(utoipa_axum::router::OpenApiRouter::new, super::routes)
     }
 
+    pub(crate) fn tools(&self) -> Vec<crate::mcp::Tool> {
+        self.service.clone().map_or_else(Vec::new, super::tools)
+    }
+
     pub(crate) fn jobs(&self) -> Vec<JobRegistration> {
         self.service
             .iter()

@@ -221,7 +221,9 @@ pub mod access {
     pub use crate::security::access::recheck::{
         ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Rights,
     };
-    pub use crate::security::access::share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
+    pub use crate::security::access::share::{
+        RecordAccess, ShareKind, ShareRelation, ShareSubject, ShareTarget,
+    };
     pub use crate::security::access::step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
 }
 

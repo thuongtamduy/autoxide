@@ -9,7 +9,7 @@
 //! - **A run** (`kernel_imports`, tenant level): created by `POST /api/v1/kernel/imports` (the raw file as the body)
 //!   or the MCP tool `create_import`. The file is kept in the tenant's database in pieces (`kernel_import_chunks`), so
 //!   no file store is needed, and deleted as soon as the run ends. A job (`kernel.run_import`) reads the file row by
-//!   row (never the whole file in memory), checks each row and writes batches of 500 in short transactions; the
+//!   row (never the whole file in memory), checks each row and writes batches of 50 in short transactions (checking the person again before each); the
 //!   progress (rows read / valid / failed / written) commits with each batch, so a job run again after a crash goes
 //!   on after the last committed batch and never writes a row twice. `dry_run` checks without writing.
 //! - **Errors** of each row (`kernel_import_errors`, at most `AUTOXIDE_IMPORT_MAX_ERRORS`) are listed as JSON or

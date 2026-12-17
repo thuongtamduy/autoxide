@@ -60,6 +60,7 @@ async fn backup_chi_core_restore_bang_ban_du_module() {
         // Ngược lại vẫn bắt được bản backup hỏng: bớt một dòng ở bảng có trong bản backup thì từ chối.
         let damaged = scratch.0.join("damaged");
         copy_tree(&backup, &damaged);
+        forget_checksums(&damaged);
         let copy = format!("sqlite://{}?mode=rw", damaged.join("database.sqlite").display());
         sql(&copy, &["DELETE FROM auth_user"]).await;
         let other = format!("sqlite://{}?mode=rwc", scratch.0.join("other.sqlite").display());

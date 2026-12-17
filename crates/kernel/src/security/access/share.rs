@@ -128,6 +128,16 @@ pub trait ShareTarget: Send + Sync {
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error>;
 }
 
+/// Where the caller's access to one record comes from ([`Principal::access_on`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RecordAccess {
+    /// Their own permissions reach the record's unit (or they own it, at depth `own`).
+    Scope,
+    /// Only a share of the record: with them, a role they hold, their unit, or the API key they call with.
+    Share,
+}
+
 /// Who a share is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -358,34 +368,167 @@ impl Principal {
         self.decide_on(db, permission.as_ref(), (kind, id), target, Purpose::Read).await
     }
 
+    /// How the caller READS one shareable record `id` of kind `kind` (unit and owner `target`) with `permission`:
+    /// [`RecordAccess::Scope`] through their own permissions at the record's unit, [`RecordAccess::Share`] only because
+    /// the record is shared with them (or, for an API key for selected records, with the key); `None` when they may
+    /// not read it — the same decision as [`check_on`](Self::check_on). A module uses it to treat a reader the record
+    /// was shared with as its owner chose, e.g. show fields it hides from people who only reach it by scope without a
+    /// further permission.
+    #[autoxide_macros::unstable_pub]
+    pub async fn access_on<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
+        &self,
+        db: &D,
+        permission: &P,
+        kind: &ShareKind,
+        id: Uuid,
+        target: OrgTarget,
+    ) -> Result<Option<RecordAccess>, Error> {
+        let permission = permission.as_ref();
+        Ok(self.source_on(db, permission, (kind, id), target, Purpose::Read).await?.ok().flatten())
+    }
+
+    /// [`access_on`](Self::access_on) for a page of records of one kind at once, each given as `(id, target)`: the
+    /// answer for each record, in the same order, with at most two queries for the shares of all of them (a second one
+    /// only for an API key for selected records), not one per record. The same decision as calling `access_on` for
+    /// each.
+    #[autoxide_macros::unstable_pub]
+    pub async fn access_on_many<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
+        &self,
+        db: &D,
+        permission: &P,
+        kind: &ShareKind,
+        records: &[(Uuid, OrgTarget)],
+    ) -> Result<Vec<Option<RecordAccess>>, Error> {
+        if records.is_empty() {
+            return Ok(Vec::new());
+        }
+        let permission = permission.as_ref();
+        let db = &crate::db::Via::of(db);
+        let Some(reach) = self.reach(permission) else { return Ok(vec![None; records.len()]) };
+        self.fresh_for(permission)?;
+        let relations = kind.relations_giving(permission);
+        let tenant = self.tenant_id();
+        // Phạm vi: một lần cho mỗi đích khác nhau (một trang thường chỉ có vài nút / chủ).
+        let mut covered: Vec<(OrgTarget, bool)> = Vec::new();
+        let mut sources = Vec::with_capacity(records.len());
+        for (_, target) in records {
+            let known = covered.iter().find(|(seen, _)| seen == target).map(|(_, yes)| *yes);
+            let yes = match known {
+                Some(yes) => yes,
+                None => {
+                    let yes = reach.covers(db, *target, Purpose::Read).await?;
+                    covered.push((*target, yes));
+                    yes
+                }
+            };
+            sources.push(yes.then_some(RecordAccess::Scope));
+        }
+        // Chia sẻ: một câu cho mọi bản ghi phạm vi không phủ.
+        let rest: Vec<Uuid> = records
+            .iter()
+            .zip(&sources)
+            .filter(|(_, source)| source.is_none())
+            .map(|((id, _), _)| *id)
+            .collect();
+        if !rest.is_empty() && !relations.is_empty() {
+            let shared =
+                shared_object_ids(db, tenant, kind, &rest, &relations, &self.share_subjects())
+                    .await?;
+            let mut inside: Vec<(OrgId, bool)> = Vec::new();
+            for ((id, target), source) in records.iter().zip(sources.iter_mut()) {
+                if source.is_some() || !shared.contains(id) {
+                    continue;
+                }
+                let mut allowed = true;
+                if let Some(fence) = self.fence() {
+                    let known =
+                        inside.iter().find(|(org, _)| *org == target.org).map(|(_, yes)| *yes);
+                    allowed = match known {
+                        Some(yes) => yes,
+                        None => {
+                            let yes =
+                                super::branch::within(db, tenant, target.org, &[fence]).await?;
+                            inside.push((target.org, yes));
+                            yes
+                        }
+                    };
+                }
+                *source = allowed.then_some(RecordAccess::Share);
+            }
+        }
+        // Key chỉ bản ghi đã chọn: chỉ bản ghi chia cho key, và khi đó nguồn là chia sẻ (như `access_on`).
+        if self.has_record_fence() {
+            let allowed: Vec<Uuid> = records
+                .iter()
+                .zip(&sources)
+                .filter(|(_, source)| source.is_some())
+                .map(|((id, _), _)| *id)
+                .collect();
+            let key: Vec<ShareSubject> =
+                self.api_key_id().map(ShareSubject::ApiKey).into_iter().collect();
+            let keyed = if allowed.is_empty() || relations.is_empty() {
+                std::collections::HashSet::new()
+            } else {
+                shared_object_ids(db, tenant, kind, &allowed, &relations, &key).await?
+            };
+            for ((id, _), source) in records.iter().zip(sources.iter_mut()) {
+                if source.is_some() {
+                    *source = keyed.contains(id).then_some(RecordAccess::Share);
+                }
+            }
+        }
+        Ok(sources)
+    }
+
     // `check_on` cho đọc hay ghi: `purpose` chỉ đổi phần theo grant (độ sâu `own`, `Reach::covers`); chia sẻ mở bản
     // ghi theo quan hệ đã khai như nhau ở cả hai đường.
     async fn decide_on<D: crate::db::Executor>(
         &self,
         db: &D,
         permission: &Permission,
-        (kind, id): (&ShareKind, Uuid),
+        record: (&ShareKind, Uuid),
         target: OrgTarget,
         purpose: Purpose,
     ) -> Result<Decision, Error> {
+        Ok(match self.source_on(db, permission, record, target, purpose).await? {
+            Err(missing) => missing,
+            Ok(Some(_)) => Decision::Allow,
+            Ok(None) => Decision::OutOfScope,
+        })
+    }
+
+    // Quyết định duy nhất, kèm NGUỒN của quyền: `Err(Missing)` khi thiếu permission, `Ok(None)` khi ngoài phạm vi,
+    // `Ok(Some(nguồn))` khi được. `check_on`, `require_on` và `access_on` cùng gọi hàm này, nên không thể lệch nhau.
+    async fn source_on<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        (kind, id): (&ShareKind, Uuid),
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<Result<Option<RecordAccess>, Decision>, Error> {
         let db = &crate::db::Via::of(db);
-        let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
+        let Some(reach) = self.reach(permission) else { return Ok(Err(Decision::Missing)) };
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);
         let tenant = self.tenant_id();
-        let mut allowed = reach.covers(db, target, purpose).await?;
-        if !allowed && !relations.is_empty() {
-            allowed = is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
-            if allowed && let Some(fence) = self.fence() {
-                allowed = super::branch::within(db, tenant, target.org, &[fence]).await?;
+        let mut source = reach.covers(db, target, purpose).await?.then_some(RecordAccess::Scope);
+        if source.is_none() && !relations.is_empty() {
+            let mut shared =
+                is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
+            if shared && let Some(fence) = self.fence() {
+                shared = super::branch::within(db, tenant, target.org, &[fence]).await?;
             }
+            source = shared.then_some(RecordAccess::Share);
         }
-        if allowed && self.has_record_fence() {
+        // Key chỉ bản ghi đã chọn: tới được bản ghi chỉ vì nó được chia cho key, nên nguồn là chia sẻ.
+        if source.is_some() && self.has_record_fence() {
             let key = self.api_key_id().map(ShareSubject::ApiKey);
-            allowed = !relations.is_empty()
+            let shared = !relations.is_empty()
                 && is_shared(db, tenant, kind, id, &relations, key.as_slice()).await?;
+            source = shared.then_some(RecordAccess::Share);
         }
-        Ok(if allowed { Decision::Allow } else { Decision::OutOfScope })
+        Ok(Ok(source))
     }
 
     /// [`require_at`](Self::require_at) for a shareable record: `permission_denied` without the permission,
@@ -564,6 +707,40 @@ async fn is_shared(
         None => 0,
     };
     Ok(count > 0)
+}
+
+/// The ids among `ids` that have a live share giving one of `relations` to one of `subjects`: one query.
+async fn shared_object_ids(
+    db: &crate::db::Via<'_>,
+    tenant: TenantId,
+    kind: &ShareKind,
+    ids: &[Uuid],
+    relations: &[&'static str],
+    subjects: &[ShareSubject],
+) -> Result<std::collections::HashSet<Uuid>, Error> {
+    if subjects.is_empty() || ids.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    // Như `is_shared`, với `object_id IN (…)`, từng khúc 500 id: dưới trần tham số của SQLite và Postgres dù người gọi
+    // đưa bao nhiêu bản ghi (một trang 200 dòng vẫn là một câu).
+    let now = Timestamp::now();
+    let mut found = std::collections::HashSet::new();
+    for chunk in ids.chunks(500) {
+        let statement = Query::select()
+            .column((Alias::new(TABLE), Alias::new("object_id")))
+            .from(Alias::new(TABLE))
+            .and_where(Expr::col((Alias::new(TABLE), Alias::new("tenant_id"))).eq(tenant.as_uuid()))
+            .and_where(
+                Expr::col((Alias::new(TABLE), Alias::new("object_id")))
+                    .is_in(chunk.iter().copied()),
+            )
+            .cond_where(live_share(kind, relations, subjects, now))
+            .to_owned();
+        for row in db.query_all(&statement).await? {
+            found.insert(row.try_get_by_index::<Uuid>(0)?);
+        }
+    }
+    Ok(found)
 }
 
 /// A row of the table `kernel_shares` (tenant level, in every data database).
