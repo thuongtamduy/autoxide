@@ -396,3 +396,47 @@ async fn chia_se_ghi_chu_nguoi_khac_can_quyen() {
     .await
     .unwrap();
 }
+
+/// GraphQL (`/api/v1/graphql`) chạy chính handler REST nên cùng luật che: người đọc qua phạm vi thiếu
+/// `notes.read_personal` thấy bản che ở cả danh sách lẫn một ghi chú; chủ, người có quyền và người được chia sẻ thấy đủ.
+#[tokio::test]
+async fn graphql_che_nhu_rest() {
+    TestDatabase::run(async |test| {
+        let (app, a, _) = app(test).await;
+        let id = create(&app, "ada", a, "kế hoạch", "nội dung riêng").await;
+        share_with(&app, &id, VIEWER).await;
+        let query = format!(
+            "{{ notes_list_notes(first: 50) {{ nodes {{ id title body }} }} \
+               notes_get_note(id: \"{id}\") {{ id title body }} }}"
+        );
+        let ask = async |who: &str| -> Value {
+            let answer = app
+                .post("/api/v1/graphql")
+                .token(who)
+                .without_idempotency_key()
+                .json(json!({"query": query}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+            let body = answer.json();
+            assert!(body.get("errors").is_none(), "{who}: {body}");
+            body["data"].clone()
+        };
+        for (who, want) in [
+            ("boss", (MASK, MASK)),
+            ("ada", ("kế hoạch", "nội dung riêng")),
+            ("auditor", ("kế hoạch", "nội dung riêng")),
+            ("viewer", ("kế hoạch", "nội dung riêng")),
+        ] {
+            let data = ask(who).await;
+            let nodes = data["notes_list_notes"]["nodes"].as_array().unwrap();
+            let listed = nodes.iter().find(|node| node["id"] == id.as_str());
+            let listed = listed.unwrap_or_else(|| panic!("{who}: {data}"));
+            assert_eq!(texts(listed), want, "{who} list: {data}");
+            assert_eq!(texts(&data["notes_get_note"]), want, "{who} get: {data}");
+        }
+    })
+    .await
+    .unwrap();
+}

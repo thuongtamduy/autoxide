@@ -142,11 +142,7 @@ fn new(args: &NewArgs) -> Result<ExitCode, String> {
                 );
             }
         }
-        Err(error) => eprintln!(
-            "warning: {error}\n  the library versions will be resolved fresh, not the ones this release was tested with; \
-             copy the Cargo.lock of the tag into {} and run `cargo update --workspace`",
-            dir.display()
-        ),
+        Err(error) => eprintln!("{}", scaffold::lock_warning(&error, &core, &dir)),
     }
     let source = match &core_dir {
         Some(path) => format!("the Autoxide checkout at {}", path.display()),
