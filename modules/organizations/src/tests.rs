@@ -718,6 +718,7 @@ mod retype;
 mod scope_errors;
 mod settings;
 mod statements;
+mod subtree;
 
 #[tokio::test]
 async fn so_doi_tuong_tra_ten_nut_theo_lo() {

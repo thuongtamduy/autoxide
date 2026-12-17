@@ -22,6 +22,8 @@ use crate::service::{OrgService, UnitChanges, UnitFilter};
 pub(crate) struct ListUnitsInput {
     /// Only the units directly below this unit.
     parent_id: Option<Uuid>,
+    /// Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.
+    under: Option<Uuid>,
     /// Only units of this type (code).
     unit_type: Option<String>,
     /// `pending`, `active`, `suspended` or `archived`.
@@ -109,6 +111,7 @@ fn units(service: &Arc<OrgService>) -> Vec<Tool> {
                 async move {
                     let filter = UnitFilter {
                         parent_id: input.parent_id,
+                        under: input.under,
                         unit_type: input.unit_type,
                         status: input.status,
                         q: input.q,

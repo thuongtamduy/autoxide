@@ -145,6 +145,8 @@ impl From<UnitTypeRow> for UnitTypeResponse {
 pub(crate) struct UnitsQuery {
     /// Only the units directly below this unit.
     pub parent_id: Option<Uuid>,
+    /// Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.
+    pub under: Option<Uuid>,
     /// Only units of this type (code).
     #[serde(rename = "type")]
     #[param(rename = "type")]
@@ -161,6 +163,7 @@ impl From<UnitsQuery> for UnitFilter {
     fn from(query: UnitsQuery) -> Self {
         UnitFilter {
             parent_id: query.parent_id,
+            under: query.under,
             unit_type: query.unit_type,
             status: query.status,
             q: query.q,

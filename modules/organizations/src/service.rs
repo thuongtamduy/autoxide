@@ -56,6 +56,8 @@ pub(crate) type UnitTypeRow = UnitType;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UnitFilter {
     pub parent_id: Option<Uuid>,
+    /// Mọi nút trong nhánh dưới nút này (mọi độ sâu, không gồm chính nó).
+    pub under: Option<Uuid>,
     pub unit_type: Option<String>,
     pub status: Option<String>,
     pub q: Option<String>,
@@ -221,6 +223,13 @@ impl OrgService {
         let mut select = read.find::<UnitRow>().filter(scope);
         if let Some(parent) = filter.parent_id {
             select = select.filter(UnitRow::PARENT_ID.eq(Some(parent)));
+        }
+        if let Some(under) = filter.under {
+            // Một subquery có index trên bảng closure của cây (kernel), không đi từng tầng. Nút ngoài phạm vi đọc: phạm vi
+            // ở trên đã lọc, nên không lộ nút nào (nút không đọc được cho trang rỗng, như `parent_id`).
+            select = select
+                .filter(OrgTree::subtree(tenant, &[OrgId::from_uuid(under)], UnitRow::ID))
+                .filter(UnitRow::ID.ne(under));
         }
         if let Some(unit_type) = &filter.unit_type {
             select = select.filter(UnitRow::UNIT_TYPE.eq(unit_type.clone()));
