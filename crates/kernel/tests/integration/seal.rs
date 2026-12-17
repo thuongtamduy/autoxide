@@ -50,7 +50,7 @@ async fn seal_open_va_xoay_khoa() {
             .unwrap();
         assert_ne!(old.current_key_id(), rotated.current_key_id());
         let opened = rotated.open(DEFAULT_TENANT, "demo.secret", "row-1", &sealed).unwrap();
-        assert_eq!(opened.as_slice(), b"s3cret");
+        assert_eq!(opened.as_bytes(), b"s3cret");
         assert!(rotated.needs_reseal(&sealed));
         let resealed = rotated.seal(DEFAULT_TENANT, "demo.secret", "row-1", &opened).unwrap();
         assert!(!rotated.needs_reseal(&resealed));
@@ -77,7 +77,7 @@ async fn khoa_trong_database_van_mo_duoc_sau_khi_dat_bien_moi_truong() {
             SecretKey::new(database.clone(), Some(KEY_A.into())).sealer().await.unwrap();
         assert_ne!(stored.current_key_id(), configured.current_key_id());
         let opened = configured.open(DEFAULT_TENANT, "demo.secret", "row", &sealed).unwrap();
-        assert_eq!(opened.as_slice(), b"before");
+        assert_eq!(opened.as_bytes(), b"before");
         assert!(configured.needs_reseal(&sealed));
     })
     .await
@@ -210,7 +210,7 @@ async fn upgrade_du_lieu_chay_mot_lan_va_serve_tu_choi_khi_con_cho() {
         for (id, value) in rows(&database).await {
             assert!(is_sealed(&value), "{id} is sealed");
             let plain = sealer.open(DEFAULT_TENANT, "vault.value", &id, &value).unwrap();
-            assert_eq!(plain.as_slice(), if id == "a" { b"alpha".as_slice() } else { b"beta" });
+            assert_eq!(plain.as_bytes(), if id == "a" { b"alpha".as_slice() } else { b"beta" });
         }
 
         // Gỡ upgrade: dữ liệu về chữ thường, bản cũ đọc được; lên lại được.

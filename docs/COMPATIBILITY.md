@@ -240,8 +240,7 @@ Rules ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.h
   `http`, `migration`, `time`…); the stable API carries no type of the wrapped libraries (`sea-orm`, `sea-query`,
   `sqlx`, `axum`, `http`, `tower`, `utoipa`, `validator`, `jiff`, `async-trait`), so only the kernel changes. Only the
   *vocabulary* libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`, `futures-core`, `bytes`) may appear; a new
-  major of one of those (rare: `serde` 2) is the only library change that breaks. One more: `Sealer::open` returns
-  `zeroize::Zeroizing<Vec<u8>>` (the plaintext is wiped from memory); use it through `Deref`. Table:
+  major of one of those (rare: `serde` 2) is the only library change that breaks. Table:
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
 - `cargo xtask check` (and `cargo autoxide check` for an external module) stops a module from depending directly on a
   wrapped library, except modules listed in `xtask/library-baseline.txt` (only shrinks).
