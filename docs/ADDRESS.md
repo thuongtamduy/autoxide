@@ -41,8 +41,8 @@ cities, 3,321 communes, wards and special zones; Decision 19/2025/QĐ-TTg), then
 old-to-new table. Sources, SHA-256 of the original file and retrieval dates are in `modules/address/data/README.md`
 and each `manifest.json`.
 
-The 2026 lists were checked, unit by unit, against the statistics office's web service
-(`https://danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx`). The mapping table comes from the statistics office's official
+Every shipped list, the 2025 one included, was checked unit by unit against the statistics office's web service
+(`https://danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx`) for the day it takes effect. The mapping table comes from the statistics office's official
 workbook (`https://danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendo%C4%90VHCmoi_cu_final.xlsx`).
 
 ## Import
