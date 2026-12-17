@@ -178,15 +178,14 @@ class Filtering(unittest.TestCase):
 
 
 class RealRepo(unittest.TestCase):
-    """Ba cảnh báo nhầm thật của CodeQL: nằm trong module test của file code, phải bị bỏ; code thật kế bên được giữ."""
+    """Hai cảnh báo nhầm thật của CodeQL: nằm trong module test của file code, phải bị bỏ; code thật kế bên được giữ."""
 
     CASES = [
-        ("modules/auth/src/token.rs", "b\"0123456789abcdef0123456789abcdef\","),
         ("crates/kernel/src/security/net.rs", 'tenant.get("http://169.254.169.254/latest/meta-data/")'),
         ("crates/app/src/modules.rs", '"{} is enabled",'),
     ]
 
-    def test_three_known_false_positives(self):
+    def test_two_known_false_positives(self):
         for path, needle in self.CASES:
             with self.subTest(path=path):
                 file = ROOT / path

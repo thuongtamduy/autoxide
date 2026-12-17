@@ -1746,6 +1746,26 @@ type ConsentStateResponseEdge {
 }
 
 """
+The token of a mail asking to confirm an email address left with a data subject request.
+"""
+input ContactConfirmBodyInput {
+	"""
+	The token from the mail.
+	"""
+	token: String!
+}
+
+"""
+A confirmed address.
+"""
+type ContactConfirmed {
+	"""
+	Id of the request the address will be told about.
+	"""
+	request_id: ID
+}
+
+"""
 The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
 controller. It replaces the whole profile: an omitted text means "not given".
 """
@@ -8693,6 +8713,22 @@ type Mutation {
 		approval: ID,		input: CloseRequestInput!
 	): RequestResponse
 	"""
+	Confirm the email address you left with a data subject request, without an account.
+	
+	An address that is not the person's own address on record (a parent or guardian making the request, staff
+	recording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news
+	about the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the
+	request already has news, it is mailed right after. Calling again after confirming answers the same.
+	
+	REST: `POST /api/v1/privacy/request-contacts/confirm`.
+	"""
+	privacy_confirm_request_contact(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String,		input: ContactConfirmBodyInput!
+	): ContactConfirmed
+	"""
 	Start a dossier: the processing register or an impact assessment.
 	
 	Creates version 1 as a draft. The items each kind must contain come from the rules in force
@@ -10294,7 +10330,9 @@ One message of the send log (one notification on one channel).
 """
 type NotificationMessage {
 	"""
-	Email or phone number; `null` for push and in-app, and after the retention time.
+	Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+	`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+	or a guardian.
 	"""
 	address: String
 	"""
@@ -16272,7 +16310,10 @@ input RecordRequestBodyInput {
 	channel: String!
 	"""
 	Email address to tell how the request stands, for a person without an account or the parent or guardian who
-	made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+	made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+	`guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+	`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+	after the request closes, or when not confirmed in time.
 	"""
 	contact_email: String
 	details: String
@@ -17995,8 +18036,10 @@ A data subject request made through a request link, without an account.
 input SubjectRequestBodyInput {
 	"""
 	Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
-	guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
-	the token.
+	guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+	`contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+	`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+	after the request closes, or when not confirmed in time. Without it, check the status with the token.
 	"""
 	contact_email: String
 	"""
@@ -18161,7 +18204,9 @@ A data subject request.
 input SubmitRequestInput {
 	"""
 	Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
-	the app and by their account mail). Deleted a day after the request closes.
+	the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+	`POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+	closes, or when not confirmed in time.
 	"""
 	contact_email: String
 	"""

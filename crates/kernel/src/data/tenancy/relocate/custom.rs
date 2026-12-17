@@ -12,10 +12,10 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
 
-/// What a module does itself for one table ([`TablePolicy::Custom`]). Every function is re-runnable:
-/// [`copy_into`](Self::copy_into) writes in batches, each in its own transaction at the target, and may stop
-/// midway (the run then fails and is run again); [`clean_from`](Self::clean_from) runs in a transaction at the
-/// source and deletes only rows that already exist at the target. Read the source with
+/// What a module does itself for one table ([`TablePolicy::Custom`](super::TablePolicy::Custom)). Every function
+/// is re-runnable: [`copy_into`](Self::copy_into) writes in batches, each in its own transaction at the target,
+/// and may stop midway (the run then fails and is run again); [`clean_from`](Self::clean_from) runs in a
+/// transaction at the source and deletes only rows that already exist at the target. Read the source with
 /// [`RelocationContext::source_snapshot`].
 ///
 /// Implement `plan`, `copy_into` and `clean_from`.

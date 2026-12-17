@@ -317,6 +317,13 @@ pub(crate) struct RequestLinkAsk {
     pub subject_id: Uuid,
 }
 
+/// A data subject request was made with an email address that its owner must confirm before being told the outcome.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct ContactAdded {
+    /// Id of the request: the mailing module passes it to `ContactConfirmations::contact_confirmation`.
+    pub request_id: Uuid,
+}
+
 /// Một loại event: tên + payload.
 macro_rules! event {
     ($kind:ident, $payload:ty, $name:literal) => {
@@ -352,6 +359,7 @@ event!(SubjectRegistered, Change<SubjectSnapshot>, "privacy.subject_registered")
 event!(SubjectUpdated, Change<SubjectSnapshot>, "privacy.subject_updated");
 event!(SubjectErased, SubjectSnapshot, "privacy.subject_erased");
 event!(RequestLinkRequested, RequestLinkAsk, "privacy.request_link_requested");
+event!(RequestContactAdded, ContactAdded, "privacy.request_contact_added");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
@@ -386,6 +394,12 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<RequestLinkRequested>(
             "A person without an account asked for a new request link by email and the address matched a data \
              subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestContactAdded>(
+            "A data subject request was made with an email address that is not the subject's own address on record \
+             (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both \
+             from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.",
         )
         .about_tenant(),
         EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),

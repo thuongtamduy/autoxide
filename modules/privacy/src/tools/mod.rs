@@ -47,8 +47,9 @@ pub(crate) struct SubmitRequestInput {
     guardian_relation: Option<String>,
     /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
     guardian_name: Option<String>,
-    /// Email address to tell how the request stands; kept only with `guardian_relation`. Deleted a day after the
-    /// request closes.
+    /// Email address to tell how the request stands; kept only with `guardian_relation`. Its owner must confirm it
+    /// first through a mail (valid 7 days); no news is mailed there before. Deleted a day after the request closes, or
+    /// when not confirmed in time.
     contact_email: Option<String>,
 }
 
@@ -285,7 +286,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                         guardian: guardian(input.guardian_relation, input.guardian_name),
                         contact: input
                             .contact_email
-                            .map(|email| crate::requests::Contact { email, locale: None }),
+                            .map(|email| crate::request_contact::Contact { email, locale: None }),
                     };
                     let request = service.submit_own_request(&tenant, &principal, request).await?;
                     Ok::<_, Error>(RequestResponse::from(request))
