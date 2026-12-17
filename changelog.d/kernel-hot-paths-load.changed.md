@@ -7,3 +7,5 @@
   about 40% faster on 100 000 rows; someone whose access is revoked mid-run gets at most 200 more rows written.
 - `Principal::access_on` / `access_on_many` answer `Share` when a record is shared with the caller even if their own
   scope also reaches it; module `notes` therefore shows a shared note in full to a reader who also reaches it by scope.
+- SQLite: the job worker runs `PRAGMA optimize` once an hour, so tables that grew while the server runs get planner
+  statistics (the shared-records list subquery on 165 000 shares: 27.8 ms → 4.9 ms).
