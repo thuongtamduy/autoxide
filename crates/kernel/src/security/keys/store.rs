@@ -19,6 +19,7 @@ use super::aead::framed;
 use super::errors;
 use super::local::{KEK_PURPOSE, LocalKeyProvider};
 use super::provider::{KeyCheck, KeyProvider, WrapKey};
+use super::retain::hold_tenant_key;
 use super::schema::{DATA_KEYS, TENANT_KEYS};
 use super::sealing::Sealing;
 use crate::database::Database;
@@ -604,19 +605,7 @@ impl DataKeys {
                     .to_owned(),
             )
             .to_owned();
-        // Khoá bọc bằng khoá của khách: câu ĐẦU của transaction cập nhật dòng khoá của khách (không đổi giá trị) và cần
-        // nó còn, chưa huỷ. Lượt xoá hẳn khách đánh dấu dòng đó trong câu đầu transaction của nó
-        // (`retain::mark_tenant_key_destroyed`): hai bên nối đuôi nhau trên cả hai database (Postgres READ COMMITTED:
-        // câu cập nhật chờ khoá dòng rồi xét lại điều kiện trên bản mới nhất), nên không khoá nào được tạo bằng khoá của
-        // khách sau khi lượt xoá đã đếm khoá cần giữ. Cùng thứ tự khoá ở hai bên: không deadlock.
-        let hold = matches!(with, WrapKey::Tenant(_)).then(|| {
-            Query::update()
-                .table(Alias::new(TENANT_KEYS))
-                .value(Alias::new("tenant_id"), Expr::col(Alias::new("tenant_id")))
-                .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-                .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
-                .to_owned()
-        });
+        let hold = matches!(with, WrapKey::Tenant(_)).then(|| hold_tenant_key(tenant));
         database
             .write_with_retry(|| {
                 let insert = insert.clone();
@@ -627,7 +616,6 @@ impl DataKeys {
                     if let Some(hold) = &hold
                         && transaction.execute(hold).await?.rows_affected() == 0
                     {
-                        // Khoá của khách vừa bị huỷ (lượt xoá hẳn khách) hay không còn ghi nhận.
                         lock(&self.0.verified).remove(&tenant);
                         return Err(errors::tenant_key_missing(tenant));
                     }

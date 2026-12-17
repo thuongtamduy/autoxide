@@ -474,8 +474,7 @@ impl TenantRelocations {
                 .await
                 .map_err(transfer)?
                 .iter()
-                .map(|table| table.rows)
-                .sum::<u64>();
+                .fold(0, |total, table| total + table.rows);
             let own = format!("kernel.relocation:{}", row.id);
             for (table, kind) in tables.queues() {
                 let mut unfinished = match kind {
@@ -530,10 +529,8 @@ impl TenantRelocations {
             }
         }
         source.commit().await?;
-        // Bảng `Custom`: sau khi phần của kernel đã commit, mỗi bảng tự dọn theo lô, mỗi lô một transaction ngắn ở nguồn
-        // (audit của một khách bị gộp có thể tới hàng triệu dòng: một transaction cho cả bảng giữ khoá và bộ nhớ quá lâu).
-        // Lỗi giữa chừng thì lượt dừng ở `switched`, chạy lại bước này từ đầu: phần của kernel xoá nốt (không còn gì),
-        // bảng xoá phần còn lại. Trước khi khách nguồn của lượt tách phục vụ lại.
+        // Bảng `Custom`: sau khi phần của kernel commit, mỗi bảng tự dọn theo lô (audit có thể hàng triệu dòng); lỗi thì
+        // chạy lại bước này từ đầu, bảng xoá phần còn lại. Trước khi khách nguồn của lượt tách phục vụ lại.
         for table in resolved.iter().rev() {
             if let Treatment::Custom(handler) = &table.treatment {
                 deleted += handler.clean_from(&context).await?;

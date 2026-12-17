@@ -229,7 +229,11 @@ impl RelocateTable for AuditRelocation {
         let target = context.begin_target().await?;
         let checked = check_target(&target, tenant, &target_keys).await;
         target.rollback().await?;
-        checked
+        checked?;
+        if context.kind() == RelocationKind::Merge {
+            ids_free_at_target(context).await?;
+        }
+        Ok(())
     }
 
     async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error> {
@@ -326,6 +330,56 @@ impl RelocateTable for AuditRelocation {
     }
 }
 
+/// Gộp: không `id` nào của dòng audit khách nguồn đã thuộc một khách THỨ BA ở database đích (bản gốc ở lại khách nguồn
+/// của một lượt tách trước, cùng database với khách nhận): khoá chính chỉ là `id`, dòng đó không ghi lại được cho khách
+/// nhận. Dò trước khi kernel ghi gì (`check`), theo lô `id` (chỉ đọc cột `id`).
+async fn ids_free_at_target(context: &RelocationContext) -> Result<(), Error> {
+    let (source, target) =
+        (TenantKey::new(context.source_tenant()), TenantKey::new(context.target_tenant()));
+    let mut after: Option<Uuid> = None;
+    loop {
+        let snapshot = context.source_snapshot().await?;
+        let mut find = snapshot.find::<AuditEntry>().filter(AuditEntry::TENANT_ID.eq(source));
+        if let Some(after) = after {
+            find = find.filter(AuditEntry::ID.gt(after));
+        }
+        let ids =
+            find.order_asc(AuditEntry::ID).select((AuditEntry::ID,)).limit(PLAN_BATCH).all().await;
+        snapshot.finish().await?;
+        let ids: Vec<Uuid> = ids?.into_iter().map(|(id,)| id).collect();
+        let Some(last) = ids.last().copied() else { return Ok(()) };
+        let handle = context.begin_target().await?;
+        // tenant-scope: khoá chính `id` duy nhất mọi khách; tra ở database đích khi gộp khách.
+        let taken: Result<Vec<(Uuid, TenantKey)>, Error> = handle
+            .find::<AuditEntry>()
+            .filter(AuditEntry::ID.is_in(ids.iter().copied()))
+            .filter(AuditEntry::TENANT_ID.ne(source))
+            .filter(AuditEntry::TENANT_ID.ne(target))
+            .select((AuditEntry::ID, AuditEntry::TENANT_ID))
+            .limit(1)
+            .all()
+            .await;
+        handle.rollback().await?;
+        if let Some((id, owner)) = taken?.into_iter().next() {
+            return Err(taken_elsewhere(id, owner));
+        }
+        if (ids.len() as u64) < PLAN_BATCH {
+            return Ok(());
+        }
+        after = Some(last);
+    }
+}
+
+/// Dòng audit `id` của khách nguồn đã thuộc khách `owner` khác ở database đích.
+fn taken_elsewhere(id: Uuid, owner: TenantKey) -> Error {
+    Error::internal(format!(
+        "audit entry {id} already exists at the target database under another tenant ({}): it cannot be recorded \
+         again for the receiving tenant; merge into the tenant it was split from, or into a tenant on another \
+         database",
+        owner.as_uuid()
+    ))
+}
+
 /// Chuỗi của khách nhận `tenant` (đọc qua `handle`) nguyên vẹn và không có lượt xoay khoá dở; không có đầu chuỗi
 /// (khách mới của lượt tách) thì không có gì để kiểm.
 async fn check_target(
@@ -391,13 +445,13 @@ impl Target<'_> {
         // Cùng `id` mà thuộc khách KHÁC khách nhận (bản gốc ở lại khách nguồn của một lượt tách trước, cùng database):
         // không ghi được (khoá chính), mà bỏ qua im lặng thì khách nhận mất lịch sử luật bắt giữ rồi lượt gộp xoá bản ở
         // nguồn — dừng, báo rõ.
-        if let Some((id, owner)) = found.iter().find(|(_, owner)| *owner != tenant) {
-            return Err(Error::internal(format!(
-                "audit entry {id} already exists at the target database under another tenant ({}): it cannot be \
-                 recorded again for the receiving tenant; merge into the tenant it was split from, or into a tenant \
-                 on another database",
-                owner.as_uuid()
-            )));
+        // (`check` đã dò trước khi kernel ghi gì; đây là lớp thứ hai.) Khách nguồn thì không tính: cùng database, đó là
+        // chính dòng đang chép.
+        let source = TenantKey::new(self.context.source_tenant());
+        if let Some((id, owner)) =
+            found.iter().find(|(_, owner)| *owner != tenant && *owner != source)
+        {
+            return Err(taken_elsewhere(*id, *owner));
         }
         let present: std::collections::HashSet<Uuid> =
             found.into_iter().map(|(id, _)| id).collect();

@@ -134,6 +134,20 @@ pub(crate) fn mark_tenant_key_destroyed(tenant: TenantId) -> UpdateStatement {
         .to_owned()
 }
 
+/// Holds the key row of `tenant` (an update that changes nothing) while it is not destroyed: the first statement of the
+/// transaction that creates a data key wrapped with the tenant key, which fails when it changes no row. Same row, same
+/// order as [`mark_tenant_key_destroyed`] in the erasure (Postgres READ COMMITTED: the update waits for the row lock,
+/// then checks its condition on the newest row), so no such key is created after the erasure counted the keys to keep,
+/// and the two cannot deadlock.
+pub(crate) fn hold_tenant_key(tenant: TenantId) -> UpdateStatement {
+    Query::update()
+        .table(Alias::new(super::schema::TENANT_KEYS))
+        .value(Alias::new("tenant_id"), Expr::col(Alias::new("tenant_id")))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
+        .to_owned()
+}
+
 /// Deletes every data key of `tenant` except the purposes in `retained` (run in the erasure transaction, after
 /// [`DataKeys::retain`]).
 pub(crate) fn delete_unretained(tenant: TenantId, retained: &[&str]) -> DeleteStatement {

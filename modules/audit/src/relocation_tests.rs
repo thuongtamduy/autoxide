@@ -447,3 +447,69 @@ async fn gop_khi_chuoi_nguon_bi_sua_dung_truoc_khi_ghi() {
     .await
     .unwrap();
 }
+
+/// Tách nhánh của `a` sang database `spare` (dòng audit về nhánh ghi lại với cùng `id`, bản gốc ở lại `a`), rồi gộp khách
+/// mới vào khách `b` cùng database với `a`: `id` đã thuộc `a` ở database đích nên không ghi lại được cho `b` — lượt dừng ở
+/// bước kiểm, TRƯỚC khi kernel ghi gì vào `b` (không bỏ qua im lặng rồi xoá bản ở nguồn).
+#[tokio::test]
+async fn gop_vao_khach_thu_ba_trung_id_audit_dung_truoc_khi_ghi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .tenant("b")
+            .placement("spare")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let (a, b) = (tenant(&app, "a").await, tenant(&app, "b").await);
+        let main = a.database().clone();
+        let north = Uuid::now_v7();
+        let write = all_tenants(&main).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, a.id()).await;
+        let _ = OrgTree::insert_root(&write, b.id()).await;
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(north), root_of(a.id()), 8).await.unwrap();
+        write.commit().await.unwrap();
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
+        let delivered =
+            Delivered::new(a.clone(), "branch", "branch.note_added", json!({"after": {"n": 1}}))
+                .subject(Some(format!("branch.unit:{north}")))
+                .occurred_at(Timestamp::now());
+        recorder.handle(&delivered).await.unwrap();
+        settle(&app).await;
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("a-north".to_owned()))
+        .name(Some("A North".to_owned()))
+        .placement(Some("spare".to_owned()))
+        .keep_parent(false);
+        relocate(&app, &split).await;
+
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            "a-north".to_owned(),
+            "The north branch joins b.".to_owned(),
+        )
+        .into(Some("b".to_owned()))
+        .under_org(Some(root_of(b.id()).as_uuid()));
+        let service = app.api::<TenantRelocations>().unwrap();
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let failed = service.run(started.id, "test").await.unwrap_err();
+        let detail = format!("{failed:?}");
+        assert!(detail.contains("already exists at the target database"), "{detail}");
+        assert!(rows(&main, b.id().as_uuid()).await.iter().all(|row| row.id != delivered.id));
+        assert_eq!(
+            rows(&main, a.id().as_uuid()).await.iter().filter(|row| row.id == delivered.id).count(),
+            1
+        );
+    })
+    .await
+    .unwrap();
+}
