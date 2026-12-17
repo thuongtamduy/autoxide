@@ -1650,7 +1650,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Cài đặt theo nút đổi tên** (`organizations` thực thi `OrgSetting::renamed_from`): kho cài đặt trình bày dòng khoá
   cũ dưới khoá mới (đã `convert_old`) ở nút chưa có giá trị khoá mới — đúng ngay sau nâng cấp; job
   `organizations.move_renamed_settings` (mỗi giờ, mọi database) chuyển hẳn trong một transaction, chạy lại vô hại. Khoá
-  mới đã có giá trị: giữ nó, bỏ dòng cũ. Không chuyển được: giữ dòng cũ, log cảnh báo mỗi lượt, không rơi về mặc định.
+  mới đã có giá trị: giữ nó, bỏ dòng cũ. Không chuyển được: giữ dòng cũ, log cảnh báo mỗi lượt. Đặt / xoá giá trị khoá
+  mới ở một nút bỏ luôn dòng khoá cũ ở nút đó (cùng transaction), để giá trị cũ không hiện lại.
+  Giới hạn: lúc đọc, nút có dòng không chuyển được dùng giá trị kế thừa / mặc định (chỉ báo qua log) tới khi người vận
+  hành sửa dòng đó.
 - **Lưu trữ theo cây** (`organizations`): lưu trữ nút còn nút con chưa lưu trữ → 409 `organizations.unit_has_children`;
   bỏ lưu trữ nút dưới cha đang lưu trữ → 409 `organizations.parent_archived`. Không lưu trữ cả nhánh một lần.
   Vì: nút con `active` dưới nút lưu trữ vẫn tính hạn mức mà không ghi được; chặn đơn giản hơn và không lặng lẽ đổi

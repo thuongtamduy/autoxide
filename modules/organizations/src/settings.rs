@@ -203,6 +203,26 @@ impl OrgService {
             .filter(Setting::KEY.eq(key.to_owned()))
             .one()
             .await?;
+        // Cài đặt đổi tên: giá trị còn nằm dưới khoá cũ ở nút này (job chưa chuyển) là giá trị đang hiệu lực. Đặt hay xoá
+        // giá trị mới thì bỏ luôn dòng cũ, kẻo nó hiện lại (và job ghi hẳn lại) sau khi người dùng đã đổi / xoá.
+        let mut old_value = None;
+        if let Some(old_key) = declared.old_key() {
+            let old = transaction
+                .find::<Setting>()
+                .filter(Setting::ORG_ID.eq(unit_id))
+                .filter(Setting::KEY.eq(old_key.to_owned()))
+                .one()
+                .await?;
+            old_value = old
+                .and_then(|row| serde_json::from_str::<Value>(&row.value).ok())
+                .and_then(|value| declared.convert_old(&value));
+            transaction
+                .delete::<Setting>()
+                .filter(Setting::ORG_ID.eq(unit_id))
+                .filter(Setting::KEY.eq(old_key.to_owned()))
+                .exec()
+                .await?;
+        }
         match &checked {
             Some(value) => {
                 let row = Setting {
@@ -235,7 +255,8 @@ impl OrgService {
                     .await?;
             }
         }
-        let old = before.and_then(|row| serde_json::from_str::<Value>(&row.value).ok());
+        let old =
+            before.and_then(|row| serde_json::from_str::<Value>(&row.value).ok()).or(old_value);
         let change = Change::updated(
             SettingValue { org_id: unit_id, key: key.to_owned(), value: old },
             SettingValue { org_id: unit_id, key: key.to_owned(), value: checked },

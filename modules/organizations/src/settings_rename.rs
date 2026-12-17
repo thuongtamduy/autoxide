@@ -13,7 +13,6 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::tenancy::{CrossTenant, OrgId, TenantId};
-use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::{OrgSettingCatalog, SettingSystem, StoredOrgSetting};
 use serde_json::Value;
 use uuid::Uuid;
@@ -112,8 +111,16 @@ impl JobHandler for MoveJob {
                         key: new_key.clone(),
                         value: value.to_string(),
                         updated_by: row.updated_by,
-                        updated_at: Timestamp::now(),
+                        // Giữ lúc khách đặt giá trị gốc.
+                        updated_at: row.updated_at,
                     })
+                    // Người dùng vừa đặt khoá mới (sau câu kiểm trên), hay worker khác vừa chuyển: giữ dòng đó, không
+                    // làm hỏng cả lượt của database.
+                    .on_conflict_do_nothing([
+                        Setting::TENANT_ID.key(),
+                        Setting::ORG_ID.key(),
+                        Setting::KEY.key(),
+                    ])
                     .exec()
                     .await?;
             }

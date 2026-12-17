@@ -109,6 +109,18 @@ async fn cai_dat_doi_ten_chuyen_sang_khoa_moi() {
             value_at(&settings(tree.r1.clone()).await, "renamer.limit_minutes"),
             json!(2880)
         );
+
+        // Nút còn dòng khoá cũ (chưa chuyển) mà người dùng xoá giá trị: về mặc định, và job không dựng lại giá trị cũ.
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.insert(row(&tree.r2, "renamer.limit_days", "5")).exec().await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(value_at(&settings(tree.r2.clone()).await, "renamer.limit_minutes"), json!(999));
+        let uri = format!("/units/{}/settings/renamer.limit_minutes", tree.r2);
+        let (status, body) = call(&app, "DELETE", &uri, "admin", None).await;
+        assert!(status.is_success(), "{body}");
+        assert_eq!(value_at(&settings(tree.r2.clone()).await, "renamer.limit_minutes"), json!(60));
+        while app.run_jobs().await.unwrap() > 0 {}
+        assert_eq!(value_at(&settings(tree.r2.clone()).await, "renamer.limit_minutes"), json!(60));
     })
     .await
     .unwrap();
