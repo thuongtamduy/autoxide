@@ -82,6 +82,12 @@ impl JobHandler for MoveJob {
                 .with(Setting::TENANT_ID.eq(row.tenant_id))
                 .with(Setting::ORG_ID.eq(row.org_id))
                 .with(Setting::KEY.eq(row.key.clone()));
+            let converted = serde_json::from_str::<Value>(&row.value)
+                .ok()
+                .and_then(|value| setting.convert_old(&value));
+            // Xoá dòng cũ TRƯỚC (khoá dòng): lệnh đặt / xoá của người dùng cùng nút (cũng bỏ dòng cũ) chờ lượt này commit
+            // rồi thấy khoá mới vừa chèn; dòng cũ đã mất (người dùng hay worker khác xử lý trước) thì không chèn gì.
+            // Không chuyển được và khoá mới chưa có: giữ nguyên dòng cũ.
             // tenant-scope: lọc theo khách của dòng ngay trong câu.
             let taken = transaction
                 .find::<Setting>()
@@ -90,20 +96,21 @@ impl JobHandler for MoveJob {
                 .filter(Setting::KEY.eq(new_key.clone()))
                 .exists()
                 .await?;
-            if !taken {
-                let converted = serde_json::from_str::<Value>(&row.value)
-                    .ok()
-                    .and_then(|value| setting.convert_old(&value));
-                let Some(value) = converted else {
-                    tracing::warn!(
-                        tenant_id = %row.tenant_id.as_uuid(),
-                        org_id = %row.org_id,
-                        old_key = %row.key,
-                        new_key = %new_key,
-                        "a per-unit setting value saved under its old name does not convert; it is kept under the old name"
-                    );
-                    continue;
-                };
+            if !taken && converted.is_none() {
+                tracing::warn!(
+                    tenant_id = %row.tenant_id.as_uuid(),
+                    org_id = %row.org_id,
+                    old_key = %row.key,
+                    new_key = %new_key,
+                    "a per-unit setting value saved under its old name does not convert; it is kept under the old name"
+                );
+                continue;
+            }
+            // tenant-scope: lọc theo khách của dòng ngay trong câu.
+            if transaction.delete::<Setting>().filter(at_old).exec().await? == 0 {
+                continue;
+            }
+            if let Some(value) = converted.filter(|_| !taken) {
                 transaction
                     .insert(Setting {
                         tenant_id: row.tenant_id,
@@ -114,8 +121,7 @@ impl JobHandler for MoveJob {
                         // Giữ lúc khách đặt giá trị gốc.
                         updated_at: row.updated_at,
                     })
-                    // Người dùng vừa đặt khoá mới (sau câu kiểm trên), hay worker khác vừa chuyển: giữ dòng đó, không
-                    // làm hỏng cả lượt của database.
+                    // Người dùng vừa đặt khoá mới (sau câu kiểm trên): giữ dòng đó, không làm hỏng cả lượt của database.
                     .on_conflict_do_nothing([
                         Setting::TENANT_ID.key(),
                         Setting::ORG_ID.key(),
@@ -124,8 +130,6 @@ impl JobHandler for MoveJob {
                     .exec()
                     .await?;
             }
-            // tenant-scope: lọc theo khách của dòng ngay trong câu.
-            transaction.delete::<Setting>().filter(at_old).exec().await?;
             touched.insert(row.tenant_id);
             tracing::info!(
                 tenant_id = %row.tenant_id.as_uuid(),
