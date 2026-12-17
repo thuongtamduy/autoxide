@@ -84,6 +84,17 @@ async fn go_ten_mien_va_xoa_sandbox_qua_tool() {
         assert_eq!(refused["code"], rest["code"], "{refused} {rest}");
         let held = call(&agent, "kernel.delete_sandbox", json!({"id": missing})).await;
         assert_eq!(held["code"], "approval_required", "{held}");
+
+        // Sandbox thật: agent chờ duyệt, người của khách xoá được và danh sách không còn nó.
+        let made = call(&owner, "kernel.create_sandbox", json!({"name": "try"})).await;
+        let sandbox = made["data"]["id"].as_str().unwrap_or_else(|| panic!("{made}")).to_owned();
+        // Xoá chờ việc dựng sandbox chạy xong.
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let held = call(&agent, "kernel.delete_sandbox", json!({"id": sandbox})).await;
+        assert_eq!(held["code"], "approval_required", "{held}");
+        let deleted = call(&owner, "kernel.delete_sandbox", json!({"id": sandbox})).await;
+        assert_eq!(deleted["data"]["deleted"], sandbox.as_str(), "{deleted}");
     })
     .await
     .unwrap();
