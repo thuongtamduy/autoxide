@@ -6,7 +6,7 @@
 //! 91/2025/QH15, hiệu lực 01/01/2026 — xem mục "Dữ liệu cá nhân" của `docs/DECISIONS.md`): mọi bảng của `auth` có
 //! dòng gắn với người đó đều có phần ở đây — hồ sơ, role và membership theo nút, phiên (cả quốc gia, cách đăng nhập),
 //! API key, passkey, liên kết ngoài, SCIM, MFA, client OAuth đã duyệt, lời mời đã nhận, lần kích hoạt role, mã đồng ý
-//! "xem như" (chỉ thời điểm), dấu tài khoản khẩn cấp. Bảng theo người nhỏ (vài chục dòng): đọc hết, không trang.
+//! "xem như" (chỉ thời điểm), dấu tài khoản khẩn cấp, số điện thoại. Bảng theo người nhỏ (vài chục dòng): đọc hết, không trang.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -171,6 +171,15 @@ impl PersonalData for AuthPersonalData {
                 "expires_at": consent.expires_at,
                 "used_at": consent.used_at,
             })).collect::<Vec<_>>(),
+            // Số điện thoại đã xác minh và số đang chờ mã (không bao giờ mã); `null`: không có.
+            "phone": others.phone.as_ref().map(|row| json!({
+                "number": row.number,
+                "verified_at": row.verified_at,
+                "verified_by": row.verified_by,
+                "pending_number": row.pending_number,
+                "code_expires_at": row.code_expires_at,
+                "updated_at": row.updated_at,
+            })),
             // Dấu tài khoản khẩn cấp (break-glass); `null`: không phải.
             "emergency_account": others.emergency.as_ref().map(|row| json!({
                 "marked_at": row.created_at,
@@ -187,6 +196,7 @@ struct Others {
     activations: Vec<crate::role::activation::ActivationRow>,
     consents: Vec<crate::view_as::ViewAsConsentRow>,
     emergency: Option<crate::role::emergency::EmergencyRow>,
+    phone: Option<crate::phone::PhoneRow>,
 }
 
 impl Others {
@@ -214,7 +224,12 @@ impl Others {
             .await?;
         let emergency =
             read.find::<EmergencyRow>().filter(EmergencyRow::USER_ID.eq(user_id)).one().await?;
-        Ok(Others { grants, invitations, activations, consents, emergency })
+        let phone = read
+            .find::<crate::phone::PhoneRow>()
+            .filter(crate::phone::PhoneRow::USER_ID.eq(user_id))
+            .one()
+            .await?;
+        Ok(Others { grants, invitations, activations, consents, emergency, phone })
     }
 }
 
