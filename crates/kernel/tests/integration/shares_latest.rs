@@ -1,0 +1,124 @@
+//! Chia sẻ bản ghi quyết định trên bản ghi mới nhất: người gọi còn với tới bản ghi không, nút nhận có trong cây không —
+//! dữ liệu dẫn tới một lần ghi, nên đọc `read_latest()`, không đọc bản sao trễ (`TestDatabase::freeze_reads`). Chạy
+//! trên SQLite và Postgres.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
+use autoxide_kernel::unstable::access::{ShareKind, ShareRelation, ShareTarget};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
+use serde_json::json;
+use uuid::Uuid;
+
+const READ: Permission = ScopedPermission::new("probe.read", "Read probes.").permission();
+const WRITE: Permission = ScopedPermission::new("probe.write", "Edit probes.").permission();
+const ITEMS: ShareKind = ShareKind::new(
+    "probe.item",
+    WRITE,
+    &[ShareRelation::new("viewer", &[READ]), ShareRelation::new("editor", &[READ, WRITE])],
+);
+const ITEM: Uuid = Uuid::from_u128(0x1);
+/// Nút của bản ghi: cố định, để test chuyển nút (không chuyển bản ghi).
+const NODE: OrgId = OrgId::from_uuid(Uuid::from_u128(0xA1));
+
+struct Items;
+
+#[async_trait::async_trait]
+impl ShareTarget for Items {
+    async fn target(&self, _: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {
+        Ok((id == ITEM).then(|| OrgTarget::unowned(NODE)))
+    }
+}
+
+struct Probe;
+
+impl Module for Probe {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("probe", "").permissions([READ, WRITE])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.shareable(ITEMS, Arc::new(Items))
+    }
+}
+
+fn manager(org: OrgId) -> Principal {
+    Principal::with_grants(
+        Uuid::from_u128(7),
+        [
+            ("probe.read".to_owned(), Grant::new(org, Scope::Subtree)),
+            ("probe.write".to_owned(), Grant::new(org, Scope::Subtree)),
+        ],
+    )
+}
+
+fn share(subject_kind: &str, subject_id: Uuid) -> serde_json::Value {
+    json!({
+        "object_kind": "probe.item", "object_id": ITEM,
+        "subject_kind": subject_kind, "subject_id": subject_id, "relation": "viewer",
+    })
+}
+
+#[tokio::test]
+async fn chia_se_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let (a, b) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
+        let app =
+            TestApp::builder(test).principal("a", manager(a)).module(Probe).build().await.unwrap();
+        // Cây: gốc → A → NODE (nút của bản ghi), gốc → B.
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, a, 8).await.unwrap();
+        write.commit().await.unwrap();
+
+        let answer = app
+            .post("/api/v1/kernel/shares")
+            .token("a")
+            .json(share("user", Uuid::now_v7()))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+
+        // Bản đọc dừng ở đây. Nút C mới dưới A chia được ngay: kiểm nút đọc bản mới nhất.
+        test.freeze_reads(app.database()).await.unwrap();
+        let c = OrgId::from_uuid(Uuid::now_v7());
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, c, a, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let answer = app
+            .post("/api/v1/kernel/shares")
+            .token("a")
+            .json(share("org", c.as_uuid()))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+
+        // Nút của bản ghi chuyển sang B: người chỉ có phạm vi A không còn chia sẻ được, dù bản sao đọc còn thấy cây cũ.
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::move_subtree(&write, DEFAULT_TENANT, NODE, b, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let answer = app
+            .post("/api/v1/kernel/shares")
+            .token("a")
+            .json(share("user", Uuid::now_v7()))
+            .unchecked()
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "kernel.share_object_not_found");
+    })
+    .await
+    .unwrap();
+}
