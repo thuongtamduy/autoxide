@@ -227,6 +227,7 @@ mod tests {
                 subject: None,
                 payload: json!({"before": {"id": id}}),
                 occurred_at: crate::time::Timestamp::now(),
+                origin: None,
                 traceparent: None,
                 about_unit: None,
             };

@@ -352,8 +352,11 @@ pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note 
 
 - Keep the payload to ids and the few fields receivers need: it goes into the outbox, the audit log and webhooks. User
   content (a note's title or body) stays in the module's table. A payload that does carry personal data (an email, a
-  name) is declared `.personal(<MODULE>_READ_PERSONAL)`, as in `auth`.
-- Subscribers (`context.subscribe`) must accept the same event twice. Each module is retried on its own (2, 4, 8…
+  name) is declared `.personal(<MODULE>_READ_PERSONAL)`, as in `auth`; add `.hashed(&["after.email"])` for the fields
+  the audit log must keep only as a hash.
+- Subscribers (`context.subscribe`) must accept the same event twice and events in any order: a later event can arrive
+  first, so compare `occurred_at` (or a version in the payload) with what you stored. `Delivered::origin` names the
+  request that recorded the event (request id, client IP and port), `None` outside a request. Each module is retried on its own (2, 4, 8…
   seconds, at most an hour apart; after 10 attempts to the dead-letter queue, except `privacy::USER_DELETED`, retried
   hourly until it succeeds); an error, panic or run past 50 seconds does not stop other modules.
 - An event about one unit carries `org_id` (top level or inside `before` / `after`); `Delivered::org_id()` reads it.

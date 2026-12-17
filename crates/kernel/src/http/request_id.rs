@@ -15,8 +15,9 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 /// [`REQUEST_ID_HEADER`] as the HTTP library's header name (for the layers that set and copy it).
 pub(super) const REQUEST_ID: HeaderName = HeaderName::from_static(REQUEST_ID_HEADER);
 
-/// A client-sent ID longer than this is dropped.
-const MAX_CLIENT_ID_LENGTH: usize = 128;
+/// A client-sent ID longer than this is dropped: the length events store it with (`RequestOrigin::request_id`), so
+/// the id in the logs and the one an event or audit entry carries are the same.
+const MAX_CLIENT_ID_LENGTH: usize = crate::event::origin::MAX_REQUEST_ID;
 
 /// Generates an ID for a request that has none: UUIDv7, so IDs sort by time.
 #[derive(Debug, Clone, Copy)]

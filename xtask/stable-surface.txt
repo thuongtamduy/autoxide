@@ -159,6 +159,7 @@ autoxide_kernel::event::Subscription
 autoxide_kernel::event::Delivered
 autoxide_kernel::event::EventHandler
 autoxide_kernel::event::EventScope
+autoxide_kernel::event::RequestOrigin
 autoxide_kernel::job::JobQueue
 autoxide_kernel::job::EnqueueOptions
 autoxide_kernel::job::JobStatus
