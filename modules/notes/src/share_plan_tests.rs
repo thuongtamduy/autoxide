@@ -185,6 +185,8 @@ async fn trang_qua_hai_nhanh_dung_nhu_dieu_kien_or() {
         let viewer = Uuid::from_u128(2);
         let grant = |org, scope| ("notes.read".to_owned(), Grant::new(org, scope));
         let write = |org, scope| ("notes.write".to_owned(), Grant::new(org, scope));
+        // Chia ghi chú của người khác đòi `notes.read_personal` (`ShareKind::guarded_by`).
+        let personal = |org, scope| ("notes.read_personal".to_owned(), Grant::new(org, scope));
         let app = TestApp::builder(test)
             .principal(
                 "north",
@@ -195,6 +197,8 @@ async fn trang_qua_hai_nhanh_dung_nhu_dieu_kien_or() {
                         write(a, Scope::Subtree),
                         grant(b, Scope::Subtree),
                         write(b, Scope::Subtree),
+                        personal(a, Scope::Subtree),
+                        personal(b, Scope::Subtree),
                     ],
                 ),
             )

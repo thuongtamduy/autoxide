@@ -190,7 +190,7 @@ async fn list_shares(
         (status = 201, description = "Shared.", body = Data<Share>, headers(("Location" = String, description = "Path of the record's shares."))),
         (status = 200, description = "Already shared with this subject and relation; the expiry is updated.", body = Data<Share>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "You lack the kind's manage permission (`permission_denied`) or a permission of the relation on this record (`kernel.share_escalation`).", body = Problem),
+        (status = 403, description = "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`).", body = Problem),
         (status = 404, description = "There is no such record for you. Code `kernel.share_object_not_found`.", body = Problem),
         (status = 422, description = "`object_kind` (code `kind_unknown`: the kind cannot be shared), `subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`.", body = Problem),
     )
@@ -335,7 +335,8 @@ pub(crate) fn tools(shares: Shares) -> Vec<crate::mcp::Tool> {
             "share_record",
             "Share one record with a person (`user`), everyone holding a role (`role`) or everyone \
              whose membership is at an organization unit (`org`), with a relation such as `viewer`, \
-             optionally until `expires_at`. You can only share access you hold on the record.",
+             optionally until `expires_at`. You can only share access you hold on the record; for a kind with a guard permission, a record \
+             that is not yours also needs it.",
             move |tenant: TenantContext, principal: Principal, input: ShareInput| {
                 let shares = grant.clone();
                 async move { Ok(shares.grant(&tenant, &principal, input.into()).await?.0) }

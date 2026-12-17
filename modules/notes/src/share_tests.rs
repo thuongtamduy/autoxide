@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 const READ: &str = "notes.read";
 const WRITE: &str = "notes.write";
+/// Chia sẻ ghi chú không phải của mình đòi quyền này (`ShareKind::guarded_by`); chủ không cần.
+const PERSONAL: &str = "notes.read_personal";
 const ROLE: Uuid = Uuid::from_u128(0xA0);
 const KEY: Uuid = Uuid::from_u128(0xC0FFEE);
 
@@ -50,7 +52,7 @@ fn elevated_until() -> autoxide_kernel::time::Timestamp {
 async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org() };
-    let full = [(READ, Scope::Subtree), (WRITE, Scope::Subtree)];
+    let full = [(READ, Scope::Subtree), (WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)];
     let app = TestApp::builder(test)
         .principal("north", member(1, tree.a, &full))
         .principal("south", member(2, tree.b, &full))
@@ -98,7 +100,10 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         // Không có permission nào của `notes`: chia sẻ không cho thêm quyền.
         .principal("nobody", member(4, tree.b, &[]))
         // Ghi được cả nhánh A nhưng không đọc: quản lý chia sẻ được, không chia `viewer` được.
-        .principal("writer", member(5, tree.a, &[(WRITE, Scope::Subtree)]))
+        .principal(
+            "writer",
+            member(5, tree.a, &[(WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)]),
+        )
         // API key "chỉ bản ghi đã chọn" của `north`.
         .principal("key", fenced_key(tree.a))
         // Toàn khách nhưng là key gắn nút A: bản ghi được chia ở nhánh B vẫn ngoài rào.

@@ -152,6 +152,9 @@ impl Shareables {
             return invalid("declares no relation".to_owned());
         }
         let mut permissions = vec![kind.manage()];
+        // Guard ([`ShareKind::guarded_by`]) cũng phải là permission đã khai: tên sai thì khởi động báo lỗi, không im lặng
+        // chặn mọi người không phải chủ.
+        permissions.extend(kind.guard());
         for (index, relation) in kind.relations().iter().enumerate() {
             if !is_relation_name(relation.name()) {
                 return invalid(format!(
@@ -221,6 +224,33 @@ fn escalation(permission: &Permission) -> Error {
          Choose a relation that gives only permissions you hold on it.",
     )
     .with_param("permission", permission.name())
+}
+
+fn guard_missing(kind: &ShareKind, permission: &Permission) -> Error {
+    Error::forbidden(
+        "kernel.share_guard_missing",
+        "To share a `{kind}` record that is not yours you need `{permission}`: what you share would show more than \
+         you may see yourself.",
+    )
+    .with_param("kind", kind.name())
+    .with_param("permission", permission.name())
+}
+
+/// A kind with a guard ([`ShareKind::guarded_by`]) lets only the owner of the record, or someone holding the guard
+/// permission, share it or choose it for an API key. A step-up requirement of the permission stays its own error.
+fn require_guard(
+    principal: &Principal,
+    kind: &ShareKind,
+    target: crate::access::OrgTarget,
+) -> Result<(), Error> {
+    let Some(guard) = kind.guard() else { return Ok(()) };
+    if target.owner == Some(principal.user_id()) {
+        return Ok(());
+    }
+    if !principal.has(&guard) {
+        return Err(guard_missing(kind, &guard));
+    }
+    principal.require(&guard)
 }
 
 /// The records an API key "for selected records only" will reach, checked against its owner's access by
@@ -389,6 +419,7 @@ impl Shares {
             return Err(Error::validation(problems));
         };
         let target = self.require_manage(tenant, principal, &kind, input.object_id).await?;
+        require_guard(principal, &kind, target)?;
         self.require_relation(tenant, principal, target, relation).await?;
         // Chia sẻ permission nhạy cảm (`destructive` / `money` / `sensitive_data` / khách đánh dấu) là trao nó: vừa xác
         // nhận lại (step-up).
@@ -558,7 +589,10 @@ impl Shares {
                 continue;
             };
             let allowed = match self.require_manage(tenant, owner, &declared, *id).await {
-                Ok(target) => match self.require_relation(tenant, owner, target, relation).await {
+                Ok(target) => match match require_guard(owner, &declared, target) {
+                    Ok(()) => self.require_relation(tenant, owner, target, relation).await,
+                    Err(error) => Err(error),
+                } {
                     Ok(()) => true,
                     Err(error) if error.kind() == crate::error::ErrorKind::Forbidden => false,
                     Err(error) => return Err(error),

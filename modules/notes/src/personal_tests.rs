@@ -368,3 +368,31 @@ async fn pham_vi_va_chia_se_cung_luc_van_che() {
     .await
     .unwrap();
 }
+
+/// Chia sẻ ghi chú không phải của mình đòi `notes.read_personal` (người chỉ thấy bản che không trao bản đủ cho người khác);
+/// chủ luôn chia được.
+#[tokio::test]
+async fn chia_se_ghi_chu_nguoi_khac_can_quyen() {
+    TestDatabase::run(async |test| {
+        let (app, a, _) = app(test).await;
+        let id = create(&app, "ada", a, "của ada", "riêng").await;
+        let try_share = async |who: &str| {
+            let input = json!({
+                "object_kind": "notes.note", "object_id": id, "subject_kind": "user",
+                "subject_id": Uuid::from_u128(VIEWER), "relation": "viewer",
+            });
+            let (status, body, _) = call(&app, "POST", "/kernel/shares", who, Some(input)).await;
+            (status, body)
+        };
+        let (status, refused) = try_share("boss").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "kernel.share_guard_missing");
+        // Người nhận chưa được trao gì: vẫn không thấy ghi chú.
+        let (status, _, _) = call(&app, "GET", &format!("/notes/{id}"), "viewer", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(try_share("auditor").await.0, StatusCode::CREATED);
+        assert_eq!(try_share("ada").await.0, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
