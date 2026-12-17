@@ -247,6 +247,57 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
     .unwrap();
 }
 
+/// `AUTOXIDE_NOTES_BODY_MAX_CHARS` hạ giới hạn nội dung: tạo và sửa qua REST, tạo qua MCP đều bị chặn ở đúng mức,
+/// câu lỗi mang số đã đặt (không phải số mặc định).
+#[tokio::test]
+async fn gioi_han_noi_dung_theo_cau_hinh() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .member(
+                "ada",
+                0xada,
+                root_of(DEFAULT_TENANT),
+                &[("notes.read", Scope::Own), ("notes.write", Scope::Own)],
+            )
+            .setting("AUTOXIDE_NOTES_BODY_MAX_CHARS", "20")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        // Đúng 20 ký tự (tính theo ký tự, không theo byte) thì qua; 21 thì bị chặn.
+        let (status, created) =
+            rest(&app, "POST", "", "ada", Some(json!({"title": "vừa đủ", "body": "ế".repeat(20)})))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let (status, problem) = rest(
+            &app,
+            "POST",
+            "",
+            "ada",
+            Some(json!({"title": "quá dài", "body": "ế".repeat(21)})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "body");
+        assert_eq!(problem["errors"][0]["detail"], "phải dài tối đa 20 ký tự", "{problem}");
+        let id = created["data"]["id"].as_str().unwrap();
+        let (status, problem) =
+            rest(&app, "PATCH", &format!("/{id}"), "ada", Some(json!({"body": "x".repeat(21)})))
+                .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["errors"][0]["field"], "body");
+        let ada = mcp(&app, "ada").await;
+        let invalid = ada
+            .call_tool(tool("notes.create_note", json!({"title": "mcp", "body": "x".repeat(21)})))
+            .await;
+        let invalid = invalid.unwrap().structured_content.unwrap();
+        assert_eq!(invalid["errors"][0]["field"], "body", "{invalid}");
+        ada.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn kiem_dau_vao_nhu_nhau_o_rest_va_mcp() {
     TestDatabase::run(async |test| {

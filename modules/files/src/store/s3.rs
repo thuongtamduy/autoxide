@@ -2,8 +2,8 @@
 //! `rusty-s3` dựng và ký request (AWS SigV4, link có hạn), `reqwest` gửi. Địa chỉ kiểu đường dẫn
 //! (`<endpoint>/<bucket>/<khoá>`) như `object_store` trước đây, nên dịch vụ tương thích nào cũng dùng được.
 //!
-//! Credential: khoá khai ở cấu hình, không có thì lấy credential tạm của IAM role qua dịch vụ metadata của
-//! EC2 (IMDSv2), tự làm mới trước khi hết hạn — như `object_store` dựng bằng `AmazonS3Builder::new()`.
+//! Credential: khoá khai ở cấu hình (kèm session token nếu là khoá tạm), không có thì credential tạm của IAM role —
+//! web identity, container hay IMDSv2, tự làm mới trước khi hết hạn (`credentials`).
 
 use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::sync::Arc;
@@ -20,12 +20,15 @@ use reqwest::{Method, StatusCode, header};
 use rusty_s3::actions::{
     CompleteMultipartUpload, CreateMultipartUpload, ListObjectsV2, ListParts, S3Action as _,
 };
-use rusty_s3::{Bucket, Credentials, UrlStyle};
+use rusty_s3::{Bucket, UrlStyle};
 use url::Url;
 
 use crate::config::S3Config;
 
+mod credentials;
 mod xml;
+
+use credentials::CredentialSource;
 
 use xml::{parse_list_parts, s3_error};
 
@@ -38,12 +41,6 @@ const SIGN_FOR: Duration = Duration::from_secs(15 * 60);
 
 /// Số lần thử một request gặp lỗi tạm (mạng, 5xx, 429), cách nhau 100 ms, 200 ms…
 const ATTEMPTS: u32 = 3;
-
-/// Dịch vụ metadata của EC2 (IMDS).
-const METADATA_ENDPOINT: &str = "http://169.254.169.254";
-
-/// Làm mới credential tạm trước khi hết hạn chừng này.
-const REFRESH_BEFORE: Duration = Duration::from_secs(5 * 60);
 
 pub(super) struct S3Store {
     inner: Arc<Inner>,
@@ -79,17 +76,7 @@ impl S3Store {
             .read_timeout(Duration::from_secs(60))
             .build()
             .map_err(|error| Error::internal(format!("cannot set up S3: {error}")))?;
-        let credentials = match (&config.access_key_id, &config.secret_access_key) {
-            (Some(key), Some(secret)) => {
-                CredentialSource::Static(Arc::new(Credentials::new(key.clone(), secret.clone())))
-            }
-            (None, None) => CredentialSource::Instance(InstanceCredentials::new(METADATA_ENDPOINT)),
-            _ => {
-                return Err(Error::internal(
-                    "cannot set up S3: set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither",
-                ));
-            }
-        };
+        let credentials = CredentialSource::of(config)?;
         Ok(S3Store { inner: Arc::new(Inner { bucket, credentials, http }) })
     }
 
@@ -597,105 +584,6 @@ fn content_length(response: &reqwest::Response) -> Result<u64, Error> {
         .ok_or_else(|| storage_error("S3 answer without Content-Length"))
 }
 
-/// Nguồn credential: khoá cố định, hay credential tạm của IAM role.
-enum CredentialSource {
-    Static(Arc<Credentials>),
-    Instance(InstanceCredentials),
-}
-
-impl CredentialSource {
-    async fn get(&self, http: &reqwest::Client) -> Result<Arc<Credentials>, Error> {
-        match self {
-            CredentialSource::Static(credentials) => Ok(Arc::clone(credentials)),
-            CredentialSource::Instance(instance) => instance.get(http).await,
-        }
-    }
-}
-
-/// Credential tạm của IAM role gắn với máy EC2 (IMDSv2: lấy token phiên rồi mới đọc credential), giữ tới
-/// gần hạn.
-struct InstanceCredentials {
-    endpoint: String,
-    // `tokio::sync::Mutex`: giữ khoá qua `await` (lúc gọi IMDS) để chỉ một request đi lấy credential mới.
-    cached: tokio::sync::Mutex<Option<(Arc<Credentials>, Timestamp)>>,
-}
-
-impl InstanceCredentials {
-    fn new(endpoint: &str) -> Self {
-        InstanceCredentials {
-            endpoint: endpoint.trim_end_matches('/').to_owned(),
-            cached: tokio::sync::Mutex::new(None),
-        }
-    }
-
-    async fn get(&self, http: &reqwest::Client) -> Result<Arc<Credentials>, Error> {
-        let mut cached = self.cached.lock().await;
-        let fresh_until = Timestamp::now()
-            .checked_add(Span::from_std(REFRESH_BEFORE))
-            .unwrap_or_else(Timestamp::now);
-        if let Some((credentials, expiration)) = cached.as_ref()
-            && *expiration > fresh_until
-        {
-            return Ok(Arc::clone(credentials));
-        }
-        let (credentials, expiration) = self.fetch(http).await?;
-        let credentials = Arc::new(credentials);
-        *cached = Some((Arc::clone(&credentials), expiration));
-        Ok(credentials)
-    }
-
-    async fn fetch(&self, http: &reqwest::Client) -> Result<(Credentials, Timestamp), Error> {
-        let failed = |error: &dyn std::fmt::Display| {
-            storage_error(format!(
-                "no S3 credentials: AWS_ACCESS_KEY_ID is not set and the EC2 instance metadata service \
-                 gave none ({error})"
-            ))
-        };
-        let token = http
-            .put(format!("{}/latest/api/token", self.endpoint))
-            .header("x-aws-ec2-metadata-token-ttl-seconds", "21600")
-            .timeout(Duration::from_secs(2))
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| failed(&error))?
-            .text()
-            .await
-            .map_err(|error| failed(&error))?;
-        let base = format!("{}/latest/meta-data/iam/security-credentials/", self.endpoint);
-        let read = |url: String| {
-            http.get(url)
-                .header("x-aws-ec2-metadata-token", token.as_str())
-                .timeout(Duration::from_secs(2))
-                .send()
-        };
-        let roles = read(base.clone())
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| failed(&error))?
-            .text()
-            .await
-            .map_err(|error| failed(&error))?;
-        let role = roles.lines().next().map(str::trim).filter(|role| !role.is_empty());
-        let Some(role) = role else {
-            return Err(failed(&"no IAM role is attached to this instance"));
-        };
-        let body = read(format!("{base}{role}"))
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|error| failed(&error))?
-            .text()
-            .await
-            .map_err(|error| failed(&error))?;
-        let parsed =
-            rusty_s3::credentials::Ec2SecurityCredentialsMetadataResponse::deserialize(&body)
-                .map_err(|error| failed(&error))?;
-        // `rusty-s3` trả mốc hết hạn theo kiểu của nó; đổi sang `Timestamp` của kernel.
-        let expiration = Timestamp::from(parsed.expiration());
-        Ok((parsed.into_credentials(), expiration))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,6 +598,8 @@ mod tests {
             endpoint: Some("http://127.0.0.1:9".to_owned()),
             access_key_id: Some("key".to_owned()),
             secret_access_key: Some("secret".to_owned()),
+            session_token: None,
+            ambient: Default::default(),
             country: None,
         })
         .unwrap();
@@ -728,47 +618,5 @@ mod tests {
         let part = store.presign_upload_part("o", "up", 2, 5, ttl).await.unwrap();
         assert_eq!(signed(&part.url), "content-length;host");
         assert!(part.headers.contains(&("content-length".to_owned(), "5".to_owned())));
-    }
-
-    /// Dịch vụ metadata giả (IMDSv2) trên cổng cục bộ: trả token phiên, một role và credential của nó.
-    #[tokio::test]
-    async fn credential_tam_tu_imds_va_giu_toi_gan_han() {
-        let server = autoxide_testkit::FakeProviderServer::start().await.unwrap();
-        let base = "/latest/meta-data/iam/security-credentials/";
-        server.reply_raw("PUT", "/latest/api/token", 200, "text/plain", "session-token");
-        server.reply_raw("GET", base, 200, "text/plain", "app-role\n");
-        let expiration = (Timestamp::now() + Span::from_hours(6)).to_rfc3339();
-        let credentials = format!(
-            r#"{{"Code":"Success","AccessKeyId":"AKIA","SecretAccessKey":"secret","Token":"tok","Expiration":"{expiration}"}}"#
-        );
-        server.reply_raw("GET", &format!("{base}app-role"), 200, "application/json", credentials);
-        autoxide_kernel::unstable::tls::install_crypto_provider();
-        let http = reqwest::Client::new();
-        let instance = InstanceCredentials::new(server.url());
-        let first = instance.get(&http).await.unwrap();
-        assert_eq!((first.key(), first.secret(), first.token()), ("AKIA", "secret", Some("tok")));
-        // Còn xa hạn: không hỏi lại.
-        let again = instance.get(&http).await.unwrap();
-        assert!(Arc::ptr_eq(&first, &again));
-        // IMDSv2: xin token phiên trước, mọi lần đọc sau mang token đó; credential chỉ đọc một lần.
-        let requests = server.take_requests();
-        let seen: Vec<(&str, &str)> = requests
-            .iter()
-            .map(|request| (request.method.as_str(), request.path.as_str()))
-            .collect();
-        let role_path = format!("{base}app-role");
-        assert_eq!(
-            seen,
-            [("PUT", "/latest/api/token"), ("GET", base), ("GET", role_path.as_str())]
-        );
-        assert!(
-            requests[1..]
-                .iter()
-                .all(|request| request.header("x-aws-ec2-metadata-token") == Some("session-token"))
-        );
-
-        let nowhere = InstanceCredentials::new("http://127.0.0.1:9");
-        let error = nowhere.get(&http).await.unwrap_err();
-        assert!(format!("{error:?}").contains("AWS_ACCESS_KEY_ID is not set"), "{error:?}");
     }
 }

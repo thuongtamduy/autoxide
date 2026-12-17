@@ -18,6 +18,9 @@ use crate::service::{Endpoint, now, snapshot};
 /// Lý do tạm dừng: không lần gửi nào thành công suốt [`PAUSE_AFTER`] ngày kể từ một lần hỏng hẳn.
 pub(crate) const DELIVERY_FAILING: &str = "delivery_failing";
 
+/// Lý do tạm dừng: bên nhận trả 410 Gone — địa chỉ đã bỏ hẳn.
+pub(crate) const ENDPOINT_GONE: &str = "endpoint_gone";
+
 /// Lý do tạm dừng: địa chỉ `http://` mà máy chủ không còn cho phép (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` tắt sau khi lưu).
 pub(crate) const INSECURE_URL: &str = "insecure_url";
 

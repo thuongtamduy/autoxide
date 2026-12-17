@@ -458,8 +458,7 @@ async fn don_mo_coi_giu_anh_thu_nho_cua_file_con_dong() {
         let stream = futures_util::stream::iter([Ok(Bytes::from_static(b"x"))]);
         files.storage.put(&orphan, Box::pin(stream)).await.unwrap();
         let later = Timestamp::now() + autoxide_kernel::time::Duration::from_hours(25);
-        let registry =
-            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone());
+        let registry = crate::testing::tenants(&database);
         assert_eq!(files.clean_orphans(&registry, later).await.unwrap(), 2);
         assert!(files.storage.get(&orphan).await.unwrap().is_none());
         assert!(files.storage.get(&dropped).await.unwrap().is_none());

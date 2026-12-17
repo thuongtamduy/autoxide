@@ -14984,6 +14984,76 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Scan again, in the background, every file in some virus scan states (`scan_status`: `unscanned`, `scan_failed`, `clean`, `infected`): they are `pending_scan` (not downloadable) until scanned; follow them with `list_files` and `scan_status` `pending_scan`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which files to scan again.",
+        "maxProperties": 1000,
+        "properties": {
+          "scan_status": {
+            "description": "Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was\nset up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.",
+            "example": [
+              "unscanned",
+              "scan_failed"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "scan_status"
+        ],
+        "type": "object"
+      },
+      "name": "files.rescan_files",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The scan states whose files are being scanned again.",
+            "properties": {
+              "scan_status": {
+                "description": "The states taken on, sorted, without duplicates.",
+                "example": [
+                  "scan_failed",
+                  "unscanned"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scan_status"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Rescan files"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Restore a file from the trash, with its content. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
@@ -43838,7 +43908,7 @@
             "type": "string"
           },
           "events": {
-            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), or `[\"*\"]` for every\nevent.",
+            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.\n`auth.*`, including ones added later), or `[\"*\"]` for every event.",
             "example": [
               "auth.user_created"
             ],
@@ -43907,7 +43977,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -43951,7 +44021,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -44185,7 +44255,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -44356,7 +44426,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -44400,7 +44470,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -44800,7 +44870,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -44981,7 +45051,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -45025,7 +45095,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -45458,7 +45528,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -45698,7 +45768,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -45773,7 +45843,7 @@
             ]
           },
           "events": {
-            "description": "Event names to receive (see `list_event_types`), or `[\"*\"]` for every event; replaces the list.",
+            "description": "Event names to receive (see `list_event_types`), `<module>.*` for every event of a module, or `[\"*\"]` for every\nevent; replaces the list.",
             "items": {
               "type": "string"
             },
@@ -45887,7 +45957,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -45931,7 +46001,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"

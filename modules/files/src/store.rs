@@ -125,26 +125,31 @@ impl ObjectStorage {
 
 /// Mở nơi lưu file riêng của placement bằng đúng cài đặt của nơi lưu chung. Module công
 /// bố `dyn StorageOpener`; sổ database của kernel gọi khi khách nằm trên placement có nơi lưu riêng.
-pub(crate) struct Opener;
+pub(crate) struct Opener {
+    /// Nguồn credential tạm của máy chủ (nơi lưu riêng không có khoá tĩnh thì dùng nó, như nơi lưu chung).
+    pub ambient: crate::config::Ambient,
+}
 
 impl StorageOpener for Opener {
     fn open(&self, location: &StorageLocation) -> Result<Arc<dyn Storage>, Error> {
         let backend = match location {
             StorageLocation::Local { dir } => Backend::Local { dir: std::path::PathBuf::from(dir) },
-            StorageLocation::S3(s3) => Backend::S3(S3Config {
+            StorageLocation::S3(s3) => Backend::S3(Box::new(S3Config {
                 bucket: s3.bucket.clone(),
                 prefix: s3.prefix.clone(),
                 region: s3.region.clone(),
                 endpoint: s3.endpoint.clone(),
                 access_key_id: s3.access_key_id.clone(),
                 secret_access_key: s3.secret_access_key.clone(),
+                session_token: None,
+                ambient: self.ambient.clone(),
                 // Nước người vận hành khai cho kho (`--s3-country`); không khai: Amazon S3 là công ty Mỹ, dịch vụ
                 // khác chưa biết.
                 country: s3
                     .country
                     .clone()
                     .or_else(|| s3.endpoint.is_none().then(|| "US".to_owned())),
-            }),
+            })),
             // `StorageLocation` is `#[non_exhaustive]`: a kind this build does not know cannot be opened.
             _ => return Err(Error::internal("unsupported storage location")),
         };

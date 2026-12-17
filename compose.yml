@@ -23,6 +23,11 @@ x-autoxide: &autoxide
     # Loads the reference data shipped with the server (administrative units) after the migrations; safe to repeat.
     # Without it /api/v1/address/provinces is empty until you run `docker compose run --rm app task address.import`.
     AUTOXIDE_STARTUP_TASKS: ${AUTOXIDE_STARTUP_TASKS:-address.import}
+    # Prometheus metrics on a port of their own (no authentication, so the port is NOT published to the host below: only
+    # containers on this Compose network, such as a Prometheus you add, reach `app:9090`; deploy/prometheus has the scrape
+    # configuration and the alert rules). Set AUTOXIDE_HTTP_METRICS=false in .env to turn it off.
+    AUTOXIDE_HTTP_METRICS: ${AUTOXIDE_HTTP_METRICS:-true}
+    AUTOXIDE_HTTP_METRICS_ADDRESS: ${AUTOXIDE_HTTP_METRICS_ADDRESS:-0.0.0.0:9090}
     AUTOXIDE_MAIL_SMTP_URL: ${AUTOXIDE_MAIL_SMTP_URL:-}
     AUTOXIDE_MAIL_FROM: ${AUTOXIDE_MAIL_FROM:-Autoxide <noreply@localhost>}
   volumes:
@@ -55,7 +60,9 @@ services:
   # start: `docker compose logs upgrade`.
   upgrade:
     <<: *autoxide
-    command: ["upgrade"]
+    # `--keep 3`: after a successful upgrade, delete all but the newest 3 `upgrade-…` backup folders in the `backups` volume
+    # (raise it to keep more; remove the two words to keep every one).
+    command: ["upgrade", "--keep", "3"]
     volumes:
       - data:/var/lib/autoxide/data
       # The backup made before upgrading (`backups/upgrade-<from>-to-<to>-<time>` in the image's working directory).
@@ -82,6 +89,8 @@ services:
     ports:
       # Open on this machine only; put a reverse proxy (TLS) in front when exposing it to the internet.
       - "127.0.0.1:8080:8080"
+      # To scrape the metrics from this machine (a Prometheus outside Compose), add:
+      # - "127.0.0.1:9090:9090"
     depends_on:
       upgrade:
         condition: service_completed_successfully
