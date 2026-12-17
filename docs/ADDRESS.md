@@ -12,7 +12,7 @@ Public (no sign-in); `ETag` changes on each import and again when a list takes e
 
 - `GET /api/v1/address/provinces?country=VN&as_of=YYYY-MM-DD`, `GET …/provinces/{code}/communes`
 - `GET /api/v1/address/units?q=ha noi&province=01&level=2` (accents optional), `GET …/units/{code}` (with its parent)
-- `POST /api/v1/address/validate` `{country, province_code, commune_code, line}` → the address with names, or 422
+- `POST /api/v1/address/validate` `{country, province_code, commune_code, line}` → the address with names, 422 when it is wrong, 503 when the list cannot be read
 - `GET /api/v1/address/unit-mappings?old_commune=00028&old_district=001` → the new units that replace an old one
 
 **`as_of`** (`YYYY-MM-DD`, default today in Vietnam) selects the list in force that day: a unit that changed name or kind
