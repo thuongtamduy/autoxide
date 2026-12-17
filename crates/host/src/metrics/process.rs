@@ -40,7 +40,10 @@ pub(super) fn describe_once() {
         "User and system CPU time of the process (monotonic; use rate())."
     );
     metrics::describe_gauge!("process_open_fds", "Open file descriptors of the process.");
-    metrics::describe_gauge!("process_max_fds", "Soft limit of open file descriptors (LimitNOFILE).");
+    metrics::describe_gauge!(
+        "process_max_fds",
+        "Soft limit of open file descriptors (LimitNOFILE)."
+    );
 }
 
 /// Đọc lại số đo đổi theo thời gian; gọi định kỳ cùng việc dọn của bộ thu.
@@ -138,7 +141,8 @@ mod tests {
     #[test]
     fn cpu_cong_utime_stime_ke_ca_ten_co_khoang_trang_va_ngoac() {
         // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime …
-        let stat = "42 (my (odd) name) S 1 42 42 0 -1 4194304 100 0 0 0 700 300 0 0 20 0 1 0 5 1000 2";
+        let stat =
+            "42 (my (odd) name) S 1 42 42 0 -1 4194304 100 0 0 0 700 300 0 0 20 0 1 0 5 1000 2";
         assert_eq!(cpu_ticks(stat), Some(1000));
         assert_eq!(cpu_ticks("garbage"), None);
     }
@@ -148,7 +152,12 @@ mod tests {
         let limits = "Limit                     Soft Limit           Hard Limit           Units\n\
                       Max open files            1024                 524288               files\n";
         assert_eq!(max_open_files(limits), Some(1024));
-        assert_eq!(max_open_files("Max open files            unlimited            unlimited            files\n"), None);
+        assert_eq!(
+            max_open_files(
+                "Max open files            unlimited            unlimited            files\n"
+            ),
+            None
+        );
     }
 
     #[cfg(target_os = "linux")]

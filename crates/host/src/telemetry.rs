@@ -114,7 +114,10 @@ impl OtlpExport {
                 env!("CARGO_PKG_VERSION"),
             ))
             // `service.instance.id`: mỗi tiến trình một giá trị, để nhiều pod gửi số đo cộng dồn không đè nhau.
-            .with_attribute(opentelemetry::KeyValue::new("service.instance.id", instance_id.to_owned()))
+            .with_attribute(opentelemetry::KeyValue::new(
+                "service.instance.id",
+                instance_id.to_owned(),
+            ))
             .build();
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
         // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).

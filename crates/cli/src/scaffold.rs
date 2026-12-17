@@ -403,9 +403,11 @@ mod tests {
         ] {
             assert!(relative.contains(&expected.to_owned()), "{expected} missing: {relative:?}");
         }
-        assert!(!relative.iter().any(|path| {
-            path.starts_with("target") || path.starts_with(MINIMAL_MODULE)
-        }));
+        assert!(
+            !relative
+                .iter()
+                .any(|path| { path.starts_with("target") || path.starts_with(MINIMAL_MODULE) })
+        );
         let manifest = fs::read_to_string(target.join("Cargo.toml")).unwrap();
         assert!(
             manifest.contains(

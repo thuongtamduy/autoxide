@@ -76,7 +76,8 @@ mod tests {
 
     impl Scratch {
         fn new() -> Self {
-            let path = std::env::temp_dir().join(format!("autoxide-backups-{}", uuid::Uuid::now_v7()));
+            let path =
+                std::env::temp_dir().join(format!("autoxide-backups-{}", uuid::Uuid::now_v7()));
             std::fs::create_dir_all(&path).unwrap();
             Scratch(path)
         }

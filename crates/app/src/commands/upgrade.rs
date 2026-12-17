@@ -600,6 +600,15 @@ async fn locked(
             );
         }
     }
+    // Dọn bản cũ chỉ khi MỌI database đã nâng: placement còn hỏng thì chưa chắc đã không phải quay về bản sao lưu.
+    if let Some(keep) = arguments.keep
+        && report.outcome == Outcome::Done
+    {
+        let current = report.backup.as_deref().map(std::path::Path::new);
+        let removed =
+            backups::prune(std::path::Path::new(backups::DIRECTORY), usize::from(keep), current);
+        report.pruned_backups = removed.iter().map(|path| path.display().to_string()).collect();
+    }
     report.rollback = rollback_plan(&report);
     Ok(report)
 }
