@@ -49,11 +49,9 @@ impl TenantPolicy {
     ) -> Result<Duration, Error> {
         let set =
             settings::value(self.orgs.as_ref(), tenant, &settings::SESSION_IDLE_MINUTES).await?;
-        // Kẹp vào 5..=525600 dù giá trị lưu đi đường khác (chuyển dữ liệu) không qua kiểm lúc ghi: nhân không tràn.
-        let minutes = set
-            .and_then(|value| value.as_i64())
-            .filter(|minutes| *minutes >= 5)
-            .map(|minutes| minutes.min(525_600));
+        // Kẹp vào 5..=525600 dù giá trị lưu đi đường khác (chuyển dữ liệu) không qua kiểm lúc ghi: nhân không tràn; số
+        // quá nhỏ (0, âm) thành 5 phút — chặt hơn, không bao giờ rơi về mặc định lỏng của máy chủ.
+        let minutes = set.and_then(|value| value.as_i64()).map(|minutes| minutes.clamp(5, 525_600));
         Ok(minutes.map_or(server, |minutes| server.min(Duration::from_mins(minutes))))
     }
 

@@ -83,7 +83,7 @@ async fn chinh_sach_cua_khach_chi_ap_cho_khach_do() {
 }
 
 /// `auth.session_idle_minutes` lưu bằng đường khác (chuyển dữ liệu) vượt trần hay rất lớn: kẹp, không tràn phép tính,
-/// không dài hơn máy chủ; dưới 5 phút bị bỏ qua.
+/// không dài hơn máy chủ; dưới 5 phút thành 5 (chặt hơn, không rơi về mặc định).
 #[tokio::test]
 async fn session_idle_luu_ngoai_khoang_bi_kep() {
     TestDatabase::run(async |test| {
@@ -96,7 +96,8 @@ async fn session_idle_luu_ngoai_khoang_bi_kep() {
         for (stored, minutes) in [
             (json!(600_000), 525_600),
             (json!(i64::MAX), 525_600),
-            (json!(0), 400 * 1440),
+            (json!(0), 5),
+            (json!(-3), 5),
             (json!(60), 60),
         ] {
             orgs.set(tenant.id(), "auth.session_idle_minutes", stored.clone());
@@ -121,9 +122,31 @@ fn session_days_cu_chuyen_sang_phut() {
     assert_eq!(setting.convert_old(&json!("7")), None);
 }
 
-/// Khách đặt 60 phút: refresh sau 61 phút không hoạt động → 401 (token đã hết hạn).
+/// Khách còn giá trị ở khoá cũ `auth.session_days` (chưa chuyển): vẫn áp, đã chuyển sang phút — không về 30 ngày.
 #[tokio::test]
-async fn khach_dat_60_phut_refresh_sau_61_phut_bi_tu_choi() {
+async fn gia_tri_con_o_khoa_cu_van_ap() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let orgs = Arc::new(OrgValues::default());
+        let provided: Arc<dyn OrgDirectory> = orgs.clone();
+        let policy = crate::policy::TenantPolicy::new(Some(provided));
+        let tenant = &services.tenant;
+        let server = autoxide_kernel::time::Duration::from_days(30);
+        orgs.set(tenant.id(), "auth.session_days", json!(1));
+        let ttl = policy.session_ttl(tenant, server).await.unwrap();
+        assert_eq!(ttl, autoxide_kernel::time::Duration::from_days(1));
+        // Khoá mới có giá trị thì khoá mới thắng.
+        orgs.set(tenant.id(), "auth.session_idle_minutes", json!(60));
+        let ttl = policy.session_ttl(tenant, server).await.unwrap();
+        assert_eq!(ttl, autoxide_kernel::time::Duration::from_mins(60));
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách đặt 60 phút: refresh token sống đúng khoảng một giờ; token quá hạn bị từ chối (401).
+#[tokio::test]
+async fn khach_dat_60_phut_token_song_mot_gio() {
     TestDatabase::run(async |test| {
         let orgs = Arc::new(OrgValues::default());
         let provided: Arc<dyn OrgDirectory> = orgs.clone();

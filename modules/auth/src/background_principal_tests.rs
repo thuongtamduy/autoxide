@@ -156,3 +156,54 @@ async fn viec_nen_dung_khi_phien_bi_dang_xuat_khong_dung_khi_het_han() {
     .await
     .unwrap();
 }
+
+/// Job dọn không làm phiên chỉ hết hạn "biến mất" ngay: token hết hạn giữ thêm vài ngày, việc nền vẫn chạy; hết hạn quá
+/// `KEEP_EXPIRED_SESSION_DAYS` thì dọn và việc dừng; phiên đã thu hồi vẫn là kết thúc.
+#[tokio::test]
+async fn job_don_khong_xoa_ngay_phien_chi_het_han() {
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = app.default_tenant();
+        let account = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        let ada =
+            Accounts::create(services.users.as_ref(), &services.tenant, account).await.unwrap();
+        let recent =
+            services.sessions.open_session(&tenant, ada.id, "password", None).await.unwrap();
+        let old = services.sessions.open_session(&tenant, ada.id, "password", None).await.unwrap();
+        let now = autoxide_kernel::time::Timestamp::now();
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        for (family, at) in [
+            (recent.session_id, now - autoxide_kernel::time::Duration::from_hours(2)),
+            (old.session_id, now - autoxide_kernel::time::Duration::from_days(8)),
+        ] {
+            write
+                .update::<crate::session::entity::RefreshTokenRow>()
+                .set(crate::session::entity::RefreshTokenRow::EXPIRES_AT, at)
+                .filter(crate::session::entity::RefreshTokenRow::FAMILY_ID.eq(family))
+                .exec()
+                .await
+                .unwrap();
+        }
+        write.commit().await.unwrap();
+        let context = JobContext::for_database(
+            services.database.clone(),
+            crate::cleanup::KIND,
+            serde_json::Value::Null,
+            1,
+        )
+        .declared_by(&crate::testing::manifest());
+        crate::cleanup::Cleanup { spam: None, signups: None }.run(&context).await.unwrap();
+
+        let authenticator = app.modules().api::<dyn Authenticator>().unwrap();
+        assert!(authenticator.session_active(&tenant, ada.id, recent.session_id).await.unwrap());
+        assert!(!authenticator.session_active(&tenant, ada.id, old.session_id).await.unwrap());
+    })
+    .await
+    .unwrap();
+}

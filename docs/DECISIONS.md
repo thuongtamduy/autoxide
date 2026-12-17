@@ -1126,7 +1126,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
   được: job không có request để kiểm lại lối vào. Phiên chỉ kiểm với `Acting` (webhook `Standing` không tắt vì người
   cấu hình đăng xuất); phiên hết hạn vẫn tính là còn (như credential). Module `auth` cài `session_active`: đăng xuất, "đăng
-  xuất mọi nơi", đổi mật khẩu, khoá tài khoản (họ refresh token bị thu hồi) dừng việc ở lần kiểm kế tiếp; bộ xác thực
+  xuất mọi nơi", đổi mật khẩu, khoá tài khoản, chạm hạn tuyệt đối (họ refresh token bị thu hồi) dừng việc ở lần kiểm
+  kế tiếp; phiên chỉ hết hạn không hoạt động vẫn còn tới khi job dọn xoá token (`KEEP_EXPIRED_SESSION_DAYS`, 7 ngày); bộ xác thực
   ngoài không cài (mặc định `true`) thì đăng xuất không dừng việc đã chạy. Bản chụp chụp lại từ principal đã khôi
   phục (job của duyệt lệnh / MCP) không mang phiên: chỉ bớt một lớp kiểm, không nới quyền. Ngoài
   khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc
