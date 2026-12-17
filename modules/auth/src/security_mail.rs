@@ -654,7 +654,6 @@ impl SecurityMail {
     }
 }
 
-/// Khoá giới hạn thư loại `kind` của người dùng `user` (bảng `auth_throttle` lưu dạng băm).
 /// Số E.164 trong payload ở dạng che (`+8491****678`); không đọc được thì `-`.
 fn masked_phone(value: &Value) -> String {
     value
@@ -663,6 +662,7 @@ fn masked_phone(value: &Value) -> String {
         .map_or_else(|| "-".to_owned(), |phone| phone.masked())
 }
 
+/// Khoá giới hạn thư loại `kind` của người dùng `user` (bảng `auth_throttle` lưu dạng băm).
 fn limit_key(kind: &str, user: Uuid) -> String {
     format!("security-mail:{kind}:{user}")
 }

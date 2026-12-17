@@ -234,6 +234,7 @@ async fn expired_phone_codes(sweep: &AllTenants<'_>, now: Timestamp) -> Result<u
         .set(PhoneRow::PENDING_NUMBER, None)
         .set(PhoneRow::CODE_HASH, None)
         .set(PhoneRow::CODE_EXPIRES_AT, None)
+        .set(PhoneRow::UPDATED_AT, now)
         .filter(expired)
         .exec()
         .await?;

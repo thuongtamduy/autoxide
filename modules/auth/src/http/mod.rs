@@ -121,6 +121,8 @@ fn secret_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
         .merge(email::routes())
         .merge(passkeys::routes())
         .merge(passkeys::login_routes())
+        // Số điện thoại (dữ liệu cá nhân) và hạn của mã một lần: lớp idempotency không giữ lại.
+        .merge(phone::routes())
         .merge(reauth::routes())
         .merge(login_link::routes())
         .merge(oidc::routes())
@@ -135,7 +137,6 @@ fn secret_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
 fn plain_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
     roles::routes()
         .merge(memberships::routes())
-        .merge(phone::routes())
         .merge(users::routes())
         .merge(guardrails::routes())
         .merge(sessions::routes())
