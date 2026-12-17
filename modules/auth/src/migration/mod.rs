@@ -12,6 +12,7 @@ mod m0009_membership_unit_user_index;
 mod m0010_oauth_revoked_tokens;
 mod m0011_admin_requires_mfa;
 mod m0012_user_name_search;
+mod m0013_scim_token_limits;
 
 use autoxide_kernel::migration::Migration;
 
@@ -29,5 +30,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0010_oauth_revoked_tokens::Migration),
         Box::new(m0011_admin_requires_mfa::Migration),
         Box::new(m0012_user_name_search::Migration),
+        Box::new(m0013_scim_token_limits::Migration),
     ]
 }

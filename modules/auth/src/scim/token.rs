@@ -26,6 +26,17 @@ const MAX_TOKENS: u64 = 5;
 /// Ghi `last_used_at` thưa nhất mỗi chừng này: không ghi database ở mọi request SCIM.
 const TOUCH_EVERY_MINUTES: i64 = 5;
 const NAME_MAX_LENGTH: usize = 100;
+/// Hạn dài nhất (và mặc định) của token SCIM, theo ngày: như API key, token lộ ra không sống mãi.
+pub(crate) const TOKEN_MAX_DAYS: i64 = 365;
+
+/// Đầu vào tạo token SCIM.
+pub(crate) struct NewScimToken {
+    pub name: String,
+    /// Số ngày tới khi hết hạn, 1 đến [`TOKEN_MAX_DAYS`]; `None`: [`TOKEN_MAX_DAYS`].
+    pub expires_in_days: Option<i64>,
+    /// Dải IP của nhà cung cấp danh tính; rỗng: mọi địa chỉ.
+    pub allowed_ips: Vec<String>,
+}
 
 /// Một token SCIM, không có secret.
 pub(crate) type ScimToken = ScimTokenRow;
@@ -122,7 +133,7 @@ impl ScimService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        name: &str,
+        input: NewScimToken,
     ) -> Result<CreatedScimToken, Error> {
         // Token SCIM tạo và đổi email được mọi tài khoản mà người tạo bao trùm: một API key (dù chỉ
         // mang `auth.scim.manage`) không được tạo nó, như key không tạo được key (pentest 2026-11).
@@ -132,12 +143,31 @@ impl ScimService {
         // chưa xác minh email không tạo được (đọc sớm; lần kiểm dưới khoá ở transaction ghi).
         principal.require_fresh(&crate::permissions::SCIM_MANAGE)?;
         crate::pending_registration::refuse_pending(tenant, principal.user_id()).await?;
-        let name = name.trim().to_owned();
+        // Mọi lỗi đầu vào báo một lần.
+        let name = input.name.trim().to_owned();
+        let mut problems = Vec::new();
         if !(1..=NAME_MAX_LENGTH).contains(&name.chars().count()) {
-            return Err(Error::validation(vec![
+            problems.push(
                 FieldError::new("name", "length", "must be 1 to {max} characters")
                     .with_param("max", NAME_MAX_LENGTH),
-            ]));
+            );
+        }
+        let days = input.expires_in_days.unwrap_or(TOKEN_MAX_DAYS);
+        if !(1..=TOKEN_MAX_DAYS).contains(&days) {
+            problems.push(
+                FieldError::new("expires_in_days", "range", "must be from 1 to {max}")
+                    .with_param("max", TOKEN_MAX_DAYS),
+            );
+        }
+        let networks = match crate::api_key::rules::networks(&input.allowed_ips) {
+            Ok(networks) => networks,
+            Err(found) => {
+                problems.extend(found);
+                Vec::new()
+            }
+        };
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
         }
         self.entitlements.require_feature(tenant.id(), &SCIM_FEATURE).await?;
         let random = token::random_token(TOKEN_BYTES)?;
@@ -153,6 +183,8 @@ impl ScimService {
             created_by: principal.user_id(),
             created_at: now(),
             last_used_at: None,
+            expires_at: Some(now() + Duration::from_days(days)),
+            allowed_ips: crate::api_key::rules::stored(&networks),
         };
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người tạo rồi mới xét phiên (cùng thứ tự khoá với đổi mật khẩu / khoá tài khoản / nhận lại tài khoản
@@ -250,6 +282,18 @@ impl ScimService {
             .one()
             .await?
             .ok_or_else(ScimError::unauthorized)?;
+        // Hết hạn, hay gọi từ địa chỉ ngoài danh sách: như token lạ (401), log nói lý do cho người vận hành.
+        if row.expires_at.is_none_or(|at| at <= now()) {
+            tracing::info!(token_id = %row.id, "SCIM token refused: expired");
+            return Err(ScimError::unauthorized());
+        }
+        let networks = crate::api_key::rules::parse_stored(row.allowed_ips.as_deref());
+        if !networks.is_empty()
+            && !facts.client.is_some_and(|ip| networks.iter().any(|range| range.contains(ip)))
+        {
+            tracing::info!(token_id = %row.id, "SCIM token refused: address not in its allowed_ips");
+            return Err(ScimError::unauthorized());
+        }
         self.entitlements.require_feature(tenant.id(), &SCIM_FEATURE).await?;
         // Token chỉ làm được điều người tạo làm được LÚC NÀY — kể cả đọc danh bạ: người tạo không còn
         // `auth.scim.manage` (bị gỡ quyền, khoá, xoá, hay điều kiện membership không thoả ở request này) thì mọi thao tác

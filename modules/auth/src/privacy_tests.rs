@@ -2,7 +2,7 @@
 //! gia / cách đăng nhập của phiên, lời mời đã nhận, lần kích hoạt role, mã đồng ý "xem như" (không mã), dấu tài khoản
 //! khẩn cấp. Không phần nào mang secret. SQLite và Postgres.
 
-use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::privacy::PersonalData as _;
 use autoxide_kernel::time::{Duration, Timestamp};

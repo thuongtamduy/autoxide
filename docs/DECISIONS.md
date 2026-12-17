@@ -827,6 +827,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khoá dòng người tạo (`lock_grant`) rồi mới xét phiên khi ghi, cùng thứ tự khoá với đổi mật khẩu / khoá tài khoản; nhận lại
   chen giữa đã kết thúc phiên thì không tạo gì, đến sau thì chờ rồi thu hồi cả thứ vừa tạo.
 - **Token SCIM cần xác thực gần đây** (`step_up_required` nếu không): nó là quyền bền làm thay người tạo như API key.
+- **Token SCIM có hạn và dải IP như API key:** `expires_in_days` 1–365 (mặc định 365), `allowed_ips` tuỳ chọn (≤ 50 dải,
+  cùng luật đọc với API key); quá hạn hay gọi từ ngoài dải → 401 SCIM như token lạ, log nêu lý do. Token có trước
+  (`m0013_scim_token_limits`) được hạn 365 ngày tính từ lúc tạo; dòng không có hạn coi như đã hết hạn. Vì: token lộ ra
+  (cấu hình IdP, log) không được sống mãi hay dùng được từ bất kỳ đâu.
 
 ### Token và phiên
 

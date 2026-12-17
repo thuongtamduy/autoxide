@@ -7,7 +7,7 @@ mod listing;
 #[cfg(test)]
 mod records_tests;
 mod rotate;
-mod rules;
+pub(crate) mod rules;
 mod service;
 
 pub(crate) use approval::REQUIRE_APPROVAL;
