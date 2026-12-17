@@ -2351,6 +2351,24 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành
   công khi database của khách là SQLite (`AUTOXIDE_REQUEST_LOG_READS=auto`), vì trên SQLite mỗi dòng nhật ký xếp hàng
   chung một bên ghi với lệnh ghi thật.
+- **Phạm vi nhật ký hệ thống (luật):** `kernel_request_log` là nhật ký chẩn đoán API (14 ngày mặc định, tối đa 365), không
+  phải "nhật ký hệ thống" theo luật. Thứ luật đòi giữ ≥ 12 tháng là bản ghi đăng nhập / đăng xuất (tài khoản, thời gian,
+  IP, cổng nguồn) và nhật ký xử lý thông tin đăng tải: audit giữ phần đó (≥ 12 tháng); cổng nguồn chỉ proxy biết, nên
+  `docs/OPERATIONS.md` ("Keeping logs") bảo người vận hành giữ log truy cập của reverse proxy và log stderr ≥ 12 tháng.
+  Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026; hiệu lực 19/08/2026) Điều 16 khoản 6 điểm b, c; Điều 20
+  khoản 3. Do AI rà 17/12/2026: đọc toàn văn bản Công báo ký số (congbaocdn.chinhphu.vn, số 499/2026); chưa thấy văn bản
+  sửa đổi / thay thế.
+- **Định danh tiến trình trong OTLP:** `service.instance.id` là UUIDv7 mới mỗi lần chạy (sinh ở `crates/app`, đưa vào
+  `OtlpExport::start`), vì nhiều pod gửi số đo cộng dồn cùng resource sẽ đè nhau. JSON log tự thêm `trace_id` / `span_id`
+  khi nằm trong span OpenTelemetry (đọc context OpenTelemetry của thread, không dùng `Span::current()`: trong lúc `tracing`
+  gọi lớp ghi log nó trả về rỗng).
+- **Số đo tiến trình** (`process_*`, `autoxide_build_info`) tự đọc `/proc/self` trên Linux (không thêm thư viện), làm mới
+  mỗi 5 giây; `process_cpu_seconds_total` là gauge (bộ đếm của `metrics` chỉ nhận số nguyên, làm tròn giây thì `rate()`
+  nhảy bậc).
+- **Dọn bản sao lưu của `upgrade`:** chỉ khi người vận hành đặt `--keep N`; chỉ xoá thư mục `upgrade-…` có `backup.json` trong
+  `backups/`, chỉ sau khi mọi database đã nâng, không đi với `--backup-dir`. `compose.yml` mẫu dùng `--keep 3`.
+- **`cargo autoxide new`** chép `Cargo.lock` của core vào khuôn nhúng (`cargo xtask regen` giữ khớp) rồi chạy `cargo update
+  --workspace`: repo mới bắt đầu từ bộ phiên bản thư viện mà bản phát hành đã được test.
 
 ### Giám sát
 - **Số liệu tồn đọng xuyên khách** (`/kernel/ops/backlog`) chỉ cho nhân sự khách nền tảng, vì gồm mọi khách trên database.

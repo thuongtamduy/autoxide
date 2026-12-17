@@ -18,6 +18,9 @@ use axum::extract::State;
 use opentelemetry::Context;
 use opentelemetry::trace::TraceContextExt;
 
+/// `service.instance.id` đưa vào bộ xuất.
+const INSTANCE: &str = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000";
+
 type Received = Arc<Mutex<Vec<Vec<u8>>>>;
 
 async fn collect(State(received): State<Received>, body: Bytes) {
@@ -40,7 +43,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 #[test]
 fn khong_cau_hinh_collector_thi_khong_xuat_gi() {
     let config = TraceConfig::new(None, "x");
-    assert!(OtlpExport::start(&config).unwrap().is_none());
+    assert!(OtlpExport::start(&config, INSTANCE).unwrap().is_none());
 }
 
 #[test]
@@ -73,9 +76,9 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     let config = TraceConfig::new(Some(format!("http://{address}")), "autoxide-test")
         .with_metrics(std::time::Duration::from_secs(60))
         .with_logs();
-    let (layers, export) = OtlpExport::start(&config).unwrap().unwrap();
+    let (layers, export) = OtlpExport::start(&config, INSTANCE).unwrap().unwrap();
     // Bật lần hai với metrics là lỗi: meter là toàn tiến trình.
-    assert!(OtlpExport::start(&config).is_err());
+    assert!(OtlpExport::start(&config, INSTANCE).is_err());
     let log = LogConfig::new(LogLevel::Info, LogFormat::Text);
     let subscriber = logging::subscriber(&log, std::io::sink, layers);
     // Số đo ghi vào meter đi tới `/v1/metrics` (cầu nối từ macro `metrics` có test riêng trong `src`).
@@ -135,6 +138,8 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     // Tên span theo semantic conventions (`otel.name`) và phiên bản dịch vụ.
     assert!(contains(&all, b"POST /api/v1/notes"));
     assert!(contains(&all, b"service.version"));
+    assert!(contains(&all, b"service.instance.id") && contains(&all, INSTANCE.as_bytes()));
+    assert!(contains(&metric_bodies, INSTANCE.as_bytes()), "metrics lack service.instance.id");
     assert!(contains(&all, b"autoxide-test"));
     assert!(contains(&all, b"/api/v1/notes"));
     // Span mang trace id của bên gọi (16 byte nhị phân).

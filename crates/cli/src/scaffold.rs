@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::template::{Entry, Template};
+use crate::template::{Entry, LOCK_FILE, Template};
 
 /// Tên module và thực thể của khuôn `examples/external-module`.
 pub const EXTERNAL_MODULE: &str = "bookmarks";
@@ -100,6 +100,24 @@ pub fn generate_external(
     let renames = renames_from(EXTERNAL_MODULE, EXTERNAL_ENTITY, module, entity);
     let mut written = Vec::new();
     for entry in &template.entries {
+        // Lock: ghi nguyên văn, không đổi tên. Bản tag dùng lock nhúng trong khuôn (bộ phiên bản đã test);
+        // `--core-path` dùng lock của chính bản checkout đó (không có thì để cargo tự giải).
+        if let Entry::File { path, text } = entry
+            && path == LOCK_FILE
+        {
+            let text = match core {
+                CoreSource::Tag(_) => Some(text.clone()),
+                CoreSource::Path(core_dir) => fs::read_to_string(core_dir.join(LOCK_FILE)).ok(),
+            };
+            if let Some(text) = text {
+                let destination = target.join(LOCK_FILE);
+                fs::create_dir_all(target)
+                    .and_then(|()| fs::write(&destination, text))
+                    .map_err(|error| format!("cannot write {}: {error}", destination.display()))?;
+                written.push(destination);
+            }
+            continue;
+        }
         let destination = target.join(rename(entry.path(), &renames));
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)
@@ -370,6 +388,7 @@ mod tests {
             .collect();
         for expected in [
             "Cargo.toml",
+            "Cargo.lock",
             "check.sh",
             "reading_lists/Cargo.toml",
             "reading_lists/src/lib.rs",
@@ -385,7 +404,7 @@ mod tests {
             assert!(relative.contains(&expected.to_owned()), "{expected} missing: {relative:?}");
         }
         assert!(!relative.iter().any(|path| {
-            path.starts_with("target") || path.starts_with(MINIMAL_MODULE) || path == "Cargo.lock"
+            path.starts_with("target") || path.starts_with(MINIMAL_MODULE)
         }));
         let manifest = fs::read_to_string(target.join("Cargo.toml")).unwrap();
         assert!(

@@ -90,6 +90,9 @@ impl OtlpExport {
     /// shut it down. With metrics on, [`otlp_meter`] then returns the meter; a second start with metrics on
     /// is an error.
     ///
+    /// `instance_id` becomes `service.instance.id` of the traces, metrics and logs: unique per process (a UUIDv7
+    /// made at start), so several pods or restarts of one service never write over each other's series.
+    ///
     /// **Must be called OUTSIDE the tokio runtime** (before `block_on`), and so must [`shutdown`]: the senders
     /// use a synchronous-style HTTP client on threads of their own, which must not be created or dropped
     /// inside async code.
@@ -97,6 +100,7 @@ impl OtlpExport {
     /// [`shutdown`]: Self::shutdown
     pub fn start(
         config: &TraceConfig,
+        instance_id: &str,
     ) -> Result<Option<(Vec<BoxedLayer>, OtlpExport)>, TelemetryError> {
         let Some(endpoint) = &config.otlp_endpoint else {
             return Ok(None);
@@ -109,6 +113,8 @@ impl OtlpExport {
                 "service.version",
                 env!("CARGO_PKG_VERSION"),
             ))
+            // `service.instance.id`: mỗi tiến trình một giá trị, để nhiều pod gửi số đo cộng dồn không đè nhau.
+            .with_attribute(opentelemetry::KeyValue::new("service.instance.id", instance_id.to_owned()))
             .build();
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
         // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).

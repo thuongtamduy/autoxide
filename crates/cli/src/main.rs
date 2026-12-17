@@ -124,6 +124,22 @@ fn new(args: &NewArgs) -> Result<ExitCode, String> {
     if !formatted {
         eprintln!("warning: `cargo fmt --all` failed in {}; run it there yourself", dir.display());
     }
+    // Lock của khuôn là lock của core: bỏ các gói repo này không dùng và ghim các gói của chính repo (cần mạng để lấy
+    // tag). Hỏng thì cargo tự làm lúc build đầu, nên chỉ báo.
+    if dir.join("Cargo.lock").exists() {
+        let updated = std::process::Command::new("cargo")
+            .args(["update", "--workspace"])
+            .current_dir(&dir)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !updated {
+            eprintln!(
+                "warning: `cargo update --workspace` failed in {}; run it there yourself (the first build also does it)",
+                dir.display()
+            );
+        }
+    }
     let source = match &core_dir {
         Some(path) => format!("the Autoxide checkout at {}", path.display()),
         None => format!("Autoxide {VERSION} (git tag v{VERSION})"),

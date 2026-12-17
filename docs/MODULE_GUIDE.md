@@ -532,8 +532,10 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
 
 - **Dependencies**: `autoxide`, `autoxide-kernel` and `autoxide-testkit` from git, **all at the same tag** (two tags
   give two kernels whose types do not match). The core crates are not published on crates.io.
-- **`Cargo.lock`**: a git dependency does not bring the core's lock. Copy the tag's `Cargo.lock` before the first
-  build, run `cargo update --workspace` once, commit it. Until then `--locked` checks stop with `[cargo-lock]`.
+- **`Cargo.lock`**: a git dependency does not bring the core's lock, so `cargo autoxide new` writes the tag's own
+  `Cargo.lock` (embedded in the command) and runs `cargo update --workspace` (needs the network), which keeps the
+  library versions the release was tested with and adds your crates. Commit it. Without it `--locked` checks stop with
+  `[cargo-lock]`; in a repository made by hand, copy the tag's `Cargo.lock` and run `cargo update --workspace` once.
 - **Copy** the example's lints, profile, `clippy.toml` and `.cargo/config.toml` (bundled SQLite with
   `SQLITE_ENABLE_QPSG`; without it `autoxide doctor` warns of about twice the CPU per request).
 - `[package.metadata.autoxide] module = "<name>"` in the module's `Cargo.toml` lets `#[derive(Record)]` check table
