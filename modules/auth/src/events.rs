@@ -13,11 +13,12 @@ use autoxide_kernel::event::{Event, EventInfo};
 
 /// Khai một event: hằng `EventInfo` (cho `Manifest::events`) từ kiểu payload của nó (`accounts`, `access`). `+ personal`:
 /// payload mang email (dữ liệu cá nhân) — webhook chỉ nhận khi người tạo có `auth.read_personal` (`EventInfo::personal`).
+/// `hashed [..]`: trường chỉ lưu dạng băm ở bản sao bền (audit) — `EventInfo::hashed`.
 macro_rules! events {
-    ($($info:ident, $kind:ident, $scope:ident $(+ $personal:ident)?, $name:literal, $description:literal;)*) => {
+    ($($info:ident, $kind:ident, $scope:ident $(+ $personal:ident)? $(hashed $hashed:expr)?, $name:literal, $description:literal;)*) => {
         $(
             pub(crate) const $info: EventInfo = EventInfo::of::<$kind>($description)
-                .$scope()$(.$personal(crate::permissions::READ_PERSONAL))?;
+                .$scope()$(.$personal(crate::permissions::READ_PERSONAL))?$(.hashed($hashed))?;
 
             impl Event for $kind {
                 const NAME: &'static str = $name;
@@ -75,9 +76,9 @@ events! {
     RECOVERY_CODES_REPLACED, RecoveryCodesReplaced, about_tenant, "auth.recovery_codes_replaced", "A user made new recovery codes.";
     RECOVERY_CODE_USED, RecoveryCodeUsed, about_tenant, "auth.recovery_code_used", "A recovery code was used in place of a two-step sign-in code (signing in or confirming the user); `after.remaining` is how many unused codes are left. Never the code.";
     LOGIN_LINK_USED, LoginLinkUsed, about_tenant, "auth.login_link_used", "A user signed in with a link sent by email (two-step sign-in, when on, still followed).";
-    INVITATION_CREATED, InvitationCreated, about_unit + personal, "auth.invitation_created", "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).";
+    INVITATION_CREATED, InvitationCreated, about_unit + personal hashed accounts::INVITATION_CREATED_HASHED, "auth.invitation_created", "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).";
     INVITATION_ACCEPTED, InvitationAccepted, about_unit, "auth.invitation_accepted", "An invitation was accepted: the person (`after.user_id`, created when new) got its roles at its unit.";
-    INVITATION_REVOKED, InvitationRevoked, about_unit + personal, "auth.invitation_revoked", "An invitation was revoked; its link stopped working.";
+    INVITATION_REVOKED, InvitationRevoked, about_unit + personal hashed accounts::INVITATION_REVOKED_HASHED, "auth.invitation_revoked", "An invitation was revoked; its link stopped working.";
     SUPPORT_ACCESS_GRANTED, SupportAccessGranted, about_tenant, "auth.support_access_granted", "Platform staff were granted time-limited access to this tenant's data (`after`: staff account, role, basis, reason, legal reference, expiry).";
     SUPPORT_ACCESS_STARTED, SupportAccessStarted, about_tenant, "auth.support_access_started", "Platform staff entered this tenant's data for the first time under a support access grant.";
     SUPPORT_ACCESS_REVOKED, SupportAccessRevoked, about_tenant, "auth.support_access_revoked", "A support access grant was revoked (`after.revoked_by_tenant` is `true` when the tenant revoked it).";

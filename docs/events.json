@@ -1413,7 +1413,9 @@
       "audience": false,
       "deprecation": null,
       "description": "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).",
-      "hashed": [],
+      "hashed": [
+        "after.email"
+      ],
       "module": "auth",
       "name": "auth.invitation_created",
       "payload": {
@@ -1537,7 +1539,10 @@
       "audience": false,
       "deprecation": null,
       "description": "An invitation was revoked; its link stopped working.",
-      "hashed": [],
+      "hashed": [
+        "before.email",
+        "after.email"
+      ],
       "module": "auth",
       "name": "auth.invitation_revoked",
       "payload": {

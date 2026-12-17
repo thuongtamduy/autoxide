@@ -421,6 +421,10 @@ pub(crate) struct InvitationSnapshot {
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct InvitationCreated(pub Change<InvitationSnapshot>);
 
+// Email người được mời chỉ lưu dạng băm ở bản sao bền (audit): `EventInfo::hashed`.
+pub(crate) const INVITATION_CREATED_HASHED: &[&str] = &["after.email"];
+pub(crate) const INVITATION_REVOKED_HASHED: &[&str] = &["before.email", "after.email"];
+
 /// Payload of `auth.invitation_revoked`: the invitation before and after.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct InvitationRevoked(pub Change<InvitationSnapshot>);
