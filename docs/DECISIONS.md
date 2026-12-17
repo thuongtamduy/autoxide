@@ -469,7 +469,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `copy_into` chỉ kiểm dưới khoá đầu chuỗi (đầu chuỗi ký đúng, lượt xoay khoá dở) — nối thêm không che được chỗ sửa
   bên trong chuỗi. `clean_from` (gộp) chạy sau khi kernel commit phần dọn của nó, tự mở transaction mỗi lô
   (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` đếm bằng câu đếm (tách: audit lọc theo
-  `subject` nên vẫn đọc qua từng lô, không giữ dòng).
+  ID nằm bất kỳ đâu trong `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành câu đếm — nên đọc qua
+  từng lô 10 000 dòng, chỉ hai cột `sequence`, `subject`). Đo 17/12/2026 (bản release, 50 000 dòng audit): phần audit
+  của `plan` tách 0,61 s SQLite / 0,82 s Postgres (đọc cả dòng: 1,56 s / 1,45 s); câu đếm của lượt gộp 2,4 ms / 10 ms.
+  Dòng của nguồn trùng `id` với dòng của khách KHÁC ở database đích (bản gốc ở lại khách nguồn của lượt tách trước;
+  khoá chính `audit_entry` chỉ là `id`) → lượt dừng với lỗi rõ, không bỏ qua im lặng.
+  Giới hạn: khách rất lớn (2 triệu dòng) `plan` tách mất cỡ 25–35 s; gộp nhánh đã tách vào khách khác cùng database
+  với khách nguồn cũ không chạy được.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất

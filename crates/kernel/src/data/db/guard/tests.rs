@@ -503,7 +503,22 @@ fn sql_tay_hop_le_it_gap_duoc_nhan_an_toan() {
     }
     let sqlite_upsert = "INSERT INTO notes_note (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id";
     assert_eq!(sqlite(sqlite_upsert, &[id(), t()]), None);
-    let leaks: [(&str, Vec<Value>); 14] = [
+    let leaks: [(&str, Vec<Value>); 17] = [
+        // Kiểm độc lập: `excluded` đặt lại tên trong subquery của `DO UPDATE` (bảng dẫn xuất, bảng nối) mang khách khác.
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT n.title FROM notes_note n, (SELECT $4 AS tenant_id) excluded WHERE n.tenant_id = excluded.tenant_id LIMIT 1) WHERE t.tenant_id = excluded.tenant_id RETURNING title",
+            vec![id(), t(), "x".into(), uuid(OTHER)],
+        ),
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT n.title FROM notes_note n JOIN notes_tag excluded ON excluded.tenant_id = $4 WHERE n.tenant_id = excluded.tenant_id LIMIT 1) WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t(), "x".into(), uuid(OTHER)],
+        ),
+        // `excluded.tenant_id` chỉ tính ở khối của bảng đích, cho chính bảng đó (chặt hơn cần: subquery phải lọc bằng
+        // tham số của khách).
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT n.title FROM notes_note n WHERE n.tenant_id = excluded.tenant_id LIMIT 1) WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t(), "x".into()],
+        ),
         // RIGHT JOIN: bảng bên phải giữ mọi dòng, vế lọc của nó trong ON không lọc gì.
         (
             "SELECT 1 FROM notes_note n RIGHT JOIN notes_tag g ON n.tenant_id = $1 AND g.tenant_id = $1",

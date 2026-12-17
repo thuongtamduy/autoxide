@@ -360,6 +360,8 @@ where
 /// phải tìm nguyên nhân; xoá hẳn khách dừng ở đây (`erase_seal.rs`) cho tới khi chuỗi kiểm lại được. `detail` chỉ vào
 /// log.
 pub(crate) fn chain_broken(detail: String) -> Error {
+    // Lỗi 4xx không được lớp HTTP ghi kèm nguyên nhân: ghi chi tiết (dòng / checkpoint hỏng) ngay đây cho người vận hành.
+    tracing::error!(detail = %detail, "the audit chain does not verify; no checkpoint signed");
     Error::conflict(
         "audit.chain_broken",
         "The tenant's audit log does not verify against its signed chain head or its last outside checkpoint, so \

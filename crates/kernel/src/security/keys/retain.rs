@@ -122,8 +122,9 @@ pub(crate) fn unretained_count(
 /// Records the key of `tenant` as destroyed (`kernel_tenant_keys.destroyed_at`), in the erasure transaction before
 /// [`unretained_count`]: creating a data key wrapped with the tenant key updates the same row in its own transaction
 /// and needs it not destroyed (`DataKeys` key creation), so the two run one after the other on both databases — a
-/// key created first is seen by the count, one created after is refused. The key itself is removed from the key
-/// provider after the commit ([`DataKeys::destroy_tenant`], which leaves the mark as it is).
+/// key created first is seen by the count, one created after is refused. The erasure then deletes the row itself in the
+/// same transaction (the mark only matters while it is open, as the row lock), and removes the key from the key provider
+/// after the commit ([`DataKeys::destroy_tenant`]).
 pub(crate) fn mark_tenant_key_destroyed(tenant: TenantId) -> UpdateStatement {
     Query::update()
         .table(Alias::new(super::schema::TENANT_KEYS))

@@ -156,25 +156,54 @@ where
     }
 }
 
-/// Số dòng sẽ đi theo (gộp: một câu đếm; tách: lọc theo ID trong `subject` không viết được thành câu đếm, nên đếm qua
-/// từng lô, không giữ dòng).
+/// Số dòng sẽ đi theo (gộp: một câu đếm; tách: lọc theo ID trong `subject` không viết được thành câu đếm — ID có thể
+/// nằm bất kỳ đâu trong chữ, tập thứ đi theo có thể tới hàng nghìn ID — nên đọc qua từng lô, nhưng chỉ hai cột
+/// `sequence`, `subject` của dòng có `subject`, không đọc cả dòng: đọc cả dòng (giá trị trước / sau) chậm gấp nhiều lần
+/// với khách lớn).
 async fn planned<H: Handle>(handle: &H, context: &RelocationContext) -> Result<u64, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let mut source = SourceRows::open(handle, context, None).await?;
+    let source = SourceRows::open(handle, context, None).await?;
     if context.kind() == RelocationKind::Merge {
         return source.count().await;
     }
+    let tenant = TenantKey::new(context.source_tenant());
+    let mut after: Option<i64> = None;
     let mut rows = 0;
     loop {
-        let batch = source.next(context).await?;
-        if batch.is_empty() {
+        let mut find = handle
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::SEQUENCE.is_not_null())
+            .filter(AuditEntry::SUBJECT.is_not_null());
+        if let Some(after) = after {
+            find = find.filter(AuditEntry::SEQUENCE.gt(Some(after)));
+        }
+        let batch: Vec<(Option<i64>, Option<String>)> = find
+            .order_asc(AuditEntry::SEQUENCE)
+            .select((AuditEntry::SEQUENCE, AuditEntry::SUBJECT))
+            .limit(PLAN_BATCH)
+            .all()
+            .await?;
+        let done = (batch.len() as u64) < PLAN_BATCH;
+        after = batch.last().and_then(|(sequence, _)| *sequence);
+        rows += batch
+            .iter()
+            .filter(|(_, subject)| {
+                subject.as_deref().is_some_and(|subject| {
+                    uuids_in(subject).into_iter().any(|id| context.moved(id))
+                })
+            })
+            .count() as u64;
+        if done || after.is_none() {
             return Ok(rows);
         }
-        rows += batch.len() as u64;
     }
 }
+
+// Số dòng mỗi lô khi đếm cho kế hoạch tách: chỉ hai cột ngắn, lô lớn hơn lô chép.
+const PLAN_BATCH: u64 = if cfg!(test) { 4 } else { 10_000 };
 
 #[autoxide_kernel::async_trait]
 impl RelocateTable for AuditRelocation {
@@ -353,15 +382,25 @@ impl Target<'_> {
         let mut forgotten = std::collections::BTreeSet::new();
         // Khoá chính chỉ là `id`. Một câu cho cả lô.
         // tenant-scope: khoá chính `id` duy nhất mọi khách; tra ở database đích khi dời khách.
-        let present: std::collections::HashSet<Uuid> = transaction
+        let found: Vec<(Uuid, TenantKey)> = transaction
             .find::<AuditEntry>()
             .filter(AuditEntry::ID.is_in(rows.iter().map(|row| row.id)))
-            .select((AuditEntry::ID,))
+            .select((AuditEntry::ID, AuditEntry::TENANT_ID))
             .all()
-            .await?
-            .into_iter()
-            .map(|(id,)| id)
-            .collect();
+            .await?;
+        // Cùng `id` mà thuộc khách KHÁC khách nhận (bản gốc ở lại khách nguồn của một lượt tách trước, cùng database):
+        // không ghi được (khoá chính), mà bỏ qua im lặng thì khách nhận mất lịch sử luật bắt giữ rồi lượt gộp xoá bản ở
+        // nguồn — dừng, báo rõ.
+        if let Some((id, owner)) = found.iter().find(|(_, owner)| *owner != tenant) {
+            return Err(Error::internal(format!(
+                "audit entry {id} already exists at the target database under another tenant ({}): it cannot be \
+                 recorded again for the receiving tenant; merge into the tenant it was split from, or into a tenant \
+                 on another database",
+                owner.as_uuid()
+            )));
+        }
+        let present: std::collections::HashSet<Uuid> =
+            found.into_iter().map(|(id, _)| id).collect();
         let empty = chain::payload_hash(None, None, None);
         let covered = rows.len() as u64;
         let mut written = 0;

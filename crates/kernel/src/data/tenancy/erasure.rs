@@ -254,6 +254,7 @@ impl TenantAdmin {
                     tenant_id = %row.id,
                     module = %module,
                     code = error.code(),
+                    error = %error,
                     "a module failed to clean up before a tenant erasure"
                 );
             })?;
@@ -285,8 +286,9 @@ impl TenantAdmin {
         // bằng khoá của khách cũng cập nhật dòng đó, trước mọi câu khác của nó (`DataKeys` tạo khoá; cùng thứ tự nên
         // không deadlock), và cần khoá chưa huỷ: hai bên nối đuôi nhau trên cả hai database. Lần tạo đến trước thì câu
         // đếm khoá dưới đây thấy khoá mới (Postgres READ COMMITTED: mỗi câu chụp lại sau khi chờ khoá dòng); đến sau thì
-        // thấy khoá của khách đã huỷ và bị từ chối — không còn khe giữa lúc đếm và lúc commit. Khoá trong kho khoá bị
-        // huỷ sau commit (dưới đây); dừng giữa chừng thì xoá lại làm nốt.
+        // thấy khoá của khách đã huỷ (hay dòng đã xoá: bảng khoá khách bị xoá cùng các bảng khác ngay sau đây, dấu chỉ có
+        // nghĩa trong transaction này, như khoá dòng) và bị từ chối — không còn khe giữa lúc đếm và lúc commit. Khoá
+        // trong kho khoá bị huỷ sau commit (dưới đây); dừng giữa chừng thì xoá lại làm nốt.
         if tables.names().contains(&crate::security::keys::schema::TENANT_KEYS) {
             let marked = crate::security::keys::mark_tenant_key_destroyed(tenant_id);
             transaction.execute(&marked).await?;
