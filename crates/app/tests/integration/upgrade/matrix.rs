@@ -85,7 +85,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let directory = WorkDir::new();
         let database_url = database_url(test);
         let old_port = free_port();
-        let (old_environment, new_environment, _) =
+        let (old_environment, new_environment, old_version) =
             environments(&image, directory.path(), &database_url, old_port, &[]);
         let old_api = Api::new(old_port);
 
@@ -109,6 +109,10 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         old_api.wait_ready(logs).await;
         let (access, _) = old_api.login().await;
+        let old_requires_mfa = old_requires_admin_mfa(old_version);
+        if old_requires_mfa {
+            old_api.turn_on_totp(&access).await;
+        }
         let paths = write_sample(&old_api, &access).await.paths;
         let mut before = Vec::new();
         for path in &paths {
@@ -120,15 +124,11 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         // Nâng trong lúc bản cũ đang phục vụ (như bước đầu của một lần cập nhật cuốn chiếu).
         upgrade(directory.path(), &new_environment, &["--backup-dir", "data/upgrade-backup"]);
 
-        // Role `admin` đòi MFA từ bản này (`auth/m0011`) và bản cũ đã tôn trọng `requires_mfa` của role: ngay sau khi
-        // nâng, bản cũ cũng từ chối quản trị viên chưa bật MFA (chặt hơn, đúng ý).
-        let refused = old_api.get("/api/v1/auth/roles", &access).await;
-        assert_eq!(
-            refused.status, 403,
-            "old release, admin without two-step sign-in: {}",
-            refused.body
-        );
-        assert_eq!(refused.body["code"], "mfa_enrollment_required", "{}", refused.body);
+        // Bản cũ chưa có quy định "role `admin` đòi MFA" (`auth/m0011`) nhưng đã tôn trọng `requires_mfa` của role: ngay
+        // sau khi nâng, bản cũ cũng từ chối quản trị viên chưa bật MFA (chặt hơn, đúng ý).
+        if !old_requires_mfa {
+            assert_mfa_enrollment_required(&old_api, &access).await;
+        }
 
         // Bản mới chạy cùng lúc, trên port khác.
         let new_port = free_port();
@@ -148,11 +148,13 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
-        // Bản mới nhận access token bản cũ cấp; quản trị viên bật TOTP qua bản mới (như người thật sau khi nâng), rồi cả
-        // hai bản cùng nhận token đó.
+        // Bản mới nhận access token bản cũ cấp; quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi
+        // nâng), rồi cả hai bản cùng nhận token đó.
         let old_access = access;
         let access = super::access_after_upgrade(&new_api, &old_access).await;
-        new_api.turn_on_totp(&access).await;
+        if !old_requires_mfa {
+            new_api.turn_on_totp(&access).await;
+        }
 
         // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
         let mut problems = Vec::new();
