@@ -1238,6 +1238,20 @@ class ConsentStateResponse(TypedDict):
     user_id: str
 
 
+class ContactConfirmBody(TypedDict):
+    """The token of a mail asking to confirm an email address left with a data subject request."""
+
+    #: The token from the mail.
+    token: str
+
+
+class ContactConfirmed(TypedDict):
+    """A confirmed address."""
+
+    #: Id of the request the address will be told about.
+    request_id: str
+
+
 class ControllerRequest(TypedDict):
     """The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
     controller. It replaces the whole profile: an omitted text means "not given".
@@ -1890,6 +1904,13 @@ class Data_ConsentStateResponse(TypedDict):
 
     #: A person's latest answer to a purpose, and whether it counts now.
     data: ConsentStateResponse
+
+
+class Data_ContactConfirmed(TypedDict):
+    """Envelope of a single result."""
+
+    #: A confirmed address.
+    data: ContactConfirmed
 
 
 class Data_ControllerResponse(TypedDict):
@@ -5217,7 +5238,9 @@ class NotificationKindSchema(TypedDict):
 class NotificationMessage(TypedDict):
     """One message of the send log (one notification on one channel)."""
 
-    #: Email or phone number; `null` for push and in-app, and after the retention time.
+    #: Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+    #: `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+    #: or a guardian.
     address: NotRequired[str | None]
 
     #: Ids of the files attached to an email sent with `POST /messages/email`.
@@ -6789,7 +6812,10 @@ class RecordRequestBody(TypedDict):
     channel: str
 
     #: Email address to tell how the request stands, for a person without an account or the parent or guardian who
-    #: made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+    #: made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+    #: `guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+    #: `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    #: after the request closes, or when not confirmed in time.
     contact_email: NotRequired[str | None]
 
     details: NotRequired[str]
@@ -8040,8 +8066,10 @@ class SubjectRequestBody(TypedDict):
     """A data subject request made through a request link, without an account."""
 
     #: Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
-    #: guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
-    #: the token.
+    #: guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+    #: `contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+    #: `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    #: after the request closes, or when not confirmed in time. Without it, check the status with the token.
     contact_email: NotRequired[str | None]
 
     #: What you ask, up to 5000 characters.
@@ -8154,7 +8182,9 @@ class SubmitRequest(TypedDict):
     """A data subject request."""
 
     #: Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
-    #: the app and by their account mail). Deleted a day after the request closes.
+    #: the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+    #: `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+    #: closes, or when not confirmed in time.
     contact_email: NotRequired[str | None]
 
     #: What you ask, up to 5000 characters.

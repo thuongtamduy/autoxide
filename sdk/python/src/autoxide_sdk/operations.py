@@ -6986,6 +6986,23 @@ class Operations:
             self._call('post', '/api/v1/privacy/requests/{id}/close', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def privacy_confirm_request_contact(
+        self,
+        *,
+        body: ContactConfirmBody,
+    ) -> ContactConfirmed:
+        """`POST /api/v1/privacy/request-contacts/confirm`: Confirm the email address you left with a data subject request, without an account.
+
+        An address that is not the person's own address on record (a parent or guardian making the request, staff
+        recording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news
+        about the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the
+        request already has news, it is mailed right after. Calling again after confirming answers the same.
+        """
+        return cast(
+            'ContactConfirmed',
+            self._call('post', '/api/v1/privacy/request-contacts/confirm', body=body, content_type='application/json'),
+        )
+
     def privacy_create_dossier(
         self,
         *,

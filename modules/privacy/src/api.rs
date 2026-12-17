@@ -196,13 +196,97 @@ impl OutcomeRecipient {
 pub trait OutcomeRecipients: Send + Sync {
     /// Any module can ask for any request of the tenant, so ask only from the listener of [`REQUEST_OUTCOME`], once
     /// per event. The address given with request `request_id` (by the person, the parent or guardian, or the staff who
-    /// recorded it), if one was given for someone who needs it and it is still kept: it is deleted a day after the request
-    /// closes, and when the subject is erased. `None` otherwise: nothing to send.
+    /// recorded it), if one was given for someone who needs it, it is the subject's own address on record or its owner
+    /// confirmed it (see [`ContactConfirmations`]), and it is still kept: it is deleted a day after the request closes,
+    /// when it was not confirmed in time, and when the subject is erased. `None` otherwise: nothing to send.
     async fn outcome_recipient(
         &self,
         tenant: &TenantContext,
         request_id: Uuid,
     ) -> Result<Option<OutcomeRecipient>, Error>;
+}
+
+/// Name of the event recorded when a data subject request was made with an email address to tell how it stands that is
+/// not the subject's own address on record (a parent or guardian, staff recording it, a user making it for a child).
+/// `payload` has `request_id` only: never the address or a token. The module that sends mails subscribes to it, calls
+/// [`ContactConfirmations::contact_confirmation`] with [`request_contact_id`], and sends the mail it returns, once per
+/// `request_id`. Until the owner confirms, [`OutcomeRecipients`] gives `None` for that request.
+pub const REQUEST_CONTACT_ADDED: &str = "privacy.request_contact_added";
+
+/// `request_id` of a [`REQUEST_CONTACT_ADDED`] event; `None` for another event or a wrong shape.
+pub fn request_contact_id(event: &Delivered) -> Option<Uuid> {
+    if event.name != REQUEST_CONTACT_ADDED {
+        return None;
+    }
+    event.payload["request_id"].as_str()?.parse().ok()
+}
+
+/// The mail asking the owner of an address to confirm it, for one [`REQUEST_CONTACT_ADDED`] event. Its `Debug` output
+/// hides the address, the token and the link, so logging it leaks nothing.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ContactConfirmationMail {
+    /// The address left with the request, normalized. Send only there.
+    pub email: String,
+    /// Language of the mail: `vi` or `en`; `None`: default.
+    pub locale: Option<String>,
+    /// Id of the request, to quote in the mail.
+    pub request_id: Uuid,
+    /// A fresh confirmation token: whoever holds it confirms the address at
+    /// `POST /api/v1/privacy/request-contacts/confirm`. Put it in the mail only; never log it or put it in an event.
+    pub token: String,
+    /// When the token stops working; an address not confirmed by then is deleted.
+    pub expires_at: Timestamp,
+    /// The page of the tenant's app that takes the token (the tenant setting `privacy.link.contact_confirmation`,
+    /// `{token}` already filled); `None` when the tenant set none: put the token itself in the mail.
+    pub link: Option<String>,
+}
+
+impl std::fmt::Debug for ContactConfirmationMail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContactConfirmationMail")
+            .field("locale", &self.locale)
+            .field("request_id", &self.request_id)
+            .field("expires_at", &self.expires_at)
+            .field("link", &self.link.as_ref().map(|_| "…"))
+            .finish_non_exhaustive()
+    }
+}
+
+impl ContactConfirmationMail {
+    /// A mail to `email` in `locale` for request `request_id`, carrying `token` (valid until `expires_at`), and the
+    /// page `link` when the tenant set one.
+    pub fn new(
+        email: impl Into<String>,
+        locale: Option<String>,
+        request_id: Uuid,
+        token: impl Into<String>,
+        expires_at: Timestamp,
+        link: Option<String>,
+    ) -> Self {
+        ContactConfirmationMail {
+            email: email.into(),
+            locale,
+            request_id,
+            token: token.into(),
+            expires_at,
+            link,
+        }
+    }
+}
+
+/// Mails asking the owner of an address left with a data subject request to confirm it. The module providing
+/// [`Consents`] provides this too.
+#[autoxide_kernel::async_trait]
+pub trait ContactConfirmations: Send + Sync {
+    /// The mail for request `request_id` of a [`REQUEST_CONTACT_ADDED`] event, with a token issued now. `None` when
+    /// there is nothing to send: the address was confirmed, deleted or not confirmed in time, the subject was erased,
+    /// or, for a request not recorded by staff, the address already got 3 confirmation mails today.
+    async fn contact_confirmation(
+        &self,
+        tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<ContactConfirmationMail>, Error>;
 }
 
 /// Consent of data subjects to the purposes the tenant declared.

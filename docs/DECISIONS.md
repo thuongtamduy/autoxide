@@ -2064,8 +2064,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (lô 100).
   Vì: mỗi event xét mọi endpoint của khách; trần giữ việc mỗi event có cận, và danh sách ID endpoint trong `IN (…)` của
   `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
-  Giới hạn: đếm trong transaction tạo; trên Postgres vài lần tạo đồng thời có thể cùng vượt trần một chút (cận tải, không
-  phải hạn mức bán — hạn mức gói vẫn chính xác qua sổ của kernel).
+  Đếm-rồi-chèn trong transaction tạo, dưới khoá theo tên của khách (`lock_key("webhooks.endpoint_cap")`): tạo đồng
+  thời không vượt trần trên cả hai database (Postgres READ COMMITTED không khoá thì các lần tạo cùng đếm số cũ).
+  Giới hạn: gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp sang, không xét trần — bỏ endpoint
+  của khách lặng lẽ tệ hơn; khách vượt trần sau gộp không tạo thêm được tới khi xoá bớt.
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
@@ -2103,8 +2105,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (người có tài khoản sau đăng nhập; người không tài khoản ở trang trạng thái theo token), không đi qua email. Căn cứ:
   Nghị định 356/2025/NĐ-CP Điều 5 (hiệu lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải
   thông báo lý do cần gia hạn cho chủ thể), Luật 91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI
-  rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được
-  từ máy này, thuvienphapluat.vn trả 403 — chưa đối chiếu văn bản gốc. Người nhận:
+  rà 17/12/2026; đã đọc bản ký số gốc datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 4–5
+  (Điều 5 khoản 2–5: mỗi khoản "kéo dài thêm tối đa 01 lần gia hạn" và "thông báo cho chủ thể … lý do cần gia hạn"),
+  khớp hạn trong `modules/privacy/rules/vn.json`. Người nhận:
   - chủ thể có tài khoản (`user_id`): tin vào tài khoản; tài khoản đã xoá thì bỏ;
   - chủ thể không tài khoản và cha mẹ / người giám hộ gửi thay (`guardian_relation`; trẻ có tài khoản thì báo cả tài
     khoản và người giám hộ): thư tới địa chỉ họ để lại cùng yêu cầu. Địa chỉ KHÔNG nằm trong event; `notifications` hỏi
@@ -2116,15 +2119,28 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   email trong sổ chủ thể, người giám hộ chỉ có tên và quan hệ — không có địa chỉ nào để báo, mà luật bắt báo. Thu thập ít
   nhất có thể: chỉ lưu khi có người cần (có `guardian` hay chủ thể không tài khoản; người dùng được báo qua tài khoản nên
   địa chỉ bị bỏ, không lưu), chuẩn hoá và kiểm dạng email; không bao giờ ra API, event, log hay bản xuất. Giữ trên dòng
-  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`requests::CONTACT_KEEP_HOURS`, đủ cho
+  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`request_contact::CONTACT_KEEP_HOURS`, đủ cho
   bên gửi thư nhận event kể cả giao lại), job nhắc hạn hằng giờ xoá; xoá ngay khi chủ thể bị xoá hay tài khoản bị xoá.
   Yêu cầu bị huỷ không phát event nên địa chỉ cũng xoá theo hạn đó. Yêu cầu còn mở giữ địa chỉ đến khi đóng (cần cho
   tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Bản sao trong
-  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký.
+  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký,
+  và không bao giờ ra API đọc nhật ký gửi (REST, MCP: `address` luôn `null` với tin kết quả không gắn tài khoản).
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
-  nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Với người giám
-  hộ, hay nhân sự ghi thay (nhân sự được tin), địa chỉ không được xác minh (double opt-in là việc sau): thư chỉ mang ID
-  yêu cầu và ngày, hạn mức là số yêu cầu mở mỗi chủ thể qua link (5) và việc chỉ có nhân sự mới gia hạn / đóng.
+  nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Mọi địa chỉ khác
+  (người giám hộ, nhân sự ghi thay, người dùng gửi thay trẻ; trừ địa chỉ khớp chính chủ thể trong sổ khi không có người
+  giám hộ) phải được chủ nhân xác nhận (double opt-in, `privacy/src/request_contact.rs`): yêu cầu mang hạn
+  `contact_confirm_by` (7 ngày) và event `privacy.request_contact_added` (chỉ ID); `notifications` hỏi trait
+  `ContactConfirmations` lúc gửi (token ký HMAC sinh lúc đó, gắn địa chỉ + hạn) và gửi một thư xác nhận (khoá theo ID yêu
+  cầu; yêu cầu qua link hay `me/requests` tối đa 3 thư mỗi địa chỉ mỗi ngày, quá thì im lặng bỏ — yêu cầu nhân sự ghi
+  không bị đếm, để người ngoài không đốt được hạn mức của địa chỉ thật); người nhận gửi token tới
+  `POST /privacy/request-contacts/confirm` (công khai). Chưa xác nhận thì `OutcomeRecipients` trả `None`; quá hạn thì job
+  dọn xoá địa chỉ (yêu cầu đóng không xoá địa chỉ đang chờ xác nhận); xác nhận khi yêu cầu đã gia hạn / đóng thì ghi
+  lại event kết quả mới nhất (bên gửi chống trùng theo người nhận) và giữ địa chỉ thêm 24 giờ từ lúc xác nhận
+  (`contact_confirmed_at`). Trang nhận token: cấu hình khách `privacy.link.contact_confirmation`, không đặt thì thư mang mã.
+  Vì: gửi kết quả tới địa chỉ chưa ai chứng minh là của mình có thể báo cho người lạ rằng một đứa trẻ / một người vừa gửi
+  yêu cầu về dữ liệu. Thư xác nhận chỉ nêu ID yêu cầu, không nội dung, không tên chủ thể.
+  Giới hạn: nhân sự không đánh dấu tay "đã xác nhận" được (người giám hộ đến tận nơi vẫn phải bấm link); nhân sự không
+  thấy qua API địa chỉ đã được xác nhận hay chưa.
 - **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
   `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai

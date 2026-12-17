@@ -46,10 +46,14 @@ fn endpoint_limit_exceeded(error: Error) -> Error {
 
 impl WebhookService {
     /// Khách còn dưới trần của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, áp cho mọi khách, có gói hay không): mỗi
-    /// event được xét với mọi endpoint của khách, nên trần này chặn việc một event tốn. Đếm TRONG transaction ghi
-    /// tạo endpoint (SQLite: một người ghi một lúc, đếm đúng; Postgres: vài lần tạo đồng thời có thể cùng vượt trần
-    /// một chút — trần là cận an toàn của tải, không phải hạn mức bán theo gói, vốn chính xác qua sổ của kernel).
+    /// event được xét với mọi endpoint của khách, nên trần này chặn việc một event tốn. Đếm-rồi-chèn TRONG transaction
+    /// ghi tạo endpoint, dưới khoá theo tên của khách (`lock_key`): Postgres (READ COMMITTED) không có khoá thì hai lần
+    /// tạo đồng thời cùng đếm số cũ và cùng vượt trần; có khoá thì lần sau chờ lần trước commit rồi mới đếm, và câu
+    /// đếm (bắt đầu sau khi có khoá) thấy endpoint vừa commit — đúng nhờ READ COMMITTED (mỗi câu một snapshot mới);
+    /// transaction ghi mà đổi sang REPEATABLE READ thì khoá này không còn đủ. SQLite: transaction ghi vốn giữ cả
+    /// database.
     pub(crate) async fn below_cap(&self, transaction: &TenantTx) -> Result<(), Error> {
+        transaction.lock_key("webhooks.endpoint_cap").await?;
         let kept = transaction.find::<EndpointRow>().count().await?;
         if kept < self.max_endpoints {
             return Ok(());

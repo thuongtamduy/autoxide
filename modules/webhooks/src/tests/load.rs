@@ -455,3 +455,103 @@ async fn tran_so_endpoint_cua_may_chu() {
     .await
     .unwrap();
 }
+
+/// Nhiều lần tạo đồng thời không vượt trần của máy chủ: đếm-rồi-chèn chạy dưới khoá theo tên của khách (Postgres:
+/// advisory lock; SQLite: transaction ghi vốn giữ cả database), nên lần tạo sau thấy endpoint lần trước vừa commit.
+#[tokio::test]
+async fn tao_dong_thoi_khong_vuot_tran_cua_may_chu() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let service = WebhookService::new(
+            autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None),
+            Outbox::standalone("webhooks", crate::events::all()),
+            EventCatalog::new(vec![
+                ("demo", vec![EventInfo::new(DEMO_EVENT, "Something happened.")]),
+                ("webhooks", crate::events::all()),
+            ])
+            .unwrap(),
+            true,
+            true,
+        )
+        .with_max_endpoints(3);
+        let principal = admin();
+        // Khách thứ hai tạo cùng lúc: khoá theo tên mang tiền tố khách, nên nó không chờ khách đầu và đủ trần riêng.
+        let other = TenantContext::new(
+            autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
+            setup.database.clone(),
+        );
+        // Người gọi luôn thuộc khách của lệnh (như phiên thật): người quản trị của khách thứ hai.
+        let other_admin = admin().in_tenant(other.id());
+        let create = |tenant: &'static str, index: usize| {
+            let (tenant, principal) =
+                if tenant == "main" { (&setup.tenant, &principal) } else { (&other, &other_admin) };
+            service.create(
+                tenant,
+                principal,
+                NewEndpoint {
+                    org_id: None,
+                    headers: Default::default(),
+                    url: format!("https://example.com/hook/{index}"),
+                    description: String::new(),
+                    events: vec!["*".to_owned()],
+                },
+            )
+        };
+        // Một vòng đủ lộ lỗi trên Postgres (không khoá: cả 8 lần tạo đều qua); lặp vài vòng cho ổn định.
+        for round in 0..3 {
+            let base = round * 8;
+            let (a, b, c, d, e, f, g, h, (x, y, z)) = tokio::join!(
+                create("main", base),
+                create("main", base + 1),
+                create("main", base + 2),
+                create("main", base + 3),
+                create("main", base + 4),
+                create("main", base + 5),
+                create("main", base + 6),
+                create("main", base + 7),
+                async {
+                    tokio::join!(
+                        create("other", base),
+                        create("other", base + 1),
+                        create("other", base + 2)
+                    )
+                },
+            );
+            for answer in [x, y, z] {
+                answer.unwrap();
+            }
+            let answers = [a, b, c, d, e, f, g, h];
+            let created = answers.iter().filter(|answer| answer.is_ok()).count();
+            for answer in &answers {
+                if let Err(error) = answer {
+                    assert_eq!(error.code(), "webhooks.endpoint_cap_reached", "{error}");
+                }
+            }
+            let kept = setup.tenant.db().read_latest().find::<EndpointRow>().count().await.unwrap();
+            assert_eq!(kept, 3, "round {round}: {created} created");
+            // Xoá hết (cả khách thứ hai) để vòng sau lại đua từ số 0.
+            for (tenant, principal) in [(&setup.tenant, &principal), (&other, &other_admin)] {
+                let ids: Vec<Uuid> = tenant
+                    .db()
+                    .read_latest()
+                    .find::<EndpointRow>()
+                    .all()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|row| row.id)
+                    .collect();
+                assert_eq!(ids.len(), 3, "round {round}");
+                for id in ids {
+                    service.delete(tenant, principal, id).await.unwrap();
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

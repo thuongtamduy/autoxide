@@ -13183,6 +13183,39 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A data subject request was made with an email address that is not the subject's own address on record (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.",
+      "hashed": [],
+      "module": "privacy",
+      "name": "privacy.request_contact_added",
+      "payload": {
+        "$defs": {
+          "ContactAdded": {
+            "description": "A data subject request was made with an email address that its owner must confirm before being told the outcome.",
+            "properties": {
+              "request_id": {
+                "description": "Id of the request: the mailing module passes it to `ContactConfirmations::contact_confirmation`.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "request_id"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/ContactAdded",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestContactAdded"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "The data of a request's subject was exported for them by a staff member.",
       "hashed": [],
       "module": "privacy",

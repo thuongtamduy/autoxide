@@ -25,6 +25,7 @@ mod late_work;
 mod provision_target;
 mod sealed;
 mod shop;
+mod tools;
 mod trash;
 use shop::{Gate, Shop};
 

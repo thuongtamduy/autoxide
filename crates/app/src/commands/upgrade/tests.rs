@@ -6,6 +6,7 @@ use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 
 use super::*;
+use crate::commands::EXIT_FAILURE;
 
 // Các ca lỗi tìm thấy khi rà lệnh `upgrade`: lượt chờ được nhận, `--backup recent`, bảng tương thích từng placement, placement cùng
 // database, chạy lại sau `partial`.
