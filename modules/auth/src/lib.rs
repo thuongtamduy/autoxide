@@ -713,7 +713,7 @@ impl AuthModule {
                 DataCategory::Security,
                 Keep::Days(days.max(1)),
             )
-            .setting(config::REFRESH_TOKEN_DAYS.name),
+            .setting(config::SESSION_IDLE_MINUTES.name),
         ]
     }
 }

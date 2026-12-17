@@ -42,7 +42,7 @@ pub(crate) const SESSION_DAYS: OrgSetting = OrgSetting::new(
     "auth.session_days",
     "How long a sign-in lasts in this tenant, in days (1 to 365): the lifetime of each refresh \
      token, counted again at every refresh. It can only shorten the server's \
-     AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS, never lengthen it; sessions already open keep their \
+     AUTOXIDE_AUTH_SESSION_IDLE_MINUTES, never lengthen it; sessions already open keep their \
      current token until it is refreshed. Read at the root unit.",
 )
 .with_schema(r#"{"type":"integer"}"#)

@@ -903,7 +903,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phút) dùng tới hết hạn của chúng; họ bị thu hồi ở lần refresh / xác nhận lại kế. Chấp nhận: cùng khoảng hở như đổi
   quyền giữa chừng, không thêm đọc cài đặt khách ở mỗi request. Dòng
   cũ thiếu `session_started_at` tính từ `created_at` của chính dòng đó rồi ghi mốc ấy vào token mới (phiên cũ sống tối
-  đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`) vẫn là hạn không hoạt động.
+  đa thêm một hạn). Hạn mỗi refresh token (`AUTOXIDE_AUTH_SESSION_IDLE_MINUTES`, theo phút để đặt được ~1 giờ cho AAL2; biến cũ theo ngày còn đặt thì từ chối khởi động) vẫn là hạn không hoạt động.
   Vì: NIST SP 800-63B-4 §2.1.3 (AAL1) — phải có hạn xác thực lại tổng thể, nên không quá 30 ngày; AAL2 là 24 giờ
   (đặt 1), §2.2.3 (do AI rà 11/12/2026, nguồn: pages.nist.gov/800-63-4/sp800-63b.html). Không thì phiên refresh đều
   sống mãi.
