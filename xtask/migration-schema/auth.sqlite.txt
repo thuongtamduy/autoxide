@@ -973,3 +973,18 @@
     index auth_user_kind_list_idx (tenant_id, kind, id)
     index auth_user_realm_list_idx (tenant_id, realm, kind, id)
     index auth_user_tenant_list_idx (tenant_id, id)
+
+## m0013_scim_token_limits
+~ table auth_scim_tokens
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column name varchar(100) NOT NULL
+    column prefix varchar(32) NOT NULL
+    column token_hash varchar(64) NOT NULL
+    column created_by uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column last_used_at timestamp_with_timezone_text NULL
+    column expires_at timestamp_with_timezone_text NULL
+    column allowed_ips text NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index auth_scim_tokens_hash_unique (tenant_id, token_hash)

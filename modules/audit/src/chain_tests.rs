@@ -639,8 +639,20 @@ async fn lui_data_upgrade_bam_lai_v1_tu_choi_chuoi_bi_sua() {
             SecretKey::new(database.clone(), None),
         )
         .declared_by(&manifest());
-        let upgrade = crate::migration::upgrades().remove(0);
+        let mut upgrades = crate::migration::upgrades();
+        // Lùi theo đúng thứ tự: `u0002` (đưa chữ ký nguồn ra khỏi mã băm) trước `u0001`.
+        let (origins, upgrade) = (upgrades.remove(1), upgrades.remove(0));
 
+        set(&database, ids[0], "after", Some(r#"{"name":"forged"}"#)).await;
+        let refused = origins.down(&context).await.unwrap_err();
+        assert!(refused.to_string().contains("tampered"), "{refused}");
+        set(&database, ids[0], "after", Some(r#"{"name":"b0"}"#)).await;
+        origins.down(&context).await.unwrap();
+        assert_eq!(
+            verdict(&database).await,
+            Verdict::Intact(3),
+            "chuỗi vẫn nguyên sau khi bỏ chữ ký nguồn"
+        );
         set(&database, ids[0], "after", Some(r#"{"name":"forged"}"#)).await;
         let refused = upgrade.down(&context).await.unwrap_err();
         assert!(refused.to_string().contains("tampered"), "{refused}");
