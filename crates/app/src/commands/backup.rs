@@ -39,7 +39,8 @@ use autoxide_host::backup::DATABASE_FILE;
 pub struct BackupArguments {
     #[command(subcommand)]
     action: Option<BackupAction>,
-    /// Directory to write the backup into; created when missing, must be empty.
+    /// Directory to write the backup into; created when missing, must be empty. A directory named `verify` is
+    /// written as `./verify`.
     #[arg(required = true)]
     directory: Option<PathBuf>,
     /// Also back up every tenant database (placement), and its own file storage, into
@@ -55,8 +56,8 @@ pub struct BackupArguments {
 
 #[derive(Debug, Clone, clap::Subcommand)]
 enum BackupAction {
-    /// Check a backup without restoring it: every file is there, nothing else is, and each matches the SHA-256
-    /// recorded in its `backup.json` (with `--all`, the placements inside too).
+    /// Check a backup without restoring it: every file is there, `files/` holds nothing else, and each file matches
+    /// the SHA-256 recorded in its `backup.json` (with `--all`, the placements inside too).
     ///
     /// Needs no database and no configuration. Exits with status 1 and names the first damaged or missing file
     /// when the backup is not intact. `autoxide restore` runs the same check before it touches the database.
@@ -159,7 +160,7 @@ pub(crate) async fn run_verify(directory: PathBuf) -> Result<String, String> {
                  so their content was not checked.\n",
                 capitalized(&what),
                 folder.display(),
-                manifest["autoxide"].as_str().unwrap_or("(unknown version)"),
+                super::backup_checks::shown(manifest["autoxide"].as_str().unwrap_or("(unknown version)")),
             ),
             hashed => format!(
                 "{} ({}) is intact: {hashed} files match their SHA-256 ({files} stored files and {DATABASE_FILE}).\n",

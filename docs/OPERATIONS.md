@@ -649,7 +649,7 @@ tenant active or suspended. One transaction per table; a unique-key clash names 
 
 Logs go to stderr: `AUTOXIDE_LOG_FORMAT=text` (default) for people, `json` (one object per line) for collectors.
 `AUTOXIDE_LOG_LEVEL` takes comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error`, `off`)
-for everything, and `target=level` for one crate or module path and the paths below it; the most specific target wins.
+for everything, and `target=level` for the targets starting with that crate or module path; the longest match wins.
 To look into one module without the debug output of the HTTP and TLS libraries:
 
 ```sh
@@ -674,7 +674,7 @@ Traces: `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, and th
 only some traces on a busy server; `OTEL_EXPORTER_OTLP_HEADERS` (`api-key=…,tenant=prod`) adds headers, such as the key a
 hosted backend asks for, to every export. `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment.name=prod,service.namespace=shop`)
 adds attributes to the resource of every trace, metric and log, to tell environments or regions apart;
-`OTEL_SERVICE_NAME` wins over a `service.name` given there. These are the standard OpenTelemetry variables.
+`service.name` always comes from `OTEL_SERVICE_NAME`. These are the standard OpenTelemetry variables.
 
 Readiness: `/health/ready` follows the main database only. A read replica (`DATABASE_READ_URL`) that stops answering
 does not take every server out of rotation, and a hanging one cannot slow the probes: a background task asks it every

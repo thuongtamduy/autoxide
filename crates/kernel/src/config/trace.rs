@@ -88,7 +88,8 @@ pub const RESOURCE_ATTRIBUTES: Setting = Setting::new(
     "OTEL_RESOURCE_ATTRIBUTES",
     "Attributes added to the resource of every exported trace, metric and log, to tell deployments apart: \
      `key=value` pairs separated by commas (`deployment.environment.name=prod,service.namespace=shop`); a value may \
-     use `%XX` escapes. OTEL_SERVICE_NAME wins over a `service.name` given here. Standard OpenTelemetry variable.",
+     use `%XX` escapes. `service.name` always comes from OTEL_SERVICE_NAME (default `autoxide`), so one given here is \
+     ignored. Standard OpenTelemetry variable.",
 )
 .with_example("deployment.environment.name=prod");
 
@@ -174,10 +175,13 @@ fn percent_decode(value: &str) -> Result<String, String> {
     let mut index = 0;
     while index < bytes.len() {
         if bytes[index] == b'%' {
-            let hex =
-                value.get(index + 1..index + 3).and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            // Kiểm đúng hai chữ số hex: `from_str_radix` còn nhận dấu `+` đứng đầu (`%+1`).
+            let hex = value
+                .get(index + 1..index + 3)
+                .filter(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
             let Some(byte) = hex else {
-                return Err("a `%` in a header value must be followed by two hex digits".to_owned());
+                return Err("a `%` in a value must be followed by two hex digits".to_owned());
             };
             decoded.push(byte);
             index += 3;
@@ -186,7 +190,7 @@ fn percent_decode(value: &str) -> Result<String, String> {
             index += 1;
         }
     }
-    String::from_utf8(decoded).map_err(|_| "a header value is not valid UTF-8".to_owned())
+    String::from_utf8(decoded).map_err(|_| "a value is not valid UTF-8".to_owned())
 }
 
 #[derive(Clone, PartialEq, Eq)]

@@ -195,6 +195,9 @@ pub(crate) struct UpdateTenantInput {
     read_only: Option<bool>,
     /// Why (1 to 500 characters), kept with the change in the audit log.
     reason: Option<String>,
+    /// The `version` of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only
+    /// if nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.
+    version: Option<String>,
 }
 
 /// MCP tools: call exactly the functions REST uses.
@@ -260,6 +263,11 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                 let update = update.clone();
                 async move {
                     require_platform(&principal)?;
+                    // Cùng kiểm phiên bản như `If-Match` của REST (`version` thiếu = không kiểm), cùng lỗi 412.
+                    let expected = match &input.version {
+                        Some(version) => IfMatch::from_value(version).expected()?,
+                        None => None,
+                    };
                     // ID hay slug, như REST.
                     let id = update.get(&input.tenant).await?.id;
                     let changes = TenantChanges {
@@ -268,7 +276,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                         read_only: input.read_only,
                         reason: input.reason,
                     };
-                    update.update(Actor::from(&principal), id, changes, None).await
+                    update.update(Actor::from(&principal), id, changes, expected).await
                 }
             },
         )

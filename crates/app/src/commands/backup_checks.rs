@@ -25,11 +25,11 @@ pub(crate) async fn open_checked(
 ) -> Result<(Database, Vec<&'static str>, Inventory), String> {
     refuse_newer_backup(manifest, migrator)?;
     refuse_unknown_modules(manifest, migrator)?;
-    let inventory = verify(directory, manifest).await?.inventory;
     // Làm trên một bản sao của file backup: migration mới hơn (nếu có) được áp dụng lên bản sao, bản backup giữ
     // nguyên. Chỉ chép đúng `database.sqlite`, KHÔNG chép file `-wal` / `-shm` nằm cạnh (backup đóng database trước
     // khi xong nên không có): lỗ hổng RUSTSEC-2026-0459 của SQLite đóng gói chỉ khai thác được qua một file `-wal` do
-    // kẻ tấn công chuẩn bị.
+    // kẻ tấn công chuẩn bị. Chép TRƯỚC khi kiểm, rồi kiểm mã băm trên chính bản sao: file trong thư mục backup bị tráo
+    // giữa lúc kiểm và lúc chép thì bản sao lệch mã băm, không lọt vào đích.
     let copy = scratch.join(DATABASE_FILE);
     let mut original = open_regular(&directory.join(DATABASE_FILE))
         .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
@@ -37,6 +37,8 @@ pub(crate) async fn open_checked(
         .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
     std::io::copy(&mut original, &mut target)
         .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
+    drop(target);
+    let inventory = verify_with(directory, manifest, Some(&copy)).await?.inventory;
     // Kiểm số dòng trên bản sao NGUYÊN TRẠNG, trước mọi migration, rồi mới nâng nó lên schema của chương trình này.
     // `backup.json` ghi số dòng của chính file này, nên đối chiếu được với mọi bản backup (cả bản cũ, cả bản của database
     // đi sau chương trình). Đếm sau migration thì sai: data upgrade của module nguồn không có (`audit/u0001_…` tạo khoá
@@ -75,6 +77,15 @@ pub(crate) struct Verified {
 /// trong manifest (thiếu, thừa hay lệch đều là hỏng). Lệnh `autoxide backup verify` và mọi lần restore (database chính,
 /// placement) cùng gọi hàm này, trước khi chạm database đích.
 pub(crate) async fn verify(directory: &Path, manifest: &Value) -> Result<Verified, String> {
+    verify_with(directory, manifest, None).await
+}
+
+/// [`verify`], băm `database` (bản sao restore sẽ dùng) thay cho `database.sqlite` của thư mục khi có.
+async fn verify_with(
+    directory: &Path,
+    manifest: &Value,
+    database: Option<&Path>,
+) -> Result<Verified, String> {
     // Chính `files/` và `database.sqlite` cũng không được là symlink (không chỉ các mục bên trong): đi theo thì restore
     // đọc thư mục / file nằm ngoài bản backup.
     for entry in [FILES_DIR, DATABASE_FILE] {
@@ -107,54 +118,88 @@ pub(crate) async fn verify(directory: &Path, manifest: &Value) -> Result<Verifie
              incomplete or damaged"
         ));
     }
-    let hashed = check_sha256(directory, manifest, &inventory).await?;
+    let database = database.map_or_else(|| directory.join(DATABASE_FILE), Path::to_path_buf);
+    let hashed = check_sha256(directory, &database, manifest, &inventory).await?;
     Ok(Verified { inventory, hashed })
 }
 
-/// SHA-256 của `database.sqlite` và mọi file của `inventory` so với `sha256` của manifest; trả số file đã kiểm. Bản
-/// backup không ghi mã băm (làm trước khi có) thì không có gì để so: 0.
+/// SHA-256 của `database` (file `database.sqlite` của bản backup, hay bản sao của nó) và mọi file của `inventory` so
+/// với `sha256` của manifest; trả số file đã kiểm. Bản backup không ghi mã băm (làm trước khi có, không có khoá
+/// `sha256`) thì không có gì để so: 0. Khoá có mà không phải object khác rỗng: manifest hỏng.
 async fn check_sha256(
     directory: &Path,
+    database: &Path,
     manifest: &Value,
     inventory: &Inventory,
 ) -> Result<usize, String> {
-    let Some(recorded) = manifest["sha256"].as_object().filter(|recorded| !recorded.is_empty())
-    else {
-        return Ok(0);
+    let recorded = match manifest.get("sha256") {
+        None => return Ok(0),
+        Some(Value::Object(recorded)) if !recorded.is_empty() => recorded,
+        Some(_) => {
+            return Err(
+                "`sha256` in backup.json is not a map of file checksums: the backup is damaged"
+                    .to_owned(),
+            );
+        }
     };
-    let mut present = vec![DATABASE_FILE.to_owned()];
-    present.extend(inventory.keys().map(|relative| {
+    // `BTreeMap` đường dẫn → (file để mở, danh tính lúc kiểm): tra nhanh, cỡ theo số file thật (không theo manifest).
+    let mut present: BTreeMap<String, (std::path::PathBuf, Option<FileIdentity>)> = BTreeMap::new();
+    present.insert(DATABASE_FILE.to_owned(), (database.to_path_buf(), None));
+    let files = directory.join(FILES_DIR);
+    for (relative, identity) in inventory {
         let parts: Vec<String> = relative
             .components()
             .map(|part| part.as_os_str().to_string_lossy().into_owned())
             .collect();
-        format!("{FILES_DIR}/{}", parts.join("/"))
-    }));
-    if let Some(missing) = recorded.keys().find(|listed| !present.contains(listed)) {
+        present.insert(
+            format!("{FILES_DIR}/{}", parts.join("/")),
+            (files.join(relative), Some(*identity)),
+        );
+    }
+    if let Some(missing) = recorded.keys().find(|listed| !present.contains_key(*listed)) {
         return Err(format!(
-            "`{missing}` is listed in backup.json but missing from the backup: it is incomplete or damaged"
+            "{} is listed in backup.json but missing from the backup: it is incomplete or damaged",
+            shown(missing)
         ));
     }
-    for relative in &present {
+    for (relative, (path, identity)) in &present {
         let Some(expected) = recorded.get(relative).and_then(Value::as_str) else {
             return Err(format!(
-                "`{relative}` is in the backup but has no checksum in backup.json: the backup was changed after \
-                 it was made"
+                "{} is in the backup but has no checksum in backup.json: the backup was changed after it was made",
+                shown(relative)
             ));
         };
-        let path = directory.join(relative);
-        let file = tokio::fs::File::from_std(open_regular(&path)?);
-        let found = autoxide_host::backup::sha256_of(file)
+        let file = open_regular(path)?;
+        // File mở ra phải là file lúc kiểm (cùng thiết bị, inode, cỡ), như lúc restore đưa nó vào kho.
+        if let Some(identity) = identity {
+            let metadata =
+                file.metadata().map_err(|error| format!("{}: {error}", path.display()))?;
+            if FileIdentity::of(&metadata) != *identity {
+                return Err(format!(
+                    "{} changed while the backup was being checked; check a copy no one else writes to",
+                    path.display()
+                ));
+            }
+        }
+        let found = autoxide_host::backup::sha256_of(tokio::fs::File::from_std(file))
             .await
             .map_err(|error| format!("{}: {error}", path.display()))?;
         if found != expected {
             return Err(format!(
-                "`{relative}` does not match its SHA-256 in backup.json (expected {expected}, found {found}): the \
-                 backup is damaged; restore from another copy"
+                "{} does not match its SHA-256 in backup.json (expected {}, found {found}): the backup is damaged; \
+                 restore from another copy",
+                shown(relative),
+                shown(expected)
             ));
         }
     }
     Ok(present.len())
+}
+
+/// Chuỗi lấy từ `backup.json` (người ngoài có thể sửa) để in ra terminal: trong dấu `` ` ``, ký tự điều khiển được
+/// thoát, nên mã ANSI không làm giả được kết quả hiển thị.
+pub(crate) fn shown(text: &str) -> String {
+    format!("`{}`", text.escape_debug())
 }
 
 /// Bản backup do một bản Autoxide MỚI hơn làm (module chương trình này biết — bật hay tắt — mà có migration nó không

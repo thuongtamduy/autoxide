@@ -66,6 +66,26 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
         )
         .await;
         assert_eq!(updated["data"]["status"], "suspended", "{updated}");
+        // `version` cũ (như `If-Match` cũ của REST): 412, không đổi gì.
+        let stale = created["data"]["updated_at"].clone();
+        let refused = call(
+            &staff,
+            "kernel.update_tenant",
+            json!({"tenant": "acme", "name": "Late", "version": stale}),
+        )
+        .await;
+        assert_eq!(refused["code"], "precondition_failed", "{refused}");
+        // Phiên bản hiện tại: đúng `ETag` REST trả.
+        let read =
+            app.get(&format!("/api/v1/kernel/tenants/{id}")).token("staff").send().await.unwrap();
+        let current = read.header("etag").to_owned();
+        let renamed = call(
+            &staff,
+            "kernel.update_tenant",
+            json!({"tenant": "acme", "name": "Acme Ltd", "version": current}),
+        )
+        .await;
+        assert_eq!(renamed["data"]["name"], "Acme Ltd", "{renamed}");
         let invalid =
             call(&staff, "kernel.update_tenant", json!({"tenant": "acme", "status": "gone"})).await;
         assert_eq!(invalid["code"], "validation_failed", "{invalid}");

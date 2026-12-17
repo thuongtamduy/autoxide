@@ -271,9 +271,11 @@ async fn export_link(
     State(exports): State<Arc<TenantExports>>,
     principal: Principal,
     Path((id, export_id)): Path<(String, Uuid)>,
-) -> Result<Data<TenantExportLink>, Error> {
+) -> Result<crate::http::output::NoStore<Data<TenantExportLink>>, Error> {
     let tenant = allowed(&exports, &principal, &id).await?;
-    Ok(Data { data: exports.link(Actor::from(&principal), tenant, export_id).await? })
+    // Link mang token tải toàn bộ dữ liệu của khách: `no-store`, lớp idempotency không lưu nó.
+    let link = exports.link(Actor::from(&principal), tenant, export_id).await?;
+    Ok(crate::http::output::NoStore(Data { data: link }))
 }
 
 /// The download link of a data export.
@@ -458,6 +460,8 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             },
         )
         .requires(DATA_EXPORT)
-        .or_requires(crate::builtin::TENANTS_OPERATE),
+        .or_requires(crate::builtin::TENANTS_OPERATE)
+        // Link là quyền tải toàn bộ dữ liệu của khách: không lưu ở lớp idempotency, không cache.
+        .returns_secret(),
     ]
 }

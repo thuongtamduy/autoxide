@@ -5,8 +5,8 @@ use super::{ConfigReader, Invalid, Setting};
 pub const LEVEL: Setting = Setting::new(
     "AUTOXIDE_LOG_LEVEL",
     "What to log, as comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error` or \
-     `off`) for everything, and `target=level` for one crate or module path and everything below it, the most \
-     specific match winning. Example: `info,autoxide_notes=debug,hyper=warn` logs module `notes` in detail \
+     `off`) for everything, and `target=level` for the event targets starting with that crate or module path, \
+     the longest match winning. Example: `info,autoxide_notes=debug,hyper=warn` logs module `notes` in detail \
      without the debug output of the HTTP libraries.",
 )
 .stable()
@@ -47,8 +47,8 @@ impl LogLevel {
 }
 
 /// Which events are logged (`AUTOXIDE_LOG_LEVEL`): a default level and levels for chosen targets (a crate or module
-/// path such as `autoxide_notes` or `hyper`, matching that path and everything below it). The longest matching target
-/// wins; events of no listed target use `default`.
+/// path such as `autoxide_notes` or `hyper`, matching every event target that starts with it, as `RUST_LOG` does).
+/// The longest matching target wins; events of no listed target use `default`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LogFilter {

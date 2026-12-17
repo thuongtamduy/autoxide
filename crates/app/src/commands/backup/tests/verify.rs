@@ -95,6 +95,14 @@ async fn backup_ghi_ma_bam_va_verify_bat_file_hong() {
             "{refused}"
         );
 
+        // `sha256` sai kiểu (manifest hỏng): báo hỏng, không coi là bản cũ không có mã băm.
+        let odd = copy_backup(&scratch, &backup, "odd");
+        let mut manifest = manifest_of(&odd);
+        manifest["sha256"] = json!("none");
+        write_manifest(&odd, &manifest);
+        let refused = run_verify(odd).await.unwrap_err();
+        assert!(refused.contains("is not a map of file checksums"), "{refused}");
+
         // Bản backup làm trước khi có mã băm: kiểm được số file, nói rõ nội dung chưa được kiểm.
         let older = copy_backup(&scratch, &backup, "older");
         let mut manifest = manifest_of(&older);
