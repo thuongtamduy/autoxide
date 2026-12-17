@@ -421,7 +421,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`origin_mac`, khoá đã ký dòng; dòng mới nào cũng có, kể cả khi không có nguồn) và `origin_mac` nằm trong mã băm `v2`
   của dòng, nên sửa hay xoá nguồn đều bị kiểm chuỗi phát hiện, mà bỏ dữ liệu khi xoá tài khoản / khách (chỉ
   `before` / `after` / `details`) không đụng tới — nguồn mất cùng dòng khi hết hạn lưu (sàn 12 tháng). Bản xuất dữ liệu
-  cá nhân kèm nguồn của chính thao tác của người đó. IP và cổng chỉ hiện với `audit.read_origin` ở nút gốc; lọc
+  cá nhân kèm nguồn của chính thao tác của người đó. Lùi qua `m0005`: data upgrade `u0002_origin_out_of_chain` (`down`,
+  chạy trước khi gỡ cột) kiểm chuỗi rồi băm lại các dòng không kèm chữ ký nguồn và ký lại đầu chuỗi; data upgrade đã
+  phát hành (`u0001`) kiểm chuỗi ở schema của thời nó (`chain::verify_without_origins`). IP và cổng chỉ hiện với `audit.read_origin` ở nút gốc; lọc
   `request_id`. Khai `RetentionPolicy` `audit.request_origin` (`security`).
   Vì: nguồn trong `details` sẽ mất khi bỏ dữ liệu tài khoản (chuỗi đòi `details` trống), mà luật bắt giữ nó.
   Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
