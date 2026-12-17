@@ -53,7 +53,7 @@ async fn sign_in(app: &TestApp, slug: Option<&str>, email: &str) -> String {
 }
 
 /// Như [`setup_in`], khách `shop` ở chế độ `standing` (cấp thẳng được).
-async fn setup(test: &TestDatabase) -> (Setup, crate::testing::Services) {
+pub(crate) async fn setup(test: &TestDatabase) -> (Setup, crate::testing::Services) {
     let (setup, services) = setup_in(test).await;
     set_mode(&setup, "standing").await;
     (setup, services)
@@ -132,7 +132,7 @@ pub(crate) async fn call(
     (status, if response.body().is_empty() { Value::Null } else { response.json() })
 }
 
-fn grant_body(setup: &Setup, basis: &str, hours: u32) -> Value {
+pub(crate) fn grant_body(setup: &Setup, basis: &str, hours: u32) -> Value {
     json!({
         "tenant_id": setup.shop.id().as_uuid(),
         "staff_user_id": setup.agent_id,

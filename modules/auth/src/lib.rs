@@ -9,6 +9,8 @@
 
 mod access;
 #[cfg(test)]
+mod access_log_tests;
+#[cfg(test)]
 mod activation_sweep_tests;
 #[cfg(test)]
 mod activation_tests;

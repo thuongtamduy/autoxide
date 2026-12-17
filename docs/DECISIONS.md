@@ -1373,7 +1373,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thường. Chi tiết: doc `modules/auth/src/view_as.rs`.
   Người bị xem nhận thư bảo mật lúc phiên mở (người xem là nhân sự nền tảng thì thư nói "bộ phận hỗ trợ"), vì nhân
   viên bị xem không cần đồng ý.
-  Chưa làm (auth): gọi `Principal::in_view_session` để kernel ghi phiên xem và trả header; báo người bị xem từng thao tác.
+  Mỗi request của phiên xem mang `in_view_session` (nhật ký request ghi `view_session_id`, response có header
+  `Autoxide-View-As`); thư báo nêu mã phiên, từng thao tác tra trong nhật ký theo mã đó — không thư cho mỗi request,
+  để không ngập hộp thư người bị xem.
   Giới hạn: step-up khách đánh dấu cho GET không đòi lại trong phiên xem.
 - **Nhật ký request theo đường vào:** `kernel_request_log` ghi `access` (tên `AccessPath`), `access_id` (lần cấp hỗ
   trợ / uỷ quyền) và `view_session_id` (phiên "xem như", `Principal::in_view_session`); lọc `access_id` /

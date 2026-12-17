@@ -14,7 +14,7 @@ use crate::http::test_support::{PASSWORD, app, bearer, call};
 use crate::user::NewUser;
 
 /// Quản trị viên `root@example.com`; `ada` giữ role `reader` (`auth.users.read`). Trả (bearer root, id ada).
-async fn setup(app: &TestApp, services: &crate::testing::Services) -> (String, String) {
+pub(crate) async fn setup(app: &TestApp, services: &crate::testing::Services) -> (String, String) {
     let tenant = &services.tenant;
     let root = NewAccount {
         email: "root@example.com".to_owned(),
@@ -60,12 +60,12 @@ async fn person(services: &crate::testing::Services, email: &str) -> String {
     services.users.create(&services.tenant, Actor::system(), input).await.unwrap().id.to_string()
 }
 
-async fn open(app: &TestApp, who: &str, body: Value) -> (StatusCode, Value) {
+pub(crate) async fn open(app: &TestApp, who: &str, body: Value) -> (StatusCode, Value) {
     let (status, _, answer) = call(app, "POST", "/view-as", Some(who), Some(body)).await;
     (status, answer)
 }
 
-async fn events(services: &crate::testing::Services) -> Vec<String> {
+pub(crate) async fn events(services: &crate::testing::Services) -> Vec<String> {
     services
         .tenant
         .db()
@@ -343,6 +343,9 @@ async fn nguoi_bi_xem_nhan_thu() {
         assert_eq!(mails.len(), 1, "{:?}", mails.iter().map(|m| &m.subject).collect::<Vec<_>>());
         assert_eq!(mails[0].subject, "Someone is viewing your account");
         assert!(mails[0].text.contains("read-only"), "{}", mails[0].text);
+        // Thư nêu mã phiên để quản trị viên tra nhật ký request của phiên.
+        let session = opened["data"]["session_id"].as_str().unwrap();
+        assert!(mails[0].text.contains(session), "{}", mails[0].text);
         assert!(mails[0].dedupe_key.is_some());
         assert!(services.mails.to("root@example.com").is_empty());
     })

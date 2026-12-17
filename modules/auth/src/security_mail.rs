@@ -261,7 +261,8 @@ const VIEW_AS_STARTED: MailTemplate = MailTemplate::new(
     "Someone is viewing your account",
     concat!(
         "At {at} UTC {viewer} started viewing your account {email} read-only, until {until} UTC at the latest. They \
-         see what you see, and cannot change anything or act for you.",
+         see what you see, and cannot change anything or act for you. Viewing session: {session} (an administrator \
+         can list every request made in it).",
         not_you!()
     ),
 );
@@ -271,7 +272,8 @@ const VIEW_AS_BY_SUPPORT: MailTemplate = MailTemplate::new(
     "Support is viewing your account",
     concat!(
         "At {at} UTC platform support staff started viewing your account {email} read-only, until {until} UTC at the \
-         latest. They see what you see, and cannot change anything or act for you.",
+         latest. They see what you see, and cannot change anything or act for you. Viewing session: {session} \
+         (an administrator can list every request made in it).",
         not_you!()
     ),
 );
@@ -524,7 +526,9 @@ impl SecurityMail {
             return Ok(None);
         };
         let actor = after["actor_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
-        let mut params = vec![("until", readable(&after["expires_at"]))];
+        // Mã phiên xem: quản trị viên lọc nhật ký request theo `view_session_id` để thấy từng thao tác của người xem.
+        let session = after["session_id"].as_str().unwrap_or_default().to_owned();
+        let mut params = vec![("until", readable(&after["expires_at"])), ("session", session)];
         let named = match actor {
             Some(actor) if after["support_grant_id"].is_null() => {
                 self.users.get_latest(&event.tenant, actor).await?

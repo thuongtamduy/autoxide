@@ -7,10 +7,16 @@
 //!   khi đang vào bằng lần cấp `support` (không `legal_request`).
 //! - Token riêng (JWT như access token, `sub` = người bị xem, `act.sub` = người xem, `vas` = phiên, ≤ 30 phút, không
 //!   gia hạn). Mỗi request đọc dòng phiên theo khoá chính và kiểm lại người xem còn được xem; `Principal` là của
-//!   người bị xem, đánh dấu `viewed_by(người xem)`: kernel từ chối mọi lệnh ghi REST / MCP (`read_only_access`),
-//!   nhật ký request và event ghi người xem là người thật.
+//!   người bị xem, đánh dấu `viewed_by(người xem).in_view_session(phiên)`: kernel từ chối mọi lệnh ghi REST / MCP
+//!   (`read_only_access`), nhật ký request và event ghi người xem là người thật; mỗi request vào nhật ký request với
+//!   `view_session_id` = phiên và response mang header `Autoxide-View-As: <phiên>`.
+//! - Ghi phụ: lần đọc của `auth` không ghi gì (không đánh dấu đã đọc, không "lần thấy cuối"), nên không có nhánh
+//!   `Principal::is_viewing()` nào trong `auth`; ghi duy nhất lúc xác thực là event kiểm toán lần đầu dùng lần cấp hỗ
+//!   trợ (`support`), cố ý giữ.
 //! - Kết thúc: `DELETE /view-as/current` (người xem), người dùng cuối rút phép, hay hết hạn.
-//! - Người bị xem nhận thư bảo mật lúc phiên mở (`security_mail.rs`, event `auth.view_as_started`).
+//! - Người bị xem nhận thư bảo mật lúc phiên mở (`security_mail.rs`, event `auth.view_as_started`), kèm mã phiên để
+//!   quản trị viên lọc nhật ký request (`GET /api/v1/kernel/devtools/requests?view_session_id=…`) xem từng thao tác —
+//!   không thư cho mỗi request.
 
 use autoxide_kernel::access::{AccessPath, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
@@ -374,7 +380,8 @@ impl ViewAsService {
                 .ok_or_else(session_ended)?;
             principal
         };
-        let principal = principal.viewed_by(claim.actor);
+        // `in_view_session`: kernel ghi `view_session_id` vào nhật ký request và trả header `Autoxide-View-As`.
+        let principal = principal.viewed_by(claim.actor).in_view_session(session.id);
         Ok(match session.support_grant_id {
             Some(grant) => principal.with_access(AccessPath::Support(grant)),
             None => principal,
