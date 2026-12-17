@@ -77,13 +77,31 @@ impl RelocateTable for OrgTreeTables {
         Ok(TableReport::rows(self.units(context).await?.len() as u64))
     }
 
-    async fn copy_into(
+    async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Cây tổ chức của một khách nhỏ (vài nghìn nút): một transaction cho cả cây, nút và cặp tổ tiên luôn khớp nhau.
+        // Chạy lại vô hại: dòng đã có thì bỏ qua.
+        let handle = context.begin_target().await?;
+        let written = self.write(context, &handle.transaction).await?;
+        handle.commit().await?;
+        Ok(written)
+    }
+
+    async fn clean_from(
         &self,
         context: &RelocationContext,
-        target: &crate::db::AllTenantsTx,
+        source: &crate::db::AllTenantsTx,
     ) -> Result<u64, Error> {
-        // Câu của kernel chạy trên transaction bên trong handle (cùng transaction kernel mở cho mọi bảng).
-        let target = &target.transaction;
+        clean(context, &source.transaction).await
+    }
+}
+
+impl OrgTreeTables {
+    /// Writes the tree's part to the target through `target` (one transaction); returns the node rows written.
+    async fn write(
+        &self,
+        context: &RelocationContext,
+        target: &sea_orm::DatabaseTransaction,
+    ) -> Result<u64, Error> {
         let to = context.target_tenant().as_uuid();
         let units = self.units(context).await?;
         let mut closures = closure::Entity::find()
@@ -170,53 +188,52 @@ impl RelocateTable for OrgTreeTables {
         }
         Ok(written)
     }
+}
 
-    async fn clean_from(
-        &self,
-        context: &RelocationContext,
-        source: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error> {
-        let source = &source.transaction;
-        let from = context.source_tenant().as_uuid();
-        let ids: Vec<Uuid> = match context.kind() {
-            RelocationKind::Merge => Vec::new(),
-            RelocationKind::Split => closure::Entity::find()
-                .filter(closure::Column::TenantId.eq(from))
-                .filter(closure::Column::AncestorId.eq(context.org().as_uuid()))
-                .all(source)
-                .await?
-                .into_iter()
-                .map(|row| row.descendant_id)
-                .collect(),
-        };
-        let mut deleted = 0;
-        if context.kind() == RelocationKind::Merge {
-            deleted += closure::Entity::delete_many()
-                .filter(closure::Column::TenantId.eq(from))
-                .exec(source)
-                .await?
-                .rows_affected;
-            deleted += unit::Entity::delete_many()
-                .filter(unit::Column::TenantId.eq(from))
-                .exec(source)
-                .await?
-                .rows_affected;
-            return Ok(deleted);
-        }
-        for chunk in ids.chunks(500) {
-            deleted += closure::Entity::delete_many()
-                .filter(closure::Column::TenantId.eq(from))
-                .filter(closure::Column::DescendantId.is_in(chunk.iter().copied()))
-                .exec(source)
-                .await?
-                .rows_affected;
-            deleted += unit::Entity::delete_many()
-                .filter(unit::Column::TenantId.eq(from))
-                .filter(unit::Column::Id.is_in(chunk.iter().copied()))
-                .exec(source)
-                .await?
-                .rows_affected;
-        }
-        Ok(deleted)
+/// Deletes at the source, through `source`, the tree's part that has moved; returns the rows deleted.
+async fn clean(
+    context: &RelocationContext,
+    source: &sea_orm::DatabaseTransaction,
+) -> Result<u64, Error> {
+    let from = context.source_tenant().as_uuid();
+    let ids: Vec<Uuid> = match context.kind() {
+        RelocationKind::Merge => Vec::new(),
+        RelocationKind::Split => closure::Entity::find()
+            .filter(closure::Column::TenantId.eq(from))
+            .filter(closure::Column::AncestorId.eq(context.org().as_uuid()))
+            .all(source)
+            .await?
+            .into_iter()
+            .map(|row| row.descendant_id)
+            .collect(),
+    };
+    let mut deleted = 0;
+    if context.kind() == RelocationKind::Merge {
+        deleted += closure::Entity::delete_many()
+            .filter(closure::Column::TenantId.eq(from))
+            .exec(source)
+            .await?
+            .rows_affected;
+        deleted += unit::Entity::delete_many()
+            .filter(unit::Column::TenantId.eq(from))
+            .exec(source)
+            .await?
+            .rows_affected;
+        return Ok(deleted);
     }
+    for chunk in ids.chunks(500) {
+        deleted += closure::Entity::delete_many()
+            .filter(closure::Column::TenantId.eq(from))
+            .filter(closure::Column::DescendantId.is_in(chunk.iter().copied()))
+            .exec(source)
+            .await?
+            .rows_affected;
+        deleted += unit::Entity::delete_many()
+            .filter(unit::Column::TenantId.eq(from))
+            .filter(unit::Column::Id.is_in(chunk.iter().copied()))
+            .exec(source)
+            .await?
+            .rows_affected;
+    }
+    Ok(deleted)
 }

@@ -226,3 +226,204 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
     .await
     .unwrap();
 }
+
+/// Chạy lượt `input` mà bảng audit lỗi giả sau `batches` lô đã ghi vào chuỗi của khách nhận `target`: lượt dừng giữa
+/// chừng; chạy lại thì xong.
+async fn relocate_failing_once(app: &TestApp, input: &RelocationInput, target: Uuid, batches: u32) {
+    let service = app.api::<TenantRelocations>().unwrap();
+    let started = service.start(Actor::system(), input, None, false).await.unwrap();
+    crate::relocation::tests::fail_after(target, batches);
+    let failed = service.run(started.id, "test").await;
+    assert!(failed.is_err(), "{failed:?}");
+    let done = service.run(started.id, "test").await.unwrap();
+    assert_eq!(done.state, "done", "{done:?}");
+    settle(app).await;
+}
+
+/// Chép audit theo lô, mỗi lô một transaction: lỗi giữa chừng (đã có lô ghi xong ở đích) rồi chạy lại thì khách nhận có
+/// mỗi dòng đúng một lần, số thứ tự liền nhau, chuỗi mọi khách kiểm xanh — cả khi tách (khách mới) lẫn khi gộp (khách
+/// có sẵn chuỗi).
+#[tokio::test]
+async fn chep_audit_theo_lo_loi_giua_chung_chay_lai_du_mot_ban() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .placement("spare")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let a = tenant(&app, "a").await;
+        let main = a.database().clone();
+        let root = root_of(a.id());
+        let north = Uuid::now_v7();
+        let write = all_tenants(&main).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, a.id()).await;
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(north), root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Tám dòng về nhánh: ba lô (lô 3 dòng trong test).
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
+        let mut branch = Vec::new();
+        for index in 0..8 {
+            let delivered = Delivered::new(
+                a.clone(),
+                "branch",
+                "branch.note_added",
+                json!({"after": {"org_id": north, "n": index}}),
+            )
+            .subject(Some(format!("branch.unit:{north}")))
+            .occurred_at(Timestamp::now());
+            branch.push(delivered.id);
+            recorder.handle(&delivered).await.unwrap();
+        }
+        settle(&app).await;
+
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("a-north".to_owned()))
+        .name(Some("A North".to_owned()))
+        .placement(Some("spare".to_owned()))
+        .keep_parent(false);
+        relocate_failing_once(&app, &split, north, 1).await;
+        let moved = tenant(&app, "a-north").await;
+        let spare = moved.database().clone();
+        let at_target = rows(&spare, north).await;
+        for id in &branch {
+            assert_eq!(at_target.iter().filter(|row| row.id == *id).count(), 1, "{id}");
+        }
+        let mut sequences: Vec<i64> = at_target.iter().filter_map(|row| row.sequence).collect();
+        sequences.sort_unstable();
+        assert_eq!(sequences, (1..=sequences.len() as i64).collect::<Vec<_>>());
+        chain_intact(&app).await;
+
+        // Gộp ngược lại, lỗi sau một lô: khách `a` đã có các dòng (bản ghi lại khi tách là cùng lịch sử) — chạy lại vẫn
+        // đúng một bản mỗi dòng, kể cả dòng khách mới ghi sau khi tách.
+        let later = Delivered::new(
+            moved.clone(),
+            "branch",
+            "branch.note_added",
+            json!({"after": {"org_id": north, "n": "later"}}),
+        )
+        .subject(Some(format!("branch.unit:{north}")))
+        .occurred_at(Timestamp::now());
+        recorder.handle(&later).await.unwrap();
+        settle(&app).await;
+        let source_rows = rows(&spare, north).await;
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            "a-north".to_owned(),
+            "The north branch comes back.".to_owned(),
+        )
+        .into(Some("a".to_owned()))
+        .under_org(Some(root.as_uuid()));
+        relocate_failing_once(&app, &merge, a.id().as_uuid(), 1).await;
+        let back = rows(&main, a.id().as_uuid()).await;
+        for row in &source_rows {
+            assert_eq!(back.iter().filter(|kept| kept.id == row.id).count(), 1, "{}", row.id);
+        }
+        let mut sequences: Vec<i64> = back.iter().filter_map(|row| row.sequence).collect();
+        sequences.sort_unstable();
+        assert_eq!(sequences, (1..=sequences.len() as i64).collect::<Vec<_>>());
+        assert!(rows(&spare, north).await.is_empty());
+        chain_intact(&app).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Chuỗi audit của khách nguồn bị sửa: lượt gộp dừng ở bước kiểm của bảng audit, TRƯỚC khi kernel ghi gì vào khách nhận
+/// (không có khách nhận nửa chừng); khách nhận không có nút hay dòng audit nào của khách bị gộp.
+#[tokio::test]
+async fn gop_khi_chuoi_nguon_bi_sua_dung_truoc_khi_ghi() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .placement("spare")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let a = tenant(&app, "a").await;
+        let main = a.database().clone();
+        let root = root_of(a.id());
+        let north = Uuid::now_v7();
+        let write = all_tenants(&main).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, a.id()).await;
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(north), root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
+        let delivered = Delivered::new(
+            a.clone(),
+            "branch",
+            "branch.note_added",
+            json!({"after": {"org_id": north}}),
+        )
+        .subject(Some(format!("branch.unit:{north}")))
+        .occurred_at(Timestamp::now());
+        recorder.handle(&delivered).await.unwrap();
+        settle(&app).await;
+        relocate(
+            &app,
+            &RelocationInput::new(
+                RelocationKind::Split,
+                "a".to_owned(),
+                "The north branch becomes its own company.".to_owned(),
+            )
+            .org_id(Some(north))
+            .slug(Some("a-north".to_owned()))
+            .name(Some("A North".to_owned()))
+            .placement(Some("spare".to_owned()))
+            .keep_parent(false),
+        )
+        .await;
+        let spare = tenant(&app, "a-north").await.database().clone();
+        // Sửa mã băm một dòng của chuỗi khách mới.
+        let write = all_tenants(&spare).begin_write().await.unwrap();
+        // tenant-scope: test sửa một dòng audit của khách nêu rõ.
+        write
+            .update::<AuditEntry>()
+            .set(AuditEntry::CHAIN_HASH, Some("00".to_owned()))
+            .filter(AuditEntry::TENANT_ID.eq(TenantKey::new(TenantId::from_uuid(north))))
+            .filter(AuditEntry::ID.eq(delivered.id))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let before = rows(&main, a.id().as_uuid()).await.len();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            "a-north".to_owned(),
+            "The north branch comes back.".to_owned(),
+        )
+        .into(Some("a".to_owned()))
+        .under_org(Some(root.as_uuid()));
+        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        let failed = service.run(started.id, "test").await.unwrap_err();
+        assert!(failed.to_string().contains("tampered"), "{failed}");
+        assert_eq!(rows(&main, a.id().as_uuid()).await.len(), before);
+        // tenant-scope: test đếm nút của khách nhận nêu rõ ở câu.
+        let units: Vec<(i64,)> = all_tenants(&main)
+            .read_latest()
+            .sql("SELECT COUNT(id) FROM kernel_org_units WHERE tenant_id = :owner AND id = :unit")
+            .bind("owner", a.id().as_uuid())
+            .bind("unit", north)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(units[0].0, 0, "khách nhận không mang nút của khách bị gộp");
+    })
+    .await
+    .unwrap();
+}
