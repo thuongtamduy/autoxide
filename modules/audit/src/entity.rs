@@ -99,3 +99,28 @@ pub(crate) struct ForgottenSubject {
     pub mac: String,
     pub created_at: Timestamp,
 }
+
+/// Bảng `audit_verification`: mỗi khách một dòng, kết quả lần kiểm chuỗi gần nhất (job `audit.verify_chain`) và lần yêu
+/// cầu kiểm đang chờ. Kết quả ký HMAC (khách, mọi cột kết quả) bằng khoá chuỗi của khách: kẻ chỉ ghi được database không
+/// sửa được "bị sửa" thành "nguyên vẹn". Khoá chính là `tenant_id`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_verification", scope = tenant)]
+pub(crate) struct Verification {
+    pub tenant_id: TenantKey,
+    /// Lần yêu cầu kiểm gần nhất chưa chạy xong; trống: không có lần nào đang chờ.
+    pub requested_at: Option<Timestamp>,
+    pub requested_by: Option<Uuid>,
+    /// Lúc lần kiểm gần nhất chạy xong; trống: chưa kiểm lần nào.
+    pub checked_at: Option<Timestamp>,
+    /// `intact` / `broken`.
+    pub status: Option<String>,
+    pub entries: i64,
+    pub removed_before: Option<i64>,
+    pub broken_sequence: Option<i64>,
+    pub broken_entry_id: Option<Uuid>,
+    pub reason: Option<String>,
+    pub checkpoint_sequence: Option<i64>,
+    /// Khoá chuỗi đã ký kết quả.
+    pub key_id: Option<Uuid>,
+    pub mac: Option<String>,
+}

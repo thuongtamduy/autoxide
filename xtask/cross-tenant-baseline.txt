@@ -22,6 +22,7 @@ auth.role_activations
 auth.sandbox
 auth.support
 files.bench_seed
+files.clean_orphans
 files.download_link
 files.purge_trash
 files.share_link
@@ -45,6 +46,7 @@ notifications.bench_seed
 notifications.notifier
 notifications.platform_notice
 notifications.purge
+notifications.unsubscribe
 organizations.bench_seed
 privacy.bench_seed
 privacy.remind

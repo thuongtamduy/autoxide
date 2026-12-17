@@ -11,10 +11,9 @@
 //!   serves the reads that must see the latest commit (`db::Latest`), so they never take a write connection.
 //!
 //! Read connections are forbidden to write on BOTH databases (SQLite opens read-only; Postgres sets
-//! `default_transaction_read_only`). A write through [`Database::read`] fails immediately in tests, on either
+//! `default_transaction_read_only`). A write through the read pool fails immediately in tests, on either
 //! database, instead of silently working on one side.
 
-use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,16 +28,18 @@ use crate::config::DatabaseUrl;
 use crate::config::{DatabaseBackend, DatabaseConfig};
 use crate::error::Error;
 
-mod connect;
-mod observe;
+pub(crate) mod connect;
+pub(crate) mod error;
+pub(crate) mod observe;
 pub(crate) use connect::dedicated_connection;
-pub use connect::sqlite_file_has_no_tables;
 #[cfg(test)]
 use connect::{missing_database_hint, probe_target, refused_cause, tcp_cause, without_server_line};
 use connect::{open, read_options, write_options};
 pub(crate) use observe::StatementObserver;
 pub(crate) use observe::carry_statement_scope;
-pub use observe::{in_statement_scope, statement_scope};
+// Lỗi mở database, kiểm file SQLite trống, đếm câu SQL theo phạm vi: hạng nội bộ (`host::database`) — chỉ binary và
+// testkit dùng.
+pub(crate) use error::DatabaseError;
 
 // Kết nối thô của SeaORM: kernel dùng nội bộ; ngoài kernel chỉ thấy khi bật feature `host` (binary qua `autoxide-host`,
 // testkit qua `testing`) để backup, doctor, test viết SQL tay. Module — kể cả bật `unstable` — không thấy chúng: module
@@ -47,18 +48,6 @@ pub use observe::{in_statement_scope, statement_scope};
 
 /// Maximum number of runs of [`Database::write_with_retry`] (the first run plus 4 reruns).
 pub(crate) const RETRY_ATTEMPTS: u32 = 5;
-
-/// Error when opening a database connection.
-#[derive(Debug)]
-pub struct DatabaseError(String);
-
-impl fmt::Display for DatabaseError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "database: {}", self.0)
-    }
-}
-
-impl std::error::Error for DatabaseError {}
 
 /// The connection pools to the database: one for reading, one for writing (and, on Postgres with a read replica, a
 /// read-only pool on the main database for reads that must see the latest commit).
@@ -153,6 +142,7 @@ impl Database {
     ///
     /// Must be called BEFORE cloning `Database` for anyone else: each clone keeps the observer it had when
     /// cloned.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn observe_statements(&mut self, observer: Arc<dyn Fn(&str) + Send + Sync>) {
         // `move` + clone `Arc`: mỗi pool giữ một con trỏ tới cùng một observer. Hàm gọi lại gắn với từng giá trị
         // `DatabaseConnection` (không với pool): `latest` là bản `clone` của pool đọc thì vẫn phải gắn riêng.
@@ -221,6 +211,7 @@ impl Database {
     /// placement). A module that limits its own concurrent reads (public search) keeps below it, so the rest of the
     /// application always finds a free read connection. `0` for a value that holds no pool (never the case for a
     /// database opened with [`Database::connect`]).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn read_pool_size(&self) -> u32 {
         // sqlx giữ số kết nối tối đa trong tuỳ chọn của pool. So khớp trên `inner` thay vì gọi
         // `get_sqlite_connection_pool()` / `get_postgres_connection_pool()`: hai hàm đó panic khi kết nối không có pool
@@ -291,6 +282,7 @@ impl Database {
     ///     })
     ///     .await?;
     /// ```
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn write_with_retry<T, F, Work>(&self, mut work: F) -> Result<T, Error>
     where
         // `FnMut() -> Work`: closure gọi được nhiều lần, mỗi lần trả một future mới (một lần
@@ -345,12 +337,14 @@ impl Database {
 
     /// Checks that the main database still answers (its write pool and its read-only pool). Used for the readiness
     /// check. A separate read replica is NOT part of it: see [`ping_read_replica`](Self::ping_read_replica).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn ping(&self) -> Result<(), Error> {
         self.write.ping().await?;
         Ok(self.latest.ping().await?)
     }
 
     /// Whether there is a read replica (`DATABASE_READ_URL`) to ask with [`ping_read_replica`](Self::ping_read_replica).
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn has_read_replica(&self) -> bool {
         #[cfg(feature = "testing")]
         {
@@ -365,6 +359,7 @@ impl Database {
     /// Checks the read replica (`DATABASE_READ_URL`): `None` when there is none, else whether it answers. Kept out of
     /// [`ping`](Self::ping) so a dead replica does not take every instance out of rotation; reported as the metric
     /// `database_read_replica_up` instead.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn ping_read_replica(&self) -> Option<Result<(), Error>> {
         if !self.has_read_replica() {
             return None;
@@ -391,6 +386,7 @@ impl Database {
     /// The version of the database server, as the database reports it: PostgreSQL's `server_version_num`
     /// (`160004` for 16.4) or SQLite's `sqlite_version()` (`3.54.1`). Used by `autoxide doctor` to compare with
     /// the supported versions.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn server_version(&self) -> Result<String, Error> {
         let sql = match self.backend {
             DatabaseBackend::Postgres => "SELECT current_setting('server_version_num') AS version",
@@ -405,6 +401,7 @@ impl Database {
     /// Whether the SQLite library in use was compiled with `option` (a name from `PRAGMA compile_options`, without
     /// the `SQLITE_` prefix, such as `ENABLE_QPSG`). `None` on PostgreSQL. Used by `autoxide doctor` to check how
     /// the bundled SQLite was built.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn sqlite_compile_option(&self, option: &str) -> Result<Option<bool>, Error> {
         if self.backend != DatabaseBackend::Sqlite {
             return Ok(None);
@@ -420,6 +417,7 @@ impl Database {
     }
 
     /// Closes the pools and waits for the connections to close fully. Call on graceful shutdown.
+    #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn close(self) -> Result<(), Error> {
         // Đóng phía đọc trước: trên SQLite, kết nối ĐÓNG CUỐI CÙNG là kết nối gộp
         // file WAL vào file chính, và việc đó cần quyền ghi. `latest` là bản clone của pool đọc khi không có bản sao
@@ -447,7 +445,8 @@ pub(crate) async fn begin_read_only(
 
 /// Whether `error` is a transient conflict where rerunning the transaction may succeed (see
 /// [`Database::write_with_retry`]). Walks the cause chain looking for the database's error.
-pub fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
+// Hạng thử nghiệm: bên ngoài kernel đi qua `autoxide_kernel::unstable::db::is_transient`.
+pub(crate) fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
     let mut current = Some(error);
     while let Some(error) = current {
         if let Some(code) = error.downcast_ref::<DbErr>().and_then(database_code) {
@@ -503,6 +502,7 @@ fn retry_delay(attempt: u32) -> Duration {
 
 #[cfg(test)]
 mod tests {
+    use super::connect::sqlite_file_has_no_tables;
     use super::*;
 
     // Bản không có pool (dùng trong test của kernel) trả 0, không panic như `get_sqlite_connection_pool()`.

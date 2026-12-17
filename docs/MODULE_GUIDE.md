@@ -13,7 +13,7 @@ Working examples, built and tested by CI on both databases:
 | --- | --- |
 | [`examples/external-module`](../examples/external-module) | a module (`bookmarks/`) and its server (`server/`) in a repository of their own — what `cargo autoxide new` generates |
 | [`examples/external-module/hello`](../examples/external-module/hello/src/lib.rs) | the smallest module: one public endpoint, no table |
-| [`modules/notes`](../modules/notes) | every part of the contract (tenants, units, sync, trash, plans, import) |
+| [`modules/notes`](../modules/notes) | a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the [parts it leaves out](#what-notes-leaves-out) point to other examples |
 
 ## Start
 
@@ -78,7 +78,7 @@ impl Module for NotesModule {
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
 
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
-  `ControlPlane`, `DatabaseRegistry`, `PersonalDataExport`… (types that implement `KernelHandle`).
+  `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
   `SwitchHook`, `PersonalData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
@@ -89,6 +89,19 @@ impl Module for NotesModule {
 `entity.rs`, `migration/`, `service.rs`, `http.rs`, `tools.rs`, `tests.rs`, `locales/vi.json`. Past about 5,000
 lines, group the service by feature (`session/`, `user/` in `auth`) and keep the role files at the top; tests past
 about 1,000 lines go in a `tests/` folder, one file per feature.
+
+### What `notes` leaves out
+
+`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. Three
+parts of the contract have no example in it; read them here:
+
+- **`context.require::<T>()`** (a kernel type, or a trait another module `provide`s): `modules/audit/src/lib.rs`
+  (`DataKeys`), `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait of another module).
+- **Field classes** (`x-data-class`, `<module>.read_personal`, masking in the service): `modules/auth/src/http/users.rs`
+  (the schema), `modules/auth/src/find.rs` (the masking).
+- **GraphQL relations** (`Manifest::graphql`): every operation is in the GraphQL schema without declaring anything;
+  a relation follows an id to another operation's records, so it needs a second module. The example is the doc of
+  `Relation` in `crates/kernel/src/graphql/relation.rs`.
 
 ## Tables
 
@@ -265,7 +278,7 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   `Error` (RFC 9457).
 - **Lists**: keyset pagination — `Find::page` + `PageQuery`, `Find::page_by` (other sort column, index on
   `(column, id)`), `SortChoicePageQuery` for `sort` (`modules/notes/src/listing.rs`: sort choice + title search, each
-  sort with its index in `migration/m0002_…`). No `OFFSET`. The `q` box filters titles with `LIKE`: [Search](#search).
+  sort with its index in `migration/m0001_create_note.rs`). No `OFFSET`. The `q` box filters titles with `LIKE`: [Search](#search).
 - **Versions**: a changeable record has `updated_at`; return `Tagged { version: row.updated_at, data }` (adds
   `ETag`); the update takes `if_match: IfMatch`, passes `if_match.expected()?` (or `.required()?`: 428 when missing)
   to the service, which answers `version::changed()` (412) when no row matched. `If-None-Match` → 304 needs no code.
@@ -383,6 +396,10 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
   `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), and delete what you keep outside the tenant's database
   with `context.before_tenant_erased`.
+- Fields holding personal data: without `<module>.read_personal` (`principal.sees_personal(&…)`), the service masks them
+  (`privacy::mask_email`, `mask_phone`, `mask_url`, `mask_text`), and the handler wraps the answer in
+  `version::Masked` so the masked body gets its own `ETag`. Record each unmasked read of sensitive data with
+  `privacy::SensitiveReads::record` (`context.require::<SensitiveReads>()`).
 
 ## Money
 
@@ -462,7 +479,7 @@ lowercase, no diacritics) with every title and filters its `q` box with
 `Note::TITLE_FOLDED.contains_verbatim(&fold(q))`: a `LIKE '%…%'` where `%`, `_` and `\` in `q` match literally, case and
 diacritics are ignored, and both databases give the same rows (the kernel never lowercases in SQL: SQLite folds only
 ASCII, Postgres follows its locale). Adding such a column to a table with rows needs a migration data step that fills
-it. The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
+it (`plan.data(…)`, a `DataStep`; example: `modules/auth/src/migration/m0012_user_name_search.rs`). The scan cannot use an index. That is fine for a small table, so keep it. For a table that can grow large, use full-text search instead (`autoxide_kernel::unstable::search`):
 word search on an indexed key column, ranked, keyset pages, same rows on both databases. Measurements:
 [BENCHMARKS.md](BENCHMARKS.md#list-full-text-search-searchtextsearch).
 
@@ -503,7 +520,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()`, `app.module_names()`,
   `app.control_plane_tables()`.
-- Fakes: `autoxide_testkit::FakeMailer`, `FakeProviderServer`; `autoxide_notifications::api::testing::FakeNotifier`
+- Fakes: `FakeTenantSettings`; of experimental contracts, behind the test kit's `unstable` feature: `FakeMailer`,
+  `FakeProviderServer`, `MemoryStorage`, `MemoryIdempotencyStore`; `autoxide_notifications::api::testing::FakeNotifier`
   and `autoxide_address::api::testing::FakeAdministrativeUnits` behind each crate's `testing` feature
   (dev-dependency only).
 - Every module has: REST and MCP give the same result, permissions refused, a concurrency test for anything written
@@ -532,8 +550,11 @@ for AI agents; [`examples/external-module`](../examples/external-module) is its 
 
 - **Dependencies**: `autoxide`, `autoxide-kernel` and `autoxide-testkit` from git, **all at the same tag** (two tags
   give two kernels whose types do not match). The core crates are not published on crates.io.
-- **`Cargo.lock`**: a git dependency does not bring the core's lock. Copy the tag's `Cargo.lock` before the first
-  build, run `cargo update --workspace` once, commit it. Until then `--locked` checks stop with `[cargo-lock]`.
+- **`Cargo.lock`**: a git dependency does not bring the core's lock, so `cargo autoxide new` downloads the `Cargo.lock` of
+  the same tag from GitHub (with `curl`; `--core-path` copies the checkout's) and runs `cargo update --workspace`
+  (needs the network). That keeps the library versions the release was tested with and adds your crates. Commit it.
+  When the download fails the command warns and cargo resolves the versions fresh: copy the tag's `Cargo.lock` and run
+  `cargo update --workspace` yourself. Without a committed lock `--locked` checks stop with `[cargo-lock]`.
 - **Copy** the example's lints, profile, `clippy.toml` and `.cargo/config.toml` (bundled SQLite with
   `SQLITE_ENABLE_QPSG`; without it `autoxide doctor` warns of about twice the CPU per request).
 - `[package.metadata.autoxide] module = "<name>"` in the module's `Cargo.toml` lets `#[derive(Record)]` check table
@@ -649,6 +670,27 @@ types, deprecation) is in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 Any other library (`reqwest`, `image`…) is the module's own; keep its types out of `api`. A new major of a wrapped
 library changes the kernel, not your module.
+
+### Experimental parts of the sample
+
+`modules/notes` code sticks to the stable contract except for these advanced features, which it shows on purpose. They
+come from `autoxide_kernel::unstable::…`, so the crate turns on the kernel feature `unstable`; each may change in a minor
+release. A module without them needs no `unstable` feature in `[dependencies]`.
+
+| Feature | Unstable items | Where in `notes` |
+| --- | --- | --- |
+| [Offline sync](#offline-sync) | `unstable::sync` (`SyncResource`, `SyncLog`, `SyncChange`, `ChangesQuery`, `create_table`, `drop_table`), `Manifest::unstable(…).sync_resources` | `service.rs`, `http.rs`, `lib.rs`, `migration/m0001_create_note.rs` |
+| Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
+| [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
+| Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
+| [Search](#search) without accents | `unstable::search::fold` | `listing.rs`, `service.rs`, `migration/m0001_create_note.rs` (`title_folded`) |
+| Bulk import | `unstable::imports` | `import.rs` |
+| [Splitting and merging tenants](#splitting-and-merging-tenants) | `unstable::tenancy::Relocation` (`Manifest::relocation`) | `lib.rs` |
+
+Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,
+`unstable::db::SqlQueries` (reading tables directly), `unstable::migration::Migrator`, `unstable::http::lint`,
+`unstable::access::{StepUp, PermissionCatalog}`, and the test kit's `unstable` feature (`MemoryIdempotencyStore`). The
+module in `examples/external-module/bookmarks` tests with the stable contract only.
 
 ## Checklist
 

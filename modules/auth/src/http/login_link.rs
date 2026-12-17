@@ -7,9 +7,10 @@ use autoxide_kernel::http::{
     ClientInfo, Headers, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::response::{Accepted, Data, Problem, WithStatus};
+use autoxide_kernel::response::{Accepted, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::response::WithStatus;
 use autoxide_kernel::unstable::tenancy::OptionalTenant;
 use serde::{Deserialize, Serialize};
 

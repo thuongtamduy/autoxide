@@ -62,7 +62,7 @@ impl EventHandler for Recorder {
             before,
             after,
             details,
-            occurred_at: event.occurred_at.truncate_to(TimeUnit::Microsecond),
+            occurred_at: occurred_at(event),
             recorded_at: Timestamp::now(),
             sequence: None,
             payload_hash: Some(payload_hash),
@@ -211,6 +211,25 @@ impl Recorder {
         transaction.commit().await?;
         tracing::info!(rows = cleared, "audit entries of a deleted user cleared");
         Ok(())
+    }
+}
+
+/// Lúc thay đổi xảy ra, ở độ chính xác micro giây (của cả hai database): `occurred_at` của event, trừ khi thời điểm trong
+/// `id` (UUIDv7) sớm hơn — event ghi bù với `id` cố định (bản xuất dữ liệu của kernel dựng `id` từ lúc đổi bản ghi, ghi
+/// lại được nhiều ngày sau) mang `occurred_at` là lúc ghi bù. Lấy lúc sớm hơn thì `id` và `occurred_at` của mọi dòng
+/// lệch nhau không quá vài mili giây, nên bộ lọc thời gian đi theo khoảng `id` được (`AuditService::condition`).
+pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
+    let at = event.occurred_at.truncate_to(TimeUnit::Microsecond);
+    let from_id = event.id.get_timestamp().and_then(|stamp| {
+        let (seconds, nanos) = stamp.to_unix();
+        Timestamp::from_unix(i64::try_from(seconds).ok()?, nanos)
+    });
+    // UUIDv7 chỉ giữ tới mili giây, nên lệch dưới một giây là cùng một lúc: giữ `occurred_at` (chính xác hơn).
+    match from_id {
+        Some(early) if early + autoxide_kernel::time::Duration::from_secs(1) < at => {
+            early.truncate_to(TimeUnit::Microsecond)
+        }
+        _ => at,
     }
 }
 

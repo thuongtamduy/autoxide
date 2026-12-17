@@ -205,8 +205,8 @@ what `examples/external-module` uses:
 | `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
 | `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
 | `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, `helper_tables`, `drop_helper_tables`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
-| `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
-| `autoxide_kernel::response` | `Data`, `Created` |
+| `autoxide_kernel::pagination` | `Page`, `Pagination`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery`, `PageRequest`, `Order`, `MAX_LIMIT`, `page_of` (a list not in the database) |
+| `autoxide_kernel::response` | `Data`, `Created`, `Accepted`, `AcceptedAt`, `Problem`, `ProblemField` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
 | `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
@@ -214,8 +214,9 @@ what `examples/external-module` uses:
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting` |
-| `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`); ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Currency`, `CURRENCIES`; `SecretKey` |
-| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts, the test-only handles `all_tenants` and `control_plane` |
+| `autoxide_kernel::{privacy, version, time, currency, secret}` | `PersonalData`, `DataProcessors` (`Processor`), retention (`RetentionPolicy`, `DataCategory`, `Keep`), masking personal fields (`MASK`, `mask_email`, `mask_phone`, `mask_text`, `mask_url`, `SensitiveReads`); ETags (`IfMatch`, `Masked`); `Timestamp`, `Date`, `Duration`, `TimeZone`, `DateTime`, `TimeOfDay`, `Weekday`, `TimeUnit`, `Precision`, `ParseError`; `Currency`, `CURRENCIES`; `SecretKey`, `Sealer`, `is_sealed` |
+| `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fakes of stable contracts (`FakeTenantSettings`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 
 The table is the promise, whatever path an item has today. Everything else public in `autoxide-kernel` and
@@ -239,7 +240,8 @@ Rules ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.h
   `http`, `migration`, `time`…); the stable API carries no type of the wrapped libraries (`sea-orm`, `sea-query`,
   `sqlx`, `axum`, `http`, `tower`, `utoipa`, `validator`, `jiff`, `async-trait`), so only the kernel changes. Only the
   *vocabulary* libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`, `futures-core`, `bytes`) may appear; a new
-  major of one of those (rare: `serde` 2) is the only library change that breaks. Table:
+  major of one of those (rare: `serde` 2) is the only library change that breaks. One more: `Sealer::open` returns
+  `zeroize::Zeroizing<Vec<u8>>` (the plaintext is wiped from memory); use it through `Deref`. Table:
   [`docs/MODULE_GUIDE.md`](MODULE_GUIDE.md#stability-of-the-module-contract).
 - `cargo xtask check` (and `cargo autoxide check` for an external module) stops a module from depending directly on a
   wrapped library, except modules listed in `xtask/library-baseline.txt` (only shrinks).
@@ -253,7 +255,7 @@ Only the first tier is covered by the rules above.
 | ---- | ----- | ------- |
 | **Stable** | The items in [Rust API for modules](#rust-api-for-modules) | Breaks only in a major release, `#[deprecated]` for at least one minor release first |
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and test kit | May change in any minor release; every change in the changelog. A module using it turns the feature on, so its reliance is visible |
-| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing a process's modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last seven are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
+| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, database, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, opening a database (`Database::connect` and the other `Database` methods but `backend()`, `DatabaseError`) and checking it, whether a caller's `traceparent` is trusted (`autoxide_kernel::host::telemetry`), choosing a process's modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last eight are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
 The unstable tier holds:
 
@@ -267,7 +269,12 @@ The unstable tier holds:
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
 - shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::search`): `accounts`,
   `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`,
-  `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, and value helpers `template`, `email`, `phone`, `public_url`;
+  `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`,
+  `public_url`;
+- registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
+  `RetentionCatalog`), `unstable::telemetry::propagate`, `unstable::graphql::GraphqlSetup`, `unstable::response`
+  (`WithStatus`, `problem_type`), `unstable::db::is_transient`, `unstable::pagination::text_key_cursor` (with
+  `PageRequest::text_key_after`: lists ordered by an aggregate);
 - the non-stable parts of `http`, `access`, `mcp`: `unstable::http` (assembling the app: `build`, `Extras`,
   `AppRouter`, `lint`; cache and download headers, uploads, raw bodies, webhooks), `unstable::access` (permission
   catalog, the `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing), `unstable::mcp`
@@ -276,12 +283,13 @@ The unstable tier holds:
   `Sql`, `FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), event
   catalog, dispatcher and stream hub (`unstable::event`), job worker, `JobRecord`, `runs`, `backlog` (`unstable::job`).
 
-Public items outside [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) carry no promise, including those still
-listed in `xtask/stable-surface-baseline.txt`. Promoting an item to stable is a recorded decision. A
+Every public item of the default build is in [`xtask/stable-surface.txt`](../xtask/stable-surface.txt); anything else
+is behind the feature `unstable` or `host` and carries no promise. Promoting an item to stable is a recorded decision. A
 [`Manifest`](MODULE_GUIDE.md#declaring-a-module) declares experimental concepts through `Manifest::unstable`.
 
 Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
-`FakeSmsSender`, `FakeWebPushSender`), then write the `unstable::` path:
+`FakeSmsSender`, `FakeWebPushSender`, `FakeMailer`, `MemoryStorage`, `MemoryIdempotencyStore`, `FakeProviderServer`, and
+for helpers that take or return `unstable::` types such as `McpClient::new`), then write the `unstable::` path:
 
 ```toml
 [dependencies]
@@ -342,8 +350,7 @@ the `tenant-scope` rule instead). Every reason, the kernel's included, is listed
 and `cargo xtask check` (rule `cross-tenant`) refuses an undeclared one and the removed free-text form.
 
 **Known limits** (all in the unstable tier): `unstable::tenancy::DatabaseRegistry` and
-`DormantContext::tenancy()` hand out the whole tenant registry (`files` still opens a tenant by id through
-`DatabaseRegistry::tenant` in its upload sweep, not through `TenantDirectory::open_other_tenant`); `JobContext::database` reaches a raw database;
+`DormantContext::tenancy()` hand out the whole tenant registry; `JobContext::database` reaches a raw database;
 `unstable::tenancy::resolve_link_token` takes the whole registry (`TenantDirectory::resolve_link_token` takes a
 declared reason). New code uses `TenantDirectory`.
 

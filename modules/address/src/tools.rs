@@ -262,7 +262,7 @@ pub(crate) fn all(service: &Arc<AddressService>) -> Vec<Tool> {
                     let as_of = input.as_of;
                     let input = AddressInput::new(input.country, input.province_code, input.commune_code, input.line);
                     // Trả thẳng `Address` (cùng kiểu REST trả trong `Data<Address>`); tool tự bọc `data` một lớp.
-                    service.check(input, "", as_of.as_deref()).await.map_err(Error::validation)
+                    service.check(input, "", as_of.as_deref()).await?.map_err(Error::validation)
                 }
             },
         )

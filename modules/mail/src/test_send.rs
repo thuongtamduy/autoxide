@@ -72,8 +72,8 @@ impl TestMail {
             .with_retry_after(retry_after));
         }
         let mut mail = TEST_MAIL.mail(to, &self.translations, language, &[]);
+        // `Auto-Submitted: auto-generated` có ở mọi thư (`compose.rs`).
         mail = mail
-            .header("Auto-Submitted", "auto-generated")
             // Nguồn `mail.test` hiện trên sổ dội khi địa chỉ đang chặn; ID riêng mỗi lần để không bị gộp.
             .dedupe_key(format!("mail.test:{}", Uuid::now_v7()));
         self.mailer.send(tenant, mail).await?;

@@ -75,7 +75,9 @@ impl<T: Serialize> IntoResponse for MaybeTagged<T> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Masked<R> {
+    /// The body was masked for this reader.
     pub masked: bool,
+    /// The answer itself (usually `Tagged`).
     pub response: R,
 }
 

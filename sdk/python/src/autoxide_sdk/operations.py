@@ -223,6 +223,21 @@ class Operations:
             self._call('get', '/api/v1/audit/{id}', path_params={'id': id}),
         )
 
+    def audit_get_verification(
+        self,
+    ) -> VerificationResponse:
+        """`GET /api/v1/audit/verification`: Get the result of the latest audit log check.
+
+        Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+        records). A check recomputes the tenant's whole hash chain and compares it with the latest
+        checkpoint kept outside the database (when one is configured): `intact` means no entry was
+        changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+        """
+        return cast(
+            'VerificationResponse',
+            self._call('get', '/api/v1/audit/verification'),
+        )
+
     def audit_list_activity(
         self,
         *,
@@ -274,18 +289,19 @@ class Operations:
 
     def audit_verify_chain(
         self,
+        *,
+        idempotency_key: str | None = None,
     ) -> VerificationResponse:
-        """`GET /api/v1/audit/verification`: Check the audit log.
+        """`POST /api/v1/audit/verification`: Start a check of the audit log.
 
         Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-        records). Recomputes the tenant's whole hash chain and compares it with the
-        latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-        was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-        while on a large tenant; changes nothing.
+        records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+        while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+        result with `GET /api/v1/audit/verification` once `pending` is `false`.
         """
         return cast(
             'VerificationResponse',
-            self._call('get', '/api/v1/audit/verification'),
+            self._call('post', '/api/v1/audit/verification', headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_accept_invitation(
@@ -3529,6 +3545,25 @@ class Operations:
             self._call('put', '/api/v1/files/uploads/{id}/parts/{number}', path_params={'id': id, 'number': number}, query={'token': token}, body=body, content_type='application/octet-stream'),
         )
 
+    def files_rescan_files(
+        self,
+        *,
+        body: RescanFilesRequest,
+        idempotency_key: str | None = None,
+    ) -> RescanFilesResponse:
+        """`POST /api/v1/files/scan`: Scan every file in some virus scan states again.
+
+        In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
+        `pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
+        the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
+        files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
+        turn adds nothing. Requires `files.manage`.
+        """
+        return cast(
+            'RescanFilesResponse',
+            self._call('post', '/api/v1/files/scan', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def files_restore_file(
         self,
         id: str,
@@ -6319,6 +6354,24 @@ class Operations:
             self._call('delete', '/api/v1/notifications/templates/{kind}/{channel}/{locale}/published', path_params={'kind': kind, 'channel': channel, 'locale': locale}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def notifications_unsubscribe_from_email(
+        self,
+        token: str,
+    ) -> None:
+        """`POST /api/v1/notifications/public/unsubscribe/{token}`: Turn off one kind of notification email from the mail itself.
+
+        The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+        `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+        mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+        recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+        scanner that GETs the address unsubscribes nobody.
+        """
+        return cast(
+            'None',
+            self._call('post', '/api/v1/notifications/public/unsubscribe/{token}', path_params={'token': token}),
+        )
+
     def notifications_update_my_notification(
         self,
         id: str,
@@ -6414,7 +6467,8 @@ class Operations:
 
         Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
         `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-        not active, nothing can be written to it or to any unit below it.
+        not active, nothing can be written to it or to any unit below it. A unit is archived only once
+        every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
         """
         return cast(
             'UnitResponse',
@@ -6668,6 +6722,7 @@ class Operations:
         self,
         *,
         parent_id: str | None = None,
+        under: str | None = None,
         type: str | None = None,
         status: Literal["pending", "active", "suspended", "archived"] | None = None,
         q: str | None = None,
@@ -6683,7 +6738,7 @@ class Operations:
         """
         return cast(
             'Page_UnitResponse',
-            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/organizations/units', query={'parent_id': parent_id, 'under': under, 'type': type, 'status': status, 'q': q, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def organizations_move_unit(
@@ -7753,7 +7808,8 @@ class Operations:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
         The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
-        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
+        (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
         and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -7763,7 +7819,9 @@ class Operations:
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
+        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or
+        503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the
+        endpoint off (`paused_reason` `endpoint_gone`) without retrying. The response
         carries the signing secret, shown only once.
         """
         return cast(

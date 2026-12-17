@@ -1,6 +1,6 @@
 //! `docs/error-codes.md`: danh mục mọi `code` lỗi của kernel và module, sinh từ mã nguồn bằng `cargo xtask regen`
 //! (`--check` báo lệch). Đây là trang mà `Problem.type` trỏ tới: `type` của mỗi lỗi là
-//! `<repository>/blob/main/docs/error-codes.md#<code>` (`autoxide_kernel::response::problem_type`), nên mỗi mã có một
+//! `<repository>/blob/main/docs/error-codes.md#<code>` (`autoxide_kernel::unstable::response::problem_type`), nên mỗi mã có một
 //! neo `<a id="<code>">` riêng.
 //!
 //! Đọc mã nguồn như luật `i18n` (`i18n::error_codes`): chuỗi `code` đứng ngay sau một chỗ tạo lỗi. Thêm vào đó:

@@ -599,6 +599,7 @@ dependencies = [
 name = "autoxide-organizations"
 version = "0.0.8"
 dependencies = [
+ "autoxide-address",
  "autoxide-kernel",
  "autoxide-testkit",
  "serde",

@@ -62,6 +62,7 @@ webhooks.get_delivery GET /api/v1/webhooks/deliveries/{id}
 webhooks.get_endpoint GET /api/v1/webhooks/{id}
 webhooks.get_event_example GET /api/v1/webhooks/events/{name}/example
 webhooks.list_attempts GET /api/v1/webhooks/deliveries/{id}/attempts
+webhooks.list_deliveries GET /api/v1/webhooks/deliveries
 webhooks.list_deliveries GET /api/v1/webhooks/{id}/deliveries
 webhooks.list_endpoints GET /api/v1/webhooks
 webhooks.list_event_types GET /api/v1/webhooks/events

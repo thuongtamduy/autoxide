@@ -82,6 +82,7 @@ pub fn check_openapi_snapshot(actual: &Value, path: &Path) -> Result<(), String>
 /// Compares the text `actual` with the file `path`, like [`check_openapi_snapshot`]: on a difference (or a missing
 /// file) it writes the new version next to it as `<path>.new` and returns an error naming both. A matching run removes
 /// a stale `.new` file.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub fn check_text_snapshot(actual: &str, path: &Path) -> Result<(), String> {
     let mut new = path.as_os_str().to_owned();
     new.push(".new");

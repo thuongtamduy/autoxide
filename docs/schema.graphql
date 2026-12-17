@@ -321,12 +321,21 @@ type Address {
 An address to check: codes only; names are filled in.
 """
 input AddressInputInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
 	commune_code: String!
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
 	country: String!
 	"""
 	House number, street, village… (1 to 300 characters).
 	"""
 	line: String!
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
 	province_code: String!
 }
 
@@ -1879,8 +1888,8 @@ input CreateEndpointRequestInput {
 	"""
 	description: String
 	"""
-	Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-	event.
+	Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+	`auth.*`, including ones added later), or `["*"]` for every event.
 	"""
 	events: [String]!
 	"""
@@ -2029,9 +2038,37 @@ input CreateShareLinkRequestInput {
 }
 
 """
+Postal address; the commune must be in force today and in the province. Needs the `address` module
+(`organizations.address_unsupported` otherwise).
+"""
+input CreateUnitRequestAddressInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
+	commune_code: String
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
+	country: String
+	"""
+	House number, street, village… (1 to 300 characters).
+	"""
+	line: String
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
+	province_code: String
+}
+
+"""
 A new unit.
 """
 input CreateUnitRequestInput {
+	"""
+	Postal address; the commune must be in force today and in the province. Needs the `address` module
+	(`organizations.address_unsupported` otherwise).
+	"""
+	address: CreateUnitRequestAddressInput
 	"""
 	Internal code, 1 to 64 characters, unique in the tenant.
 	"""
@@ -2369,7 +2406,8 @@ type DeliveryResponse {
 	last_attempt_at: String
 	"""
 	Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-	code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+	code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+	`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
 	"""
 	last_error: String
 	"""
@@ -2674,7 +2712,7 @@ type EndpointResponse {
 	"""
 	disabled_at: String
 	"""
-	Event names it receives; `*` means every event.
+	Event names it receives; `<module>.*` means every event of that module, `*` every event.
 	"""
 	events: [String]
 	"""
@@ -2694,7 +2732,8 @@ type EndpointResponse {
 	send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
 	for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
 	`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-	is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+	is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+	receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
 	(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
 	the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
 	the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -4672,6 +4711,22 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: AddressInputInput!
 	): Address
+	"""
+	Start a check of the audit log.
+	
+	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+	records). Queues a check of the tenant's whole hash chain, which reads every entry and can take a
+	while on a large tenant; when one already waits, no second one is queued. Changes no entry. Read the
+	result with `GET /api/v1/audit/verification` once `pending` is `false`.
+	
+	REST: `POST /api/v1/audit/verification`. Permission: `audit.verify`.
+	"""
+	audit_verify_chain(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): VerificationResponse
 	"""
 	Accept an invitation with the token from its mail.
 	
@@ -6675,6 +6730,23 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Scan every file in some virus scan states again.
+	
+	In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
+	`pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
+	the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
+	files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
+	turn adds nothing. Requires `files.manage`.
+	
+	REST: `POST /api/v1/files/scan`. Permission: `files.manage`.
+	"""
+	files_rescan_files(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: RescanFilesRequestInput!
+	): RescanFilesResponse
+	"""
 	Restore a file from the trash.
 	
 	The file and its content come back as they were. Requires `files.upload` for your own files,
@@ -8185,6 +8257,28 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Turn off one kind of notification email from the mail itself.
+	
+	The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+	scanner that GETs the address unsubscribes nobody.
+	
+	REST: `POST /api/v1/notifications/public/unsubscribe/{token}`.
+	"""
+	notifications_unsubscribe_from_email(
+		"""
+		The token from the mail's `List-Unsubscribe` header.
+		"""
+		token: String!,
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Mark one of your notifications done, saved, read or unread.
 	
 	Any signed-in user, for their own notifications. Sending the same state again changes nothing.
@@ -8224,7 +8318,8 @@ type Mutation {
 	
 	Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
 	`active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-	not active, nothing can be written to it or to any unit below it.
+	not active, nothing can be written to it or to any unit below it. A unit is archived only once
+	every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 	
 	REST: `POST /api/v1/organizations/units/{id}/status`. Permission: `organizations.units.manage`.
 	"""
@@ -9089,7 +9184,8 @@ type Mutation {
 	Create a webhook endpoint.
 	
 	The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
-	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
+	(`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 	
 	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
 	and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -9099,7 +9195,9 @@ type Mutation {
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
+	Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or
+	503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the
+	endpoint off (`paused_reason` `endpoint_gone`) without retrying. The response
 	carries the signing secret, shown only once.
 	
 	REST: `POST /api/v1/webhooks`. Permission: `webhooks.manage`.
@@ -11644,6 +11742,17 @@ type Query {
 		id: ID!
 	): AuditEntryResponse
 	"""
+	Get the result of the latest audit log check.
+	
+	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
+	records). A check recomputes the tenant's whole hash chain and compares it with the latest
+	checkpoint kept outside the database (when one is configured): `intact` means no entry was
+	changed, removed or inserted after it was written. Start one with `POST /api/v1/audit/verification`.
+	
+	REST: `GET /api/v1/audit/verification`. Permission: `audit.verify`.
+	"""
+	audit_get_verification: VerificationResponse
+	"""
 	List recent activity.
 	
 	Any signed-in user. Readable sentences ("Ada published …") for the events modules mark as
@@ -11733,18 +11842,6 @@ type Query {
 		"""
 		count: Boolean
 	): AuditEntryResponseConnection
-	"""
-	Check the audit log.
-	
-	Requires `audit.verify` at the tenant's root unit (not through an API key for selected
-	records). Recomputes the tenant's whole hash chain and compares it with the
-	latest checkpoint kept outside the database (when one is configured): `intact` means no entry
-	was changed, removed or inserted after it was written. Reads the whole log, so it can take a
-	while on a large tenant; changes nothing.
-	
-	REST: `GET /api/v1/audit/verification`. Permission: `audit.verify`.
-	"""
-	audit_verify_chain: VerificationResponse
 	"""
 	See the guardrails that limit this tenant.
 	
@@ -15105,6 +15202,10 @@ type Query {
 		"""
 		parent_id: ID,
 		"""
+		Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.
+		"""
+		under: ID,
+		"""
 		Only units of this type (code).
 		"""
 		type: String,
@@ -16498,6 +16599,27 @@ type RequeuedJob {
 	id: ID
 	kind: String
 	module: String
+}
+
+"""
+Which files to scan again.
+"""
+input RescanFilesRequestInput {
+	"""
+	Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was
+	set up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.
+	"""
+	scan_status: [String]!
+}
+
+"""
+The scan states whose files are being scanned again.
+"""
+type RescanFilesResponse {
+	"""
+	The states taken on, sorted, without duplicates.
+	"""
+	scan_status: [String]
 }
 
 """
@@ -18942,6 +19064,7 @@ type UnitMappingEdge {
 A unit of the organization tree of the tenant (head office, region, store, warehouse…).
 """
 type UnitResponse {
+	address: Address
 	"""
 	Internal code, unique in the tenant when set.
 	"""
@@ -19253,9 +19376,35 @@ input UpdateServiceAccountRequestInput {
 }
 
 """
+New postal address (checked as on create).
+"""
+input UpdateUnitRequestAddressInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
+	commune_code: String
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
+	country: String
+	"""
+	House number, street, village… (1 to 300 characters).
+	"""
+	line: String
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
+	province_code: String
+}
+
+"""
 Changes to a unit; omitted fields stay as they are.
 """
 input UpdateUnitRequestInput {
+	"""
+	New postal address (checked as on create).
+	"""
+	address: UpdateUnitRequestAddressInput
 	"""
 	New internal code, 1 to 64 characters; an empty string removes the code.
 	"""
@@ -19264,6 +19413,10 @@ input UpdateUnitRequestInput {
 	New name, 1 to 200 characters.
 	"""
 	name: String
+	"""
+	`true` removes the address; not together with `address`.
+	"""
+	remove_address: Boolean
 	"""
 	New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
 	Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -19625,7 +19778,7 @@ input VerificationConfirmationInput {
 }
 
 """
-Result of checking the audit log.
+Result of the latest check of the audit log, and whether a check waits or runs.
 """
 type VerificationResponse {
 	"""
@@ -19637,7 +19790,7 @@ type VerificationResponse {
 	"""
 	broken_sequence: Int64
 	"""
-	When the check ran.
+	When the latest check finished; `null` when `unchecked`.
 	"""
 	checked_at: String
 	"""
@@ -19651,6 +19804,10 @@ type VerificationResponse {
 	"""
 	entries: Int64
 	"""
+	`true` while a requested check waits or runs: read this again later for its result.
+	"""
+	pending: Boolean
+	"""
 	Why it is `broken`, in English, e.g. `its data was changed`.
 	"""
 	reason: String
@@ -19661,7 +19818,12 @@ type VerificationResponse {
 	"""
 	removed_before: Int64
 	"""
-	`intact` (nothing was changed, removed or inserted) or `broken`.
+	When the check that waits or runs was requested.
+	"""
+	requested_at: String
+	"""
+	Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+	`unchecked` (no check ran yet).
 	"""
 	status: String
 }

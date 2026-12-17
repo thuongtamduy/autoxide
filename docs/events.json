@@ -9623,7 +9623,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true; `copy` says whether the address was the mail's `to`, a `cc` or a `bcc` (each recipient is sent on its own).",
+      "description": "A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `message_id` is the mail in the mail log (`GET /api/v1/mail/messages/{id}`, masked recipient), `user_id` the account it was sent to (or `null`), `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true; `copy` says whether the recipient was the mail's `to`, a `cc` or a `bcc` (each recipient is sent on its own). The address itself is never in the event.",
       "module": "mail",
       "name": "mail.delivery_failed",
       "payload": {
@@ -9636,7 +9636,7 @@
             "x-autoxide-untrusted": true
           },
           "copy": {
-            "description": "Which recipient of the mail `to` was: `to`, `cc` or `bcc`.",
+            "description": "Which recipient of the mail this was: `to`, `cc` or `bcc`.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -9660,14 +9660,22 @@
             "description": "Whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when\n`true`.",
             "type": "boolean"
           },
-          "to": {
-            "description": "The recipient address.",
-            "type": "string",
-            "x-autoxide-untrusted": true
+          "message_id": {
+            "description": "The mail in the mail log (`GET /api/v1/mail/messages/{id}`: masked recipient, status). The event never carries\nthe address itself.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "user_id": {
+            "description": "The account the mail was sent to, when the sender said so (`to` recipient only); `null` otherwise.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "to",
+          "message_id",
           "code",
           "hard",
           "copy"
@@ -10632,12 +10640,71 @@
       "name": "organizations.unit_created",
       "payload": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "Change_UnitSnapshot": {
             "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
             "properties": {
               "after": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -10684,6 +10751,17 @@
               "before": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -10964,12 +11042,71 @@
       "name": "organizations.unit_updated",
       "payload": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "Change_UnitSnapshot": {
             "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
             "properties": {
               "after": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -11016,6 +11153,17 @@
               "before": {
                 "description": "An organization unit, as events tell it.",
                 "properties": {
+                  "address": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Address",
+                        "description": "Its postal address; absent when it has none."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "code": {
                     "type": [
                       "string",
@@ -13799,7 +13947,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -13859,7 +14007,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -13944,7 +14092,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14004,7 +14152,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14089,7 +14237,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14149,7 +14297,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                    "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -14263,7 +14411,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`); absent when a person did, or while it is on.",
+                "description": "Why the server turned it off (`delivery_failing`, `owner_unavailable`, `permission_lost`,\n`credential_revoked`, `insecure_url`, `endpoint_gone`); absent when a person did, or while it is on.",
                 "type": [
                   "string",
                   "null"

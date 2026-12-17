@@ -646,3 +646,37 @@ async fn key_rao_mot_nhanh_tao_endpoint_o_nut_rao() {
     .await
     .unwrap();
 }
+
+/// Bản sao đọc trễ chưa thấy nút con vừa tạo: bộ nhận event vẫn quyết định trên bản mới nhất, nên event ở nút con
+/// tới endpoint của nhánh cha (không bị bỏ qua mà không ai thử lại).
+#[tokio::test]
+async fn nut_con_vua_tao_van_nhan_event_khi_ban_sao_doc_tre() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        directory.set(&north);
+        let branch = setup
+            .service
+            .create(&setup.tenant, &north, new(None, &[DEMO_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        test.freeze_reads(&setup.database).await.unwrap();
+        let fresh = OrgId::from_uuid(Uuid::now_v7());
+        let write = setup.tenant.db().begin_write().await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, fresh, tree.a, 8).await.unwrap();
+        write.commit().await.unwrap();
+
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(fresh))).await.unwrap();
+        // Đếm trên bản mới nhất: `read()` của test cũng đang đọc bản sao đã đóng băng.
+        let latest = autoxide_testkit::all_tenants(&setup.database);
+        let latest = latest.read_latest();
+        let sent = autoxide_kernel::db::Queries::find::<crate::entity::DeliveryRow>(&latest)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(sent.iter().filter(|row| row.endpoint_id == branch.id).count(), 1);
+    })
+    .await
+    .unwrap();
+}

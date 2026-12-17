@@ -1141,6 +1141,120 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Result of the latest audit log check: `status` `intact`, `broken` (with the first broken entry) or `unchecked`, and `pending` while a check started with `audit.verify_chain` waits or runs.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Nothing to give.",
+        "maxProperties": 1000,
+        "type": "object"
+      },
+      "name": "audit.get_verification",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "Result of the latest check of the audit log, and whether a check waits or runs.",
+            "properties": {
+              "broken_entry_id": {
+                "description": "Id of that entry, when it still exists.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "broken_sequence": {
+                "description": "Position of the first entry that does not match, when `broken`.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "checked_at": {
+                "description": "When the latest check finished; `null` when `unchecked`.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "checkpoint_sequence": {
+                "description": "Position of the latest checkpoint kept outside the database that was compared; `null` when\nnone is configured or none was written yet.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "entries": {
+                "description": "Entries found intact, from the first one kept: all of them when `intact`, those before\n`broken_sequence` when `broken`.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "pending": {
+                "description": "`true` while a requested check waits or runs: read this again later for its result.",
+                "type": "boolean"
+              },
+              "reason": {
+                "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed_before": {
+                "description": "Position of the last entry removed by the retention period\n(`AUTOXIDE_AUDIT_RETENTION_MONTHS`): the check starts right after it. `null` when no entry\nwas removed.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "requested_at": {
+                "description": "When the check that waits or runs was requested.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or\n`unchecked` (no check ran yet).",
+                "example": "intact",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "pending",
+              "entries"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "audit.verify"
+      ],
+      "stability": "official",
+      "title": "Get verification"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List recent activity as readable sentences (\"Ada published …\"), newest first — only the events whose module lets you see them; no before / after values. Needs no `audit.read`: any signed-in user. Same answer as `GET /api/v1/audit/activity`: personal data in a sentence is masked (`—`) unless you may read it, and an old sign-in then fails with `step_up_required`. Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -1559,15 +1673,15 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": true,
+        "idempotent": false,
         "open_world": false,
-        "read_only": true,
+        "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Check that the tenant's audit log was not changed, removed or inserted into after it was written: recomputes the hash chain and compares it with the latest outside checkpoint. `status` is `intact` or `broken` (with the first broken entry). Slow on a large log; changes nothing.",
+      "description": "Start a check that the tenant's audit log was not changed, removed or inserted into after it was written (recomputes the hash chain, compares it with the latest outside checkpoint). The check runs in the background; this returns the previous result with `pending: true`. Read the result with `audit.get_verification`. Changes no entry.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Nothing to give.",
@@ -1578,7 +1692,7 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "Result of checking the audit log.",
+            "description": "Result of the latest check of the audit log, and whether a check waits or runs.",
             "properties": {
               "broken_entry_id": {
                 "description": "Id of that entry, when it still exists.",
@@ -1597,9 +1711,12 @@
                 ]
               },
               "checked_at": {
-                "description": "When the check ran.",
+                "description": "When the latest check finished; `null` when `unchecked`.",
                 "format": "date-time",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "checkpoint_sequence": {
                 "description": "Position of the latest checkpoint kept outside the database that was compared; `null` when\nnone is configured or none was written yet.",
@@ -1614,6 +1731,10 @@
                 "format": "int64",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "pending": {
+                "description": "`true` while a requested check waits or runs: read this again later for its result.",
+                "type": "boolean"
               },
               "reason": {
                 "description": "Why it is `broken`, in English, e.g. `its data was changed`.",
@@ -1630,16 +1751,24 @@
                   "null"
                 ]
               },
+              "requested_at": {
+                "description": "When the check that waits or runs was requested.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "status": {
-                "description": "`intact` (nothing was changed, removed or inserted) or `broken`.",
+                "description": "Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or\n`unchecked` (no check ran yet).",
                 "example": "intact",
                 "type": "string"
               }
             },
             "required": [
               "status",
-              "entries",
-              "checked_at"
+              "pending",
+              "entries"
             ],
             "type": "object"
           }
@@ -15358,6 +15487,76 @@
       ],
       "stability": "official",
       "title": "Rename file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Scan again, in the background, every file in some virus scan states (`scan_status`: `unscanned`, `scan_failed`, `clean`, `infected`): they are `pending_scan` (not downloadable) until scanned; follow them with `list_files` and `scan_status` `pending_scan`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which files to scan again.",
+        "maxProperties": 1000,
+        "properties": {
+          "scan_status": {
+            "description": "Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was\nset up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.",
+            "example": [
+              "unscanned",
+              "scan_failed"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "scan_status"
+        ],
+        "type": "object"
+      },
+      "name": "files.rescan_files",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The scan states whose files are being scanned again.",
+            "properties": {
+              "scan_status": {
+                "description": "The states taken on, sorted, without duplicates.",
+                "example": [
+                  "scan_failed",
+                  "unscanned"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scan_status"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Rescan files"
     },
     {
       "annotations": {
@@ -32621,6 +32820,48 @@
       "name": "organizations.change_unit_status",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -32636,6 +32877,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -32900,6 +33152,49 @@
         "description": "A new unit.",
         "maxProperties": 1000,
         "properties": {
+          "address": {
+            "description": "Postal address; the commune must be in force today and in the province. Needs the `address` module\n(`organizations.address_unsupported` otherwise).",
+            "maxItems": 1000,
+            "maxProperties": 1000,
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An address to check: codes only; names are filled in.",
+                "maxProperties": 1000,
+                "properties": {
+                  "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
+                    "example": "00004",
+                    "type": "string"
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
+                    "example": "VN",
+                    "type": "string"
+                  },
+                  "line": {
+                    "description": "House number, street, village… (1 to 300 characters).",
+                    "type": "string"
+                  },
+                  "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
+                    "example": "01",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "country",
+                  "province_code",
+                  "commune_code",
+                  "line"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "Internal code, 1 to 64 characters, unique in the tenant.",
             "type": [
@@ -32933,6 +33228,48 @@
       "name": "organizations.create_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -32948,6 +33285,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -33488,6 +33836,48 @@
       "name": "organizations.get_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -33503,6 +33893,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -34378,6 +34779,14 @@
               "null"
             ]
           },
+          "under": {
+            "description": "Only the units anywhere below this unit (every depth, not the unit itself), e.g. every store under a region.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "unit_type": {
             "description": "Only units of this type (code).",
             "type": [
@@ -34391,6 +34800,48 @@
       "name": "organizations.list_units",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "Pagination": {
             "description": "How to get the next page.",
             "properties": {
@@ -34427,6 +34878,17 @@
           "UnitResponse": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -34559,6 +35021,48 @@
       "name": "organizations.move_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -34574,6 +35078,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -34907,12 +35422,55 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Rename an organization unit, change its internal code or its unit type (the new type must exist; the unit then counts against the new type's limit).",
+      "description": "Rename an organization unit, change its internal code, its unit type (the new type must exist; the unit then counts against the new type's limit) or its postal address.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a unit; omitted fields stay as they are.",
         "maxProperties": 1000,
         "properties": {
+          "address": {
+            "description": "New postal address, checked against the official administrative units.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An address to check: codes only; names are filled in.",
+                "maxProperties": 1000,
+                "properties": {
+                  "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
+                    "example": "00004",
+                    "type": "string"
+                  },
+                  "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
+                    "example": "VN",
+                    "type": "string"
+                  },
+                  "line": {
+                    "description": "House number, street, village… (1 to 300 characters).",
+                    "type": "string"
+                  },
+                  "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
+                    "example": "01",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "country",
+                  "province_code",
+                  "commune_code",
+                  "line"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "description": "New internal code, 1 to 64 characters; an empty string removes it.",
             "type": [
@@ -34932,6 +35490,13 @@
               "null"
             ]
           },
+          "remove_address": {
+            "description": "`true` removes the address; not together with `address`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "unit_type": {
             "description": "New unit type (its code); not `tenant`, and not for the root. Counts against the new type's limit.",
             "type": [
@@ -34948,6 +35513,48 @@
       "name": "organizations.update_unit",
       "output_schema": {
         "$defs": {
+          "Address": {
+            "description": "A postal address in an administrative unit (Vietnam: province and commune, since 2025-07-01).",
+            "properties": {
+              "commune_code": {
+                "description": "Code of the commune, ward or special zone (5 digits for Vietnam).",
+                "example": "00004",
+                "type": "string"
+              },
+              "commune_name": {
+                "description": "Name of the commune when the address was written.",
+                "type": "string"
+              },
+              "country": {
+                "description": "ISO 3166-1 alpha-2 country code.",
+                "example": "VN",
+                "type": "string"
+              },
+              "line": {
+                "description": "House number, street, village…",
+                "example": "12 Trang Tien",
+                "type": "string"
+              },
+              "province_code": {
+                "description": "Code of the province (2 digits for Vietnam).",
+                "example": "01",
+                "type": "string"
+              },
+              "province_name": {
+                "description": "Name of the province when the address was written.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "country",
+              "province_code",
+              "province_name",
+              "commune_code",
+              "commune_name",
+              "line"
+            ],
+            "type": "object"
+          },
           "UnitStatusValue": {
             "description": "Status of a unit. Only an `active` unit whose units above are all `active` can be written to.",
             "enum": [
@@ -34963,6 +35570,17 @@
           "data": {
             "description": "A unit of the organization tree of the tenant (head office, region, store, warehouse…).",
             "properties": {
+              "address": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Address",
+                    "description": "Postal address of the unit, checked against the official administrative units; `null` when none."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "code": {
                 "description": "Internal code, unique in the tenant when set.",
                 "example": "HCM-001",
@@ -44224,7 +44842,7 @@
             "type": "string"
           },
           "events": {
-            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), or `[\"*\"]` for every\nevent.",
+            "description": "Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.\n`auth.*`, including ones added later), or `[\"*\"]` for every event.",
             "example": [
               "auth.user_created"
             ],
@@ -44293,7 +44911,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -44337,7 +44955,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -44571,7 +45189,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -44742,7 +45360,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -44786,7 +45404,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -45186,7 +45804,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -45367,7 +45985,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -45411,7 +46029,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -45844,7 +46462,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -46084,7 +46702,7 @@
                 ]
               },
               "last_error": {
-                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).",
+                "description": "Why the last attempt failed, in English. A reason the server decided without sending starts with a stable\ncode and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or\n`endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).",
                 "type": [
                   "string",
                   "null"
@@ -46159,7 +46777,7 @@
             ]
           },
           "events": {
-            "description": "Event names to receive (see `list_event_types`), or `[\"*\"]` for every event; replaces the list.",
+            "description": "Event names to receive (see `list_event_types`), `<module>.*` for every event of a module, or `[\"*\"]` for every\nevent; replaces the list.",
             "items": {
               "type": "string"
             },
@@ -46273,7 +46891,7 @@
                 ]
               },
               "events": {
-                "description": "Event names it receives; `*` means every event.",
+                "description": "Event names it receives; `<module>.*` means every event of that module, `*` every event.",
                 "example": [
                   "auth.user_created",
                   "auth.user_deleted"
@@ -46317,7 +46935,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"

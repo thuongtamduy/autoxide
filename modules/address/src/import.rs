@@ -20,6 +20,8 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
+
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
@@ -424,10 +426,69 @@ impl ImportTask {
         manifest: &crate::mapping::MappingManifest,
         csv: &str,
     ) -> Result<String, Error> {
-        let rows = crate::mapping::parse_mappings(csv)?;
-        let sha256 = autoxide_kernel::secret::sha256(csv);
-        let imported = self.0.import_mappings(manifest, &rows, &sha256).await?;
-        Ok(crate::mapping::report(&imported, &rows))
+        import_mappings(&self.0, manifest, csv).await
+    }
+}
+
+/// Nhập `mappings.csv` (đọc, kiểm, nhập) và báo kết quả.
+async fn import_mappings(
+    service: &AddressService,
+    manifest: &crate::mapping::MappingManifest,
+    csv: &str,
+) -> Result<String, Error> {
+    let rows = crate::mapping::parse_mappings(csv)?;
+    let sha256 = autoxide_kernel::secret::sha256(csv);
+    let imported = service.import_mappings(manifest, &rows, &sha256).await?;
+    Ok(crate::mapping::report(&imported, &rows))
+}
+
+/// Nhập mọi bộ đóng gói theo thứ tự ngày, rồi bảng đổi cũ → mới; trả một dòng báo cáo mỗi bộ. Bộ đã nhập thì bỏ qua (cùng
+/// SHA-256); bộ cũ hơn bộ đang dùng (người vận hành đã nhập một bộ mới hơn từ nguồn chính thức) cũng bỏ qua, không lỗi.
+pub(crate) async fn import_bundled(service: &AddressService) -> Result<Vec<String>, Error> {
+    let mut lines = Vec::new();
+    for (manifest, sha256, units) in bundled_sets()? {
+        let newest = service.latest(&manifest.country).await?;
+        if newest.is_some_and(|newest| newest.effective_from > manifest.effective_from) {
+            lines.push(format!(
+                "Skipped {} (in force from {}): a later list is in use.",
+                manifest.title, manifest.effective_from
+            ));
+            continue;
+        }
+        let imported = service.import(&manifest, &parse(units)?, &sha256).await?;
+        lines.push(report(&manifest, &imported));
+    }
+    // Bảng đổi cũ → mới: dữ liệu của chính bộ 2025-07-01, nhập sau các bộ danh mục.
+    let (manifest, csv) = crate::mapping::BUNDLED;
+    let manifest = serde_json::from_str(manifest).map_err(Error::internal)?;
+    lines.push(import_mappings(service, &manifest, csv).await?);
+    Ok(lines)
+}
+
+/// Job `address.import_bundled`: bản cài mới (chưa nhập danh mục nào) hay vừa nâng lên bản đóng gói danh mục mới hơn
+/// tự nhập bộ đóng gói, không chờ người vận hành chạy `autoxide task address.import` — trước đó địa chỉ không kiểm được.
+/// Chạy theo lịch mỗi giờ trên database điều khiển (bảng danh mục là của nền tảng), lần đầu ngay sau khi khởi động;
+/// danh mục đã đủ mới thì chỉ tốn một câu đọc.
+pub(crate) const IMPORT_JOB: &str = "address.import_bundled";
+
+pub(crate) fn schedule() -> Schedule {
+    Schedule::new(IMPORT_JOB, IMPORT_JOB, std::time::Duration::from_secs(3600)).on_control_only()
+}
+
+pub(crate) struct ImportJob(pub Arc<AddressService>);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for ImportJob {
+    async fn run(&self, _job: &JobContext) -> Result<(), Error> {
+        let (bundled, _) = bundled()?;
+        let newest = self.0.latest(&bundled.country).await?;
+        if newest.is_some_and(|newest| newest.effective_from >= bundled.effective_from) {
+            return Ok(());
+        }
+        for line in import_bundled(&self.0).await? {
+            tracing::info!(report = %line, "shipped administrative units imported");
+        }
+        Ok(())
     }
 }
 
@@ -435,17 +496,7 @@ impl ImportTask {
 impl TaskRun for ImportTask {
     async fn run(&self, args: &TaskArgs) -> Result<String, Error> {
         let Some(path) = args.get("path") else {
-            // Theo thứ tự ngày: bộ đã nhập thì bỏ qua, bộ chưa nhập đóng / mở đơn vị đúng ngày hiệu lực của nó.
-            let mut lines = Vec::new();
-            for (manifest, sha256, units) in bundled_sets()? {
-                let imported = self.0.import(&manifest, &parse(units)?, &sha256).await?;
-                lines.push(report(&manifest, &imported));
-            }
-            // Bảng đổi cũ → mới: dữ liệu của chính bộ 2025-07-01, nhập sau các bộ danh mục.
-            let (manifest, csv) = crate::mapping::BUNDLED;
-            let manifest = serde_json::from_str(manifest).map_err(Error::internal)?;
-            lines.push(self.mappings(&manifest, csv).await?);
-            return Ok(lines.join("\n"));
+            return Ok(import_bundled(&self.0).await?.join("\n"));
         };
         let path = std::path::PathBuf::from(path);
         let read = |name: &str| {

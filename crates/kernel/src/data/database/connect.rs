@@ -46,6 +46,7 @@ pub(super) async fn open(
 /// database). Opens it read-only and asks SQLite itself (`sqlite_master`), so rows still sitting in the `-wal`
 /// file count: the size of the main file says nothing in WAL mode. Any doubt (cannot open, cannot read) answers
 /// `false`: callers use this to decide whether deleting the file is safe, so "unknown" must mean "keep".
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub async fn sqlite_file_has_no_tables(path: &std::path::Path) -> bool {
     use sea_orm::sqlx::{ConnectOptions as _, Connection as _};
     let options = sea_orm::sqlx::sqlite::SqliteConnectOptions::new()

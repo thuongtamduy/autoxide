@@ -226,13 +226,16 @@ class Address(TypedDict):
 class AddressInput(TypedDict):
     """An address to check: codes only; names are filled in."""
 
+    #: Code of the commune, ward or special zone in that province (5 digits for Vietnam).
     commune_code: str
 
+    #: ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
     country: str
 
     #: House number, street, village… (1 to 300 characters).
     line: str
 
+    #: Code of the province (2 digits for Vietnam).
     province_code: str
 
 
@@ -1353,8 +1356,8 @@ class CreateEndpointRequest(TypedDict):
     #: What the endpoint is for, up to 200 characters.
     description: NotRequired[str]
 
-    #: Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-    #: event.
+    #: Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+    #: `auth.*`, including ones added later), or `["*"]` for every event.
     events: list[str]
 
     #: Extra headers sent with each request, e.g. a token the receiver checks: at most 10, names as in HTTP (any
@@ -1469,6 +1472,10 @@ class CreateShareLinkRequest(TypedDict):
 class CreateUnitRequest(TypedDict):
     """A new unit."""
 
+    #: Postal address; the commune must be in force today and in the province. Needs the `address` module
+    #: (`organizations.address_unsupported` otherwise).
+    address: NotRequired[AddressInput | None]
+
     #: Internal code, 1 to 64 characters, unique in the tenant.
     code: NotRequired[str | None]
 
@@ -1579,7 +1586,7 @@ class CreatedEndpointResponse(TypedDict):
     #: When it was turned off; `null` while it receives events.
     disabled_at: NotRequired[str | None]
 
-    #: Event names it receives; `*` means every event.
+    #: Event names it receives; `<module>.*` means every event of that module, `*` every event.
     events: list[str]
 
     #: Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -1598,7 +1605,8 @@ class CreatedEndpointResponse(TypedDict):
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -2396,6 +2404,13 @@ class Data_RequeuedJob(TypedDict):
     data: RequeuedJob
 
 
+class Data_RescanFilesResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The scan states whose files are being scanned again.
+    data: RescanFilesResponse
+
+
 class Data_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2665,7 +2680,7 @@ class Data_Vec_RoleResponse(TypedDict):
 class Data_VerificationResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Result of checking the audit log.
+    #: Result of the latest check of the audit log, and whether a check waits or runs.
     data: VerificationResponse
 
 
@@ -2859,7 +2874,8 @@ class DeliveryDetailResponse(TypedDict):
     last_attempt_at: NotRequired[str | None]
 
     #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+    #: `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -2901,7 +2917,8 @@ class DeliveryResponse(TypedDict):
     last_attempt_at: NotRequired[str | None]
 
     #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+    #: `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -3145,7 +3162,7 @@ class EndpointResponse(TypedDict):
     #: When it was turned off; `null` while it receives events.
     disabled_at: NotRequired[str | None]
 
-    #: Event names it receives; `*` means every event.
+    #: Event names it receives; `<module>.*` means every event of that module, `*` every event.
     events: list[str]
 
     #: Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -3164,7 +3181,8 @@ class EndpointResponse(TypedDict):
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -7038,6 +7056,21 @@ class RequeuedJob(TypedDict):
     module: str
 
 
+class RescanFilesRequest(TypedDict):
+    """Which files to scan again."""
+
+    #: Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was
+    #: set up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.
+    scan_status: list[str]
+
+
+class RescanFilesResponse(TypedDict):
+    """The scan states whose files are being scanned again."""
+
+    #: The states taken on, sorted, without duplicates.
+    scan_status: list[str]
+
+
 class ResetConfirmation(TypedDict):
     """A new password, with the token from the reset mail."""
 
@@ -8679,6 +8712,8 @@ class UnitMapping(TypedDict):
 class UnitResponse(TypedDict):
     """A unit of the organization tree of the tenant (head office, region, store, warehouse…)."""
 
+    address: NotRequired[Address | None]
+
     #: Internal code, unique in the tenant when set.
     code: NotRequired[str | None]
 
@@ -8892,11 +8927,17 @@ class UpdateServiceAccountRequest(TypedDict):
 class UpdateUnitRequest(TypedDict):
     """Changes to a unit; omitted fields stay as they are."""
 
+    #: New postal address (checked as on create).
+    address: NotRequired[AddressInput | None]
+
     #: New internal code, 1 to 64 characters; an empty string removes the code.
     code: NotRequired[str | None]
 
     #: New name, 1 to 200 characters.
     name: NotRequired[str | None]
+
+    #: `true` removes the address; not together with `address`.
+    remove_address: NotRequired[bool | None]
 
     #: New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
     #: Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -9112,7 +9153,7 @@ class VerificationConfirmation(TypedDict):
 
 
 class VerificationResponse(TypedDict):
-    """Result of checking the audit log."""
+    """Result of the latest check of the audit log, and whether a check waits or runs."""
 
     #: Id of that entry, when it still exists.
     broken_entry_id: NotRequired[str | None]
@@ -9120,8 +9161,8 @@ class VerificationResponse(TypedDict):
     #: Position of the first entry that does not match, when `broken`.
     broken_sequence: NotRequired[int | None]
 
-    #: When the check ran.
-    checked_at: str
+    #: When the latest check finished; `null` when `unchecked`.
+    checked_at: NotRequired[str | None]
 
     #: Position of the latest checkpoint kept outside the database that was compared; `null` when
     #: none is configured or none was written yet.
@@ -9131,6 +9172,9 @@ class VerificationResponse(TypedDict):
     #: `broken_sequence` when `broken`.
     entries: int
 
+    #: `true` while a requested check waits or runs: read this again later for its result.
+    pending: bool
+
     #: Why it is `broken`, in English, e.g. `its data was changed`.
     reason: NotRequired[str | None]
 
@@ -9139,7 +9183,11 @@ class VerificationResponse(TypedDict):
     #: was removed.
     removed_before: NotRequired[int | None]
 
-    #: `intact` (nothing was changed, removed or inserted) or `broken`.
+    #: When the check that waits or runs was requested.
+    requested_at: NotRequired[str | None]
+
+    #: Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+    #: `unchecked` (no check ran yet).
     status: str
 
 

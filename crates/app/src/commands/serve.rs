@@ -92,7 +92,7 @@ impl CreatedByThisRun {
         let Some(file) = &self.file else { return };
         let wait = std::time::Duration::from_millis(500);
         let Ok(lock) = MigrationLock::acquire(&self.config, wait).await else { return };
-        if autoxide_kernel::database::sqlite_file_has_no_tables(file).await {
+        if autoxide_host::database::sqlite_file_has_no_tables(file).await {
             let _ = std::fs::remove_file(file);
             for suffix in ["-wal", "-shm"] {
                 let mut side = file.clone().into_os_string();

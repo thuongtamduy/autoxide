@@ -83,6 +83,7 @@ async fn queue_many(tenant: &TenantContext, endpoint: Uuid, count: usize) -> Vec
             crate::delivery::Decided::default(),
         )
         .await
+        .unwrap()
         .unwrap();
         ids.push(row.id);
     }
@@ -384,6 +385,72 @@ async fn endpoint_treo_khong_lam_tre_endpoint_khac() {
         assert!(hung.seen.load(Ordering::SeqCst) >= 1);
         stop.send(()).unwrap();
         running.await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Một event tới nhiều endpoint hơn một lô ghi: mỗi endpoint đúng một lần gửi và một job; event giao lại không tạo
+/// thêm (lần gửi đã có bị bỏ qua trong cùng transaction, không làm hỏng các lần gửi khác của lô).
+#[tokio::test]
+async fn mot_event_nhieu_endpoint_ghi_theo_lo_khong_trung() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        for index in 0..150 {
+            endpoint_to(&setup, format!("https://example.com/hook/{index}")).await;
+        }
+        let happened = event(&setup.database, DEMO_EVENT);
+        setup.fanout.handle(&happened).await.unwrap();
+        assert_eq!(deliveries(&setup.database).await.len(), 150);
+        // Giao lại sau khi một phần đã có (xoá vài lần gửi): chỉ tạo lại phần thiếu.
+        let some = deliveries(&setup.database).await.into_iter().take(3).map(|row| row.id);
+        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
+        transaction
+            .delete::<DeliveryRow>()
+            .filter(DeliveryRow::ID.is_in(some))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        setup.fanout.handle(&happened).await.unwrap();
+        assert_eq!(deliveries(&setup.database).await.len(), 150);
+        let jobs = count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_jobs").await;
+        assert_eq!(jobs, 153, "one job per delivery written");
+    })
+    .await
+    .unwrap();
+}
+
+/// Trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) áp cho khách không có gói; xoá một thì tạo lại được.
+#[tokio::test]
+async fn tran_so_endpoint_cua_may_chu() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let service = WebhookService::new(
+            autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None),
+            Outbox::standalone("webhooks", crate::events::all()),
+            EventCatalog::new(vec![
+                ("demo", vec![EventInfo::new(DEMO_EVENT, "Something happened.")]),
+                ("webhooks", crate::events::all()),
+            ])
+            .unwrap(),
+            true,
+            true,
+        )
+        .with_max_endpoints(2);
+        let new = |index: usize| NewEndpoint {
+            org_id: None,
+            headers: Default::default(),
+            url: format!("https://example.com/hook/{index}"),
+            description: String::new(),
+            events: vec!["*".to_owned()],
+        };
+        let first = service.create(&setup.tenant, &admin(), new(0)).await.unwrap().endpoint;
+        service.create(&setup.tenant, &admin(), new(1)).await.unwrap();
+        let error = service.create(&setup.tenant, &admin(), new(2)).await.unwrap_err();
+        assert_eq!(error.code(), "webhooks.endpoint_cap_reached");
+        service.delete(&setup.tenant, &admin(), first.id).await.unwrap();
+        service.create(&setup.tenant, &admin(), new(3)).await.unwrap();
     })
     .await
     .unwrap();

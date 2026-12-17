@@ -22,6 +22,8 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ, cờ tính năng, tìm kiếm bỏ dấu, đồng bộ ngoại tuyến, hạn mức
+// theo gói (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::search::fold;
@@ -30,6 +32,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{NoteSummary, Notes};
+use crate::config::BODY_CEILING;
 use crate::events::{self, NoteRef};
 use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
 
@@ -57,13 +60,14 @@ pub(crate) struct PreparedNote {
 /// Kiểm `input` của `principal` (độ dài, nút mặc định). Chỉ đọc database (cây tổ chức) khi chọn nút mặc định cho
 /// API key gắn nút.
 pub(crate) async fn prepare(
+    body_max: usize,
     tenant: &TenantContext,
     principal: &Principal,
     input: NewNote,
     id: Uuid,
 ) -> Result<PreparedNote, Error> {
     let owner = owner(Actor::from(principal))?;
-    let title = check(Some(&input.title), Some(&input.body))?.unwrap_or_default();
+    let title = check(Some(&input.title), Some(&input.body), body_max)?.unwrap_or_default();
     let org = match input.org_id {
         Some(org) => OrgId::from_uuid(org),
         None => principal.default_unit(&tenant.db().read_latest(), &NOTES_WRITE).await?,
@@ -90,6 +94,8 @@ pub(crate) struct NoteService {
     trash: Trash,
     /// Feature flag của kernel: hỏi flag `notes.stats` đã bật cho người gọi chưa.
     flags: FeatureFlags,
+    /// Độ dài tối đa của nội dung, theo ký tự (`AUTOXIDE_NOTES_BODY_MAX_CHARS`).
+    body_max: usize,
 }
 
 /// Feature flag mẫu: endpoint thử nghiệm `GET /api/v1/notes/{id}/stats` chỉ trả lời khi flag bật cho người gọi
@@ -131,7 +137,25 @@ impl NoteService {
         sync: SyncLog,
         trash: Trash,
     ) -> Self {
-        NoteService { outbox, entitlements, sync, trash, flags: FeatureFlags::default() }
+        NoteService {
+            outbox,
+            entitlements,
+            sync,
+            trash,
+            flags: FeatureFlags::default(),
+            body_max: BODY_CEILING,
+        }
+    }
+
+    /// Hạ độ dài tối đa của nội dung (`AUTOXIDE_NOTES_BODY_MAX_CHARS`, đọc trong `configure`); mặc định là trần.
+    pub(crate) fn with_body_max(mut self, body_max: usize) -> Self {
+        self.body_max = body_max;
+        self
+    }
+
+    /// Độ dài tối đa của nội dung đang áp dụng (cho bước kiểm của nhập CSV).
+    pub(crate) fn body_max(&self) -> usize {
+        self.body_max
     }
 
     /// Gắn feature flag của kernel (từ `context.kernel()` trong `start`). Service dựng tay trong test không gắn thì
@@ -193,7 +217,7 @@ impl NoteService {
         input: NewNote,
         id: Uuid,
     ) -> Result<Note, Error> {
-        let prepared = prepare(tenant, principal, input, id).await?;
+        let prepared = prepare(self.body_max, tenant, principal, input, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let note = self.insert_in(&transaction, tenant, principal, prepared).await?;
         transaction.commit().await?;
@@ -313,7 +337,7 @@ impl NoteService {
         expected: Option<Timestamp>,
     ) -> Result<Note, Error> {
         let actor = Actor::from(principal);
-        let title = check(changes.title.as_deref(), changes.body.as_deref())?;
+        let title = check(changes.title.as_deref(), changes.body.as_deref(), self.body_max)?;
         let transaction = tenant.db().begin_write().await?;
         let before = transaction
             .find::<Note>()
@@ -672,11 +696,14 @@ fn owner(actor: Actor) -> Result<Uuid, Error> {
 
 /// Độ dài tối đa của tên và nội dung, theo ký tự.
 const TITLE_MAX_LENGTH: usize = 200;
-const BODY_MAX_LENGTH: usize = 10_000;
 
-/// Kiểm tên (bỏ khoảng trắng hai đầu, 1 tới 200 ký tự) và nội dung (tối đa 10000 ký
+/// Kiểm tên (bỏ khoảng trắng hai đầu, 1 tới 200 ký tự) và nội dung (tối đa `body_max` ký
 /// tự) — trường `None` bỏ qua. Mọi lỗi báo một lần. Trả tên đã chuẩn hoá.
-fn check(title: Option<&str>, body: Option<&str>) -> Result<Option<String>, Error> {
+fn check(
+    title: Option<&str>,
+    body: Option<&str>,
+    body_max: usize,
+) -> Result<Option<String>, Error> {
     let title = title.map(str::trim);
     let mut problems = Vec::new();
     if title.is_some_and(|title| !(1..=TITLE_MAX_LENGTH).contains(&title.chars().count())) {
@@ -689,10 +716,10 @@ fn check(title: Option<&str>, body: Option<&str>) -> Result<Option<String>, Erro
             .with_param("title_max_length", TITLE_MAX_LENGTH),
         );
     }
-    if body.is_some_and(|body| body.chars().count() > BODY_MAX_LENGTH) {
+    if body.is_some_and(|body| body.chars().count() > body_max) {
         problems.push(
             FieldError::new("body", "length", "must be at most {body_max_length} characters long")
-                .with_param("body_max_length", BODY_MAX_LENGTH),
+                .with_param("body_max_length", body_max),
         );
     }
     if !problems.is_empty() {

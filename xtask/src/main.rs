@@ -109,7 +109,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard <k>/<n>]
-       cargo xtask stable-signatures [--update-baseline]   the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
+       cargo xtask stable-signatures                     the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
                                                  autoxide: no public item outside the list, no wrapped library, unstable or module type in it
        cargo xtask stable-signatures --needed-since <ref>   `true` / `false`: whether the quick gate must run it
        cargo xtask release-clippy --needed-since <ref>   `true` / `false`: whether the quick gate must run
@@ -176,8 +176,7 @@ fn main() -> ExitCode {
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
         ["publish-check", rest @ ..] => publish_check(rest),
-        ["stable-signatures"] => stable_signatures::command::run(false),
-        ["stable-signatures", "--update-baseline"] => stable_signatures::command::run(true),
+        ["stable-signatures"] => stable_signatures::command::run(),
         ["stable-signatures", "--needed-since", base] => {
             stable_signatures::command::needed_since(base)
         }

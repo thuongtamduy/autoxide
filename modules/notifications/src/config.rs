@@ -39,6 +39,14 @@ pub(crate) const LINK_HOSTS: Setting = Setting::new(
 )
 .with_example("shop.example.com,pay.example.com");
 
+pub(crate) const PHONE_COUNTRY_CODE: Setting = Setting::new(
+    "AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE",
+    "Country calling code (1 to 3 digits, without `+`) for phone numbers written in national form (`0912 345 678`). \
+     Unset: phone recipients must be international (`+84912345678` or `0084912345678`); a national number is \
+     refused.",
+)
+.with_example("84");
+
 /// Cấu hình đã đọc.
 #[derive(Debug, Clone)]
 pub(crate) struct NotificationsConfig {
@@ -49,6 +57,8 @@ pub(crate) struct NotificationsConfig {
     pub group_max_recipients: u32,
     /// Host (ngoài host của site) mà link tuyệt đối trong thông báo được trỏ tới.
     pub link_hosts: Vec<String>,
+    /// Mã nước gọi (không `+`) cho số điện thoại viết dạng trong nước; `None`: chỉ nhận số quốc tế.
+    pub phone_country_code: Option<String>,
 }
 
 impl Default for NotificationsConfig {
@@ -59,6 +69,7 @@ impl Default for NotificationsConfig {
             per_recipient_per_hour: 20,
             group_max_recipients: 1000,
             link_hosts: Vec::new(),
+            phone_country_code: None,
         }
     }
 }
@@ -77,11 +88,23 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
             .map(crate::link::parse_host)
             .collect::<Result<Vec<_>, _>>()
     });
+    let country = reader.optional_with(&PHONE_COUNTRY_CODE, |raw| {
+        let code = raw.trim().trim_start_matches('+');
+        if (1..=3).contains(&code.len())
+            && code.bytes().all(|byte| byte.is_ascii_digit())
+            && !code.starts_with('0')
+        {
+            Ok(code.to_owned())
+        } else {
+            Err("must be a country calling code of 1 to 3 digits, like `84`".to_owned())
+        }
+    });
     Ok(NotificationsConfig {
         retention_days: retention?,
         inbox_retention_days: inbox?,
         per_recipient_per_hour: per_hour?,
         group_max_recipients: group_max?,
         link_hosts: link_hosts?.unwrap_or_default(),
+        phone_country_code: country?,
     })
 }

@@ -14,6 +14,7 @@ use crate::TestDatabaseError;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct SchemaSnapshot {
+    /// Every table.
     pub tables: Vec<TableSnapshot>,
 }
 
@@ -21,8 +22,11 @@ pub struct SchemaSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TableSnapshot {
+    /// Table name.
     pub name: String,
+    /// Columns.
     pub columns: Vec<ColumnSnapshot>,
+    /// Indexes, sorted by name.
     pub indexes: Vec<IndexSnapshot>,
     /// Foreign keys (both databases) and `CHECK` constraints (Postgres only: SQLite keeps them only inside the
     /// `CREATE TABLE` text), as `FOREIGN KEY (a) REFERENCES t(b) ON DELETE …` / `CHECK (…)`, sorted.
@@ -36,10 +40,13 @@ pub struct TableSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ColumnSnapshot {
+    /// Column name.
     pub name: String,
     /// Type as the database reports it (lowercase).
     pub kind: String,
+    /// The column accepts `NULL`.
     pub nullable: bool,
+    /// Default value as the database reports it.
     pub default: Option<String>,
 }
 
@@ -47,8 +54,11 @@ pub struct ColumnSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct IndexSnapshot {
+    /// Index name.
     pub name: String,
+    /// Indexed columns, in index order.
     pub columns: Vec<String>,
+    /// A unique index.
     pub unique: bool,
 }
 

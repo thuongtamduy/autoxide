@@ -15,6 +15,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest, SortChoicePageQu
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+// Nâng cao, hạng thử nghiệm (feature `unstable`): đồng bộ ngoại tuyến (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange};
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
@@ -101,7 +102,7 @@ pub(crate) struct CreateNoteRequest {
     /// Title, 1 to 200 characters; unique among your notes.
     #[schema(example = "Shopping list")]
     title: String,
-    /// Text of the note, up to 10000 characters.
+    /// Text of the note, up to 10000 characters (an installation may set a lower limit).
     #[serde(default)]
     body: String,
     /// The organization unit of the note; you need `notes.write` there. Omit when you work in
@@ -121,7 +122,7 @@ impl From<CreateNoteRequest> for NewNote {
 pub(crate) struct UpdateNoteRequest {
     /// New title, 1 to 200 characters.
     title: Option<String>,
-    /// New text, up to 10000 characters.
+    /// New text, up to 10000 characters (an installation may set a lower limit).
     body: Option<String>,
 }
 

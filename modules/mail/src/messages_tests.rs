@@ -308,6 +308,10 @@ async fn het_lan_thu_thi_loi() {
         let a = app.tenant("a").await.unwrap();
         let mailer = app.api::<dyn Mailer>().unwrap();
         mailer.send(&a, mail("ada@example.com", "auth.verify_email:1")).await.unwrap();
+        // Job gửi thư thử lại nhiều ngày (`SEND_ATTEMPTS`); test này kiểm đường hết lượt, nên rút số lượt.
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE mail_jobs SET max_attempts = 3 WHERE kind = 'mail.send'").execute().await.unwrap();
+        tx.commit().await.unwrap();
         for _ in 0..30 {
             drain(&app).await;
             let tx = all_tenants(app.database()).begin_write().await.unwrap();
