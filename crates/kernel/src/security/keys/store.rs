@@ -19,6 +19,7 @@ use super::aead::framed;
 use super::errors;
 use super::local::{KEK_PURPOSE, LocalKeyProvider};
 use super::provider::{KeyCheck, KeyProvider, WrapKey};
+use super::retain::hold_tenant_key;
 use super::schema::{DATA_KEYS, TENANT_KEYS};
 use super::sealing::Sealing;
 use crate::database::Database;
@@ -604,12 +605,20 @@ impl DataKeys {
                     .to_owned(),
             )
             .to_owned();
+        let hold = matches!(with, WrapKey::Tenant(_)).then(|| hold_tenant_key(tenant));
         database
             .write_with_retry(|| {
                 let insert = insert.clone();
                 let retiring = retiring.clone();
+                let hold = hold.clone();
                 async move {
                     let transaction = database.begin_write().await?;
+                    if let Some(hold) = &hold
+                        && transaction.execute(hold).await?.rows_affected() == 0
+                    {
+                        lock(&self.0.verified).remove(&tenant);
+                        return Err(errors::tenant_key_missing(tenant));
+                    }
                     for retire in &retiring {
                         // Dòng vừa đổi (`rotate-kek` bọc lại, máy chủ khác cho nghỉ): không lặng lẽ trả khoá cũ.
                         if transaction.execute(retire).await?.rows_affected() == 0 {

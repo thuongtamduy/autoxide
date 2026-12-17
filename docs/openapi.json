@@ -10880,7 +10880,7 @@
                 "x-autoxide-untrusted": true
               },
               "tables": {
-                "description": "Rows deleted, per table (tables with none are left out).",
+                "description": "Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and\nthe data keys kept for them are not counted).",
                 "items": {
                   "$ref": "#/components/schemas/TenantTableRows"
                 },
@@ -11370,7 +11370,7 @@
                 "x-autoxide-untrusted": true
               },
               "tables": {
-                "description": "Rows written to the target per table (after `copied`).",
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
                 "items": {
                   "$ref": "#/components/schemas/TenantTableRows"
                 },
@@ -32307,7 +32307,7 @@
             "x-autoxide-untrusted": true
           },
           "tables": {
-            "description": "Rows deleted, per table (tables with none are left out).",
+            "description": "Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and\nthe data keys kept for them are not counted).",
             "items": {
               "$ref": "#/components/schemas/TenantTableRows"
             },
@@ -32874,7 +32874,7 @@
             "x-autoxide-untrusted": true
           },
           "tables": {
-            "description": "Rows written to the target per table (after `copied`).",
+            "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
             "items": {
               "$ref": "#/components/schemas/TenantTableRows"
             },
@@ -69413,7 +69413,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`)."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning or reseeding still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message)."
           },
           "422": {
             "content": {
@@ -69436,7 +69436,7 @@
                 }
               }
             },
-            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
+            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

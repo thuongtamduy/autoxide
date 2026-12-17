@@ -40,7 +40,7 @@ use crate::config::{ConfigReader, Invalid, Setting};
 use crate::database::Database;
 use crate::error::Error;
 
-pub use super::seal::{Sealer, is_sealed};
+pub use super::seal::{Plaintext, Sealer, is_sealed};
 
 /// Minimum length of `AUTOXIDE_SECRET_KEY`.
 const MIN_LENGTH: usize = 32;

@@ -189,31 +189,18 @@ impl Recorder {
                 linked.sequence.unwrap_or_default(),
                 linked.chain_hash.clone().unwrap_or_default(),
             );
-            // Thêm dòng, bỏ qua nếu đã có (cùng ID = cùng event): khỏi một câu "đã ghi chưa" riêng mỗi event. Kiểm SAU
-            // khi khoá đầu chuỗi: hai lần giao cùng một event không cùng qua được.
+            // Thêm dòng, bỏ qua nếu khách này đã có (cùng ID = cùng event): khỏi một câu "đã ghi chưa" riêng mỗi event.
+            // Kiểm SAU khi khoá đầu chuỗi: hai lần giao cùng một event không cùng qua được. Khoá chính là (`tenant_id`,
+            // `id`): cùng event ở khách khác (bản ghi lại khi tách / gộp) không đụng tới.
             if transaction
                 .insert(linked)
-                .on_conflict_do_nothing([AuditEntry::ID.key()])
+                .on_conflict_do_nothing([AuditEntry::TENANT_ID.key(), AuditEntry::ID.key()])
                 .exec()
                 .await?
                 == 0
             {
-                // Khoá chính chỉ là `id`: dòng đã có phải thuộc đúng khách này (lần giao trước của cùng event). Dòng
-                // cùng ID của khách khác thì báo lỗi, không lặng lẽ bỏ event khỏi chuỗi của khách này.
-                let ours = transaction
-                    .find::<AuditEntry>()
-                    .filter(AuditEntry::ID.eq(row.id))
-                    .exists()
-                    .await?;
                 transaction.rollback().await?;
-                return if ours {
-                    Ok(true)
-                } else {
-                    Err(Error::internal(format!(
-                        "audit entry {} already exists in another tenant",
-                        row.id
-                    )))
-                };
+                return Ok(true);
             }
             chain::advance(&transaction, tenant, key, known, &head, sequence, &hash).await?;
             transaction.commit().await?;

@@ -11,11 +11,19 @@
 //! What the guard catches: a forgotten or misplaced filter (the bug class the source lint `tenant-scope` looks for),
 //! on both databases, at run time, whatever way the statement was built. A filter counts only in the `WHERE` / `ON`
 //! of the same query block (a subquery, a CTE body and each `UNION` part are blocks of their own), standing alone:
-//! not beside an unbracketed `OR`, not under `NOT`, not inside a larger expression; in a `LEFT JOIN`'s `ON` only for
-//! the joined table. Only the handle's tenant may be written into `tenant_id`. What it cannot read surely is refused:
-//! `RIGHT` / `FULL` joins, joins nested without brackets, a schema-qualified tenant table, a string where a name goes,
+//! not beside an unbracketed `OR`, not under `NOT`, not inside a larger expression, not cast to a type other than
+//! `uuid`; in an outer join's `ON` only for the table whose rows are not kept (`LEFT JOIN`: the joined table; `RIGHT
+//! JOIN`: the single table on its left; `FULL JOIN`: none); in `HAVING` only with `GROUP BY` that same
+//! `<name>.tenant_id`; `t.tenant_id = excluded.tenant_id` in the `DO UPDATE` of an upsert that writes the tenant.
+//! The `ON` of `DISTINCT ON` filters nothing. Quoted names keep their case on Postgres (`"N"` is not `n`). Only the
+//! handle's tenant may be written into `tenant_id`. What it cannot read surely is refused: a `RIGHT JOIN` whose left
+//! side is not one table, joins nested without brackets, a schema-qualified tenant table, a string where a name goes,
 //! SQLite named parameters or `?NNN` mixed with `?`, several statements, Postgres `U&"…"`, `REPLACE INTO` — write
-//! such SQL another way. What it does not claim: it reads the SQL text, not a parsed tree. Module code runs in the same
+//! such SQL another way; so is a string or dollar-quoted text naming a tenant table (SQL run dynamically), a Postgres
+//! `DO` block, `UPDATE OR REPLACE`, a NUL character, and anything unreadable right after a tenant table or its alias
+//! (a quoted keyword, `*`, a column list `AS n(…)`). Names are split as the databases split them (characters outside
+//! ASCII belong to names). It assumes Postgres' default `standard_conforming_strings = on`, and does not see SQL
+//! assembled at run time from several strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree. Module code runs in the same
 //! process and is trusted; the guard stops mistakes, not a hostile module.
 
 use std::collections::BTreeSet;
@@ -27,8 +35,12 @@ use uuid::Uuid;
 
 use crate::error::Error;
 
+mod scopes;
 mod tokens;
+mod writes;
+use scopes::{ends_filter, scopes};
 use tokens::{Token, tokens};
+use writes::{assignments, insert_select_fits, insert_tenant_values, set_problem, single_upsert};
 
 // Sổ bảng cấp khách của tiến trình: bảng của mọi record `scope = tenant` mà module khai (`Manifest::records`, ghi khi
 // dựng `Modules`), cộng mọi bảng có cột `tenant_id` trong schema thật trừ bảng control-plane (ghi ở
@@ -164,12 +176,14 @@ const NOT_ALIAS: &[&str] = &[
     "end",
     "except",
     "exists",
+    "fetch",
     "for",
     "from",
     "full",
     "group",
     "having",
     "in",
+    "indexed",
     "inner",
     "insert",
     "intersect",
@@ -192,6 +206,7 @@ const NOT_ALIAS: &[&str] = &[
     "right",
     "select",
     "set",
+    "tablesample",
     "then",
     "union",
     "update",
@@ -201,6 +216,36 @@ const NOT_ALIAS: &[&str] = &[
     "where",
     "window",
     "with",
+];
+
+// Từ đứng được ngay sau một bảng (và tên gắn của nó).
+const AFTER_TABLE: &[&str] = &[
+    "cross",
+    "default",
+    "except",
+    "fetch",
+    "for",
+    "full",
+    "group",
+    "having",
+    "inner",
+    "intersect",
+    "join",
+    "left",
+    "limit",
+    "natural",
+    "offset",
+    "on",
+    "order",
+    "returning",
+    "right",
+    "select",
+    "set",
+    "union",
+    "using",
+    "values",
+    "where",
+    "window",
 ];
 
 /// One place a tenant table is used as a table (not as the qualifier of a column).
@@ -236,13 +281,28 @@ fn problem(
         let table_position = index.checked_sub(1).and_then(name_at).is_some_and(|word| {
             ["from", "join", "into", "update", "using", "table"].contains(&word)
         });
-        // SQLite đọc chuỗi ở chỗ tên (`'bảng'`, `SET 'tenant_id' = …`): chuỗi trùng tên bảng khách hay `tenant_id`.
+        // SQLite đọc chuỗi ở chỗ tên (`SET 'tenant_id' = …`). Chuỗi chứa tên bảng khách như một từ (cả hai
+        // database): chỗ tên của SQLite, hay SQL chạy động trong chuỗi / dollar-quote (`query_to_xml('SELECT … FROM
+        // bảng')`, `table_to_xml('bảng', …)`) mà chốt chặn không đọc.
         let named = matches!(token, Token::Text(text)
-            if backend == DbBackend::Sqlite && (text == "tenant_id" || registered.contains(text.as_str())));
+            if (backend == DbBackend::Sqlite && text == "tenant_id")
+                || text
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                    .any(|word| registered.contains(word)));
         let text = matches!(token, Token::Text(_));
-        // `INSERT OR REPLACE` / `REPLACE INTO` (SQLite): xoá dòng trùng khoá của bất kỳ khách nào trước khi chèn.
-        let replace = name_at(index) == Some("replace") && name_at(index + 1) == Some("into");
-        if *token == Token::Unsafe || (text && table_position) || named || replace {
+        // `INSERT OR REPLACE` / `REPLACE INTO` / `UPDATE OR REPLACE` (SQLite): xoá dòng trùng khoá của bất kỳ khách
+        // nào. `DO` (Postgres): khối lệnh chạy động.
+        let replace = name_at(index) == Some("replace")
+            && (name_at(index + 1) == Some("into")
+                || (index.checked_sub(1).and_then(name_at) == Some("or")
+                    && tokens.get(index + 1) != Some(&Token::Open)));
+        let anonymous_block = index == 0 && name_at(index) == Some("do");
+        if *token == Token::Unsafe
+            || (text && table_position)
+            || named
+            || replace
+            || anonymous_block
+        {
             return Some("(statement the tenant guard cannot read)".to_owned());
         }
     }
@@ -257,6 +317,11 @@ fn problem(
         if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot)) {
             return Some(name.clone());
         }
+        // Bảng đứng ngay sau `(` (`FROM (notes_note n) x`, `ONLY (notes_note) x`, phép nối trong ngoặc): tên gắn sau
+        // ngoặc che tên bên trong — không đọc chắc, từ chối.
+        if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Open)) {
+            return Some(name.clone());
+        }
         let into = index.checked_sub(1).and_then(name_at) == Some("into");
         let mut next = index + 1;
         if name_at(next) == Some("as") {
@@ -264,10 +329,39 @@ fn problem(
         }
         let binding = match name_at(next) {
             Some(alias) if !NOT_ALIAS.contains(&alias) && !registered.contains(alias) => {
+                next += 1;
                 alias.to_owned()
             }
             _ => name.clone(),
         };
+        // Sau bảng (và tên gắn) là thứ không đọc chắc — tên trích dẫn trùng từ khoá, chuỗi, `*` (Postgres: cả bảng
+        // con), danh sách đổi tên cột `AS n(id, tid)` (đổi tên `tenant_id`) — thì tên gắn đọc được có thể sai: từ chối.
+        // Bảng đích của `INSERT` thì `(` là danh sách cột.
+        // Chỉ nhận thứ đọc chắc: hết câu, dấu phẩy, ngoặc đóng, hay từ khoá mở mệnh đề / phép nối đã biết; từ khoá
+        // khác (`TABLESAMPLE`, SQLite `INDEXED BY` / `NOT INDEXED`) có thể đã bị đọc nhầm làm tên gắn.
+        let unreadable = match tokens.get(next) {
+            None | Some(Token::Comma | Token::Close) => false,
+            Some(Token::Open) => !into,
+            Some(Token::Name(word)) => {
+                // SQLite nhận `fetch`, `for`, `offset`, `default`, `window` làm tên gắn (`FROM t fetch, u`): thấy
+                // dấu hiệu tên gắn (theo sau là dấu phẩy, ngoặc đóng, hết câu, hay từ đứng sau bảng) thì từ chối.
+                let alias_like =
+                    matches!(word.as_str(), "fetch" | "for" | "offset" | "default" | "window")
+                        && match tokens.get(next + 1) {
+                            None | Some(Token::Comma | Token::Close) => true,
+                            Some(Token::Name(after)) => {
+                                AFTER_TABLE.contains(&after.as_str())
+                                    && !(word == "default" && after == "values")
+                            }
+                            _ => false,
+                        };
+                !AFTER_TABLE.contains(&word.as_str()) || alias_like
+            }
+            Some(_) => true,
+        };
+        if unreadable {
+            return Some(name.clone());
+        }
         references.push(Reference { table: name.clone(), binding, into, at: index });
     }
     if references.is_empty() {
@@ -277,10 +371,11 @@ fn problem(
     // Mỗi vế `tenant_id = <tham số của khách>` (hay đảo hai vế), với tên gắn ở trước dấu chấm nếu có.
     // Mỗi vế lọc gắn với khối truy vấn của nó (câu chính, hay một subquery / CTE trong ngoặc): chỉ tính cho lần dùng
     // bảng trong cùng khối — tên gắn trùng ở khối khác, hay vế lọc bảng ngoài viết trong subquery, không tính.
-    let mut qualified: Vec<(String, usize)> = Vec::new();
-    let mut unqualified: Vec<usize> = Vec::new();
+    // (tên gắn, khối, vị trí của `=`) / (khối, vị trí của `=`).
+    let mut qualified: Vec<(String, usize, usize)> = Vec::new();
+    let mut unqualified: Vec<(usize, usize)> = Vec::new();
     let scope = scopes(&tokens);
-    // RIGHT / FULL JOIN giữ mọi dòng của bảng bên phải / cả hai bên dù vế lọc trong ON: không đọc chắc được, từ chối.
+    // Phép nối không đọc chắc được (nối lồng không ngoặc, RIGHT JOIN mà vế trái không phải một bảng): từ chối.
     if scope.right_or_full {
         return references.first().map(|reference| reference.table.clone());
     }
@@ -289,9 +384,22 @@ fn problem(
         |index: usize| matches!(tokens.get(index), Some(Token::Placeholder(i)) if is_tenant(*i));
     let assignments = assignments(&tokens);
     // `ON CONFLICT … DO UPDATE`: nhánh cập nhật chạm dòng đang có, nên cũng phải lọc khách.
-    let do_update = tokens
+    let do_update_at = tokens.windows(2).position(
+        |pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"),
+    );
+    // `DO UPDATE` trong cùng khối với một lần dùng bảng (mỗi upsert của câu — câu chính, CTE — có `DO UPDATE` riêng):
+    // vị trí của nó.
+    let updates: Vec<usize> = tokens
         .windows(2)
-        .any(|pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"));
+        .enumerate()
+        .filter(|(_, pair)| {
+            matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update")
+        })
+        .map(|(at, _)| at)
+        .collect();
+    let updates_in = |reference: &Reference| {
+        updates.iter().copied().find(|at| scope.block[*at] == scope.block[reference.at])
+    };
     // Bảng đích của `INSERT`: ghi cột `tenant_id` với giá trị của khách ở mọi dòng (đọc từ vị trí của chính
     // tham chiếu đó: một câu có thể có nhiều `INSERT`, vd trong CTE).
     let insert_fits = |reference: &Reference| match insert_tenant_values(&tokens, reference.at) {
@@ -300,15 +408,28 @@ fn problem(
         }
         None => insert_select_fits(&tokens, reference.at, &references, is_tenant),
     };
-    if let Some(table) = set_problem(&tokens, &references, &assignments, &bound_at, &insert_fits) {
+    let upsert = single_upsert(&tokens, &references, &insert_fits);
+    if let Some(table) = set_problem(&tokens, &references, &assignments, &bound_at, upsert) {
         return Some(table);
     }
+    // `excluded.tenant_id` trong `DO UPDATE … WHERE` của một upsert duy nhất mà phần INSERT ghi đúng khách ở mọi dòng:
+    // chính là tham số của khách (dòng vừa đề nghị chèn), nên `t.tenant_id = excluded.tenant_id` lọc dòng đang có như
+    // `t.tenant_id = <khách>`.
+    let excluded_at = |index: usize| {
+        upsert
+            && do_update_at.is_some_and(|at| at < index)
+            && name_at(index) == Some("excluded")
+            && tokens.get(index + 1) == Some(&Token::Dot)
+            && column_at(index + 2)
+    };
     for (index, token) in tokens.iter().enumerate() {
         // `SET tenant_id = ?` của UPDATE / `DO UPDATE` là gán giá trị, không phải lọc.
         if *token != Token::Equals || index == 0 || assignments[index] {
             continue;
         }
-        let column = if column_at(index - 1) && bound_at(index + 1) {
+        // Vế phải là `excluded.tenant_id` (upsert) thì vế kết thúc ở token thứ ba sau `=`.
+        let excluded = column_at(index - 1) && excluded_at(index + 1);
+        let column = if column_at(index - 1) && (bound_at(index + 1) || excluded) {
             Some(index - 1)
         } else if bound_at(index - 1) && column_at(index + 1) {
             Some(index + 1)
@@ -320,6 +441,18 @@ fn problem(
             .checked_sub(2)
             .filter(|_| tokens.get(column - 1) == Some(&Token::Dot))
             .and_then(name_at);
+        // `excluded.tenant_id` chỉ lọc được bảng đích của upsert, ghi rõ đúng tên gắn của nó, ở đúng khối của nó (WHERE
+        // của `DO UPDATE`): trong subquery, `excluded` đã có thể là tên gắn khác (`single_upsert` từ chối cả câu khi
+        // câu tự đặt tên `excluded`, đây là lớp thứ hai).
+        if excluded
+            && !references.iter().any(|reference| {
+                reference.into
+                    && qualifier == Some(reference.binding.as_str())
+                    && scope.block[reference.at] == scope.block[index]
+            })
+        {
+            continue;
+        }
         // `NOT` ngay trước thì đảo nghĩa: không tính. Token đầu của vế: cột (cùng tên gắn trước nó) khi cột đứng
         // trước `=`, tham số khi đảo hai vế.
         let first = if column < index {
@@ -329,31 +462,39 @@ fn problem(
         };
         // Vế phải đứng một mình giữa `WHERE` / `ON` / `AND` / `(` và `AND` / `)` / mệnh đề kế / hết câu: không là
         // một phần của biểu thức lớn hơn (`(tenant_id = ?) IS NOT TRUE`, `tenant_id = ? = 0`).
-        let last = if column < index { index + 1 } else { column };
+        let last = if excluded {
+            index + 3
+        } else if column < index {
+            index + 1
+        } else {
+            column
+        };
         let before_ok = match first.checked_sub(1).map(|at| &tokens[at]) {
             Some(Token::Open) => true,
-            Some(Token::Name(word)) => matches!(word.as_str(), "where" | "on" | "and"),
+            Some(Token::Name(word)) => matches!(word.as_str(), "where" | "on" | "and" | "having"),
             _ => false,
         };
-        let after_ok = match tokens.get(last + 1) {
-            None | Some(Token::Close) => true,
-            Some(Token::Name(word)) => {
-                word == "and"
-                    || CLAUSE.contains(&word.as_str())
-                    || AFTER_FILTER.contains(&word.as_str())
-            }
-            _ => false,
-        };
+        let after_ok = ends_filter(&tokens, last + 1);
         if !scope.filters[index] || !before_ok || !after_ok {
             continue;
         }
         let block = scope.block[index];
+        // Trong `HAVING`: lọc nhóm, nên chỉ tính khi khối nhóm theo đúng cột đó, ghi rõ tên gắn (`GROUP BY n.tenant_id
+        // … HAVING n.tenant_id = ?`): mọi dòng của nhóm có cùng khách. Không ghi tên gắn thì `tenant_id` có thể là alias
+        // của một cột chọn (SQLite) — không tính.
+        if scope.having[index]
+            && !qualifier.is_some_and(|qualifier| {
+                scope.grouped.iter().any(|(at, by)| *at == block && by == qualifier)
+            })
+        {
+            continue;
+        }
         match (qualifier, &scope.outer_on[index]) {
             // Trong `ON` của LEFT JOIN: chỉ lọc bảng được nối vào, không lọc bảng bên kia.
             (Some(qualifier), Some(joined)) if qualifier != joined => {}
-            (Some(qualifier), _) => qualified.push((qualifier.to_owned(), block)),
+            (Some(qualifier), _) => qualified.push((qualifier.to_owned(), block, index)),
             (None, Some(_)) => {}
-            (None, None) => unqualified.push(block),
+            (None, None) => unqualified.push((block, index)),
         }
     }
     for reference in &references {
@@ -363,555 +504,30 @@ fn problem(
             if !insert_fits(reference) {
                 return Some(reference.table.clone());
             }
-            if !do_update {
+            if updates_in(reference).is_none() {
                 continue;
             }
         }
         let block = scope.block[reference.at];
-        if let Some(found) = qualified
-            .iter()
-            .position(|(qualifier, at)| *qualifier == reference.binding && *at == block)
-        {
+        // Upsert: phần SELECT của `INSERT … SELECT` và `DO UPDATE` cùng một khối, nhưng vế lọc của bảng đích (dòng đang
+        // có mà `DO UPDATE` sửa) chỉ nằm sau `DO UPDATE`, của bảng khác chỉ trước đó.
+        let side = |at: usize| match updates_in(reference) {
+            Some(update) => (at > update) == reference.into,
+            None => true,
+        };
+        if let Some(found) = qualified.iter().position(|(qualifier, at, place)| {
+            *qualifier == reference.binding && *at == block && side(*place)
+        }) {
             qualified.swap_remove(found);
-        } else if let Some(found) = unqualified.iter().position(|at| *at == block) {
+        } else if let Some(found) =
+            unqualified.iter().position(|(at, place)| *at == block && side(*place))
+        {
             unqualified.swap_remove(found);
         } else {
             return Some(reference.table.clone());
         }
     }
     None
-}
-
-/// Where each token sits: its query block (the statement, or a subquery / CTE body in brackets), whether a
-/// `tenant_id = ?` there can filter its block (it stands in that block's `WHERE` / `ON` / `HAVING`, with no `OR`
-/// beside it nor `NOT` before any bracket around it up to the block), and, inside the `ON` of a `LEFT JOIN`, the name
-/// the joined table is bound to.
-struct Scopes {
-    block: Vec<usize>,
-    filters: Vec<bool>,
-    outer_on: Vec<Option<String>>,
-    /// The statement has a `RIGHT` or `FULL` join, or joins nested without brackets (`a JOIN b JOIN c ON … ON …`).
-    right_or_full: bool,
-}
-
-// Từ khoá mở một mệnh đề mới cùng tầng: ranh giới khi tìm `OR` cạnh một vế lọc, và nơi `ON` của phép nối kết thúc.
-const CLAUSE: &[&str] = &[
-    "select",
-    "from",
-    "where",
-    "on",
-    "having",
-    "group",
-    "order",
-    "limit",
-    "returning",
-    "union",
-    "intersect",
-    "except",
-    "window",
-    "join",
-    "left",
-    "right",
-    "full",
-    "inner",
-    "cross",
-    "natural",
-    "set",
-    "do",
-    "values",
-];
-
-// Từ đứng được ngay sau một vế lọc ngoài các từ mở mệnh đề: `FOR UPDATE`, `OFFSET`, `FETCH`.
-const AFTER_FILTER: &[&str] = &["for", "offset", "fetch"];
-
-// Từ mở một khối truy vấn ngay sau ngoặc mở: `(SELECT …`, `AS (DELETE …` của CTE.
-const BLOCK: &[&str] = &["select", "insert", "update", "delete", "with", "values"];
-
-fn scopes(tokens: &[Token]) -> Scopes {
-    let name = |index: usize| match tokens.get(index) {
-        Some(Token::Name(name)) => Some(name.as_str()),
-        _ => None,
-    };
-    let block_open = |open: usize| name(open + 1).is_some_and(|word| BLOCK.contains(&word));
-    // Từ của `CLAUSE` thật sự mở mệnh đề: không phải `IS DISTINCT FROM`, hàm `left(…)` / `right(…)`.
-    let opens_clause = |index: usize| {
-        let Some(word) = name(index) else { return false };
-        CLAUSE.contains(&word)
-            && !(word == "from" && index.checked_sub(1).and_then(name) == Some("distinct"))
-            && !(matches!(word, "left" | "right") && tokens.get(index + 1) == Some(&Token::Open))
-    };
-    // `WHERE` ngay sau `ON CONFLICT (…)` (trước `DO`) chọn index, không lọc dòng.
-    let conflict_where = |index: usize| {
-        name(index) == Some("where")
-            && index.checked_sub(1).is_some_and(|close| {
-                tokens.get(close) == Some(&Token::Close)
-                    && (0..close)
-                        .rev()
-                        .find(|&open| tokens[open] == Token::Open)
-                        .is_some_and(|open| open.checked_sub(1).and_then(name) == Some("conflict"))
-            })
-    };
-    let mut depth = Vec::with_capacity(tokens.len());
-    let mut parent: Vec<Option<usize>> = Vec::with_capacity(tokens.len());
-    let mut block = Vec::with_capacity(tokens.len());
-    let mut opens: Vec<usize> = Vec::new();
-    let mut close_of = std::collections::BTreeMap::new();
-    let mut blocks: Vec<usize> = vec![0];
-    for (index, token) in tokens.iter().enumerate() {
-        if *token == Token::Close {
-            if let Some(open) = opens.pop() {
-                close_of.insert(open, index);
-                if block_open(open) {
-                    blocks.pop();
-                }
-            }
-            // Ngoặc đóng thuộc nhóm của ngoặc mở của nó.
-            parent.push(opens.last().copied());
-            depth.push(opens.len());
-            block.push(blocks.last().copied().unwrap_or(0));
-            continue;
-        }
-        parent.push(opens.last().copied());
-        depth.push(opens.len());
-        block.push(blocks.last().copied().unwrap_or(0));
-        if *token == Token::Open {
-            opens.push(index);
-            if block_open(index) {
-                blocks.push(index + 1);
-            }
-        }
-        // Mỗi vế của UNION / INTERSECT / EXCEPT là một khối riêng (số khác mọi số của ngoặc mở).
-        if matches!(name(index), Some("union" | "intersect" | "except"))
-            && let Some(last) = blocks.last_mut()
-        {
-            *last = tokens.len() + index + 1;
-        }
-    }
-    // Mệnh đề: dãy token cùng tầng giữa hai từ mở mệnh đề (hay ngoặc), với từ đã mở nó.
-    let mut clause_of = vec![0_usize; tokens.len()];
-    let mut clause_word: Vec<Option<&str>> = vec![None];
-    let mut open_clause: Vec<usize> = vec![0];
-    for (index, token) in tokens.iter().enumerate() {
-        match token {
-            Token::Open => {
-                // Ngoặc mở thuộc mệnh đề bên ngoài; phần trong ngoặc là một nhóm mới.
-                clause_of[index] = open_clause.last().copied().unwrap_or(0);
-                clause_word.push(None);
-                open_clause.push(clause_word.len() - 1);
-                continue;
-            }
-            Token::Close => {
-                open_clause.pop();
-            }
-            _ if opens_clause(index) => {
-                clause_word.push(if conflict_where(index) {
-                    Some("conflict")
-                } else {
-                    name(index)
-                });
-                if let Some(last) = open_clause.last_mut() {
-                    *last = clause_word.len() - 1;
-                }
-            }
-            _ => {}
-        }
-        clause_of[index] = open_clause.last().copied().unwrap_or(0);
-    }
-    let with_or: std::collections::BTreeSet<usize> = (0..tokens.len())
-        .filter(|&index| name(index) == Some("or"))
-        .map(|index| clause_of[index])
-        .collect();
-    // Vế lọc tính được: đi ra từng lớp ngoặc tới đầu khối — không lớp nào có `OR`, không `NOT` trước ngoặc nào; tới
-    // tầng của khối thì phải đứng trong `WHERE` / `ON` / `HAVING` (không phải danh sách chọn, ORDER BY…).
-    let filters = (0..tokens.len())
-        .map(|index| {
-            let mut at = index;
-            loop {
-                if with_or.contains(&clause_of[at]) {
-                    return false;
-                }
-                match parent[at] {
-                    Some(open) if !block_open(open) => {
-                        // Nhóm ngoặc chứa vế lọc cũng phải đứng một mình (không `NOT (…)`, `(…) IS NOT TRUE`).
-                        let before = match open.checked_sub(1).map(|i| &tokens[i]) {
-                            Some(Token::Open) => true,
-                            Some(Token::Name(word)) => {
-                                matches!(word.as_str(), "where" | "on" | "and")
-                            }
-                            _ => false,
-                        };
-                        let after =
-                            match close_of.get(&open).and_then(|close| tokens.get(close + 1)) {
-                                None | Some(Token::Close) => true,
-                                Some(Token::Name(word)) => {
-                                    word == "and"
-                                        || CLAUSE.contains(&word.as_str())
-                                        || AFTER_FILTER.contains(&word.as_str())
-                                }
-                                _ => false,
-                            };
-                        if !before || !after {
-                            return false;
-                        }
-                        at = open;
-                    }
-                    _ => break,
-                }
-            }
-            // `HAVING` lọc nhóm, không lọc dòng (SQLite lấy `tenant_id` của một dòng bất kỳ trong nhóm): không tính.
-            matches!(clause_word.get(clause_of[at]), Some(Some("where" | "on")))
-        })
-        .collect();
-    let mut right_or_full = false;
-    // `ON` của LEFT JOIN: tên gắn của bảng ngay sau `JOIN` (hay của bảng dẫn xuất `JOIN (…) x`).
-    let mut outer_on = vec![None; tokens.len()];
-    let mut pending_join: Option<usize> = None;
-    for (index, _) in tokens.iter().enumerate() {
-        if name(index) == Some("join") {
-            let mut before = index.saturating_sub(1);
-            if name(before) == Some("outer") {
-                before = before.saturating_sub(1);
-            }
-            right_or_full |= matches!(name(before), Some("right" | "full"));
-            // Phép nối trước (cùng tầng) chưa có `ON` / `USING`: nối lồng không ngoặc, `ON` sau thuộc phép nối nào
-            // không đọc chắc được.
-            if pending_join.is_some_and(|join| depth[join] == depth[index]) {
-                right_or_full = true;
-            }
-            pending_join = (!matches!(name(before), Some("cross" | "natural"))).then_some(index);
-        }
-        if matches!(name(index), Some("on" | "using"))
-            && pending_join.is_some_and(|join| depth[join] == depth[index])
-        {
-            pending_join = None;
-        }
-        if name(index) != Some("on") || name(index + 1) == Some("conflict") {
-            continue;
-        }
-        let Some(join) =
-            (0..index).rev().find(|&at| depth[at] == depth[index] && name(at) == Some("join"))
-        else {
-            continue;
-        };
-        let mut before = join.saturating_sub(1);
-        if name(before) == Some("outer") {
-            before = before.saturating_sub(1);
-        }
-        if name(before) != Some("left") {
-            continue;
-        }
-        // Bảng hay bảng dẫn xuất sau `JOIN`, rồi alias (có thể có `AS`).
-        let mut alias = join + 1;
-        let table = if tokens.get(alias) == Some(&Token::Open) {
-            while alias < index
-                && !(tokens.get(alias) == Some(&Token::Close) && depth[alias] == depth[join])
-            {
-                alias += 1;
-            }
-            None
-        } else {
-            name(alias)
-        };
-        alias += 1;
-        if name(alias) == Some("as") {
-            alias += 1;
-        }
-        let joined = match name(alias) {
-            Some(alias_name) if alias < index && !NOT_ALIAS.contains(&alias_name) => {
-                Some(alias_name)
-            }
-            _ => table,
-        };
-        // Không xác định được bảng nối: không vế lọc nào trong ON này được tính (tên rỗng không trùng tên gắn nào).
-        let joined = joined.unwrap_or("").to_owned();
-        let mut at = index + 1;
-        while at < tokens.len()
-            && depth[at] >= depth[index]
-            && !(depth[at] == depth[index] && opens_clause(at))
-        {
-            outer_on[at] = Some(joined.clone());
-            at += 1;
-        }
-    }
-    Scopes { block, filters, outer_on, right_or_full }
-}
-
-// Với mỗi token: có phải dấu `=` của một phép gán trong `SET` (cùng độ sâu ngoặc với `SET`, tới WHERE / FROM /
-// RETURNING / hết câu hay đóng ngoặc ra ngoài) không. Subquery trong `SET` sâu hơn nên lọc trong nó vẫn được tính.
-fn assignments(tokens: &[Token]) -> Vec<bool> {
-    let mut marks = vec![false; tokens.len()];
-    let mut depth = 0_usize;
-    let mut set_at: Option<usize> = None;
-    for (index, token) in tokens.iter().enumerate() {
-        match token {
-            Token::Open => depth += 1,
-            Token::Close => {
-                if set_at == Some(depth) {
-                    set_at = None;
-                }
-                depth = depth.saturating_sub(1);
-            }
-            Token::Name(name) if name == "set" => set_at = Some(depth),
-            // `IS DISTINCT FROM` là phép so sánh trong giá trị, không kết thúc vùng `SET`.
-            Token::Name(name)
-                if set_at == Some(depth)
-                    && ["where", "from", "returning"].contains(&name.as_str())
-                    && !(name == "from"
-                        && matches!(index.checked_sub(1).and_then(|i| tokens.get(i)), Some(Token::Name(d)) if d == "distinct")) =>
-            {
-                set_at = None;
-            }
-            Token::Equals if set_at == Some(depth) => marks[index] = true,
-            _ => {}
-        }
-    }
-    marks
-}
-
-// `INSERT INTO t (…, tenant_id, …)` với tên bảng ở `table_at`: vị trí của cột `tenant_id` trong danh sách cột, và
-// chỉ số token ngay sau danh sách. `None` khi không có danh sách cột hay không có cột `tenant_id`.
-fn insert_column(tokens: &[Token], table_at: usize) -> Option<(usize, usize)> {
-    let mut index = table_at + 1;
-    // `INSERT INTO t AS n (…)` của Postgres.
-    if matches!(tokens.get(index), Some(Token::Name(name)) if name == "as") {
-        index += 2;
-    }
-    if tokens.get(index) != Some(&Token::Open) {
-        return None;
-    }
-    let mut column = None;
-    let mut position = 0;
-    index += 1;
-    loop {
-        match tokens.get(index)? {
-            Token::Close => break,
-            Token::Comma => position += 1,
-            Token::Name(name) if name == "tenant_id" => column = Some(position),
-            _ => {}
-        }
-        index += 1;
-    }
-    Some((column?, index + 1))
-}
-
-// `INSERT INTO t (…, tenant_id, …) SELECT …`: phần chọn ở vị trí cột `tenant_id` phải là tham số của khách, hay
-// `x.tenant_id` với `x` là tên gắn của một bảng khách ở `FROM` / `JOIN` của chính vế SELECT đó (cùng tầng ngoặc; mỗi
-// lần dùng bảng đó đã phải lọc theo khách, xét riêng). Dạng khác (cột không ghi bảng, biểu thức, bảng không phải của
-// khách, `UNION` / `INTERSECT` / `EXCEPT` thêm vế, `INSERT` không có danh sách cột): từ chối.
-fn insert_select_fits(
-    tokens: &[Token],
-    table_at: usize,
-    references: &[Reference],
-    is_tenant: impl Fn(usize) -> bool,
-) -> bool {
-    let word = |index: usize, words: &[&str]| matches!(tokens.get(index), Some(Token::Name(name)) if words.contains(&name.as_str()));
-    let Some((column, start)) = insert_column(tokens, table_at) else { return false };
-    if !word(start, &["select"]) {
-        return false;
-    }
-    // Độ sâu ngoặc tương đối của mỗi token từ `select`; hết vế khi đóng ngoặc ra ngoài.
-    let mut depth = 0_isize;
-    let mut level = Vec::new();
-    for token in &tokens[start..] {
-        if *token == Token::Close {
-            depth -= 1;
-        }
-        level.push(depth);
-        if *token == Token::Open {
-            depth += 1;
-        }
-    }
-    let at = |index: usize| level.get(index - start).copied().unwrap_or(-1);
-    let end = (start..tokens.len()).find(|&index| at(index) < 0).unwrap_or(tokens.len());
-    if (start..end).any(|index| at(index) == 0 && word(index, &["union", "intersect", "except"])) {
-        return false;
-    }
-    let mut index = start + 1;
-    if word(index, &["all"]) {
-        index += 1;
-    } else if word(index, &["distinct"]) {
-        index += 1;
-        // `DISTINCT ON (…)` của Postgres.
-        if word(index, &["on"]) && tokens.get(index + 1) == Some(&Token::Open) {
-            index += 2;
-            while index < end && at(index) > 0 {
-                index += 1;
-            }
-            index += 1;
-        }
-    }
-    // Phần chọn ở vị trí `column` (tách bằng dấu phẩy cùng tầng), tới `FROM` / `WHERE` / hết vế.
-    let (mut position, mut part) = (0_usize, Vec::<&Token>::new());
-    let mut from = None;
-    while index < end {
-        let token = &tokens[index];
-        if at(index) == 0 {
-            if word(index, &["from", "where", "group", "order", "limit", "on", "returning"]) {
-                from = word(index, &["from"]).then_some(index);
-                break;
-            }
-            if *token == Token::Comma {
-                position += 1;
-                index += 1;
-                continue;
-            }
-        }
-        if position == column {
-            part.push(token);
-        }
-        index += 1;
-    }
-    // Bảng khách ở `FROM` / `JOIN` của vế này: cùng tầng, sau `FROM`, trước `WHERE` / hết vế.
-    let read_here = |binding: &str| {
-        let Some(from) = from else { return false };
-        let stop = (from..end)
-            .find(|&index| {
-                at(index) == 0 && word(index, &["where", "group", "order", "limit", "returning"])
-            })
-            .unwrap_or(end);
-        references.iter().any(|reference| {
-            !reference.into
-                && reference.at > from
-                && reference.at < stop
-                && at(reference.at) == 0
-                && reference.binding == binding
-        })
-    };
-    match part.as_slice() {
-        [Token::Placeholder(value)] => is_tenant(*value),
-        [Token::Name(qualifier), Token::Dot, Token::Name(name)] => {
-            name == "tenant_id" && read_here(qualifier)
-        }
-        _ => false,
-    }
-}
-
-// Câu có `SET` (UPDATE, `DO UPDATE`): không vế `tenant_id = X` nào được đặt `tenant_id` khác khách của handle. Mọi vế
-// `tenant_id = X` phải có X là tham số gắn khách (phép gán thì X đứng một mình), hay `excluded.tenant_id` trong `DO
-// UPDATE` của một upsert duy nhất mà phần INSERT ghi đúng khách; gán theo bộ (`SET (…, tenant_id) = …`) bị từ chối.
-// Xét cả vế không phải phép gán: nếu việc tách vùng `SET` sai, một phép gán bị coi là lọc vẫn không lọt.
-fn set_problem(
-    tokens: &[Token],
-    references: &[Reference],
-    assignments: &[bool],
-    bound_at: &impl Fn(usize) -> bool,
-    insert_fits: &impl Fn(&Reference) -> bool,
-) -> Option<String> {
-    let name_at = |index: usize| match tokens.get(index) {
-        Some(Token::Name(name)) => Some(name.as_str()),
-        _ => None,
-    };
-    let sets =
-        tokens.iter().filter(|token| matches!(token, Token::Name(name) if name == "set")).count();
-    if sets == 0 {
-        return None;
-    }
-    let first = || references.first().map_or_else(|| "tenant_id".to_owned(), |r| r.table.clone());
-    let column_at = |index: usize| name_at(index) == Some("tenant_id");
-    let do_update_at = tokens.windows(2).position(
-        |pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"),
-    );
-    let mut inserts = references.iter().filter(|reference| reference.into);
-    let single_upsert = match (inserts.next(), inserts.next(), do_update_at) {
-        (Some(insert), None, Some(_)) => sets == 1 && insert_fits(insert),
-        _ => false,
-    };
-    let ends = |at: usize| match tokens.get(at) {
-        None | Some(Token::Comma | Token::Close) => true,
-        Some(Token::Name(name)) => ["where", "from", "returning"].contains(&name.as_str()),
-        _ => false,
-    };
-    for (index, token) in tokens.iter().enumerate() {
-        // Gán theo bộ: `(…, tenant_id, …) = …`.
-        if *token == Token::Close && tokens.get(index + 1) == Some(&Token::Equals) {
-            let mut depth = 0_usize;
-            for back in (0..=index).rev() {
-                match &tokens[back] {
-                    Token::Close => depth += 1,
-                    Token::Open => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    Token::Name(name) if name == "tenant_id" => return Some(first()),
-                    _ => {}
-                }
-            }
-        }
-        if *token != Token::Equals || index == 0 || !column_at(index - 1) {
-            continue;
-        }
-        let own_tenant = bound_at(index + 1) && (!assignments[index] || ends(index + 2));
-        // Vế lọc (không phải phép gán) so cột với cột: `tenant_id = g.tenant_id` không ghi gì.
-        let column_pair = !assignments[index]
-            && matches!(tokens.get(index + 1), Some(Token::Name(_)))
-            && tokens.get(index + 2) == Some(&Token::Dot)
-            && column_at(index + 3);
-        if column_pair {
-            continue;
-        }
-        let excluded = single_upsert
-            && do_update_at.is_some_and(|at| at < index)
-            && assignments[index]
-            && name_at(index + 1) == Some("excluded")
-            && tokens.get(index + 2) == Some(&Token::Dot)
-            && column_at(index + 3)
-            && ends(index + 4);
-        if !own_tenant && !excluded {
-            return Some(first());
-        }
-    }
-    None
-}
-
-// `INSERT INTO t (…, tenant_id, …) VALUES (…), (…)`: chỉ số tham số ở vị trí cột `tenant_id` của từng dòng (`None`
-// khi chỗ đó không phải một tham số). `None` cả hàm khi câu không có dạng đó (`INSERT … SELECT`, thiếu danh sách cột).
-fn insert_tenant_values(tokens: &[Token], table_at: usize) -> Option<Vec<Option<usize>>> {
-    let (column, mut index) = insert_column(tokens, table_at)?;
-    if !matches!(tokens.get(index), Some(Token::Name(name)) if name == "values") {
-        return None;
-    }
-    index += 1;
-    let mut rows = Vec::new();
-    while tokens.get(index) == Some(&Token::Open) {
-        // Một dòng: các phần tách bằng dấu phẩy ở độ sâu 1.
-        let (mut depth, mut position, mut parts) = (1_usize, 0_usize, Vec::<Vec<&Token>>::new());
-        parts.push(Vec::new());
-        index += 1;
-        while depth > 0 {
-            let token = tokens.get(index)?;
-            match token {
-                Token::Open => depth += 1,
-                Token::Close => depth -= 1,
-                Token::Comma if depth == 1 => {
-                    position += 1;
-                    parts.push(Vec::new());
-                }
-                _ => {}
-            }
-            if depth > 0
-                && !(depth == 1 && *token == Token::Comma)
-                && let Some(part) = parts.get_mut(position)
-            {
-                part.push(token);
-            }
-            index += 1;
-        }
-        rows.push(match parts.get(column).map(Vec::as_slice) {
-            Some([Token::Placeholder(value)]) => Some(*value),
-            _ => None,
-        });
-        if tokens.get(index) == Some(&Token::Comma) {
-            index += 1;
-        }
-    }
-    // Sau các dòng chỉ được là hết câu, `ON CONFLICT …` hay `RETURNING …`: không `UNION` / `SELECT` thêm dòng.
-    match tokens.get(index) {
-        None => Some(rows),
-        Some(Token::Name(name)) if name == "on" || name == "returning" => Some(rows),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

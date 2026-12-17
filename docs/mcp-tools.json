@@ -19275,7 +19275,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Rows deleted, per table (tables with none are left out).",
+                "description": "Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and\nthe data keys kept for them are not counted).",
                 "items": {
                   "$ref": "#/$defs/TenantTableRows"
                 },
@@ -21575,7 +21575,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Rows written to the target per table (after `copied`).",
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
                 "items": {
                   "$ref": "#/$defs/TenantTableRows"
                 },
@@ -21946,7 +21946,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Rows written to the target per table (after `copied`).",
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
                 "items": {
                   "$ref": "#/$defs/TenantTableRows"
                 },
@@ -29489,7 +29489,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Rows written to the target per table (after `copied`).",
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
                 "items": {
                   "$ref": "#/$defs/TenantTableRows"
                 },
@@ -30587,7 +30587,7 @@
                 "type": "string"
               },
               "tables": {
-                "description": "Rows written to the target per table (after `copied`).",
+                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
                 "items": {
                   "$ref": "#/$defs/TenantTableRows"
                 },

@@ -511,7 +511,8 @@ pub struct TenantRelocation {
     pub reason: String,
     /// The plan made when it started (or when it was requested).
     pub plan: Option<RelocationPlan>,
-    /// Rows written to the target per table (after `copied`).
+    /// Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+    /// resumed after a stop.
     pub tables: Vec<super::TenantTableRows>,
     /// Why the last run stopped; running it again resumes it.
     pub error: Option<String>,

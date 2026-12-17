@@ -10,7 +10,9 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of}
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::security::DataKeys;
-use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
+use autoxide_kernel::unstable::tenancy::{
+    RelocationInput, RelocationKind, TenantRelocation, TenantRelocations,
+};
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
@@ -227,17 +229,30 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
     .unwrap();
 }
 
-/// Chạy lượt `input` mà bảng audit lỗi giả sau `batches` lô đã ghi vào chuỗi của khách nhận `target`: lượt dừng giữa
-/// chừng; chạy lại thì xong.
-async fn relocate_failing_once(app: &TestApp, input: &RelocationInput, target: Uuid, batches: u32) {
+/// Chạy lượt `input` mà bảng audit lỗi giả lần lượt theo `failures`: mỗi `(khách, n)` là lỗi sau `n` lô đã ghi vào
+/// chuỗi của khách nhận (bước chép) hay đã xoá ở khách nguồn (bước dọn của lượt gộp) `khách`; mỗi lỗi dừng lượt giữa
+/// chừng, chạy lại thì đi tiếp, lần cuối xong. Trả lượt đã xong.
+async fn relocate_failing(
+    app: &TestApp,
+    input: &RelocationInput,
+    failures: &[(Uuid, u32)],
+) -> TenantRelocation {
     let service = app.api::<TenantRelocations>().unwrap();
     let started = service.start(Actor::system(), input, None, false).await.unwrap();
-    crate::relocation::tests::fail_after(target, batches);
-    let failed = service.run(started.id, "test").await;
-    assert!(failed.is_err(), "{failed:?}");
+    for (tenant, batches) in failures {
+        crate::relocation::tests::fail_after(*tenant, *batches);
+        let failed = service.run(started.id, "test").await;
+        assert!(failed.is_err(), "{failed:?}");
+    }
     let done = service.run(started.id, "test").await.unwrap();
     assert_eq!(done.state, "done", "{done:?}");
     settle(app).await;
+    done
+}
+
+/// Số dòng bảng `audit_entry` trong báo cáo của lượt đã xong.
+fn audit_rows(done: &TenantRelocation) -> Option<u64> {
+    done.tables.iter().find(|table| table.table == "audit_entry").map(|table| table.rows)
 }
 
 /// Chép audit theo lô, mỗi lô một transaction: lỗi giữa chừng (đã có lô ghi xong ở đích) rồi chạy lại thì khách nhận có
@@ -291,7 +306,9 @@ async fn chep_audit_theo_lo_loi_giua_chung_chay_lai_du_mot_ban() {
         .name(Some("A North".to_owned()))
         .placement(Some("spare".to_owned()))
         .keep_parent(false);
-        relocate_failing_once(&app, &split, north, 1).await;
+        let done = relocate_failing(&app, &split, &[(north, 1)]).await;
+        // Báo cáo của lượt chạy lại đếm cả lô đã ghi ở lần trước: đủ tám dòng.
+        assert_eq!(audit_rows(&done), Some(8), "{:?}", done.tables);
         let moved = tenant(&app, "a-north").await;
         let spare = moved.database().clone();
         let at_target = rows(&spare, north).await;
@@ -323,7 +340,10 @@ async fn chep_audit_theo_lo_loi_giua_chung_chay_lai_du_mot_ban() {
         )
         .into(Some("a".to_owned()))
         .under_org(Some(root.as_uuid()));
-        relocate_failing_once(&app, &merge, a.id().as_uuid(), 1).await;
+        // Lỗi lần đầu ở bước chép (sau một lô ghi vào `a`), lần hai ở bước dọn nguồn (sau một lô đã xoá ở `a-north`):
+        // dọn theo lô chạy lại xoá nốt phần còn lại.
+        let done = relocate_failing(&app, &merge, &[(a.id().as_uuid(), 1), (north, 1)]).await;
+        assert_eq!(audit_rows(&done), Some(source_rows.len() as u64), "{:?}", done.tables);
         let back = rows(&main, a.id().as_uuid()).await;
         for row in &source_rows {
             assert_eq!(back.iter().filter(|kept| kept.id == row.id).count(), 1, "{}", row.id);
@@ -423,6 +443,68 @@ async fn gop_khi_chuoi_nguon_bi_sua_dung_truoc_khi_ghi() {
             .await
             .unwrap();
         assert_eq!(units[0].0, 0, "khách nhận không mang nút của khách bị gộp");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tách nhánh của `a` sang database `spare` (dòng audit về nhánh ghi lại với cùng `id`, bản gốc ở lại `a`), rồi gộp khách
+/// mới vào khách `b` cùng database với `a`: khoá chính (`tenant_id`, `id`) nên `b` nhận bản của mình dù `a` có cùng `id` —
+/// không bỏ qua im lặng rồi xoá bản ở nguồn; chuỗi mọi khách kiểm xanh.
+#[tokio::test]
+async fn gop_vao_khach_thu_ba_cung_database_giu_du_audit() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .tenant("b")
+            .placement("spare")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let (a, b) = (tenant(&app, "a").await, tenant(&app, "b").await);
+        let main = a.database().clone();
+        let north = Uuid::now_v7();
+        let write = all_tenants(&main).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, a.id()).await;
+        let _ = OrgTree::insert_root(&write, b.id()).await;
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(north), root_of(a.id()), 8).await.unwrap();
+        write.commit().await.unwrap();
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
+        let delivered =
+            Delivered::new(a.clone(), "branch", "branch.note_added", json!({"after": {"n": 1}}))
+                .subject(Some(format!("branch.unit:{north}")))
+                .occurred_at(Timestamp::now());
+        recorder.handle(&delivered).await.unwrap();
+        settle(&app).await;
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("a-north".to_owned()))
+        .name(Some("A North".to_owned()))
+        .placement(Some("spare".to_owned()))
+        .keep_parent(false);
+        relocate(&app, &split).await;
+
+        let merge = RelocationInput::new(
+            RelocationKind::Merge,
+            "a-north".to_owned(),
+            "The north branch joins b.".to_owned(),
+        )
+        .into(Some("b".to_owned()))
+        .under_org(Some(root_of(b.id()).as_uuid()));
+        relocate(&app, &merge).await;
+        let at_b = rows(&main, b.id().as_uuid()).await;
+        assert_eq!(at_b.iter().filter(|row| row.id == delivered.id).count(), 1);
+        let at_a = rows(&main, a.id().as_uuid()).await;
+        assert_eq!(at_a.iter().filter(|row| row.id == delivered.id).count(), 1);
+        chain_intact(&app).await;
     })
     .await
     .unwrap();

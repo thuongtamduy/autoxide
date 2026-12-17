@@ -14,8 +14,8 @@ use crate::tenancy::{OrgId, TenantId};
 
 /// What a module does itself for one table ([`TablePolicy::Custom`](super::TablePolicy::Custom)). Every function
 /// is re-runnable: [`copy_into`](Self::copy_into) writes in batches, each in its own transaction at the target,
-/// and may stop midway (the run then fails and is run again); [`clean_from`](Self::clean_from) runs in a
-/// transaction at the source and deletes only rows that already exist at the target. Read the source with
+/// and may stop midway (the run then fails and is run again); [`clean_from`](Self::clean_from) deletes at the
+/// source in batches, each in its own transaction, only rows that already exist at the target. Read the source with
 /// [`RelocationContext::source_snapshot`].
 ///
 /// Implement `plan`, `copy_into` and `clean_from`.
@@ -35,7 +35,8 @@ pub trait RelocateTable: Send + Sync {
     }
 
     /// Writes the table's part to the target, rows written with the receiving tenant's ID; returns the number of rows
-    /// written. Runs after the kernel committed the tables it copies itself. Read the source in batches (keyset on an
+    /// of the part that are at the target once it returns (written now, or skipped because already there), so a run
+    /// that is run again reports the same numbers as one that never stopped. Runs after the kernel committed the tables it copies itself. Read the source in batches (keyset on an
     /// indexed column) and write each batch in its own short transaction opened with
     /// [`RelocationContext::begin_target`]: a tenant's table can hold millions of rows. Fetch keys and do other work of
     /// your own before opening a transaction (on SQLite it holds the only write connection).
@@ -45,13 +46,12 @@ pub trait RelocateTable: Send + Sync {
     /// deletes every row of the new tenant, except its keys).
     async fn copy_into(&self, context: &RelocationContext) -> Result<u64, Error>;
 
-    /// Deletes at the source, through `source` (a transaction at the source database across every tenant), the
-    /// part that has moved; returns the number of rows deleted.
-    async fn clean_from(
-        &self,
-        context: &RelocationContext,
-        source: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error>;
+    /// Deletes at the source the part that has moved; returns the number of rows deleted. Runs after the kernel
+    /// committed the cleaning of the tables it handles. Delete in batches, each in its own short transaction opened
+    /// with [`RelocationContext::begin_source`] (fetch the batch's keys before opening it): a merged tenant's table
+    /// can hold millions of rows. Re-runnable: when it fails midway, the step is run again and this is called again;
+    /// delete what is left.
+    async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error>;
 }
 
 /// Plan of one `Custom` table.
@@ -161,8 +161,13 @@ impl RelocationContext {
         Self::begin_on(&self.target).await
     }
 
-    /// Opens the transaction the kernel copies its own tables in, or hands to [`RelocateTable::clean_from`], on
-    /// `database`.
+    /// Opens a write transaction at the source database across every tenant, for one batch of
+    /// [`RelocateTable::clean_from`]. Keep it short: delete a batch, commit, open the next.
+    pub async fn begin_source(&self) -> Result<crate::db::AllTenantsTx, Error> {
+        Self::begin_on(&self.source).await
+    }
+
+    /// Opens the transaction the kernel copies or cleans its own tables in, on `database`.
     pub(crate) async fn begin_on(database: &Database) -> Result<crate::db::AllTenantsTx, Error> {
         crate::db::AllTenants::counted(database, RELOCATION_METRIC, &RELOCATION).begin_write().await
     }

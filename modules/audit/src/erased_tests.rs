@@ -350,7 +350,7 @@ impl Drop for Scratch {
 
 /// Có nơi lưu checkpoint: ngay trước khi xoá hẳn khách, audit ký checkpoint cuối phủ tới dòng cuối của chuỗi; khoá ký
 /// giữ lại nên checkpoint đó kiểm được sau khi khách đã xoá. Checkpoint trước đó bị sửa (không kiểm được): niêm lỗi, kernel
-/// không xoá gì, khách vẫn `suspended`.
+/// không xoá gì, khách vẫn `suspended`, lỗi 409 `audit.chain_broken`.
 #[tokio::test]
 async fn niem_chuoi_truoc_khi_xoa_khach() {
     use crate::anchor::{DirectoryAnchor, SIGN_PURPOSE, sign_keys};
@@ -424,7 +424,9 @@ async fn niem_chuoi_truoc_khi_xoa_khach() {
             .send()
             .await
             .unwrap();
-        assert!(answer.status_code().as_u16() >= 500, "{}", answer.text());
+        // Lỗi trạng thái có mã ổn định (không phải 500): người vận hành biết phải kiểm chuỗi trước.
+        assert_eq!(answer.status_code(), 409, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "audit.chain_broken");
         let answer = app
             .get(&format!("/api/v1/kernel/tenants/{id}"))
             .token("platform")

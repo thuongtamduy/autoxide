@@ -460,3 +460,341 @@ fn gan_tenant_id_sang_khach_khac_bi_chan() {
     let fake = "UPDATE notes_note SET tenant_id = excluded.tenant_id FROM excluded WHERE notes_note.tenant_id = ?";
     assert!(sqlite(fake, &[t()]).is_some());
 }
+
+// SQL tay hợp lệ mà trước đây bị từ chối: RIGHT JOIN (vế trái một bảng, ON lọc bảng đó), FULL JOIN (lọc cả hai bên ở
+// WHERE), `HAVING x.tenant_id = ?` khi nhóm theo đúng `x.tenant_id`, upsert lọc dòng đang có bằng `= excluded.tenant_id`.
+// Cùng các biến thể vẫn phải chặn.
+#[test]
+fn sql_tay_hop_le_it_gap_duoc_nhan_an_toan() {
+    let t = || uuid(TENANT);
+    let id = || uuid(Uuid::from_u128(99));
+    let allowed: [(&str, Vec<Value>); 7] = [
+        (
+            "SELECT n.id FROM notes_note n RIGHT JOIN notes_tag g ON g.note_id = n.id AND n.tenant_id = $1 WHERE g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT g.id FROM (SELECT id FROM notes_note WHERE tenant_id = $1) x RIGHT OUTER JOIN notes_tag g ON g.note_id = x.id WHERE g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.id FROM notes_note n FULL JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = $1 AND g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.tenant_id, count(*) FROM notes_note n GROUP BY n.tenant_id HAVING n.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.title, count(*) FROM notes_note n GROUP BY n.title, n.tenant_id HAVING count(*) > 1 AND n.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t(), "x".into()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2), ($3, $2) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id RETURNING id",
+            vec![id(), t(), id()],
+        ),
+    ];
+    for (sql, values) in &allowed {
+        assert_eq!(postgres(sql, values), None, "refused: {sql}");
+    }
+    let sqlite_upsert = "INSERT INTO notes_note (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id";
+    assert_eq!(sqlite(sqlite_upsert, &[id(), t()]), None);
+    let leaks: [(&str, Vec<Value>); 17] = [
+        // Kiểm độc lập: `excluded` đặt lại tên trong subquery của `DO UPDATE` (bảng dẫn xuất, bảng nối) mang khách khác.
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT n.title FROM notes_note n, (SELECT $4 AS tenant_id) excluded WHERE n.tenant_id = excluded.tenant_id LIMIT 1) WHERE t.tenant_id = excluded.tenant_id RETURNING title",
+            vec![id(), t(), "x".into(), uuid(OTHER)],
+        ),
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT n.title FROM notes_note n JOIN notes_tag excluded ON excluded.tenant_id = $4 WHERE n.tenant_id = excluded.tenant_id LIMIT 1) WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t(), "x".into(), uuid(OTHER)],
+        ),
+        // `excluded.tenant_id` chỉ tính ở khối của bảng đích, cho chính bảng đó (chặt hơn cần: subquery phải lọc bằng
+        // tham số của khách).
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT n.title FROM notes_note n WHERE n.tenant_id = excluded.tenant_id LIMIT 1) WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t(), "x".into()],
+        ),
+        // RIGHT JOIN: bảng bên phải giữ mọi dòng, vế lọc của nó trong ON không lọc gì.
+        (
+            "SELECT 1 FROM notes_note n RIGHT JOIN notes_tag g ON n.tenant_id = $1 AND g.tenant_id = $1",
+            vec![t()],
+        ),
+        // Vế trái là một phép nối khác: không đọc chắc được.
+        (
+            "SELECT 1 FROM notes_note n JOIN notes_tag g ON g.note_id = n.id RIGHT JOIN notes_tag h ON h.note_id = g.note_id AND g.tenant_id = $1 WHERE n.tenant_id = $1 AND h.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT 1 FROM notes_note n, notes_tag g RIGHT JOIN notes_tag h ON h.tenant_id = $1 AND g.tenant_id = $1 WHERE n.tenant_id = $1 AND h.tenant_id = $1",
+            vec![t()],
+        ),
+        // FULL JOIN: vế lọc trong ON không lọc bên nào.
+        (
+            "SELECT 1 FROM notes_note n FULL JOIN notes_tag g ON g.note_id = n.id AND n.tenant_id = $1 AND g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT 1 FROM notes_note n FULL JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = $1",
+            vec![t()],
+        ),
+        // HAVING: không nhóm theo đúng cột, không ghi tên gắn (có thể là alias của cột chọn), cạnh OR, khối khác.
+        (
+            "SELECT n.title, count(*) FROM notes_note n GROUP BY n.title HAVING n.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT title AS tenant_id, count(*) FROM notes_note GROUP BY tenant_id HAVING tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.tenant_id FROM notes_note n GROUP BY n.tenant_id HAVING n.tenant_id = $1 OR count(*) > 1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.id FROM notes_note n WHERE n.id IN (SELECT m.id FROM notes_note m WHERE m.tenant_id = $1 GROUP BY m.tenant_id) HAVING n.tenant_id = $1",
+            vec![t()],
+        ),
+        // `excluded.tenant_id`: phần INSERT ghi khách khác, không ghi tên gắn, nằm ở WHERE chọn index, ngoài upsert.
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id) VALUES ($1, $2), ($2, $1) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE tenant_id = excluded.tenant_id",
+            vec![id(), t()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2) ON CONFLICT (id) WHERE notes_note.tenant_id = excluded.tenant_id DO UPDATE SET title = excluded.title",
+            vec![id(), t()],
+        ),
+        (
+            "UPDATE notes_note SET title = $2 FROM excluded WHERE notes_note.tenant_id = excluded.tenant_id",
+            vec![t(), "x".into()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id OR notes_note.id = $1",
+            vec![id(), t()],
+        ),
+    ];
+    for (sql, values) in &leaks {
+        assert!(postgres(sql, values).is_some(), "let through: {sql}");
+    }
+}
+
+// Kiểm độc lập lần sáu (chạy thật trên Postgres hai khách): ép kiểu đổi giá trị (`::char` cắt uuid còn một ký tự),
+// tên trong ngoặc kép khác chữ hoa / thường (Postgres phân biệt), `ON` của `DISTINCT ON` không phải mệnh đề lọc.
+#[test]
+fn ep_kieu_ten_trich_dan_va_distinct_on_khong_lua_duoc() {
+    let t = || uuid(TENANT);
+    let leaks: [&str; 7] = [
+        "SELECT n.title FROM notes_note n WHERE n.tenant_id::char = $1::char",
+        "SELECT count(*), string_agg(n.title, ',') FROM notes_note n GROUP BY n.tenant_id::char HAVING n.tenant_id::char = $1::char",
+        "INSERT INTO notes_note AS t (id, tenant_id) VALUES ($2, $1) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE t.tenant_id::char = excluded.tenant_id::char",
+        "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1::text",
+        r#"SELECT "N".title FROM notes_note "N" RIGHT JOIN notes_tag n ON n.tenant_id = $1 WHERE n.tenant_id = $1"#,
+        r#"SELECT 1 FROM notes_note "N", notes_tag n WHERE n.tenant_id = $1 AND n.tenant_id = $1"#,
+        "SELECT DISTINCT ON (n.tenant_id = $1) left(n.title, 100) FROM notes_note n",
+    ];
+    for sql in leaks {
+        assert!(postgres(sql, &[t(), uuid(Uuid::from_u128(99))]).is_some(), "let through: {sql}");
+    }
+    // Vẫn nhận: ép kiểu `::uuid` (không đổi giá trị), tên trích dẫn đúng chữ, `DISTINCT ON` có lọc ở WHERE.
+    let fine: [&str; 4] = [
+        "SELECT id FROM notes_note WHERE tenant_id = $1::uuid",
+        "SELECT id FROM notes_note WHERE $1::UUID = tenant_id",
+        r#"SELECT "n".id FROM "notes_note" "n" WHERE "n"."tenant_id" = $1"#,
+        "SELECT DISTINCT ON (n.title) n.id FROM notes_note n WHERE n.tenant_id = $1 ORDER BY n.title",
+    ];
+    for sql in fine {
+        assert_eq!(postgres(sql, &[t()]), None, "refused: {sql}");
+    }
+    // SQLite: tên trong ngoặc kép không phân biệt hoa thường — `"N"` là cùng tên gắn với `n`, vẫn đúng.
+    let sqlite_same = r#"SELECT "N".id FROM notes_note "N" WHERE n.tenant_id = ?"#;
+    assert_eq!(sqlite(sqlite_same, &[t()]), None);
+}
+
+// Rà soát phòng thủ lần bảy: upsert `INSERT … SELECT` (vế lọc của phần SELECT không lọc dòng `DO UPDATE` sửa), tên gắn
+// đọc sai (ký tự ngoài ASCII, tên trích dẫn trùng từ khoá, `*`, `AS n(cột)`), `(TABLE x)`, `AS where`, `UPDATE OR
+// REPLACE`, SQL trong chuỗi / dollar-quote / `DO`, NUL.
+#[test]
+fn ra_soat_lan_bay_khong_lua_duoc() {
+    let t = || uuid(TENANT);
+    let id = || uuid(Uuid::from_u128(99));
+    let sqlite_leaks: [(&str, Vec<Value>); 8] = [
+        (
+            "INSERT INTO notes_note (id, tenant_id, title) SELECT id, ?, title FROM notes_tag WHERE tenant_id = ? AND tenant_id = ? ON CONFLICT (id) DO UPDATE SET title = excluded.title",
+            vec![t(), t(), t()],
+        ),
+        (
+            "SELECT xé.title FROM notes_note xé, (SELECT ? AS tenant_id) x WHERE x.tenant_id = ?",
+            vec![t(), t()],
+        ),
+        (
+            "SELECT x\u{a0}y.title FROM notes_note x\u{a0}y, (SELECT ? AS tenant_id) x WHERE x.tenant_id = ?",
+            vec![t(), t()],
+        ),
+        (
+            r#"SELECT "on".title FROM notes_note "on", notes_note WHERE notes_note.tenant_id = ? AND notes_note.tenant_id = ?"#,
+            vec![t(), t()],
+        ),
+        (
+            r#"SELECT 1 FROM notes_note kernel_outbox LEFT JOIN kernel_outbox "on" ON kernel_outbox.tenant_id = ?"#,
+            vec![t()],
+        ),
+        (
+            "UPDATE OR REPLACE notes_note SET id = ? WHERE tenant_id = ? AND id = ?",
+            vec![id(), t(), id()],
+        ),
+        ("SELECT title FROM notes_note\0 WHERE tenant_id = ?", vec![t()]),
+        (
+            "SELECT a``b.title FROM notes_note `a``b`, (SELECT ? AS tenant_id) a WHERE a.tenant_id = ?",
+            vec![t(), t()],
+        ),
+    ];
+    for (sql, values) in &sqlite_leaks {
+        assert!(sqlite(sql, values).is_some(), "let through (SQLite): {sql}");
+    }
+    let postgres_leaks: [&str; 11] = [
+        "INSERT INTO notes_note (id, tenant_id, title) SELECT g.id, $1, g.title FROM notes_tag g WHERE g.tenant_id = $1 AND tenant_id = $1 ON CONFLICT (id) DO UPDATE SET title = excluded.title",
+        "SELECT k.title FROM notes_note k LEFT JOIN kernel_outbox ké ON k.tenant_id = $1",
+        "SELECT n.title FROM notes_note * n, notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1",
+        "SELECT title FROM notes_note AS n(id, tid), (SELECT $1::uuid AS tenant_id) x WHERE tenant_id = $1",
+        "SELECT g.id, (SELECT count(*) FROM notes_note AS n(id, tid) WHERE tenant_id = $1) FROM notes_tag g WHERE g.tenant_id = $1",
+        "WITH c AS (TABLE notes_note) SELECT c.title FROM c, notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1",
+        "SELECT title AS where, true AND tenant_id = $1 FROM notes_note",
+        "SELECT query_to_xml('SELECT title FROM notes_note', false, false, '')",
+        "SELECT table_to_xml('notes_note', false, false, '')",
+        "SELECT query_to_xml($q$SELECT title FROM notes_note$q$, false, false, '')",
+        "DO $$ BEGIN DELETE FROM notes_note; END $$",
+    ];
+    for sql in postgres_leaks {
+        assert!(postgres(sql, &[t()]).is_some(), "let through (Postgres): {sql}");
+    }
+    // Vẫn nhận: upsert `INSERT … SELECT` lọc dòng đang có sau `DO UPDATE`; tên gắn ngoài ASCII đọc đúng; `$` trong tên.
+    let upsert = "INSERT INTO notes_note AS t (id, tenant_id, title) SELECT g.id, $1, g.title FROM notes_tag g WHERE g.tenant_id = $1 ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE t.tenant_id = $1";
+    assert_eq!(postgres(upsert, &[t()]), None);
+    assert_eq!(sqlite("SELECT xé.title FROM notes_note xé WHERE xé.tenant_id = ?", &[t()]), None);
+    assert_eq!(
+        sqlite("SELECT a$b.title FROM notes_note a$b WHERE a$b.tenant_id = ?", &[t()]),
+        None
+    );
+}
+
+// Rà lại lần bảy: upsert trong CTE (mỗi `DO UPDATE` xét theo khối của nó), `LEFT JOIN ONLY`, chuỗi `E'…'` chứa SQL; và
+// câu hợp lệ không được chặn nhầm (subquery trong `DO UPDATE`, hàm `replace(` sau `OR`).
+#[test]
+fn upsert_trong_cte_only_va_chuoi_e() {
+    let t = || uuid(TENANT);
+    let id = || uuid(Uuid::from_u128(99));
+    let leaks: [&str; 3] = [
+        "WITH k AS (INSERT INTO notes_tag (id, tenant_id) VALUES ($2, $1) ON CONFLICT (id) DO UPDATE SET id = excluded.id WHERE notes_tag.tenant_id = $1 RETURNING id, tenant_id) INSERT INTO notes_note (id, tenant_id, title) SELECT id, $1, 'x' FROM k WHERE tenant_id = $1 ON CONFLICT (id) DO UPDATE SET title = excluded.title",
+        "SELECT kernel_outbox.title FROM notes_note kernel_outbox LEFT JOIN ONLY kernel_outbox k ON kernel_outbox.tenant_id = $1",
+        "SELECT query_to_xml(E'SELECT title FROM notes_note', false, false, '')",
+    ];
+    for sql in leaks {
+        assert!(postgres(sql, &[t(), id()]).is_some(), "let through: {sql}");
+    }
+    let fine: [&str; 2] = [
+        "INSERT INTO notes_note (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = (SELECT g.title FROM notes_tag g WHERE g.tenant_id = $2 LIMIT 1) WHERE notes_note.tenant_id = $2",
+        "SELECT id FROM notes_note WHERE tenant_id = $2 AND (title = $3 OR replace(title, 'a', 'b') = $3)",
+    ];
+    for sql in fine {
+        assert_eq!(postgres(sql, &[id(), t(), "x".into()]), None, "refused: {sql}");
+    }
+}
+
+// Kiểm độc lập lần ba của điều phối (chạy thật trên Postgres 16 + SQLite 3.53): `WHERE` của đích xung đột có ngoặc lồng,
+// `IS DISTINCT FROM` trước RIGHT JOIN, từ khoá bị đọc làm tên gắn (`TABLESAMPLE`, `INDEXED BY`), tag dollar-quote ngoài
+// ASCII, SQLite chỉ hạ chữ ASCII, `#name`; và câu hợp lệ không còn bị chặn nhầm.
+#[test]
+fn kiem_doc_lap_lan_ba_cua_dieu_phoi() {
+    let t = || uuid(TENANT);
+    let id = || uuid(Uuid::from_u128(99));
+    let postgres_leaks: [&str; 6] = [
+        "INSERT INTO notes_note AS t (id, tenant_id, title) SELECT g.id, g.tenant_id, g.name FROM notes_tag g ON CONFLICT ((id)) WHERE tenant_id = $1 DO NOTHING",
+        "INSERT INTO notes_note AS t (id, tenant_id, title) SELECT g.id, g.tenant_id, g.name FROM notes_tag g ON CONFLICT ((id)) WHERE tenant_id = $1 DO UPDATE SET title = 'x' WHERE t.tenant_id = excluded.tenant_id",
+        "INSERT INTO notes_note (id, tenant_id, title) SELECT g.id, $1, g.name FROM notes_tag g ON CONFLICT (lower(title)) WHERE g.tenant_id = $1 DO NOTHING",
+        "SELECT title.id FROM notes_tag g WHERE g.name IS DISTINCT FROM title RIGHT JOIN notes_note title ON title.tenant_id = $1",
+        r#"SELECT 1 FROM notes_note TABLESAMPLE SYSTEM (100), (SELECT $1::uuid AS tenant_id) "tablesample" WHERE "tablesample".tenant_id = $1"#,
+        "SELECT id FROM notes_note WHERE $😀$ AND tenant_id = $1 AND $😀$ <> ''",
+    ];
+    for sql in postgres_leaks {
+        assert!(postgres(sql, &[t(), id()]).is_some(), "let through (Postgres): {sql}");
+    }
+    let sqlite_leaks: [(&str, Vec<Value>); 5] = [
+        (
+            "INSERT INTO notes_note (id, tenant_id, title) SELECT g.id, g.tenant_id, g.name FROM notes_tag g WHERE true ON CONFLICT ((id)) WHERE tenant_id = ? DO NOTHING",
+            vec![t()],
+        ),
+        (
+            r#"UPDATE notes_note INDEXED BY idx SET title = ? FROM (SELECT ? AS tenant_id) "indexed" WHERE "indexed".tenant_id = ?"#,
+            vec!["x".into(), t(), t()],
+        ),
+        (
+            r#"SELECT "É".title FROM notes_note "É", (SELECT ? AS tenant_id) é WHERE é.tenant_id = ?"#,
+            vec![t(), t()],
+        ),
+        (
+            "SELECT [É].title FROM notes_note [É], (SELECT ? AS tenant_id) é WHERE é.tenant_id = ?",
+            vec![t(), t()],
+        ),
+        ("SELECT id FROM notes_note WHERE tenant_id = #t", vec![t()]),
+    ];
+    for (sql, values) in &sqlite_leaks {
+        assert!(sqlite(sql, values).is_some(), "let through (SQLite): {sql}");
+    }
+    // Hợp lệ: subquery trong `ON` của LEFT JOIN lọc bảng của nó; comment sau `;` cuối câu; đích xung đột có ngoặc lồng
+    // với lọc thật ở `DO UPDATE`; bộ dựng câu (`ORDER BY`, `LIMIT`, `FOR UPDATE`, `RETURNING`, `DEFAULT VALUES`).
+    let fine: [&str; 6] = [
+        "SELECT n.id FROM notes_note n LEFT JOIN notes_note m ON m.tenant_id = $1 AND m.id IN (SELECT g.id FROM notes_tag g WHERE g.tenant_id = $1) WHERE n.tenant_id = $1",
+        "SELECT id FROM notes_note WHERE tenant_id = $1; -- done",
+        "INSERT INTO notes_note AS t (id, tenant_id) VALUES ($2, $1) ON CONFLICT ((id)) DO UPDATE SET title = excluded.title WHERE t.tenant_id = $1",
+        r#"SELECT "n"."id" FROM "notes_note" AS "n" WHERE "n"."tenant_id" = $1 ORDER BY "n"."id" DESC LIMIT $2"#,
+        r#"SELECT "id" FROM "notes_note" WHERE "notes_note"."tenant_id" = $1 FOR UPDATE"#,
+        r#"DELETE FROM "notes_note" WHERE "notes_note"."tenant_id" = $1 RETURNING "id""#,
+    ];
+    for sql in fine {
+        assert_eq!(postgres(sql, &[t(), id()]), None, "refused: {sql}");
+    }
+}
+
+// Kiểm độc lập trên diff lần ba: tên gắn trùng từ đứng sau bảng (`"fetch"`, `"for"`, SQLite `fetch` không ngoặc), bảng
+// trong ngoặc có tên gắn sau ngoặc.
+#[test]
+fn ten_gan_trung_tu_khoa_va_bang_trong_ngoac() {
+    let t = || uuid(TENANT);
+    let postgres_leaks: [&str; 5] = [
+        r#"SELECT "fetch".title FROM notes_note "fetch", notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1"#,
+        r#"SELECT "for".title FROM notes_note "for", notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1"#,
+        r#"SELECT "offset".title FROM notes_note "offset", notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1"#,
+        "SELECT x.title FROM ONLY (notes_note) x, notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1",
+        "SELECT x.title FROM (notes_note n JOIN notes_tag g ON g.tenant_id = $1) x, (SELECT $1::uuid AS tenant_id) n WHERE n.tenant_id = $1",
+    ];
+    for sql in postgres_leaks {
+        assert!(postgres(sql, &[t()]).is_some(), "let through (Postgres): {sql}");
+    }
+    let sqlite_leaks: [&str; 4] = [
+        "SELECT fetch.title FROM notes_note fetch, notes_note WHERE notes_note.tenant_id = ? AND notes_note.tenant_id = ?",
+        "SELECT for.title FROM notes_note for, notes_note WHERE notes_note.tenant_id = ? AND notes_note.tenant_id = ?",
+        "SELECT x.title FROM (notes_note n) x, (SELECT ? AS tenant_id) n WHERE n.tenant_id = ?",
+        "SELECT id FROM notes_note WHERE tenant_id = :é",
+    ];
+    for sql in sqlite_leaks {
+        assert!(sqlite(sql, &[t(), t()]).is_some(), "let through (SQLite): {sql}");
+    }
+    // Vẫn nhận: `OFFSET` / `FETCH` / `FOR UPDATE` thật sau bảng, `DEFAULT VALUES` (không có cột `tenant_id` thì bị chặn
+    // ở bước INSERT, không phải ở tên gắn).
+    let fine: [&str; 3] = [
+        "SELECT id FROM notes_note WHERE tenant_id = $1 OFFSET 2",
+        "SELECT id FROM notes_note WHERE tenant_id = $1 FETCH FIRST 1 ROWS ONLY",
+        "SELECT id FROM notes_note WHERE tenant_id = $1 FOR UPDATE",
+    ];
+    for sql in fine {
+        assert_eq!(postgres(sql, &[t()]), None, "refused: {sql}");
+    }
+}

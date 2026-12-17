@@ -451,11 +451,6 @@ impl TenantRelocations {
                     .map_err(transfer)?;
             }
         }
-        for table in resolved.iter().rev() {
-            if let Treatment::Custom(handler) = &table.treatment {
-                deleted += handler.clean_from(&context, &source).await?;
-            }
-        }
         // Gộp: khách nguồn thôi tồn tại (`merged`, trạng thái cuối) — phần không đi theo (bảng `ephemeral`, `stay`,
         // hàng đợi) không ai dùng nữa, dọn như xoá hẳn khách, trừ bảng luật bắt giữ (`retained_tables`) và khoá của
         // khách (`kernel_tenant_keys`, `kernel_data_keys`): dòng còn giữ có thể được niêm phong bằng chúng, và huỷ khoá
@@ -477,7 +472,9 @@ impl TenantRelocations {
             deleted += tables
                 .delete(transaction, context.source_tenant(), |table| !keep(table))
                 .await
-                .map_err(transfer)?;
+                .map_err(transfer)?
+                .iter()
+                .fold(0, |total, table| total + table.rows);
             let own = format!("kernel.relocation:{}", row.id);
             for (table, kind) in tables.queues() {
                 let mut unfinished = match kind {
@@ -532,6 +529,13 @@ impl TenantRelocations {
             }
         }
         source.commit().await?;
+        // Bảng `Custom`: sau khi phần của kernel commit, mỗi bảng tự dọn theo lô (audit có thể hàng triệu dòng); lỗi thì
+        // chạy lại bước này từ đầu, bảng xoá phần còn lại. Trước khi khách nguồn của lượt tách phục vụ lại.
+        for table in resolved.iter().rev() {
+            if let Treatment::Custom(handler) = &table.treatment {
+                deleted += handler.clean_from(&context).await?;
+            }
+        }
         if prepared.kind == RelocationKind::Split {
             // Phần đã đi đã xoá: khách nguồn phục vụ lại (trước khi dọn file — kho file hỏng không giữ khách 503).
             let control = self.begin_control().await?;

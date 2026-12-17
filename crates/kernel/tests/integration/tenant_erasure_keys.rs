@@ -145,6 +145,18 @@ async fn xoa_khach_giu_khoa_cua_bang_giu_lai_va_huy_khoa_khac() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), 200, "{}", answer.text());
+        // Báo cáo đếm đúng dòng đã xoá: bảng khoá chỉ tính khoá thường bị xoá (khoá chứng từ được giữ, không tính), bảng
+        // giữ lại không có mặt, tổng bằng cộng từng bảng.
+        let erased = &answer.json()["data"];
+        let tables = erased["tables"].as_array().unwrap();
+        let rows_of = |name: &str| {
+            tables.iter().find(|table| table["table"] == name).map(|table| table["rows"].clone())
+        };
+        assert_eq!(rows_of("kernel_data_keys"), Some(json!(1)), "{erased}");
+        assert_eq!(rows_of("vault_notes"), Some(json!(1)), "{erased}");
+        assert_eq!(rows_of("vault_docs"), None, "{erased}");
+        let sum: u64 = tables.iter().map(|table| table["rows"].as_u64().unwrap()).sum();
+        assert_eq!(erased["rows"].as_u64(), Some(sum), "{erased}");
 
         // Còn đúng khoá của chứng từ, bọc bằng khoá bản cài; bảng giữ lại còn dòng, bảng thường không.
         let left = key_rows(&database, a.id()).await;
@@ -227,6 +239,60 @@ async fn module_chi_giu_duoc_khoa_cua_chinh_no() {
             let error = built.err().map(|error| error.to_string()).unwrap_or_default();
             assert!(error.contains(wanted), "{purpose}: {error}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Tạo khoá dữ liệu đúng lúc lượt xoá hẳn khách đang chạy: câu đầu transaction xoá đánh dấu khoá của khách đã huỷ (ở
+/// đây làm bằng tay, đúng câu đó), và lần tạo khoá bọc bằng khoá của khách cập nhật cùng dòng trong transaction của nó —
+/// nó chờ transaction xoá commit rồi bị từ chối, không để lại khoá nào bọc bằng khoá sắp huỷ (khe giữa lúc đếm khoá cần
+/// giữ và lúc commit, Postgres READ COMMITTED). Khoá của khách đã kiểm trong bộ nhớ (lần tạo khoá trước), nên lần tạo
+/// không dừng sớm ở bước kiểm khoá: đúng chỗ đồng thời được thử. Cả SQLite và Postgres.
+#[tokio::test]
+async fn tao_khoa_giua_luc_xoa_khach_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let store = Scratch(std::env::temp_dir().join(format!("autoxide-keys-{}", Uuid::now_v7())));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", SECRET)
+            .setting("AUTOXIDE_KEY_STORE", store.0.to_str().unwrap())
+            .module(Vault)
+            .tenant("a")
+            .build()
+            .await
+            .unwrap();
+        let keys: Arc<DataKeys> = app.api::<DataKeys>().unwrap();
+        let a = app.tenant("a").await.unwrap();
+        let database = a.database().clone();
+        let on = keys.for_tenant(&a);
+        on.active(NOTES, KeyKind::Data).await.unwrap();
+
+        let erase = all_tenants(&database).begin_write().await.unwrap();
+        // tenant-scope: câu đầu của transaction xoá hẳn khách, cho một khách nêu rõ.
+        let marked = erase
+            .sql(
+                "UPDATE kernel_tenant_keys SET destroyed_at = :at \
+                 WHERE tenant_id = :t AND destroyed_at IS NULL",
+            )
+            .bind("at", autoxide_kernel::time::Timestamp::now())
+            .bind("t", a.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        assert_eq!(marked, 1);
+        let creating = tokio::spawn({
+            let on = on.clone();
+            async move { on.active(DOCS, KeyKind::Data).await }
+        });
+        // Lần tạo phải chờ transaction xoá (khoá dòng trên Postgres, kết nối ghi duy nhất trên SQLite).
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!creating.is_finished(), "the key creation must wait for the erasure transaction");
+        erase.commit().await.unwrap();
+        let created = creating.await.unwrap();
+        let error = created.expect_err("a key wrapped with a destroyed tenant key must be refused");
+        assert_eq!(error.code(), "db.tenant_key_missing");
+        let left = key_rows(&database, a.id()).await;
+        assert!(left.iter().all(|row| row.1 != DOCS), "{left:?}");
     })
     .await
     .unwrap();

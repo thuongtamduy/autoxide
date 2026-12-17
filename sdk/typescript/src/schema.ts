@@ -3989,7 +3989,10 @@ export type Data_TenantErasure = {
     /** Total rows deleted. */
     rows: number;
     slug: string;
-    /** Rows deleted, per table (tables with none are left out). */
+    /**
+     * Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and
+     * the data keys kept for them are not counted).
+     */
     tables: TenantTableRows[];
     tenant_id: string;
   };
@@ -4150,7 +4153,10 @@ export type Data_TenantRelocation = {
      * (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
      */
     state: string;
-    /** Rows written to the target per table (after `copied`). */
+    /**
+     * Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+     * resumed after a stop.
+     */
     tables: TenantTableRows[];
     target_tenant_id?: string | null;
     updated_at: string;
@@ -11570,7 +11576,10 @@ export type TenantErasure = {
   /** Total rows deleted. */
   rows: number;
   slug: string;
-  /** Rows deleted, per table (tables with none are left out). */
+  /**
+   * Rows deleted, per table, as the deletion counted them (tables with none are left out; retained tables and
+   * the data keys kept for them are not counted).
+   */
   tables: TenantTableRows[];
   tenant_id: string;
 };
@@ -11772,7 +11781,10 @@ export type TenantRelocation = {
    * (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
    */
   state: string;
-  /** Rows written to the target per table (after `copied`). */
+  /**
+   * Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
+   * resumed after a stop.
+   */
   tables: TenantTableRows[];
   target_tenant_id?: string | null;
   updated_at: string;

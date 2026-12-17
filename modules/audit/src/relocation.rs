@@ -156,25 +156,54 @@ where
     }
 }
 
-/// Số dòng sẽ đi theo (gộp: một câu đếm; tách: lọc theo ID trong `subject` không viết được thành câu đếm, nên đếm qua
-/// từng lô, không giữ dòng).
+/// Số dòng sẽ đi theo (gộp: một câu đếm; tách: lọc theo ID trong `subject` không viết được thành câu đếm — ID có thể
+/// nằm bất kỳ đâu trong chữ, tập thứ đi theo có thể tới hàng nghìn ID — nên đọc qua từng lô, nhưng chỉ hai cột
+/// `sequence`, `subject` của dòng có `subject`, không đọc cả dòng: đọc cả dòng (giá trị trước / sau) chậm gấp nhiều lần
+/// với khách lớn).
 async fn planned<H: Handle>(handle: &H, context: &RelocationContext) -> Result<u64, Error>
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let mut source = SourceRows::open(handle, context, None).await?;
+    let source = SourceRows::open(handle, context, None).await?;
     if context.kind() == RelocationKind::Merge {
         return source.count().await;
     }
+    let tenant = TenantKey::new(context.source_tenant());
+    let mut after: Option<i64> = None;
     let mut rows = 0;
     loop {
-        let batch = source.next(context).await?;
-        if batch.is_empty() {
+        let mut find = handle
+            .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
+            .filter(AuditEntry::SEQUENCE.is_not_null())
+            .filter(AuditEntry::SUBJECT.is_not_null());
+        if let Some(after) = after {
+            find = find.filter(AuditEntry::SEQUENCE.gt(Some(after)));
+        }
+        let batch: Vec<(Option<i64>, Option<String>)> = find
+            .order_asc(AuditEntry::SEQUENCE)
+            .select((AuditEntry::SEQUENCE, AuditEntry::SUBJECT))
+            .limit(PLAN_BATCH)
+            .all()
+            .await?;
+        let done = (batch.len() as u64) < PLAN_BATCH;
+        after = batch.last().and_then(|(sequence, _)| *sequence);
+        rows += batch
+            .iter()
+            .filter(|(_, subject)| {
+                subject.as_deref().is_some_and(|subject| {
+                    uuids_in(subject).into_iter().any(|id| context.moved(id))
+                })
+            })
+            .count() as u64;
+        if done || after.is_none() {
             return Ok(rows);
         }
-        rows += batch.len() as u64;
     }
 }
+
+// Số dòng mỗi lô khi đếm cho kế hoạch tách: chỉ hai cột ngắn, lô lớn hơn lô chép.
+const PLAN_BATCH: u64 = if cfg!(test) { 4 } else { 10_000 };
 
 #[autoxide_kernel::async_trait]
 impl RelocateTable for AuditRelocation {
@@ -215,24 +244,29 @@ impl RelocateTable for AuditRelocation {
             target_keys = chain::keys_of(&on).await?;
         }
         let tenant = TenantKey::new(context.target_tenant());
-        // Chuỗi của khách nhận phải nguyên vẹn trước khi nối thêm và ký lại đầu chuỗi (kẻo ký lại "rửa" chuỗi đã sửa):
-        // kiểm một lần, trong transaction riêng, trước lô đầu.
+        // Chuỗi của khách nhận đã kiểm trọn ở `check` (kernel gọi ngay trước bước chép, mỗi lần chạy, trước khi ghi gì ở
+        // đích): không kiểm cả chuỗi lần nữa — với khách nhận lớn là đọc lại hàng triệu dòng. Nối thêm không "rửa" được
+        // chỗ sửa trong chuỗi (mã băm của dòng bị sửa vẫn gãy khi kiểm về sau); thứ nối thêm có thể che là đầu chuỗi sai,
+        // mà mỗi lô kiểm lại dưới khoá (`chain::advance` chỉ dời đầu chuỗi đã ký đúng). Ở đây chỉ gieo đầu chuỗi (khách
+        // mới của lượt tách) và kiểm lượt xoay khoá dở, dưới khoá đầu chuỗi.
         let check = context.begin_target().await?;
         chain::seed_head(&check, tenant, &key).await?;
-        chain::lock_head(&check, tenant).await?;
-        check_target(&check, tenant, &target_keys).await?;
+        let head = chain::lock_head(&check, tenant).await?;
+        if crate::forgotten::handover_pending(&check, tenant, &head, &target_keys).await? {
+            return Err(crate::forgotten::rotation_unfinished(tenant));
+        }
         check.commit().await?;
         let target = Target { context, key: &key, keys: &target_keys, tenant };
         let snapshot = context.source_snapshot().await?;
         let copied = async {
             let mut source = SourceRows::open(&snapshot, context, Some(&known)).await?;
-            let mut written = 0;
+            let mut covered = 0;
             loop {
                 let rows = source.next(context).await?;
                 if rows.is_empty() {
-                    return Ok(written);
+                    return Ok(covered);
                 }
-                written += target.write(rows).await?;
+                covered += target.write(rows).await?;
             }
         }
         .await;
@@ -240,21 +274,46 @@ impl RelocateTable for AuditRelocation {
         copied
     }
 
-    async fn clean_from(
-        &self,
-        context: &RelocationContext,
-        source: &AllTenantsTx,
-    ) -> Result<u64, Error> {
+    async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error> {
         // Tách: dòng gốc ở lại nguồn, chuỗi của nguồn không gãy.
         if context.kind() != RelocationKind::Merge {
             return Ok(0);
         }
         // Gộp: khách nguồn thôi tồn tại và mọi dòng của nó đã ghi lại vào chuỗi của khách nhận (`copy_into`), nơi chúng
         // được giữ đủ thời hạn luật. Bảng audit nằm trong `retained_tables` (giữ khi xoá hẳn khách), nên kernel không dọn
-        // chúng ở khách đã gộp như các bảng khác: module tự dọn ở đây, trong transaction dọn nguồn của lượt gộp.
+        // chúng ở khách đã gộp như các bảng khác: module tự dọn ở đây, theo lô (`id`), mỗi lô một transaction
+        // ngắn ở nguồn — khách bị gộp có thể có hàng triệu dòng. Dừng giữa chừng thì gọi lại xoá phần còn lại.
         let tenant = TenantKey::new(context.source_tenant());
-        let removed =
-            source.delete::<AuditEntry>().filter(AuditEntry::TENANT_ID.eq(tenant)).exec().await?;
+        let mut removed = 0;
+        loop {
+            // Lấy khoá của lô trước khi mở transaction (trên SQLite transaction giữ kết nối ghi duy nhất).
+            let snapshot = context.source_snapshot().await?;
+            let ids = snapshot
+                .find::<AuditEntry>()
+                .filter(AuditEntry::TENANT_ID.eq(tenant))
+                .order_asc(AuditEntry::ID)
+                .select((AuditEntry::ID,))
+                .limit(BATCH)
+                .all()
+                .await;
+            snapshot.finish().await?;
+            let ids: Vec<Uuid> = ids?.into_iter().map(|(id,)| id).collect();
+            if ids.is_empty() {
+                break;
+            }
+            let source = context.begin_source().await?;
+            removed += source
+                .delete::<AuditEntry>()
+                .filter(AuditEntry::TENANT_ID.eq(tenant))
+                .filter(AuditEntry::ID.is_in(ids))
+                .exec()
+                .await?;
+            #[cfg(test)]
+            tests::fail_after_batch(tenant)?;
+            source.commit().await?;
+        }
+        // Đầu chuỗi, bằng chứng xoá, kết quả kiểm chuỗi của khách nguồn: ít dòng, một transaction sau cùng.
+        let source = context.begin_source().await?;
         source.delete::<ChainHead>().filter(ChainHead::TENANT_ID.eq(tenant)).exec().await?;
         source
             .delete::<ForgottenSubject>()
@@ -262,6 +321,7 @@ impl RelocateTable for AuditRelocation {
             .exec()
             .await?;
         source.delete::<Verification>().filter(Verification::TENANT_ID.eq(tenant)).exec().await?;
+        source.commit().await?;
         Ok(removed)
     }
 }
@@ -309,8 +369,9 @@ struct Target<'a> {
 
 impl Target<'_> {
     /// Nối lô `rows` của nguồn vào chuỗi của khách nhận trong MỘT transaction (khoá đầu chuỗi, ghi dòng, ký lại đầu
-    /// chuỗi, nhớ bằng chứng xoá); trả số dòng đã ghi. Dòng khách nhận đã có (cùng `id`: lần chạy trước đã chép, hay bản
-    /// ghi lại khi tách) bỏ qua — chạy lại sau lỗi không chép hai lần.
+    /// chuỗi, nhớ bằng chứng xoá); trả số dòng của lô đang nằm ở đích sau lần gọi (ghi lần này hay đã có). Dòng khách
+    /// nhận đã có (cùng `id` ở chính khách nhận: lần chạy trước đã chép, hay bản ghi lại khi tách) bỏ qua — chạy lại sau lỗi không chép hai
+    /// lần, và số báo cáo của lượt chạy lại bằng số của lượt không dừng (hợp đồng `RelocateTable::copy_into`).
     async fn write(&self, rows: Vec<AuditEntry>) -> Result<u64, Error> {
         let (tenant, key) = (self.tenant, self.key);
         let transaction = self.context.begin_target().await?;
@@ -319,10 +380,10 @@ impl Target<'_> {
         // Subject của các dòng đã bỏ dữ liệu được chép: chuỗi nguồn vừa kiểm nhận chúng (tài khoản đã xoá), nên khách
         // nhận giữ bằng chứng đã xoá của chúng, ký bằng khoá của nó — dòng xoá tài khoản có thể đã bị dọn ở nguồn.
         let mut forgotten = std::collections::BTreeSet::new();
-        // Khoá chính chỉ là `id`. Một câu cho cả lô.
-        // tenant-scope: khoá chính `id` duy nhất mọi khách; tra ở database đích khi dời khách.
+        // Dòng khách nhận đã có (khoá chính (`tenant_id`, `id`)). Một câu cho cả lô.
         let present: std::collections::HashSet<Uuid> = transaction
             .find::<AuditEntry>()
+            .filter(AuditEntry::TENANT_ID.eq(tenant))
             .filter(AuditEntry::ID.is_in(rows.iter().map(|row| row.id)))
             .select((AuditEntry::ID,))
             .all()
@@ -331,6 +392,7 @@ impl Target<'_> {
             .map(|(id,)| id)
             .collect();
         let empty = chain::payload_hash(None, None, None);
+        let covered = rows.len() as u64;
         let mut written = 0;
         for row in rows {
             if present.contains(&row.id) {
@@ -359,7 +421,7 @@ impl Target<'_> {
         }
         if written == 0 {
             transaction.rollback().await?;
-            return Ok(0);
+            return Ok(covered);
         }
         crate::forgotten::remember(&transaction, tenant, key, forgotten).await?;
         chain::advance(&transaction, tenant, key, self.keys, &locked, head.sequence, &head.hash)
@@ -367,7 +429,7 @@ impl Target<'_> {
         #[cfg(test)]
         tests::fail_after_batch(tenant)?;
         transaction.commit().await?;
-        Ok(written)
+        Ok(covered)
     }
 }
 

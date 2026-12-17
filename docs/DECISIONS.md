@@ -172,8 +172,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
   `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
   Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
-  Giới hạn: `Sealer::open` trả `zeroize::Zeroizing<Vec<u8>>` (xoá bản rõ khỏi bộ nhớ) — `zeroize` 1 thành thư viện
-  từ vựng của riêng hàm này; module chỉ dùng qua `Deref`, không cần khai.
+  `Sealer::open` trả `secret::Plaintext` của kernel (bọc `zeroize::Zeroizing`, xoá bản rõ khỏi bộ nhớ khi bỏ, đọc qua
+  `Deref<Target = [u8]>`): `zeroize` không nằm trong hợp đồng công khai.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -463,9 +463,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tách / gộp khách chép audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn, mỗi lô một
   transaction ở đích (khoá đầu chuỗi, ghi, ký lại đầu chuỗi); chạy lại bỏ dòng đã có (`id`). Hợp đồng
   `RelocateTable::copy_into`: chạy sau khi phần kernel tự chép đã commit, bảng tự mở transaction mỗi lô
-  (`RelocationContext::begin_target`), chạy lại được từ đầu; lỗi chắc chắn (chuỗi bị sửa) báo ở `check` chỉ đọc, chạy
-  trước khi kernel ghi gì ở đích (gộp không để khách nhận nửa chừng); `plan` đếm bằng câu đếm (tách: audit lọc theo `subject`
-  nên vẫn đọc qua từng lô, không giữ dòng). Giới hạn: `clean_from` khi gộp vẫn một transaction ở nguồn.
+  (`RelocationContext::begin_target`), chạy lại được từ đầu, trả số dòng của phần đang ở đích (ghi lần này hay đã có:
+  lượt chạy lại báo cùng số với lượt không dừng); lỗi chắc chắn (chuỗi bị sửa) báo ở `check` chỉ đọc, chạy
+  trước khi kernel ghi gì ở đích (gộp không để khách nhận nửa chừng). Chuỗi đích kiểm trọn một lần ở `check`;
+  `copy_into` chỉ kiểm dưới khoá đầu chuỗi (đầu chuỗi ký đúng, lượt xoay khoá dở) — nối thêm không che được chỗ sửa
+  bên trong chuỗi. `clean_from` (gộp) chạy sau khi kernel commit phần dọn của nó, tự mở transaction mỗi lô
+  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` đếm bằng câu đếm (tách: audit lọc theo
+  ID nằm bất kỳ đâu trong `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành câu đếm — nên đọc qua
+  từng lô 10 000 dòng, chỉ hai cột `sequence`, `subject`). Đo 17/12/2026 (bản release, 50 000 dòng audit): phần audit
+  của `plan` tách 0,61 s SQLite / 0,82 s Postgres (đọc cả dòng: 1,56 s / 1,45 s); câu đếm của lượt gộp 2,4 ms / 10 ms.
+  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`, dựng lại bảng trên cả hai database): tách
+  ghi lại dòng với cùng `id` cho khách mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ
+  nhật ký ở cả hai khách; `down` từ chối khi đã có hai dòng cùng `id`.
+  Giới hạn: `plan` tách của khách rất lớn (2 triệu dòng audit) mất cỡ 25–35 s (đọc dòng qua lớp `db`, không có cách
+  đơn giản hơn); ghi ở `docs/OPERATIONS.md`.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
@@ -1384,7 +1395,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xoá dòng và huỷ tenant key, `erase` bọc lại các DEK đó bằng khoá bản cài (`kernel_data_keys.wrapped_with =
   'installation'`, migration `m0007_retained_data_keys`, cùng AAD) và chỉ giữ chúng; DEK khác của khách bị xoá. Module
   tự bỏ khoá khi hết dòng giữ lại (`DataKeysOn::discard`). Bọc lại lỗi hay còn khoá chưa bọc lại (kiểm trong
-  transaction xoá) → dừng trước khi xoá dòng của khách.
+  transaction xoá) → dừng trước khi xoá dòng của khách. Câu đầu transaction xoá đánh dấu `kernel_tenant_keys` đã huỷ;
+  tạo DEK bọc bằng tenant key cập nhật cùng dòng đó trước mọi câu khác (đòi chưa huỷ), nên hai bên nối đuôi trên cả hai
+  database (Postgres READ COMMITTED không còn khe giữa lúc đếm và lúc commit). Báo cáo `tables` lấy từ số dòng mỗi câu
+  xoá thật sự xoá, không đếm trước.
   Vì: dòng luật bắt giữ (Luật Kế toán 88/2015/QH13 Điều 41) có thể chứa giá trị mã hoá; đơn giản nhất là đổi khoá bọc
   tại chỗ, không thêm "retention key" hay kiểu khoá mới. Giới hạn: giá trị đó mở được bằng khoá bản cài tới khi module bỏ.
 
@@ -1609,10 +1623,25 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mỗi bảng cấp khách, `INSERT` đúng khách, câu không tham số bị từ chối → `internal_error`; SQL tay có `tenant_id = :tenant`.
   Chốt đọc chữ câu (`data/db/guard.rs`, không phải bộ phân tích SQL): vế lọc chỉ tính trong `WHERE` / `ON` của đúng
   khối (subquery, CTE, vế UNION là khối riêng), đứng một mình, không cạnh `OR` ngoài ngoặc, không dưới `NOT`; `ON` của
-  LEFT JOIN chỉ lọc bảng nối; chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT / FULL JOIN, nối lồng
-  không ngoặc, `schema.bảng`, chuỗi ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại
-  cho rõ. Qua năm lượt kiểm độc lập (17/12/2026).
-  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá.
+  phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN:
+  không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng
+  đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; vế ép kiểu khác `::uuid` không
+  tính (`::char` cắt uuid còn một ký tự); `ON` của `DISTINCT ON` không phải mệnh đề lọc; tên trong ngoặc kép giữ chữ
+  hoa / thường trên Postgres (hạ chữ trên SQLite, như database); chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT JOIN mà vế trái không phải một bảng, nối lồng không ngoặc, `schema.bảng`, chuỗi
+  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua chín lượt kiểm độc lập
+  (17/12/2026).
+  Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
+  (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
+  đã 9,9–35,6 µs/câu, gấp 2,7–3,6 lần, chưa kể phần duyệt cây để tìm vế lọc (vẫn phải viết, cỡ như phần đọc chữ) —
+  thêm ngang một câu SELECT theo khoá trên SQLite vào mỗi câu. Thêm nữa: `sqlparser` còn 0.x (đổi cây cú pháp gần như mỗi
+  bản), và cách nó đọc lệch với SQLite thật (chuỗi ở chỗ tên, `[tên]`, `?NNN`) mở đường lách mà phần đọc chữ đã chặn.
+  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá. Chưa đọc được (đã biết, chấp nhận): cột tên trùng từ khoá
+  mệnh đề không trích (`… AND set OR true`: `set` mở "mệnh đề" mới nên `OR` không bị thấy), số dính `or` (`0or`, chỉ
+  Postgres ≤ 14), tên bảng dài hơn 63 byte (Postgres cắt), `x BETWEEN a AND tenant_id = ?` (database báo lỗi / luôn
+  sai, không lộ), SQL ghép từ nhiều chuỗi lúc chạy; giả định Postgres `standard_conforming_strings = on`. Chặn nhầm
+  (viết lại câu): `INSERT … WITH … SELECT`, `CAST($1 AS uuid)`, `==`, `($1)`, `COLLATE` cạnh vế lọc, từ khoá lạ sau
+  bảng (`TABLESAMPLE`, SQLite `INDEXED BY`), bảng khách đứng ngay sau `(` (`FROM (bảng n) x`), tên trích dẫn trùng từ
+  khoá chốt chặn đọc (`"order"` cạnh bảng hay vế lọc).
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
 - **Control plane cấp khách**: bảng có `tenant_id` là record `scope = tenant`, đi qua `ControlPlane::tenant(id)`. Ghi

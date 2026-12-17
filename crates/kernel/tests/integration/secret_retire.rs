@@ -122,7 +122,7 @@ async fn go_khoa_luu_sau_khi_dat_khoa_env_va_ma_hoa_lai() {
         assert!(server.key.has_stored_key().await.unwrap());
         let rotated = server.key.sealer().await.unwrap();
         let opened = rotated.open(DEFAULT_TENANT, "vault.secret", "row-1", &sealed).unwrap();
-        assert_eq!(opened.as_slice(), b"before");
+        assert_eq!(opened.as_bytes(), b"before");
         let reopened = server
             .data_keys
             .active(&server.database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain)
@@ -146,7 +146,7 @@ async fn go_khoa_luu_sau_khi_dat_khoa_env_va_ma_hoa_lai() {
         let only_new = after.key.sealer().await.unwrap();
         assert!(only_new.open(DEFAULT_TENANT, "vault.secret", "row-1", &sealed).is_err());
         assert_eq!(
-            only_new.open(DEFAULT_TENANT, "vault.secret", "row-1", &resealed).unwrap().as_slice(),
+            only_new.open(DEFAULT_TENANT, "vault.secret", "row-1", &resealed).unwrap().as_bytes(),
             b"before"
         );
         let chain_after = after
@@ -367,7 +367,7 @@ async fn khoa_env_trung_khoa_luu_thi_go_ngay() {
         let sealer = start(test, &[("AUTOXIDE_SECRET_KEY", value.as_str())]).await.key;
         let opened =
             sealer.sealer().await.unwrap().open(DEFAULT_TENANT, "v", "r", &sealed).unwrap();
-        assert_eq!(opened.as_slice(), b"x");
+        assert_eq!(opened.as_bytes(), b"x");
     })
     .await
     .unwrap();

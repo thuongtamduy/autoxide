@@ -140,14 +140,12 @@ impl AuditAnchor for DirectoryAnchor {
             match linked {
                 Ok(()) => Ok(()),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let existing: Checkpoint = serde_json::from_slice(&std::fs::read(&path)?)
-                        .map_err(std::io::Error::other)?;
+                    let existing: Checkpoint =
+                        serde_json::from_slice(&std::fs::read(&path)?).map_err(invalid)?;
                     if existing.chain_hash == wanted.chain_hash {
                         Ok(())
                     } else {
-                        Err(std::io::Error::other(
-                            "a different checkpoint already exists for this sequence",
-                        ))
+                        Err(invalid("a different checkpoint already exists for this sequence"))
                     }
                 }
                 Err(error) => Err(error),
@@ -195,7 +193,7 @@ impl AuditAnchor for DirectoryAnchor {
             match newest {
                 Some(name) => serde_json::from_slice(&std::fs::read(dir.join(name))?)
                     .map(Some)
-                    .map_err(std::io::Error::other),
+                    .map_err(invalid),
                 None => Ok(None),
             }
         })
@@ -215,8 +213,8 @@ impl AuditAnchor for DirectoryAnchor {
                 let path = entry?.path();
                 // Cùng bộ lọc với `latest`: chỉ file `<số thứ tự 20 chữ số>.json` (bỏ file tạm của lần ghi đang dở).
                 if path.file_name().is_some_and(|name| numbered(&name.to_string_lossy())) {
-                    let checkpoint: Checkpoint = serde_json::from_slice(&std::fs::read(&path)?)
-                        .map_err(std::io::Error::other)?;
+                    let checkpoint: Checkpoint =
+                        serde_json::from_slice(&std::fs::read(&path)?).map_err(invalid)?;
                     found.push(checkpoint);
                 }
             }
@@ -235,13 +233,26 @@ fn numbered(name: &str) -> bool {
         && name.bytes().take(20).all(|byte| byte.is_ascii_digit())
 }
 
+/// Nội dung thư mục checkpoint không hợp lệ (xem [`blocking`]).
+fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+}
+
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
 ) -> Result<T, Error> {
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| Error::internal(format!("audit anchor task: {error}")))?
-        .map_err(|error| Error::internal(format!("audit anchor directory: {error}")))
+        .map_err(|error| {
+            // Nội dung thư mục sai (file checkpoint hỏng, checkpoint khác cùng số thứ tự): dấu hiệu bị sửa / rẽ nhánh,
+            // không phải nơi lưu hỏng.
+            if error.kind() == std::io::ErrorKind::InvalidData {
+                chain_broken(format!("audit anchor directory: {error}"))
+            } else {
+                Error::internal(format!("audit anchor directory: {error}"))
+            }
+        })
 }
 
 /// Job `audit.anchor` của một database: ký checkpoint cho mọi khách có dòng mới từ checkpoint trước.
@@ -331,14 +342,17 @@ where
         return Ok(false);
     };
     let known = chain::keys_of(keys).await?;
-    if !matches!(chain::head_state(&head, tenant, &known), chain::HeadState::Signed(_)) {
-        return Err(Error::internal("the audit chain head is not validly signed; no checkpoint"));
+    let state = chain::head_state(&head, tenant, &known);
+    if !matches!(state, chain::HeadState::Signed(_)) {
+        return Err(chain_broken(format!(
+            "the audit chain head is not validly signed ({state:?})"
+        )));
     }
-    if let Some(latest) = anchor.latest(id).await? {
+    if let Some(latest) = anchor.latest(id).await.map_err(|error| unavailable(anchor, error))? {
         let sign_keys = sign_keys(keys).await?;
         if let Some(reason) = check(handle, tenant, &latest, &sign_keys).await? {
-            return Err(Error::internal(format!(
-                "the audit chain does not match checkpoint #{}: {reason}; no new checkpoint",
+            return Err(chain_broken(format!(
+                "the audit chain does not match checkpoint #{}: {reason}",
                 latest.sequence
             )));
         }
@@ -348,8 +362,42 @@ where
     }
     let key = keys.active(SIGN_PURPOSE, KeyKind::Sign).await?;
     let checkpoint = Checkpoint::sign(id, head.sequence, &head.hash, Timestamp::now(), &key)?;
-    anchor.publish(&checkpoint).await?;
+    anchor.publish(&checkpoint).await.map_err(|error| unavailable(anchor, error))?;
     Ok(true)
+}
+
+/// Chuỗi audit của khách không kiểm được (đầu chuỗi ký sai, chuỗi không khớp checkpoint ngoài): không ký checkpoint
+/// mới — ký lên chuỗi đã bị sửa là "rửa" nó. Lỗi trạng thái (409, mã ổn định), không phải lỗi máy chủ: người vận hành
+/// phải tìm nguyên nhân; xoá hẳn khách dừng ở đây (`erase_seal.rs`) cho tới khi chuỗi kiểm lại được. `detail` chỉ vào
+/// log.
+pub(crate) fn chain_broken(detail: String) -> Error {
+    // Lỗi 4xx không được lớp HTTP ghi kèm nguyên nhân: ghi chi tiết (dòng / checkpoint hỏng) ngay đây cho người vận hành.
+    tracing::error!(detail = %detail, "the audit chain does not verify; no checkpoint signed");
+    Error::conflict(
+        "audit.chain_broken",
+        "The tenant's audit log does not verify against its signed chain head or its last outside checkpoint, so \
+         no new checkpoint is signed (and the tenant cannot be erased: nothing was deleted). Run the audit \
+         verification (`POST /api/v1/audit/verification` as the tenant, or `autoxide doctor`) to find the first \
+         broken entry; if a rollback was left half done, run it again, then `autoxide migrate up`; if the checkpoint \
+         store was changed, restore it. A log that was tampered with is evidence: keep it and investigate before \
+         trying again.",
+    )
+    .with_source(detail)
+}
+
+/// Nơi lưu checkpoint trả lỗi máy chủ (thư mục không ghi / đọc được, dịch vụ ngoài lỗi): 503 có mã ổn định để người gọi
+/// (lượt xoá khách) biết thử lại sau khi sửa nơi lưu. Lỗi đã có mã riêng của module bộ nối thì giữ nguyên.
+fn unavailable(anchor: &dyn AuditAnchor, error: Error) -> Error {
+    if error.kind() != autoxide_kernel::error::ErrorKind::Internal {
+        return error;
+    }
+    Error::unavailable(
+        "audit.anchor_unavailable",
+        "The audit checkpoint store `{store}` cannot be read or written; nothing was deleted. Fix the store \
+         (`AUTOXIDE_AUDIT_ANCHOR_DIR` or the connector module that provides it), then try again.",
+    )
+    .with_param("store", anchor.name())
+    .with_source(error)
 }
 
 /// Mọi khoá ký checkpoint của khách mà `keys` gắn với (kể cả khoá đã nghỉ).
