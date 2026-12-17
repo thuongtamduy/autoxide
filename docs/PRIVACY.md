@@ -350,8 +350,20 @@ events before a deadline (48 hours for requests, 24 for breaches, 72 for dossier
 other listeners, and `notifications` sends the request and breach ones to the holders of `privacy.requests.manage` /
 `privacy.breaches.manage`, or to tenant admins when nobody holds them
 ([built-in notifications](NOTIFICATIONS.md#built-in-notifications)). `privacy.dossier_deadline` goes to the holders of `privacy.dossiers.manage`, or to tenant admins when nobody holds it.
-`privacy.request_outcome` (a request extended or closed) goes to the data subject when they have an account; a person without an account is not told yet: subscribe to the event
-(webhook, your own module) to reach them.
+`privacy.request_outcome` (a request extended or closed) goes
+to the data subject (account), and to the address left with the request (`contact_email`) for a person without an
+account or a parent or guardian: see [Contact address](#contact-address).
+
+### Contact address
+
+A request may carry `contact_email` (REST `POST /me/requests`, `POST /subject-requests`, `POST /requests`, and the MCP
+tools `submit_my_request`, `record_privacy_request`) so the person, or the parent or guardian who made it, is told of an
+extension and the outcome. Through a request link without `guardian`, it must be the email address of the person the
+link was sent to (otherwise `422` on `contact_email`). It is kept only for someone who needs it (a request with `guardian`, or for a subject without
+an account; a signed-in person is told through the account and the address is dropped), never returned by the API or put
+in an event, and deleted 24 hours after the request closes, or when the subject is erased. A module that sends mail
+asks `OutcomeRecipients` (`autoxide_privacy::api`) for it when it sends, and reads the event with
+`api::request_outcome`.
 
 ## Permissions
 

@@ -408,6 +408,8 @@ async fn write_requests(
             guardian_relation: None,
             guardian_name: None,
             refusal_basis: None,
+            contact_email: None,
+            contact_locale: None,
         };
         if open {
             if random.below(2) == 0 {

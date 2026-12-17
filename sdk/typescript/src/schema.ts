@@ -9947,6 +9947,11 @@ export type ReceivedPartResponse = {
 export type RecordRequestBody = {
   /** `paper`, `call`, `sms`, `email` or `other`. */
   channel: string;
+  /**
+   * Email address to tell how the request stands, for a person without an account or the parent or guardian who
+   * made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+   */
+  contact_email?: string | null;
   details?: string;
   guardian?: GuardianInput | null;
   /** See `kind` of `POST /api/v1/privacy/me/requests`. */
@@ -11020,6 +11025,12 @@ export type SubjectExport = {
 
 /** A data subject request made through a request link, without an account. */
 export type SubjectRequestBody = {
+  /**
+   * Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
+   * guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
+   * the token.
+   */
+  contact_email?: string | null;
   /** What you ask, up to 5000 characters. */
   details?: string;
   guardian?: GuardianInput | null;
@@ -11106,6 +11117,11 @@ export type SubjectResponse = {
 
 /** A data subject request. */
 export type SubmitRequest = {
+  /**
+   * Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
+   * the app and by their account mail). Deleted a day after the request closes.
+   */
+  contact_email?: string | null;
   /** What you ask, up to 5000 characters. */
   details?: string;
   guardian?: GuardianInput | null;

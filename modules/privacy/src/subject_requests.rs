@@ -142,6 +142,24 @@ impl PrivacyService {
         if live.is_none_or(|subject| subject.kind == USER) {
             return Err(invalid_token());
         }
+        // Người cầm link chưa chứng minh được một địa chỉ lạ là của mình: không có người giám hộ thì chỉ nhận địa chỉ email
+        // của chính chủ thể (khớp mã băm trong sổ), để không ai gắn địa chỉ của người khác vào yêu cầu rồi gửi thư tới đó.
+        if let (None, Some(contact)) = (&input.guardian, &input.contact)
+            && let Ok(identifier) =
+                crate::subjects::Identifier::parse(crate::subjects::EMAIL, &contact.email)
+        {
+            let own = self
+                .find_subject(tenant, &identifier)
+                .await?
+                .is_some_and(|found| found.subject_id == subject_id);
+            if !own {
+                return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
+                    "contact_email",
+                    "own_address",
+                    "must be the email address of the person the link was sent to",
+                )]));
+            }
+        }
         // Trần đếm trong transaction ghi, sau khi khoá dòng chủ thể (index `(tenant_id, user_id, id)`).
         let by =
             Submitter { actor: Actor::public(), user_id: None, open_cap: Some(MAX_OPEN_BY_LINK) };

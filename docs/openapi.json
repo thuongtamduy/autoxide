@@ -28251,6 +28251,14 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "contact_email": {
+            "description": "Email address to tell how the request stands, for a person without an account or the parent or guardian who\nmade it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.",
+            "format": "email",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "type": "string",
             "x-autoxide-untrusted": true
@@ -30984,6 +30992,14 @@
         "additionalProperties": false,
         "description": "A data subject request made through a request link, without an account.",
         "properties": {
+          "contact_email": {
+            "description": "Email address to tell how the request stands (an extension, the outcome), for the person or the parent or\nguardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with\nthe token.",
+            "format": "email",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "description": "What you ask, up to 5000 characters.",
             "type": "string",
@@ -31226,6 +31242,14 @@
         "additionalProperties": false,
         "description": "A data subject request.",
         "properties": {
+          "contact_email": {
+            "description": "Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in\nthe app and by their account mail). Deleted a day after the request closes.",
+            "format": "email",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "details": {
             "description": "What you ask, up to 5000 characters.",
             "type": "string",

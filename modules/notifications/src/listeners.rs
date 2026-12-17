@@ -2,7 +2,8 @@
 //!
 //! - `auth.password_changed`: mail bảo mật tới chính chủ tài khoản.
 //! - `privacy.request_deadline`, `privacy.breach_deadline`, `privacy.dossier_deadline`: nhắc hạn luật định tới người xử lý việc đó.
-//! - `privacy.request_outcome`: báo chủ thể (có tài khoản) yêu cầu của họ được gia hạn / đóng.
+//! - `privacy.request_outcome`: báo chủ thể (tài khoản, hay địa chỉ để lại cùng yêu cầu) và người gửi thay yêu cầu của họ
+//!   được gia hạn / đóng.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
 //! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
 //!
@@ -226,59 +227,87 @@ impl EventHandler for PrivacyDeadlineListener {
 }
 
 /// Yêu cầu của chủ thể dữ liệu được gia hạn hay đóng (`privacy.request_outcome`): báo chính người đó — luật bắt báo lý do
-/// gia hạn (Nghị định 356/2025/NĐ-CP Điều 5) và kết quả. Event chỉ mang ID, hạn, giờ đóng, không mang lý do hay chữ
-/// tự do: tin trỏ về yêu cầu, người nhận đọc lý do / căn cứ ở đó (sau đăng nhập). Khoá chống trùng theo yêu cầu + kết
-/// quả, không theo ID event: giao lại, hay hai event cùng kết quả, không gửi hai lần.
+/// gia hạn và kết quả (Nghị định 356/2025/NĐ-CP Điều 5; căn cứ đầy đủ ở `docs/DECISIONS.md`). Event chỉ mang ID, hạn, giờ
+/// đóng, không mang lý do hay chữ tự do: tin trỏ về yêu cầu, người nhận đọc lý do / căn cứ ở đó, không qua email. Khoá
+/// chống trùng theo yêu cầu + kết quả, không theo ID event: giao lại, hay hai event cùng kết quả, không gửi hai lần.
 ///
-/// Chủ thể không tài khoản (`user_id` null): `privacy` chưa công bố địa chỉ của họ cho bên gửi tin nên chưa báo được;
-/// họ xem ở trang trạng thái yêu cầu. Người giám hộ (`guardian_relation`) cũng chưa có địa chỉ để báo. Cả hai ghi log
-/// (không kèm địa chỉ hay tên) rồi bỏ qua.
-pub(crate) struct PrivacyOutcomeListener(pub Arc<NotificationsService>);
+/// Hai đường, đủ cho cả ba loại người nhận:
+/// - chủ thể có tài khoản (`user_id`): tin trong ứng dụng và email của tài khoản;
+/// - chủ thể không tài khoản, hay cha mẹ / người giám hộ gửi thay (`guardian_relation`): thư tới địa chỉ họ để lại với
+///   yêu cầu, hỏi `privacy` qua `OutcomeRecipients` NGAY LÚC GỬI (event không mang địa chỉ; `privacy` xoá địa chỉ một
+///   ngày sau khi yêu cầu đóng nên trả `None` thì thôi). Địa chỉ không vào log.
+pub(crate) struct PrivacyOutcomeListener {
+    pub service: Arc<NotificationsService>,
+    pub recipients: autoxide_kernel::module::Later<dyn autoxide_privacy::api::OutcomeRecipients>,
+}
 
 #[autoxide_kernel::async_trait]
 impl EventHandler for PrivacyOutcomeListener {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        let payload = &event.payload;
-        let Some(request) = payload["request_id"].as_str().and_then(|id| id.parse::<Uuid>().ok())
-        else {
+        let Some(outcome) = autoxide_privacy::api::request_outcome(event) else {
             return Ok(());
         };
-        let outcome = payload["outcome"].as_str().unwrap_or_default();
-        let kind = match outcome {
+        let request = outcome.request_id;
+        let kind = match outcome.outcome.as_str() {
             "extended" => registry::PRIVACY_OUTCOME_EXTENDED,
             "completed" => registry::PRIVACY_OUTCOME_COMPLETED,
-            "rejected" => registry::PRIVACY_OUTCOME_REJECTED,
-            _ => return Ok(()),
+            _ => registry::PRIVACY_OUTCOME_REJECTED,
         };
-        let Some(user) = payload["user_id"].as_str().and_then(|id| id.parse::<Uuid>().ok()) else {
-            tracing::info!(%request, outcome, "request outcome not sent: the person has no account");
-            return Ok(());
-        };
-        if payload["guardian_relation"].is_string() {
-            tracing::info!(%request, outcome, "request outcome: the guardian has no address to tell");
+        let params = json!({
+            "request": request,
+            "due_at": outcome.due_at.format("%Y-%m-%d %H:%M"),
+            "closed_at": outcome.closed_at.map_or_else(String::new, |at| at.format("%Y-%m-%d %H:%M")),
+        });
+        let key = format!("{REQUEST_OUTCOME}:{request}:{}", outcome.outcome);
+
+        if let Some(user) = outcome.user_id {
+            // Tài khoản đã xoá (hay thuộc khách khác: tra theo đúng khách của event): không còn ai để báo. Chỉ bỏ trường
+            // hợp này; lỗi khác (loại tin, khoá, tham số sai) là lỗi lập trình và phải trả về, không để tin luật định
+            // mất lặng lẽ.
+            if let Some(users) = &self.service.users
+                && users.find(&event.tenant, user).await?.is_some()
+            {
+                let notification = Notification::new(
+                    kind.key(),
+                    Recipient::User(user),
+                    params.clone(),
+                    key.clone(),
+                )
+                .reason(Reason::Security);
+                self.service.notify(&event.tenant, notification).await?;
+            }
         }
-        // Tài khoản đã xoá (hay thuộc khách khác: tra theo đúng khách của event): không còn ai để báo. Chỉ bỏ trường hợp
-        // này; lỗi khác (loại tin, khoá, tham số sai) là lỗi lập trình và phải trả về, không để tin luật định mất lặng lẽ.
-        let Some(users) = &self.0.users else {
-            return Ok(());
-        };
-        if users.find(&event.tenant, user).await?.is_none() {
-            tracing::info!(%request, outcome, "request outcome not sent: the account is gone");
+        if outcome.user_id.is_some() && outcome.guardian_relation.is_none() {
             return Ok(());
         }
-        let notification = Notification::new(
+        // Người không tài khoản, hay người gửi thay: địa chỉ họ để lại với yêu cầu.
+        let Some(recipients) = self.recipients.get()? else {
+            tracing::info!(%request, "request outcome: privacy gives no address, nobody to mail");
+            return Ok(());
+        };
+        let Some(recipient) = recipients.outcome_recipient(&event.tenant, request).await? else {
+            tracing::info!(%request, "request outcome: no address kept for this request");
+            return Ok(());
+        };
+        let mut notification = Notification::new(
             kind.key(),
-            Recipient::User(user),
-            json!({
-                "request": request,
-                "due_at": readable(&payload["due_at"]),
-                "closed_at": readable(&payload["closed_at"]),
-            }),
-            format!("{REQUEST_OUTCOME}:{request}:{outcome}"),
+            Recipient::Email(recipient.email),
+            params,
+            format!("{key}:contact"),
         )
         .reason(Reason::Security);
-        self.0.notify(&event.tenant, notification).await?;
-        Ok(())
+        if let Some(locale) = recipient.locale {
+            notification = notification.locale(locale);
+        }
+        match self.service.notify(&event.tenant, notification).await {
+            Ok(_) => Ok(()),
+            // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: giao lại cũng vậy — bỏ, không để event thử lại mãi.
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                tracing::warn!(%request, code = error.code(), "request outcome not mailed: address refused");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 

@@ -92,6 +92,8 @@ async fn close_gone(
         .set(Request::RESOLUTION, Some(gone.resolution.to_owned()))
         .set(Request::LIFT_REASON, None::<String>)
         .set(Request::GUARDIAN_NAME, None::<String>)
+        .set(Request::CONTACT_EMAIL, None::<String>)
+        .set(Request::CONTACT_LOCALE, None::<String>)
         .filter(Request::USER_ID.eq(user_id))
         .exec()
         .await?;
