@@ -700,3 +700,35 @@ async fn do_toc_do_job_queue() {
     .await
     .unwrap();
 }
+
+/// Lượt dọn của worker cập nhật thống kê cho bộ lập kế hoạch của SQLite (`PRAGMA optimize`): bảng lớn lên sau khi kết nối
+/// ghi đã mở (mở suốt đời tiến trình) vẫn có `sqlite_stat1`, nên SQLite không chọn sai index. Postgres tự `ANALYZE`:
+/// lượt dọn vẫn chạy bình thường.
+#[tokio::test]
+async fn luot_don_cap_nhat_thong_ke_sqlite() {
+    TestDatabase::run(async |test| {
+        let (database, modules, _) = setup(test, Vec::new()).await;
+        for index in 0..30 {
+            enqueue(&database, &format!("user-{index}"), EnqueueOptions::default()).await;
+        }
+        let stats = async || {
+            let backend = database.write().get_database_backend();
+            let sql = "SELECT COUNT(*) AS n FROM sqlite_stat1 WHERE tbl = 'reports_jobs'";
+            database
+                .write()
+                .query_one_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .map(|row| row.unwrap().try_get::<i64>("", "n").unwrap())
+        };
+        let worker = modules.worker(50).unwrap();
+        worker.run_once().await.unwrap();
+        if test.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite {
+            assert!(stats().await.unwrap() > 0, "reports_jobs has no planner statistics");
+        } else {
+            // Postgres không có `sqlite_stat1`: lượt dọn không chạy `PRAGMA` ở đó.
+            assert!(stats().await.is_err());
+        }
+    })
+    .await
+    .unwrap();
+}

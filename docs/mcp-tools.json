@@ -33008,7 +33008,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33028,9 +33028,12 @@
                 ]
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain.",
+                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
                 "example": "a***@example.com",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "sent_at": {
                 "description": "When the receiving server accepted the mail.",
@@ -33061,7 +33064,6 @@
             },
             "required": [
               "id",
-              "recipient",
               "status",
               "copy",
               "created_at",
@@ -33343,7 +33345,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never the subject or body. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
+      "description": "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never the subject or body; the recipient is `null` when the sender marked it private. Filter by `email` to answer \"did the mail to this person go out\". Follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Filters and paging of the mail log.",
@@ -33364,7 +33366,7 @@
             ]
           },
           "email": {
-            "description": "Only mail to this address (any case; `Name <address>` is accepted).",
+            "description": "Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is\nprivate.",
             "type": [
               "string",
               "null"
@@ -33430,7 +33432,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33450,9 +33452,12 @@
                 ]
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain.",
+                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
                 "example": "a***@example.com",
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "sent_at": {
                 "description": "When the receiving server accepted the mail.",
@@ -33483,7 +33488,6 @@
             },
             "required": [
               "id",
-              "recipient",
               "status",
               "copy",
               "created_at",

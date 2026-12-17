@@ -16,6 +16,7 @@ pub(crate) mod files_detach;
 pub(crate) mod guides;
 pub(crate) mod guides_endpoints;
 pub(crate) mod idle_polling;
+mod import_recheck;
 pub(crate) mod invitation_limit;
 pub(crate) mod mail_attachments;
 pub(crate) mod mcp_trial;

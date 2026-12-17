@@ -731,6 +731,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhiều nhất một lô. Vì: đo 100k dòng 17/12/2026 (bản debug, bộ xác thực giả của testkit) lô 50 / 100 / 200 / 500:
   Postgres 2,6 / 2,1 / 1,6 / 1,2 s, SQLite 1,8 / 1,3 / 1,1 / 0,9 s; 200 lấy gần hết lợi của lô lớn, số lần kiểm lại
   (vài câu của module `auth` mỗi lần) còn 1/4 so với lô 50. Không kiểm theo thời gian: một con số dễ hiểu, dễ test.
+  Với `auth` thật (e2e `import_recheck`, 10k dòng, phiên hay API key): mỗi lô tốn ~2 ms trên Postgres, ~1,5 ms trên
+  SQLite (gồm lần kiểm lại); lô 50 → 200: Postgres ~650 → ~350 ms, SQLite ~470 → ~240 ms.
 
 ### GraphQL
 - **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**
@@ -1837,6 +1839,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (lưu trong thời gian phù hợp mục đích) — giữ đủ để tra soát giao thư, không giữ nội dung. NĐ 13/2023/NĐ-CP hết hiệu
   lực từ 01/01/2026 theo NĐ 356/2025/NĐ-CP Điều 42 khoản 2. Do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf và NĐ 356 bản ký số
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
+- **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
+  phụ thuộc module gửi): dòng nhật ký không có người nhận (API `recipient: null`), mã băm theo khoá dẫn xuất khác và gồm
+  mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng; địa
+  chỉ thô không vào payload job (bảng job giữ 7 ngày sau khi xong) mà ở `mail_private_recipients`, xoá khi job xong hay
+  bỏ cuộc, lịch dọn nhật ký xoá dòng sót quá 7 ngày (job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi);
+  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả
+  `address: null`, xoá địa chỉ sau 2 ngày) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
+  91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn
+  lên sổ dội. Còn lại: dội cứng / khiếu nại vẫn vào sổ dội (cần để không gửi lại), giờ của nó trùng giờ đổi trạng thái
+  dòng nhật ký — chỉ người giữ thêm `mail.bounces.read` ghép được.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤
@@ -2823,7 +2835,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Không gộp middleware `from_fn` hay bớt span tracing** khi chưa đo được lợi: cả chồng chỉ ~0,1 ms CPU mỗi request.
 - **Nền tảng hỗ trợ**: `docs/COMPATIBILITY.md`.
 - **SQLite build với `SQLITE_ENABLE_QPSG`** và chạy `PRAGMA optimize`, vì thiếu chúng SQLite biên dịch lại câu và chọn
-  sai index.
+  sai index. `optimize` chạy lúc mở / đóng kết nối ghi VÀ mỗi giờ trong lượt dọn của worker (`job/worker/upkeep.rs`),
+  vì kết nối ghi mở suốt đời tiến trình: bảng lớn lên khi đang chạy cũng có thống kê. Đo 17/12/2026: câu con chia sẻ
+  của danh sách (165k chia sẻ một khách) 27,8 → 4,9 ms; lần `optimize` đầu 19 ms, sau đó gần 0.
 - **Lệnh quản trị của module** qua `StartContext::task` (`autoxide task <module>.<lệnh>`), chỉ gọi service.
 - **Thư mục dữ liệu SQLite tạo mới là `0700`, file SQLite tạo mới là `0600`** (unix; file cũ rộng hơn được siết lại, không thể thì cảnh báo), và unit systemd mẫu
   đặt `UMask=0077` (`docs/DEPLOY.md`), để file `-wal` / `-shm` và bản backup cùng kín. Vì: database chứa hash mật khẩu,

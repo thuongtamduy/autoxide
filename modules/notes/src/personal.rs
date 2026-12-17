@@ -100,7 +100,9 @@ impl crate::service::NoteService {
         notes: &mut [Note],
     ) -> Result<(), Error> {
         let mut refs: Vec<&mut Note> = notes.iter_mut().collect();
-        mask_unless_allowed(&tenant.db().read(), principal, &mut refs).await?;
+        // Che hay không là quyết định quyền dẫn ra dữ liệu trả về: đọc bản vừa commit, không bản sao trễ (chia sẻ vừa
+        // thu hồi không được còn bỏ che).
+        mask_unless_allowed(&tenant.db().read_latest(), principal, &mut refs).await?;
         Ok(())
     }
 }

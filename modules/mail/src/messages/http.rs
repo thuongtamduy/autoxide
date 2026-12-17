@@ -27,9 +27,11 @@ pub(crate) fn routes(service: Arc<MessageLog>) -> Routes {
 pub(crate) struct MailMessageResponse {
     /// Id of the mail (also the id of the job that sends it).
     id: Uuid,
-    /// The recipient, masked: the first letter and the domain.
+    /// The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private
+    /// (e.g. a mail about a personal data request to a person without an account): such a row never shows or matches
+    /// an address, not even through the `email` filter.
     #[schema(example = "a***@example.com")]
-    recipient: String,
+    recipient: Option<String>,
     /// What the mail was, from the sender's key, e.g. `auth.password_reset`; `null` when the sender gave no key.
     #[schema(example = "auth.password_reset")]
     template: Option<String>,
@@ -47,7 +49,8 @@ pub(crate) struct MailMessageResponse {
     #[schema(example = "to")]
     copy: String,
     /// Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-    /// the sender may no longer view it); `null` otherwise.
+    /// the sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted
+    /// before the mail could be sent); `null` otherwise.
     failure: Option<String>,
     /// When the mail was queued.
     created_at: Timestamp,
@@ -61,7 +64,8 @@ impl From<MailMessage> for MailMessageResponse {
     fn from(row: MailMessage) -> Self {
         MailMessageResponse {
             id: row.id,
-            recipient: row.recipient,
+            // Rỗng: người nhận riêng tư (`crate::private`).
+            recipient: (!row.recipient.is_empty()).then_some(row.recipient),
             template: row.template,
             status: row.status,
             provider_code: row.provider_code,
@@ -84,7 +88,8 @@ pub(crate) struct MessageQuery {
     since: Option<Timestamp>,
     /// Only mail queued before this time (RFC 3339).
     until: Option<Timestamp>,
-    /// Only mail to this address (any case; `Name <address>` is accepted).
+    /// Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is
+    /// private.
     email: Option<String>,
 }
 

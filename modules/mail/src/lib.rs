@@ -17,6 +17,7 @@ mod erasure;
 mod messages;
 mod migration;
 mod personal;
+mod private;
 mod processors;
 mod rate;
 mod sender;
@@ -40,6 +41,8 @@ mod feature_tests;
 mod messages_tests;
 #[cfg(test)]
 mod personal_tests;
+#[cfg(test)]
+mod private_tests;
 #[cfg(test)]
 mod rate_tests;
 #[cfg(test)]
@@ -98,10 +101,18 @@ impl Module for MailModule {
         .records([
             RecordInfo::of::<bounces::entity::MailBounce>(),
             RecordInfo::of::<messages::entity::MailMessage>(),
+            RecordInfo::of::<private::entity::PrivateRecipient>(),
         ])
+        // `mail_private_recipients` cũng ở lại: job thư riêng tư đang chờ mà bị dời sang nơi khác thì thất bại
+        // `mail.recipient_forgotten`, không gửi — chấp nhận được cho thư hiếm, hạn ngắn.
         // Nhật ký thư như sổ dội: mã băm người nhận dùng khoá của khách nguồn, gộp sang khách khác thì không tra được nữa —
         // ở lại khách nguồn khi tách, bỏ khi gộp.
-        .relocation(Relocation::new().ephemeral(&["mail_bounces", "mail_throttle", "mail_messages"]))
+        .relocation(Relocation::new().ephemeral(&[
+            "mail_bounces",
+            "mail_throttle",
+            "mail_messages",
+            "mail_private_recipients",
+        ]))
         .permissions([
             bounces::BOUNCES_READ,
             bounces::BOUNCES_MANAGE,
@@ -124,7 +135,14 @@ impl Module for MailModule {
             DataCategory::Basic,
             Keep::Days(message_days),
         )
-        .setting(config::MESSAGE_RETENTION_DAYS.name)])
+        .setting(config::MESSAGE_RETENTION_DAYS.name),
+        RetentionPolicy::new(
+            "mail.private_recipients",
+            "The raw address of a mail whose sender marked its recipient private, kept out of the job queue: deleted \
+             once the mail is sent or given up on; the daily clean-up deletes any left over after 7 days.",
+            DataCategory::Basic,
+            Keep::Days(crate::private::KEEP_DAYS),
+        )])
         .schedules([
             Schedule::new(bounces::CLEANUP, bounces::CLEANUP, std::time::Duration::from_secs(24 * 3600)),
             Schedule::new(
