@@ -70,19 +70,19 @@ pub(crate) async fn clear_pending(tenant: &TenantContext) -> Result<(), Error> {
 /// đánh dấu nó xong (cả sau khi nó đã ghi kết quả), nên yêu cầu tới trong lúc đó vẫn xếp được ở khoá kia.
 const UNIQUE: [&str; 2] = ["audit.verify_chain", "audit.verify_chain.again"];
 
-/// Xếp một job kiểm ở khoá đang rảnh. Không khoá nào rảnh: cả hai job đều chờ hay chạy, một job bắt đầu sau yêu cầu này.
+/// Xếp một job kiểm ở khoá đang rảnh; `false`: cả hai khoá đều có job chờ hay chạy (không xếp gì).
 async fn enqueue_check(
     jobs: &autoxide_kernel::job::JobQueue,
     transaction: &autoxide_kernel::db::TenantTx,
     tenant: &TenantContext,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     for key in UNIQUE {
         let options = EnqueueOptions::default().unique_while_pending(key);
         if jobs.enqueue(transaction, tenant, &VerifyChain {}, options).await?.is_some() {
-            return Ok(());
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 /// Kết quả một lần kiểm (chưa ký).
@@ -180,6 +180,7 @@ impl AuditService {
         // Mỗi yêu cầu xếp job (không xếp trùng khi đã có job chờ hay chạy) và ghi lúc yêu cầu: tới khi job đang chạy thì
         // job đó thấy yêu cầu mới hơn lúc nó bắt đầu và xếp thêm một lần (`record_check`). Không dựa cờ trên dòng để
         // chống trùng: job vào dead-letter thì cờ có thể còn mãi.
+        // Cả hai khoá bận: một job đang chờ chưa bắt đầu sẽ thấy yêu cầu này, hay job đang chạy xếp thêm khi xong.
         enqueue_check(jobs, &transaction, tenant).await?;
         let now = Timestamp::now().truncate_to(TimeUnit::Microsecond);
         transaction
@@ -298,8 +299,13 @@ impl AuditService {
             .ok_or_else(|| Error::internal("audit_verification has no row"))?;
         let again = current.requested_at.is_some_and(|at| at > started);
         if again && let Some(jobs) = &self.jobs {
-            // Chính job này còn giữ một khoá tới khi xong: xếp ở khoá kia.
-            enqueue_check(jobs, &transaction, tenant).await?;
+            // Chính job này còn giữ một khoá tới khi xong: xếp ở khoá kia. Cả hai khoá đều bận (hai job chạy cùng lúc, cả
+            // hai bắt đầu trước yêu cầu này) thì xếp một job không khoá: nó chỉ thấy được sau khi transaction này commit,
+            // nên bắt đầu sau yêu cầu. Mỗi job xong xếp nhiều nhất một job như vậy.
+            if !enqueue_check(jobs, &transaction, tenant).await? {
+                jobs.enqueue(&transaction, tenant, &VerifyChain {}, EnqueueOptions::default())
+                    .await?;
+            }
         }
         let mut row = Verification {
             requested_at: if again { current.requested_at } else { None },
