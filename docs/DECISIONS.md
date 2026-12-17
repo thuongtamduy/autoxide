@@ -941,8 +941,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   MFA tắt lại `requires_mfa` của role `admin` bằng `testing::admin_without_mfa` (cấu hình khách tự chọn được); test
   e2e của binary, hướng dẫn trong `docs/guides` bật TOTP qua REST như người thật (`e2e::usable::kit::admin_sign_in`,
   runner tính `$(oathtool --totp -b "$TOTP_SECRET")`).
-  Giới hạn: quản trị viên chưa bật MFA mà lộ mật khẩu thì kẻ có mật khẩu tự bật TOTP của chúng rồi có toàn quyền — cái
-  giá của "không khoá chết khách mới". Bật MFA ngay khi tạo quản trị viên (`autoxide demo` bật sẵn); nghi bị lộ thì
+- **Yếu tố thứ hai ĐẦU TIÊN của tài khoản bị role đòi MFA cần chứng minh giữ hộp thư** khi email đã xác minh: bật TOTP /
+  thêm passkey lúc `mfa_required` chỉ nhận `reauth_token` phát qua mail (`POST /me/reauth`, `email_link`); mật khẩu
+  hay token có bằng mật khẩu → 403 `auth.mfa_enrollment_mailbox_required` (mật khẩu bị từ chối trước khi kiểm, không
+  tính lần sai). Bật xong có thư bảo mật như thường. Vì: kẻ chỉ biết mật khẩu của quản trị viên chưa bật MFA không
+  được tự bật TOTP của chúng rồi giữ toàn quyền; mail là kênh ngoài đơn giản nhất core đã có, không thêm endpoint.
+  Giới hạn: email CHƯA xác minh (tài khoản người vận hành tạo — có thể chưa có SMTP) thì mật khẩu vẫn đủ: đòi hộp thư
+  thì khoá chết quản trị viên đầu tiên. Với họ: bật MFA ngay khi tạo (`autoxide demo` tạo kèm TOTP); nghi lộ thì
   `autoxide user reset-mfa` và đổi mật khẩu.
 - **`autoxide demo` bật sẵn TOTP cho quản trị viên demo** (điều phối, 16/12/2026): MFA của role `admin` vẫn bật; file
   `demo-state` giữ thêm secret TOTP (160 bit), `serve` của demo tạo quản trị viên KÈM TOTP bằng secret đó trong MỘT
@@ -960,6 +965,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhà / nền tảng HAY khách đích bật (điều phối, 16/12/2026: không thì cài đặt của khách đích có lối vòng); bật / tắt có hiệu lực ở máy chủ khác sau
   tối đa một chu kỳ cache cài đặt khách; khoá tài khoản, đặt lại mật khẩu, link đăng nhập đọc cài đặt (thường từ
   cache) trong transaction ghi đang mở.
+- **Cờ `mfa_required` nói về khách ĐANG VÀO** (`GET /me`, như `permissions`) và có ở từng dòng `GET /me/tenants`: uỷ
+  quyền theo role được uỷ quyền và `auth.require_mfa` của khách nhà HAY khách đích, hỗ trợ theo role của lần cấp —
+  cùng một hàm với lúc vào (`DelegationService::withheld_by_mfa`, `SupportService::withheld_by_mfa`). Vì: client cần
+  biết vì sao một khách trong danh sách không dùng được và phải bật MFA, không đoán từ 403.
 - **Mức xác thực `acr` (RFC 9470):** `mfa` chỉ khi có TOTP / passkey; OIDC là `pwd`.
 
 ### Step-up

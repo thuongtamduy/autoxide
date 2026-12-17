@@ -69,6 +69,7 @@
   "auth.mail.verify_email_link.subject": "Xác nhận địa chỉ email",
   "auth.mail.verify_email_link.text": "Hãy xác nhận {email} là địa chỉ email của bạn bằng cách mở đường dẫn này trong {hours} giờ:\n\n{link}\n\nNếu bạn không yêu cầu việc này, hãy bỏ qua mail này.",
   "auth.mfa_already_enabled": "Đăng nhập hai bước đã bật. Muốn cài thiết bị mới thì hãy tắt trước.",
+  "auth.mfa_enrollment_mailbox_required": "Role của bạn cần đăng nhập hai bước và đây là yếu tố thứ hai đầu tiên, nên hãy chứng minh bạn giữ hộp thư trước: xin token xác nhận qua thư bằng `POST /api/v1/auth/me/reauth` với `{\"method\": \"email_link\"}`, rồi gửi nó trong `reauth_token` thay cho mật khẩu hiện tại.",
   "auth.mfa_locked": "Tài khoản này đã nhập sai mã quá nhiều lần. Hãy chờ {seconds} giây rồi thử lại, hoặc nhờ quản trị viên đặt lại đăng nhập hai bước.",
   "auth.mfa_not_enabled": "Đăng nhập hai bước chưa bật.",
   "auth.mfa_setup_not_started": "Chưa có lượt bật đăng nhập hai bước nào để xác nhận. Hãy bắt đầu lại.",

@@ -135,7 +135,7 @@ async fn mfa_status(
         (status = 200, description = "Add this secret to the authenticator app, then confirm.", body = Data<TotpSetupResponse>),
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 403, description = "The request used an API key (code `auth.session_required`: sign in with `POST /api/v1/auth/login` and use that access token), the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`), or this is the first second factor of an account whose role needs two-step sign-in and whose email is verified: prove the mailbox with a `reauth_token` sent by mail (`POST /api/v1/auth/me/reauth`, method `email_link`; code `auth.mfa_enrollment_mailbox_required`).", body = Problem),
         (status = 409, description = "Two-step sign-in is already on; code `auth.mfa_already_enabled`.", body = Problem),
     )
 )]

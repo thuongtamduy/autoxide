@@ -170,9 +170,10 @@ pub(crate) struct MeResponse {
     /// Preferred IANA time zone; `null`: not set.
     #[schema(example = "Asia/Ho_Chi_Minh")]
     time_zone: Option<String>,
-    /// `true` when a role of yours needs two-step sign-in and it is off: that role's permissions
-    /// are left out of `permissions` until you turn on an authenticator app
-    /// (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
+    /// `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
+    /// role's permissions are left out of `permissions` until you turn on an authenticator app
+    /// (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
+    /// delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
     mfa_required: bool,
     /// The tenant of this request. `permissions` and `all_permissions` are what you may do here.
     tenant_id: Uuid,
@@ -223,6 +224,19 @@ impl MeResponse {
             .ok_or_else(crate::token::invalid_token)?;
         let user = account.user;
         let pending = state.verifications.pending_change(&home, &user).await?;
+        // `mfa_required` nói về khách ĐANG VÀO, như `permissions`: ở khách nhà là role của chính khách đó; vào bằng uỷ
+        // quyền thì role được uỷ quyền, theo `auth.require_mfa` của khách nhà HAY khách đích; vào bằng hỗ trợ thì lần
+        // cấp đã mở được (bị giữ vì MFA thì đã không vào được).
+        let mfa_required = match principal.access() {
+            autoxide_kernel::access::AccessPath::Delegation(_) => {
+                let delegations =
+                    state.delegations.usable(&home, user.id, Some(tenant.id()), None).await?;
+                let roles: Vec<Uuid> = delegations.iter().map(|row| row.role_id).collect();
+                !state.delegations.withheld_by_mfa(&home, user.id, tenant, &roles).await?.is_empty()
+            }
+            autoxide_kernel::access::AccessPath::Support(_) => false,
+            _ => account.mfa_pending,
+        };
         Ok(MeResponse {
             id: user.id,
             email: user.email,
@@ -235,7 +249,7 @@ impl MeResponse {
             pending_email: pending.map(|(email, expires_at)| PendingEmail { email, expires_at }),
             locale: user.locale,
             time_zone: user.time_zone,
-            mfa_required: account.mfa_pending,
+            mfa_required,
             tenant_id: tenant.id().as_uuid(),
             access: principal.access().as_str().to_owned(),
             home_tenant_id: principal.operator_from().map(|home| home.as_uuid()),

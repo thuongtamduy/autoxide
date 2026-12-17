@@ -117,7 +117,7 @@ impl PasskeyService {
         // Tài khoản chờ xác minh email: không mở nghi thức, không tiêu bước xác nhận lại (lần quyết định ở
         // `finish_registration`, dưới khoá dòng).
         crate::pending_registration::refuse_pending(tenant, user_id).await?;
-        confirm.into().check(&self.sessions, tenant, user_id).await?;
+        confirm.into().check_first_factor(&self.sessions, tenant, user_id).await?;
         let user = self
             .users
             .get(tenant, user_id)

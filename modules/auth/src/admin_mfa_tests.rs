@@ -264,3 +264,80 @@ async fn api_key_cua_admin_khong_mfa_bi_giu() {
     .await
     .unwrap();
 }
+
+/// Đặt email của `id` là đã xác minh (như sau khi chủ bấm link xác minh).
+async fn mark_verified(services: &crate::testing::Services, id: Uuid) {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+    write
+        .sql("UPDATE auth_user SET email_verified_at = :now WHERE id = :id")
+        .bind("now", Timestamp::now())
+        .bind("id", id)
+        .execute()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
+/// Quản trị viên chưa bật MFA, email đã xác minh: kẻ chỉ có mật khẩu không tự bật TOTP / passkey của mình được —
+/// yếu tố thứ hai ĐẦU TIÊN cần token xác nhận lại phát qua mail (giữ hộp thư); mật khẩu hay token có được bằng mật
+/// khẩu bị từ chối (403 `auth.mfa_enrollment_mailbox_required`). Token qua mail thì bật được. Người không bị role đòi
+/// MFA, hay email chưa xác minh (tài khoản người vận hành tạo): mật khẩu vẫn đủ.
+#[tokio::test]
+async fn yeu_to_dau_tien_cua_admin_can_chung_minh_hop_thu() {
+    TestDatabase::run(async |test| {
+        let (app, services) = tenant_app(test).await;
+        let acme = app.tenant(TENANT).await.unwrap();
+        let boss = person(&services, &acme, "boss@example.com").await;
+        crate::testing::grant_admin(&acme, boss).await;
+        mark_verified(&services, boss).await;
+        let boss_bearer = bearer(&login(&app, "boss@example.com").await);
+        let refused = |answer: &Value| answer["code"] == "auth.mfa_enrollment_mailbox_required";
+
+        let body = json!({"current_password": PASSWORD});
+        let (status, answer) =
+            call(&app, "POST", "/me/mfa/totp", Some(&boss_bearer), Some(body.clone())).await;
+        assert!(status == StatusCode::FORBIDDEN && refused(&answer), "{status} {answer}");
+        let (status, answer) =
+            call(&app, "POST", "/me/passkeys/registration", Some(&boss_bearer), Some(body)).await;
+        assert!(status == StatusCode::FORBIDDEN && refused(&answer), "{status} {answer}");
+        // Token xác nhận lại có bằng mật khẩu: không chứng minh giữ hộp thư.
+        let body = json!({"method": "password", "password": PASSWORD});
+        let (status, issued) =
+            call(&app, "POST", "/me/reauth", Some(&boss_bearer), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{issued}");
+        let body = json!({"reauth_token": issued["data"]["reauth_token"]});
+        let (status, answer) =
+            call(&app, "POST", "/me/mfa/totp", Some(&boss_bearer), Some(body)).await;
+        assert!(status == StatusCode::FORBIDDEN && refused(&answer), "{status} {answer}");
+
+        // Token qua mail: bật được, và từ đó quản trị được.
+        let body = json!({"method": "email_link"});
+        let (status, mailed) =
+            call(&app, "POST", "/me/reauth", Some(&boss_bearer), Some(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{mailed}");
+        let body = json!({"reauth_token": crate::testing::last_token(&services)});
+        let (status, setup) =
+            call(&app, "POST", "/me/mfa/totp", Some(&boss_bearer), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{setup}");
+        let secret = setup["data"]["secret"].as_str().unwrap();
+        let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+        let body = json!({"code": code_at(secret, now)});
+        let (status, on) =
+            call(&app, "POST", "/me/mfa/totp/confirm", Some(&boss_bearer), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{on}");
+        let (status, listed) = call(&app, "GET", "/users", Some(&boss_bearer), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+
+        // Email chưa xác minh (người vận hành tạo, có thể chưa có SMTP): mật khẩu vẫn đủ — không khoá chết.
+        let second = person(&services, &acme, "second@example.com").await;
+        crate::testing::grant_admin(&acme, second).await;
+        turn_on_totp(&app, &bearer(&login(&app, "second@example.com").await)).await;
+        // Không bị role đòi MFA: mật khẩu vẫn đủ, kể cả email đã xác minh.
+        let plain = person(&services, &acme, "plain@example.com").await;
+        mark_verified(&services, plain).await;
+        turn_on_totp(&app, &bearer(&login(&app, "plain@example.com").await)).await;
+    })
+    .await
+    .unwrap();
+}

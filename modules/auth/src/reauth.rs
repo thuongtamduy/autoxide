@@ -100,8 +100,11 @@ impl Reauthentication {
             }
         };
         let transaction = tenant.db().begin_write().await?;
+        // Token gửi qua mail mang dấu `email`: nó chứng minh giữ hộp thư, điều bật yếu tố thứ hai đầu tiên của tài
+        // khoản bị role đòi MFA cần (`Confirm::check_first_factor`).
+        let data = mail_to.as_ref().map(|_| BY_MAIL);
         let issued = tokens()
-            .issue(&transaction, tenant, PURPOSE, &user_id.to_string(), None, self.ttl)
+            .issue(&transaction, tenant, PURPOSE, &user_id.to_string(), data, self.ttl)
             .await?;
         transaction.commit().await?;
         let Some(email) = mail_to else {
@@ -115,21 +118,48 @@ impl Reauthentication {
     }
 }
 
+/// Dữ liệu của token xác nhận lại phát qua mail.
+const BY_MAIL: &str = "email";
+
 /// Dùng token xác nhận lại `token` của người dùng `user_id` (một lần). Token lạ, đã dùng, hết hạn
-/// hay của người khác: `auth.reauth_token_invalid`.
+/// hay của người khác: `auth.reauth_token_invalid`. `true`: token được phát qua mail (chứng minh giữ hộp thư).
 pub(crate) async fn consume(
     tenant: &TenantContext,
     user_id: Uuid,
     token: &str,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let transaction = tenant.db().begin_write().await?;
     let consumed = tokens().consume(&transaction, tenant, PURPOSE, token.trim()).await?;
-    if consumed.is_none_or(|consumed| consumed.subject != user_id.to_string()) {
+    let Some(consumed) = consumed.filter(|consumed| consumed.subject == user_id.to_string()) else {
         transaction.rollback().await?;
         return Err(invalid());
-    }
+    };
     transaction.commit().await?;
-    Ok(())
+    Ok(consumed.data.as_deref() == Some(BY_MAIL))
+}
+
+/// Bật yếu tố thứ hai ĐẦU TIÊN của người dùng `user_id` cần chứng minh giữ hộp thư: tài khoản đang bị giữ quyền vì role
+/// đòi MFA (`mfa_required` của `GET /me`) và email đã xác minh. Vì: người chỉ biết mật khẩu của quản trị viên chưa bật
+/// MFA không được tự bật TOTP / passkey của mình rồi giữ toàn quyền. Email chưa xác minh (tài khoản người vận hành tạo,
+/// máy chủ có thể chưa có SMTP) thì không đòi: đòi thì khoá chết quản trị viên đầu tiên.
+async fn mailbox_required(
+    sessions: &SessionService,
+    tenant: &TenantContext,
+    user_id: Uuid,
+) -> Result<bool, Error> {
+    let account = sessions.users().own_account(tenant, user_id).await?;
+    Ok(account
+        .is_some_and(|account| account.mfa_pending && account.user.email_verified_at.is_some()))
+}
+
+/// Lỗi khi bật yếu tố thứ hai đầu tiên mà chưa chứng minh giữ hộp thư.
+pub(crate) fn mailbox_proof_required() -> Error {
+    Error::forbidden(
+        "auth.mfa_enrollment_mailbox_required",
+        "Your role needs two-step sign-in and this is your first second factor, so prove you own your mailbox \
+         first: ask for a confirmation token by mail with `POST /api/v1/auth/me/reauth` and `{\"method\": \"email_link\"}`, \
+         then send it as `reauth_token` instead of the current password.",
+    )
 }
 
 /// Cách chủ tài khoản xác nhận một lệnh nhạy cảm: mật khẩu hiện tại hay token xác nhận lại.
@@ -168,6 +198,31 @@ impl<'a> Confirm<'a> {
                 "give either the current password or `reauth_token`, not both",
             )),
         }
+    }
+
+    /// Như [`check`](Self::check), cho lệnh thêm yếu tố thứ hai (bật TOTP, thêm passkey): khi đó là yếu tố ĐẦU TIÊN
+    /// của tài khoản bị role đòi MFA có email đã xác minh, chỉ nhận token xác nhận lại phát qua mail
+    /// (`auth.mfa_enrollment_mailbox_required`). Mật khẩu bị từ chối TRƯỚC khi kiểm (không tính vào lần sai).
+    pub(crate) async fn check_first_factor(
+        self,
+        sessions: &SessionService,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<crate::api::User, Error> {
+        if !mailbox_required(sessions, tenant, user_id).await? {
+            return self.check(sessions, tenant, user_id).await.map(|(user, _)| user);
+        }
+        let Confirm::Token(token) = self else {
+            return Err(mailbox_proof_required());
+        };
+        if !consume(tenant, user_id, token).await? {
+            return Err(mailbox_proof_required());
+        }
+        sessions
+            .users()
+            .get(tenant, user_id)
+            .await?
+            .ok_or_else(|| crate::user::user_not_found(user_id))
     }
 
     /// Kiểm chủ tài khoản `user_id`. Trả tài khoản và hash mật khẩu vừa kiểm (cho `lock_grant`;

@@ -283,6 +283,10 @@ pub(crate) struct MyTenantResponse {
     access: String,
     /// The delegation or support grant; `null` for `direct`.
     access_id: Option<Uuid>,
+    /// `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
+    /// passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
+    /// (`support`, which cannot be entered until then) are held back.
+    mfa_required: bool,
 }
 
 /// List the tenants you can work in.
@@ -321,15 +325,19 @@ async fn my_tenants(
             .open_other_tenant(home_id, &crate::cross_tenant::HOME_TENANT)
             .await?
     };
+    let user_id = principal.user_id();
+    let own = state.users.own_account(&home, user_id).await?;
     let mut data = vec![MyTenantResponse {
         id: home.id().as_uuid(),
         slug: home.slug().to_owned(),
         name: home.name().to_owned(),
         access: "direct".to_owned(),
         access_id: None,
+        mfa_required: own.is_some_and(|account| account.mfa_pending),
     }];
     if principal.realm() == autoxide_kernel::access::Realm::Staff {
-        for delegation in state.delegations.usable(&home, principal.user_id(), None, None).await? {
+        let delegations = state.delegations.usable(&home, user_id, None, None).await?;
+        for delegation in &delegations {
             if data.iter().any(|known| known.id == delegation.child_tenant_id) {
                 continue;
             }
@@ -344,12 +352,21 @@ async fn my_tenants(
             else {
                 continue;
             };
+            // Mọi role mở vào khách con này (một dòng mỗi khách, nhiều uỷ quyền có thể cùng khách).
+            let roles: Vec<Uuid> = delegations
+                .iter()
+                .filter(|other| other.child_tenant_id == delegation.child_tenant_id)
+                .map(|other| other.role_id)
+                .collect();
+            let withheld =
+                state.delegations.withheld_by_mfa(&home, user_id, &child, &roles).await?;
             data.push(MyTenantResponse {
                 id: child.id().as_uuid(),
                 slug: child.slug().to_owned(),
                 name: child.name().to_owned(),
                 access: "delegation".to_owned(),
                 access_id: Some(delegation.id),
+                mfa_required: !withheld.is_empty(),
             });
         }
         // Nhân sự nền tảng: khách có lần cấp quyền vào hỗ trợ còn hạn.
@@ -367,12 +384,15 @@ async fn my_tenants(
                 else {
                     continue;
                 };
+                let mfa_required =
+                    state.support.withheld_by_mfa(user_id, grant.role_id, &found).await?;
                 data.push(MyTenantResponse {
                     id: found.id().as_uuid(),
                     slug: found.slug().to_owned(),
                     name: found.name().to_owned(),
                     access: "support".to_owned(),
                     access_id: Some(grant.id),
+                    mfa_required,
                 });
             }
         }
