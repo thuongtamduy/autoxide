@@ -58,6 +58,52 @@ concurrency:
 # gate.yml (dùng chung với release.yml); job `gate (PostgreSQL …)` gộp
 # kết quả dưới tên check cũ. Cache: xem gate.yml.
 jobs:
+  # Một job đỏ thì huỷ cả lần chạy (chủ dự án, 17/12/2026), để không chờ hết bản đủ rồi mới sửa. Đây là job DUY NHẤT có
+  # `actions: write`: không checkout, không chạy code của repo, nên code trong PR (build script, test, npx…) không bao giờ
+  # chạm token này (token đó gọi được workflow_dispatch, re-run, xoá run / artifact). Job canh hỏi API jobs của chính lần
+  # chạy mỗi 30 giây (thấy cả job con của gate.yml, dạng `gate / …`, và từng phần tử ma trận) và huỷ khi có job
+  # `failure`. Nó không nằm trong `needs` của `ci-ok`; lần chạy tự huỷ vẫn đỏ vì chính job đỏ (hay `ci-ok` qua
+  # `superseded()`) báo đỏ, không phải job này. Job tổng hợp (`gate (…)`, `ci-ok`, semver, `nightly-report`) chỉ đỏ vì job
+  # khác đã đỏ nên bị bỏ qua khi canh. Chiếm một runner suốt lần chạy (chỉ ngủ giữa các lần hỏi).
+  cancel-on-failure:
+    name: cancel on failure
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run when another job fails
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ignore='^(cancel on failure|gate \(|ci-ok|Rust API compatibility|nightly-report)'
+          deadline=$((SECONDS + 7500))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | [.name, .status, (.conclusion // "")] | @tsv')"; then
+              failed=""
+              finished=false
+              while IFS=$'\t' read -r name status conclusion; do
+                # `ci-ok` chạy cuối cùng (`always()`): xong thì không còn gì để canh, kể cả khi lần chạy đã bị huỷ.
+                if [[ "$name" == ci-ok* && "$status" == completed ]]; then finished=true; fi
+                [[ "$name" =~ $ignore ]] && continue
+                if [ "$conclusion" = failure ]; then failed="$failed${failed:+, }$name"; fi
+              done <<<"$jobs"
+              if [ -n "$failed" ]; then
+                echo "::error title=CI run cancelled::job failed: $failed. Cancelling the rest; only the first failures show."
+                gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+                  || echo "::warning::could not cancel the run (read-only token?); the run continues"
+                # Đỏ thì "re-run failed jobs" chạy lại cả job canh này.
+                exit 1
+              fi
+              [ "$finished" = true ] && exit 0
+            else
+              echo "::warning::could not list the jobs of this run; retrying"
+            fi
+            sleep 30
+          done
+
   # Một job quyết định mọi phần "chỉ chạy khi file liên quan đổi". Job bị bỏ qua ở mức JOB
   # (`if:` dưới đây) không xin máy nào và được tính là đạt; trước đây mỗi job tự xin một máy, checkout cả lịch sử rồi mới
   # biết mình không cần chạy. So với đâu:
@@ -79,8 +125,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # Đọc lần chạy CI xanh gần nhất trên `main`; ghi để huỷ cả lần chạy khi job đỏ.
-      actions: write
+      # Đọc lần chạy CI xanh gần nhất trên `main`.
+      actions: read
     outputs:
       upgrade: ${{ steps.plan.outputs.upgrade }}
       image: ${{ steps.plan.outputs.image }}
@@ -219,12 +265,6 @@ jobs:
             echo "full=$full"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Gate chia nhiều máy, định nghĩa ở gate.yml (dùng chung với release.yml). Tên job gọi `gate` nên các
   # check vẫn tên "gate / lint", "gate / build tests", "gate / sqlite 1/4"… như khi còn nằm ở đây.
@@ -232,10 +272,6 @@ jobs:
     name: gate
     if: ${{ !github.event.repository.private }}
     uses: ./.github/workflows/gate.yml
-    # Job của gate.yml huỷ cả lần chạy khi đỏ (`actions: write`); workflow được gọi không xin được nhiều quyền hơn bên gọi.
-    permissions:
-      contents: read
-      actions: write
     with:
       # Pull request chỉ chạy PostgreSQL thấp nhất (mức 2); push main, đêm và chạy tay `all` chạy 16, 18, 19.
       postgres-newer: ${{ github.event_name != 'pull_request' }}
@@ -292,10 +328,6 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -325,12 +357,6 @@ jobs:
       - name: tsc --noEmit (lowest supported TypeScript)
         working-directory: sdk/typescript
         run: npx --yes --package typescript@5.0.4 -- tsc --noEmit
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # SDK Python (sdk/python): `cargo xtask sdk --check` của gate đã kiểm nó khớp docs/openapi.json; ở đây kiểm kiểu bằng
   # mypy (strict, Python 3.11 thấp nhất cam kết), chạy test của client (`unittest`, thư viện chuẩn) trên Python 3.11 và
@@ -342,10 +368,6 @@ jobs:
     if: ${{ needs.plan.outputs.python-sdk == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -375,12 +397,6 @@ jobs:
             exit 1
           fi
           unzip -l dist/*.whl | grep -q 'autoxide_sdk/py.typed'
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Đăng nhập OAuth cho MCP bằng client MCP CHÍNH THỨC (`@modelcontextprotocol/sdk`, ghim ở scripts/mcp-oauth/) tới
   # `autoxide serve` thật, trên SQLite rồi PostgreSQL: khám phá `/.well-known`, đăng ký client, PKCE, consent, gọi tool,
@@ -403,10 +419,6 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -423,12 +435,6 @@ jobs:
         env:
           # Chạy tay chỉ SQLite: không đặt URL thì script bỏ phần PostgreSQL.
           MCP_OAUTH_POSTGRES_URL: ${{ inputs.databases != 'sqlite' && 'postgres://postgres:postgres@127.0.0.1:5432/postgres' || '' }}
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Hợp đồng Rust (docs/COMPATIBILITY.md): `cargo semver-checks` so phần công khai của
   # autoxide-kernel, autoxide-testkit và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng.
@@ -455,10 +461,6 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -497,12 +499,6 @@ jobs:
             status
           if-no-files-found: error
           retention-days: 1
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Phần ổn định của kernel, testkit và `autoxide` (`xtask/stable-surface.txt`): không lộ kiểu thử nghiệm (`unstable::`)
   # hay kiểu của thư viện kernel bọc, và không mục `pub` mới nằm ngoài danh sách: dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
@@ -516,10 +512,6 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -529,12 +521,6 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo xtask stable-signatures
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   semver:
     name: Rust API compatibility (cargo-semver-checks)
@@ -637,10 +623,6 @@ jobs:
       # Gói đã đóng không mang `[profile]` của workspace nên mặc định build kèm đầy đủ thông tin debug: tắt để đỡ đĩa và
       # thời gian. Không đổi điều được kiểm (gói có đóng và build được không).
       CARGO_PROFILE_DEV_DEBUG: "0"
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       # Máy miễn phí còn ~14 GB đĩa trống; build ~43 gói riêng lẻ cần nhiều hơn. Xoá bộ công cụ không dùng (Android, .NET,
       # Haskell, CodeQL) của image runner.
@@ -655,12 +637,6 @@ jobs:
       - run: cargo xtask publish-check
       - run: df -h /
         if: always()
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   upgrade:
     # Bản phát hành cũ ghi dữ liệu, bản này nâng bằng `autoxide upgrade`, đọc lại, lùi bằng `rollback --to`. Ma
@@ -677,8 +653,6 @@ jobs:
       contents: read
       # Tải image của bản trước từ ghcr.io.
       packages: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     strategy:
       matrix:
         from: [previous, oldest]
@@ -716,12 +690,6 @@ jobs:
         env:
           DATABASE: ${{ matrix.database }}
           FROM: ${{ matrix.from }}
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Kiểm bảo mật và cú pháp của chính các workflow: zizmor (quyền token, action chưa ghim
   # SHA hay SHA không thuộc repo của action, chèn lệnh từ dữ liệu PR, trigger nguy hiểm, lộ credential qua checkout)
@@ -732,10 +700,6 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -760,22 +724,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: zizmor --format=github .github
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   secrets:
     name: secret scan (gitleaks)
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -792,12 +746,6 @@ jobs:
           image="$(sed -n 's/^FROM //p' .github/gitleaks/Dockerfile)"
           docker run --rm -v "$PWD:/repo" "$image" \
             git /repo --no-banner --redact --config /repo/.gitleaks.toml --log-opts=HEAD
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # DCO: mỗi commit của pull request có `Signed-off-by`, trừ khi người mở PR là người duy trì
   # (login trong CODEOWNERS của nhánh ĐÍCH, đọc từ base chứ không từ PR; login do GitHub xác thực). Chỉ chạy trên pull request: push main đã đi qua PR.
@@ -806,10 +754,6 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -823,12 +767,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: scripts/check-dco.sh "$BASE_SHA" "$HEAD_SHA" "$PR_AUTHOR"
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # MSRV (docs/COMPATIBILITY.md, "Minimum supported Rust version"): biên dịch cả workspace
   # bằng đúng `rust-version` của Cargo.toml — thấp hơn toolchain ghim — để một tính năng ngôn ngữ mới không lọt vào mà
@@ -843,10 +781,6 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -867,12 +801,6 @@ jobs:
           MSRV: ${{ steps.plan.outputs.msrv }}
         # `+$MSRV` thắng `rust-toolchain.toml`. `--locked`: Cargo.lock không được đổi.
         run: cargo "+$MSRV" check --workspace --locked
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Giấy phép bên thứ ba: `cargo deny check licenses` đã chạy trong gate; ở đây kiểm thêm
   # mẫu `.config/about.hbs` / `.config/about.toml` còn sinh được văn bản giấy phép (phát hành dựng nó), và gói SDK npm cùng gói SDK Python
@@ -882,10 +810,6 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -905,12 +829,6 @@ jobs:
         run: |
           jq -e '(.dependencies // {}) == {}' sdk/typescript/package.json
           grep -qx 'dependencies = \[\]' sdk/python/pyproject.toml
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # REUSE (REUSE.toml, LICENSES/): mọi file có thông tin bản quyền và giấy phép SPDX. Công cụ ghim phiên bản.
   reuse:
@@ -918,21 +836,11 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: pipx run reuse==6.3.0 lint
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Dựng thử image (không push) khi pull request chạm thứ dựng image (Dockerfile, compose, about.*, toolchain, workflow phát hành
   # image, script thử đường cài; không chạy trên mọi PR):
@@ -944,10 +852,6 @@ jobs:
     if: ${{ needs.plan.outputs.image == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -976,12 +880,6 @@ jobs:
         run: |
           QUICKSTART_COMPOSE_FILE=deploy/compose.quickstart.yml QUICKSTART_IMAGE=autoxide:ci \
             scripts/release-time-to-first-request.sh ci
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Luật cảnh báo Prometheus (deploy/prometheus): cú pháp (`promtool check rules`) và test, kể cả ca series chưa tồn tại
   # (`promtool test rules`). `promtool` dựng từ mã nguồn ghim phiên bản (module Go v0.316.0 = Prometheus 3.16, đã ra ≥ 7 ngày;
@@ -992,10 +890,6 @@ jobs:
     if: ${{ needs.plan.outputs.alerts == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      # Huỷ cả lần chạy khi job đỏ.
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1007,12 +901,6 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/promtool" check rules autoxide-alerts.yml
           "$RUNNER_TEMP/bin/promtool" test rules autoxide-alerts.test.yml
-      # Job này đỏ thì huỷ cả lần chạy (cùng một bước ở mọi job; xem docs/DECISIONS.md, mục "CI").
-      - name: Cancel the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || echo "::warning::could not cancel the run"
 
   # Một check tổng cho tự merge (ruleset "Protect main" chỉ cần đặt `ci-ok` làm required status check): xanh khi mọi job
   # bên trên xanh hay bị bỏ qua theo đường dẫn (`skipped` tính là đạt); `failure` / `cancelled` tính là trượt. Thêm job
