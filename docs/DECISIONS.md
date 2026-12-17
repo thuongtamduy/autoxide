@@ -869,8 +869,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Đổi / xoá số có thư bảo mật tới chủ; số chờ hết hạn do job dọn bỏ; `verified_by` ghi `sms` hay `administrator`.
   Vì: SMS OTP dễ bị chiếm (đổi SIM), nên không dùng để đăng nhập, đặt lại mật khẩu hay làm yếu tố thứ hai.
   Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
-  `auth.platform`): nhiều khách không nhân được SMS tới một số. Gửi SMS lỗi thì bỏ số chờ và hoàn mọi lượt đã đếm.
-  Giới hạn: chưa có trần SMS tổng mỗi khách (một khách vẫn gửi tới nhiều số khác nhau trong hạn mức từng tài khoản).
+  `auth.platform`): nhiều khách không nhân được SMS tới một số; sandbox (SMS giả lập) không đếm bậc này. Bậc sau từ
+  chối thì hoàn bậc trước. Gửi SMS lỗi thì bỏ số chờ; `Validation` (tin chắc không đi) hoàn mọi bậc, lỗi khác chỉ hoàn
+  bậc tài khoản (tin có thể đã đi và tính tiền).
+  Giới hạn: chưa có trần SMS tổng mỗi khách; người dùng ở khách này làm số hết trần chung thì số đó bị chặn ở mọi khách
+  tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số điện thoại của mọi khách (~25 giờ, không vào xuất /
+  xoá dữ liệu khách); database của khách nền tảng hỏng thì không khách nào gửi được mã.
   Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
   tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
   khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh

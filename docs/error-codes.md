@@ -442,7 +442,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.view_as_self"></a>`auth.view_as_self` | [403](#status-403) | You cannot view as yourself; you already see what you see. |
 | <a id="auth.view_as_session_ended"></a>`auth.view_as_session_ended` | [401](#status-401) | This view-as session has ended or expired. Open a new one if you still need it. |
 | <a id="auth.wrong_password"></a>`auth.wrong_password` | [400](#status-400) | The current password is incorrect. If you forgot it, you can reset it by email. |
-| <a id="fake.sms_down"></a>`fake.sms_down` | [503](#status-503) | The SMS gateway is down. |
 
 ## Module `files`
 

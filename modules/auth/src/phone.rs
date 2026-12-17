@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::module::Later;
@@ -206,13 +206,18 @@ impl PhoneService {
         let message =
             SmsMessage::new(tenant.id(), number.clone(), text, SmsPurpose::Otp, reference);
         if let Err(error) = sender.send(message).await {
-            // Mã không tới: bỏ số chờ của chính lần này (GET không báo "đang chờ mã" sai) và hoàn các lượt đã đếm, để
-            // người dùng gửi lại ngay mà không tốn hạn mức.
-            self.forget_code(tenant, user_id, &hash).await?;
-            for (throttle, counted_in, key) in &counted {
-                throttle.refund(counted_in, key).await?;
+            // Mã không tới: bỏ số chờ của chính lần này (GET không báo "đang chờ mã" sai). Lỗi vĩnh viễn (`Validation`:
+            // số sai, bị chặn) thì tin chắc không đi: hoàn mọi lượt. Lỗi khác có thể là tạm (hết giờ chờ sau khi nhà cung
+            // cấp đã nhận tin, tin vẫn tới và vẫn tính tiền): chỉ hoàn lượt của tài khoản, giữ lượt của số — hoàn cả thì
+            // cổng SMS chập chờn mở đường gửi vô hạn tới một số. Dọn dẹp cố hết sức: hỏng thì ghi log, vẫn trả lỗi gửi.
+            let permanent = error.kind() == ErrorKind::Validation;
+            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
+                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed SMS");
             }
-            tracing::warn!(%user_id, phone = %number.masked(), %error, "phone verification code not sent");
+            let refunded = if permanent { counted.len() } else { 1 };
+            refund(&counted[..refunded.min(counted.len())]).await;
+            // Câu lỗi của bộ nối có thể chứa số: chỉ ghi mã lỗi.
+            tracing::warn!(%user_id, phone = %number.masked(), code = error.code(), "phone verification code not sent");
             return Err(error);
         }
         tracing::info!(%user_id, phone = %number.masked(), "phone verification code sent");
@@ -395,25 +400,31 @@ impl PhoneService {
         number: &PhoneNumber,
     ) -> Result<Vec<(Throttle, TenantContext, String)>, Error> {
         // Bậc chung toàn máy chủ đếm ở khách nền tảng (một bộ đếm cho mọi khách, dù khách ở database nào): ai tạo được
-        // nhiều khách cũng không nhân được số SMS gửi tới một số (SMS pumping). Khoá là số, không mang khách.
-        let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
-        let levels = [
+        // nhiều khách cũng không nhân được số SMS gửi tới một số (SMS pumping). Khoá là số, không mang khách. Sandbox
+        // không gửi SMS thật (kernel giả lập) nên không đếm ở bậc này: không ai dùng sandbox khoá được số thật.
+        let mut levels = vec![
             (SENDS_PER_HOUR, tenant.clone(), format!("phone-code:user:{user_id}")),
             (
                 SENDS_PER_NUMBER_PER_HOUR,
                 tenant.clone(),
                 format!("phone-code:number:{}", number.as_str()),
             ),
-            (
+        ];
+        if !tenant.is_sandbox() {
+            let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
+            levels.push((
                 self.server_per_number,
                 platform,
                 format!("phone-code:server-number:{}", number.as_str()),
-            ),
-        ];
+            ));
+        }
         let mut counted = Vec::new();
         for (limit, counted_in, key) in levels {
             let throttle = Throttle::new("auth", limit, HOUR)?;
             if let Outcome::Limited { retry_after } = throttle.hit(&counted_in, &key).await? {
+                // Bậc này từ chối: không gửi gì, nên trả lại lượt các bậc trước (người dùng của khách này không mất
+                // hạn mức tài khoản vì số đã hết trần chung do người khác).
+                refund(&counted).await;
                 return Err(send_throttled(retry_after));
             }
             counted.push((throttle, counted_in, key));
@@ -566,6 +577,15 @@ pub(crate) async fn remove_in(
         outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
     }
     Ok(())
+}
+
+/// Trả lại một lượt ở từng bậc đã đếm; cố hết sức (hỏng thì ghi log).
+async fn refund(counted: &[(Throttle, TenantContext, String)]) {
+    for (throttle, counted_in, key) in counted {
+        if let Err(error) = throttle.refund(counted_in, key).await {
+            tracing::warn!(%error, "phone code rate limit not refunded");
+        }
+    }
 }
 
 fn send_throttled(retry_after: u64) -> Error {

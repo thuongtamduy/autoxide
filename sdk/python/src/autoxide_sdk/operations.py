@@ -3185,7 +3185,8 @@ class Operations:
         Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
         most 5 codes per hour for an account, 5 per hour to one number in this tenant, and
         `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` (default 10) per hour to one number across the server. When the SMS
-        provider fails, nothing is kept (no number waits for a code) and the attempt does not count: try again. Once a number is verified, a security mail tells
+        provider fails, nothing is kept (no number waits for a code) and the try does not count for your account; it still
+        counts for the number unless the provider refused the number, since the SMS may have gone out. Once a number is verified, a security mail tells
         you.
         """
         return cast(
