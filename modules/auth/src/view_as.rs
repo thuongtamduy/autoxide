@@ -10,6 +10,7 @@
 //!   người bị xem, đánh dấu `viewed_by(người xem)`: kernel từ chối mọi lệnh ghi REST / MCP (`read_only_access`),
 //!   nhật ký request và event ghi người xem là người thật.
 //! - Kết thúc: `DELETE /view-as/current` (người xem), người dùng cuối rút phép, hay hết hạn.
+//! - Người bị xem nhận thư bảo mật lúc phiên mở (`security_mail.rs`, event `auth.view_as_started`).
 
 use autoxide_kernel::access::{AccessPath, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};

@@ -256,8 +256,28 @@ const NEW_COUNTRY: MailTemplate = MailTemplate::new(
     ),
 );
 
+const VIEW_AS_STARTED: MailTemplate = MailTemplate::new(
+    "auth.mail.security_view_as_started",
+    "Someone is viewing your account",
+    concat!(
+        "At {at} UTC {viewer} started viewing your account {email} read-only, until {until} UTC at the latest. They \
+         see what you see, and cannot change anything or act for you.",
+        not_you!()
+    ),
+);
+
+const VIEW_AS_BY_SUPPORT: MailTemplate = MailTemplate::new(
+    "auth.mail.security_view_as_by_support",
+    "Support is viewing your account",
+    concat!(
+        "At {at} UTC platform support staff started viewing your account {email} read-only, until {until} UTC at the \
+         latest. They see what you see, and cannot change anything or act for you.",
+        not_you!()
+    ),
+);
+
 /// Event mà thư này nghe.
-const LISTENED: [&str; 15] = [
+const LISTENED: [&str; 16] = [
     <events::MfaEnabled as Event>::NAME,
     <events::MfaDisabled as Event>::NAME,
     <events::RecoveryCodesReplaced as Event>::NAME,
@@ -273,6 +293,7 @@ const LISTENED: [&str; 15] = [
     <events::LoginThrottled as Event>::NAME,
     <events::ScimTokenCreated as Event>::NAME,
     <events::NewCountrySignIn as Event>::NAME,
+    <events::ViewAsStarted as Event>::NAME,
 ];
 
 /// Độ dài tối đa của tên do người dùng đặt (passkey, API key, tài khoản dịch vụ) trong thư.
@@ -453,6 +474,9 @@ impl SecurityMail {
                 limit = user.map(|user| limit_key("new_country", user));
                 (user, NEW_COUNTRY, default_dedupe)
             }
+            name if name == <events::ViewAsStarted as Event>::NAME => {
+                return self.view_as_alert(event, default_dedupe).await;
+            }
             _ => return Ok(None),
         };
         Ok(user_id.map(|user_id| Alert { user_id, template, params, dedupe, limit }))
@@ -484,6 +508,37 @@ impl SecurityMail {
         params.push(("account", clip(&account.name, NAME_MAX)));
         let template = SERVICE_API_KEY_CREATED;
         Ok(Some(Alert { user_id: creator, template, params, dedupe, limit: None }))
+    }
+
+    /// Phiên "xem như" mở: báo người bị xem (nhân viên bị xem không cần đồng ý, nên ít nhất phải được biết). Người xem
+    /// là nhân sự nền tảng (lần cấp hỗ trợ) thì gọi chung "platform support"; không thì tên của họ ở khách này (chữ tự
+    /// đặt: một dòng, cắt ngắn, không thành link).
+    async fn view_as_alert(
+        &self,
+        event: &Delivered,
+        dedupe: String,
+    ) -> Result<Option<Alert>, Error> {
+        let after = &event.payload["after"];
+        let Some(target) = after["target_id"].as_str().and_then(|id| id.parse::<Uuid>().ok())
+        else {
+            return Ok(None);
+        };
+        let actor = after["actor_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
+        let mut params = vec![("until", readable(&after["expires_at"]))];
+        let named = match actor {
+            Some(actor) if after["support_grant_id"].is_null() => {
+                self.users.get_latest(&event.tenant, actor).await?
+            }
+            _ => None,
+        };
+        let template = match named {
+            Some(user) => {
+                params.push(("viewer", format!("\"{}\"", clip(&user.name, NAME_MAX))));
+                VIEW_AS_STARTED
+            }
+            None => VIEW_AS_BY_SUPPORT,
+        };
+        Ok(Some(Alert { user_id: target, template, params, dedupe, limit: None }))
     }
 
     /// Quốc gia lúc mở phiên `session`, nếu có ghi.

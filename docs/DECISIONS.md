@@ -1274,7 +1274,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đồng ý; nhân viên — người xem bao trùm mọi quyền, không ai xem chủ khách; nhân sự nền tảng chỉ qua `support`. Token
   ký bằng khoá dẫn riêng `auth.view_as_token`, để bản cũ chạy song song lúc nâng cấp không đọc thành access token
   thường. Chi tiết: doc `modules/auth/src/view_as.rs`.
-  Chưa làm: header `Autoxide-View-As`, cột phiên xem trong `kernel_request_log`, báo người bị xem, chặn ghi phụ.
+  Người bị xem nhận thư bảo mật lúc phiên mở (người xem là nhân sự nền tảng thì thư nói "bộ phận hỗ trợ"), vì nhân
+  viên bị xem không cần đồng ý.
+  Chưa làm (cần kernel): header `Autoxide-View-As`, cột phiên xem trong `kernel_request_log`, chặn ghi phụ.
   Giới hạn: step-up khách đánh dấu cho GET không đòi lại trong phiên xem.
 - **Quyền tạm không tự kéo dài bằng chia sẻ bản ghi:** chia cho chính mình / role / nút của mình thì hạn không vượt
   hạn kích hoạt; membership có điều kiện IP / giờ → 403 `kernel.share_self_temporary`. Giới hạn hạn thay vì cấm để người
