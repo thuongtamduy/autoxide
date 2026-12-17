@@ -48,7 +48,9 @@ pub(crate) struct RecordRequestInput {
     /// Name of the parent or guardian, 1 to 200 characters (with `guardian_relation`).
     guardian_name: Option<String>,
     /// Email address to tell how the request stands, for a person without an account or the parent or guardian who
-    /// made it. Deleted a day after the request closes.
+    /// made it. Unless it is the subject's own address on record (and no guardian), its owner must confirm it first
+    /// through a mail (valid 7 days); no news is mailed there before. Deleted a day after the request closes, or when
+    /// not confirmed in time.
     contact_email: Option<String>,
 }
 
@@ -126,7 +128,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             guardian: super::guardian(input.guardian_relation, input.guardian_name),
                             contact: input
                                 .contact_email
-                                .map(|email| crate::requests::Contact { email, locale: None }),
+                                .map(|email| crate::request_contact::Contact { email, locale: None }),
                         },
                         channel: input.channel,
                         received_at: input.received_at,

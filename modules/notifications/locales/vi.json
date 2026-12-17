@@ -154,5 +154,11 @@
   "text:Settings": "Cài đặt",
   "text:Someone asked for a notification email with copies or attachments (`message_id`, `kind`, the number of `to`, `cc` and `bcc` recipients, `attachments`, `skipped`). Never carries an address.": "Có người yêu cầu gửi email thông báo kèm bản sao hay đính kèm (`message_id`, `kind`, số người nhận `to`, `cc` và `bcc`, `attachments`, `skipped`). Không bao giờ mang địa chỉ.",
   "text:The branding of the tenant's HTML emails changed.": "Thương hiệu của mail HTML của khách đã đổi.",
-  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`)."
+  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`).",
+  "notifications.privacy_contact_confirm.body": "Địa chỉ này được để lại để nhận tin về một yêu cầu liên quan đến dữ liệu cá nhân (yêu cầu {request}). Nếu đây là địa chỉ của bạn và bạn đã gửi hay theo dõi yêu cầu đó, hãy xác nhận trước {expires_at} (UTC):\n\n{page}\n\nTrước khi xác nhận, không có thư nào khác gửi tới đây. Nếu bạn không biết gì về yêu cầu này, hãy bỏ qua thư: địa chỉ sẽ bị gỡ khỏi yêu cầu sau ngày đó.",
+  "notifications.privacy_contact_confirm.short": "Xác nhận địa chỉ cho yêu cầu dữ liệu",
+  "notifications.privacy_contact_confirm.title": "Xác nhận địa chỉ của bạn cho một yêu cầu về dữ liệu cá nhân",
+  "notifications.privacy_contact_confirm_token.body": "Địa chỉ này được để lại để nhận tin về một yêu cầu liên quan đến dữ liệu cá nhân (yêu cầu {request}). Nếu đây là địa chỉ của bạn và bạn đã gửi hay theo dõi yêu cầu đó, hãy xác nhận trước {expires_at} (UTC) bằng mã này, ở nơi bên gửi thư hướng dẫn:\n\n{token}\n\nTrước khi xác nhận, không có thư nào khác gửi tới đây. Nếu bạn không biết gì về yêu cầu này, hãy bỏ qua thư: địa chỉ sẽ bị gỡ khỏi yêu cầu sau ngày đó.",
+  "notifications.privacy_contact_confirm_token.short": "Xác nhận địa chỉ cho yêu cầu dữ liệu",
+  "notifications.privacy_contact_confirm_token.title": "Xác nhận địa chỉ của bạn cho một yêu cầu về dữ liệu cá nhân"
 }

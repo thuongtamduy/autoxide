@@ -6,6 +6,7 @@ mod breaches;
 mod children;
 mod consent;
 mod consent_batch;
+mod contact_confirm;
 mod controller;
 mod dossier_updates;
 mod dossiers;

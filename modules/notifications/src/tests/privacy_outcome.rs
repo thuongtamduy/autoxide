@@ -268,6 +268,143 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
         for who in ["admin", "dpo"] {
             assert!(inbox(&app, who).await.is_empty(), "{who}");
         }
+
+        // Người đọc nhật ký gửi (`notifications.messages.read`), qua REST và MCP, ngay sau khi gửi (trước khi job dọn
+        // xoá cột): không thấy địa chỉ người không tài khoản / người giám hộ, vẫn thấy địa chỉ của tài khoản.
+        let leaked = ["walkin@example.com", "parent@example.com", "mum@example.com"];
+        let (status, page) =
+            call(&app, "GET", "/messages?channel=email&limit=50", "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let mcp = app.mcp("auditor").await.unwrap();
+        let answer = mcp
+            .call_tool(autoxide_testkit::tool(
+                "notifications.list_messages",
+                json!({"channel": "email", "limit": 50}),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        let tool = answer.structured_content.clone().unwrap();
+        for listed in [&page, &tool] {
+            let rows = listed["data"].as_array().unwrap();
+            assert_eq!(rows.len(), 5, "{listed}");
+            let text = listed.to_string();
+            for address in leaked {
+                assert!(!text.contains(address), "{address}: {text}");
+            }
+            let walk_row = rows.iter().find(|row| row["user_id"].is_null()).unwrap();
+            assert!(walk_row["address"].is_null(), "{walk_row}");
+            assert_eq!(walk_row["status"], "sent", "{walk_row}");
+            let alice_rows: Vec<_> =
+                rows.iter().filter(|row| row["address"] == "alice@example.com").collect();
+            assert_eq!(alice_rows.len(), 2, "{listed}");
+        }
+        // Một tin: cũng che.
+        let id = page["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["user_id"].is_null())
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (status, one) = call(&app, "GET", &format!("/messages/{id}"), "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert!(one["data"]["address"].is_null(), "{one}");
+    })
+    .await
+    .unwrap();
+}
+
+/// `privacy` giả: thư xác nhận địa chỉ theo ID yêu cầu (`None`: không còn gì để gửi).
+struct FakeConfirmations(HashMap<Uuid, autoxide_privacy::api::ContactConfirmationMail>);
+
+#[autoxide_kernel::async_trait]
+impl autoxide_privacy::api::ContactConfirmations for FakeConfirmations {
+    async fn contact_confirmation(
+        &self,
+        _tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<autoxide_privacy::api::ContactConfirmationMail>, Error> {
+        Ok(self.0.get(&request_id).cloned())
+    }
+}
+
+/// Địa chỉ chưa xác nhận: thư xin xác nhận tới đúng địa chỉ (đúng ngôn ngữ, link hay mã, có ID yêu cầu), một lần dù
+/// giao lại; `privacy` trả `None` hay không chạy thì thôi; người đọc nhật ký gửi không thấy địa chỉ.
+#[tokio::test]
+async fn thu_xac_nhan_dia_chi_cua_yeu_cau() {
+    use autoxide_kernel::event::EventHandler;
+    use autoxide_privacy::api::ContactConfirmationMail;
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let (linked, coded, gone) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let expires = Timestamp::from_unix_seconds(1_798_000_000).unwrap();
+        let fake: Arc<dyn autoxide_privacy::api::ContactConfirmations> =
+            Arc::new(FakeConfirmations(HashMap::from([
+                (
+                    linked,
+                    ContactConfirmationMail::new(
+                        "parent@example.com",
+                        Some("vi".to_owned()),
+                        linked,
+                        "c1.secret-token",
+                        expires,
+                        Some("https://app.example/confirm?token=c1.secret-token".to_owned()),
+                    ),
+                ),
+                (
+                    coded,
+                    ContactConfirmationMail::new(
+                        "carer@example.com",
+                        None,
+                        coded,
+                        "c1.other-token",
+                        expires,
+                        None,
+                    ),
+                ),
+            ])));
+        let handler = |confirmations| listeners::PrivacyContactListener {
+            service: app.api::<NotificationsService>().unwrap(),
+            confirmations: autoxide_kernel::module::Later::ready(confirmations),
+        };
+        let event = |request: Uuid| {
+            Delivered::new(
+                tenant.clone(),
+                "privacy",
+                "privacy.request_contact_added",
+                json!({"request_id": request}),
+            )
+        };
+        let with = handler(Some(fake));
+        with.handle(&event(linked)).await.unwrap();
+        with.handle(&event(linked)).await.unwrap();
+        with.handle(&event(coded)).await.unwrap();
+        with.handle(&event(gone)).await.unwrap();
+        handler(None).handle(&event(Uuid::now_v7())).await.unwrap();
+        deliver(&app).await;
+
+        let parent = mails_to(&mails, "parent@example.com");
+        assert_eq!(parent.len(), 1, "{parent:?}");
+        assert!(parent[0].subject.contains("Xác nhận địa chỉ"), "{}", parent[0].subject);
+        assert!(parent[0].text.contains("https://app.example/confirm?token=c1.secret-token"));
+        assert!(parent[0].text.contains(&linked.to_string()), "{}", parent[0].text);
+        let carer = mails_to(&mails, "carer@example.com");
+        assert_eq!(carer.len(), 1);
+        assert!(carer[0].text.contains("c1.other-token"), "{}", carer[0].text);
+        assert!(carer[0].subject.contains("Confirm your address"), "{}", carer[0].subject);
+        assert_eq!(mails.sent().len(), 2);
+
+        let (status, page) = call(&app, "GET", "/messages?limit=50", "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let text = page.to_string();
+        assert_eq!(page["data"].as_array().unwrap().len(), 2, "{page}");
+        for hidden in ["parent@example.com", "carer@example.com", "secret-token", "other-token"] {
+            assert!(!text.contains(hidden), "{hidden}: {text}");
+        }
     })
     .await
     .unwrap();

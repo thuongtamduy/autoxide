@@ -172,6 +172,7 @@ pub(super) async fn setup_with(
         .user("alice", 2, &[])
         .user("dpo", 3, &[])
         .user("breach", 4, &[])
+        .user("auditor", 5, &["notifications.messages.read"])
         .user_in("other", "admin-other", 11, &[])
         .user_in("other", "dpo-other", 12, &[])
         .provide::<dyn Users>(users)

@@ -33905,7 +33905,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
                 "type": [
                   "string",
                   "null"
@@ -34509,7 +34509,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
                 "type": [
                   "string",
                   "null"
@@ -35700,7 +35700,7 @@
             "description": "One message of the send log (one notification on one channel).",
             "properties": {
               "address": {
-                "description": "Email or phone number; `null` for push and in-app, and after the retention time.",
+                "description": "Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module\n`privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account\nor a guardian.",
                 "type": [
                   "string",
                   "null"
@@ -47274,7 +47274,7 @@
             "type": "string"
           },
           "contact_email": {
-            "description": "Email address to tell how the request stands, for a person without an account or the parent or guardian who\nmade it. Deleted a day after the request closes.",
+            "description": "Email address to tell how the request stands, for a person without an account or the parent or guardian who\nmade it. Unless it is the subject's own address on record (and no guardian), its owner must confirm it first\nthrough a mail (valid 7 days); no news is mailed there before. Deleted a day after the request closes, or when\nnot confirmed in time.",
             "type": [
               "string",
               "null"
@@ -48656,7 +48656,7 @@
         "maxProperties": 1000,
         "properties": {
           "contact_email": {
-            "description": "Email address to tell how the request stands; kept only with `guardian_relation`. Deleted a day after the\nrequest closes.",
+            "description": "Email address to tell how the request stands; kept only with `guardian_relation`. Its owner must confirm it\nfirst through a mail (valid 7 days); no news is mailed there before. Deleted a day after the request closes, or\nwhen not confirmed in time.",
             "type": [
               "string",
               "null"

@@ -997,6 +997,18 @@ export type ConsentStateResponse = {
   user_id: string;
 };
 
+/** The token of a mail asking to confirm an email address left with a data subject request. */
+export type ContactConfirmBody = {
+  /** The token from the mail. */
+  token: string;
+};
+
+/** A confirmed address. */
+export type ContactConfirmed = {
+  /** Id of the request the address will be told about. */
+  request_id: string;
+};
+
 /**
  * The tenant's legal-entity profile, as the personal data forms (Decree 356/2025/ND-CP, Forms 09 and 10) ask for the
  * controller. It replaces the whole profile: an omitted text means "not given".
@@ -1856,6 +1868,15 @@ export type Data_ConsentStateResponse = {
     updated_at: string;
     /** The data subject: a user id, or the id of a subject without an account. */
     user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ContactConfirmed = {
+  /** A confirmed address. */
+  data: {
+    /** Id of the request the address will be told about. */
+    request_id: string;
   };
 };
 
@@ -2906,7 +2927,11 @@ export type Data_NotificationKindSchema = {
 export type Data_NotificationMessage = {
   /** One message of the send log (one notification on one channel). */
   data: {
-    /** Email or phone number; `null` for push and in-app, and after the retention time. */
+    /**
+     * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+     * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+     * or a guardian.
+     */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
     attachments: string[];
@@ -6506,7 +6531,11 @@ export type NotificationKindSchema = {
 
 /** One message of the send log (one notification on one channel). */
 export type NotificationMessage = {
-  /** Email or phone number; `null` for push and in-app, and after the retention time. */
+  /**
+   * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+   * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+   * or a guardian.
+   */
   address?: string | null;
   /** Ids of the files attached to an email sent with `POST /messages/email`. */
   attachments: string[];
@@ -8339,7 +8368,11 @@ export type Page_NotificationKindPreference = {
 export type Page_NotificationMessage = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Email or phone number; `null` for push and in-app, and after the retention time. */
+    /**
+     * Email or phone number; `null` for push and in-app, after the retention time, and always for a mail of module
+     * `privacy` (a data request's outcome, a request link, an address confirmation) sent to a person without an account
+     * or a guardian.
+     */
     address?: string | null;
     /** Ids of the files attached to an email sent with `POST /messages/email`. */
     attachments: string[];
@@ -9979,7 +10012,10 @@ export type RecordRequestBody = {
   channel: string;
   /**
    * Email address to tell how the request stands, for a person without an account or the parent or guardian who
-   * made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+   * made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+   * `guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+   * `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+   * after the request closes, or when not confirmed in time.
    */
   contact_email?: string | null;
   details?: string;
@@ -11057,8 +11093,10 @@ export type SubjectExport = {
 export type SubjectRequestBody = {
   /**
    * Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
-   * guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
-   * the token.
+   * guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+   * `contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+   * `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+   * after the request closes, or when not confirmed in time. Without it, check the status with the token.
    */
   contact_email?: string | null;
   /** What you ask, up to 5000 characters. */
@@ -11149,7 +11187,9 @@ export type SubjectResponse = {
 export type SubmitRequest = {
   /**
    * Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
-   * the app and by their account mail). Deleted a day after the request closes.
+   * the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+   * `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+   * closes, or when not confirmed in time.
    */
   contact_email?: string | null;
   /** What you ask, up to 5000 characters. */
@@ -18349,6 +18389,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/request-contacts/confirm": {
+    /** Confirm the email address you left with a data subject request, without an account. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      requestBody: ContactConfirmBody;
+      responses: {
+        200: Data_ContactConfirmed;
+        400: Problem;
+        403: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

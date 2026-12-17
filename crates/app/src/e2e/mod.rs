@@ -27,6 +27,7 @@ mod notification_permissions;
 pub(crate) mod notifications;
 pub(crate) mod plans;
 pub(crate) mod privacy;
+mod privacy_contacts;
 mod privacy_links;
 pub(crate) mod records;
 pub(crate) mod relocation;
