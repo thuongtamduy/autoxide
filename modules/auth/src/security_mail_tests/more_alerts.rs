@@ -108,7 +108,7 @@ async fn dang_nhap_tu_quoc_gia_moi_mot_thu() {
         services.mails.clear();
         let user = ada(&services).await;
         let tenant = &services.tenant;
-        let mut open = async |country: &str| {
+        let open = async |country: &str| {
             let tokens =
                 services.sessions.open_session(tenant, user, "password", None).await.unwrap();
             services.sessions.note_country(tenant, tokens.session_id, country).await.unwrap();
