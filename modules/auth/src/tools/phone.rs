@@ -198,3 +198,6 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         .requires_approval_for_agent(),
     ]
 }
+
+#[cfg(test)]
+mod tests;
