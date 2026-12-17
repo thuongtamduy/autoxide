@@ -24,6 +24,8 @@ pub(crate) struct Filter {
     pub from: Option<Timestamp>,
     /// Chỉ thay đổi xảy ra trước lúc này.
     pub to: Option<Timestamp>,
+    /// Chỉ dòng của request này (`x-request-id`): nối dòng audit với nhật ký request.
+    pub request_id: Option<String>,
 }
 
 /// Loại bên làm hợp lệ trong bộ lọc `actor_kind` (giá trị `Actor::kind` của kernel).
@@ -276,6 +278,7 @@ impl AuditService {
             actor_kind: filter.actor_kind.clone(),
             from: filter.from,
             to: filter.to,
+            request_id: filter.request_id.clone(),
         };
         let checked = self.check_filter(filter)?;
         let (visible, condition) = (Self::visible(principal)?, Self::condition(checked));
@@ -357,6 +360,9 @@ impl AuditService {
         if let Some(module) = filter.module {
             all = all.with(AuditEntry::MODULE.eq(module));
         }
+        if let Some(request_id) = filter.request_id {
+            all = all.with(AuditEntry::REQUEST_ID.eq(Some(request_id)));
+        }
         // `id` là UUIDv7 sinh gần lúc `occurred_at` (outbox gán khi ghi event; dời khách giữ nguyên cả hai): khoảng
         // khoảng `id` nới `ID_TIME_SLACK` mỗi bên cho index `(tenant_id, id)` — cùng index sắp trang — tìm khoảng, còn so
         // `occurred_at` giữ kết quả đúng tới từng micro giây.
@@ -403,6 +409,12 @@ impl AuditService {
         answers: &mut std::collections::HashMap<(&'static str, Uuid), bool>,
         mut row: AuditEntry,
     ) -> Result<AuditEntry, Error> {
+        // IP và cổng nguồn là dữ liệu cá nhân: chỉ người có `audit.read_origin` ở nút gốc thấy; request id thì ai đọc
+        // được dòng cũng thấy (nối với nhật ký request).
+        if principal.require_at_root(&crate::http::AUDIT_READ_ORIGIN).is_err() {
+            row.client_ip = None;
+            row.client_port = None;
+        }
         let personal = self
             .events
             .iter()

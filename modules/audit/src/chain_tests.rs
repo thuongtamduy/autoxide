@@ -43,7 +43,7 @@ pub(crate) fn keys(database: &Database) -> DataKeys {
 
 /// Bộ ghi audit trên `database`.
 pub(crate) fn recorder(database: &Database) -> Recorder {
-    Recorder { keys: keys(database) }
+    Recorder::new(keys(database))
 }
 
 fn event(database: &Database, name: &str, subject: &str, payload: serde_json::Value) -> Delivered {

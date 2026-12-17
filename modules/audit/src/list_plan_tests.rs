@@ -56,6 +56,10 @@ async fn loc_khoang_thoi_gian_di_theo_index_id_khong_sap_lai() {
                 payload_hash: None,
                 chain_hash: None,
                 chain_key_id: None,
+                request_id: None,
+                client_ip: None,
+                client_port: None,
+                origin_mac: None,
             };
             tx.insert(entry).exec().await.unwrap();
         }

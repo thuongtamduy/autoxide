@@ -463,7 +463,7 @@ async fn kiem_chuoi_qua_api_sau_khi_don() {
             .await
             .unwrap();
         let keys = (*app.api::<DataKeys>().unwrap()).clone();
-        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        let recorder = crate::recorder::Recorder::new(keys.clone());
         let tenant = app.default_tenant();
         for index in 0..3 {
             let event = Delivered::new(

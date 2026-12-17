@@ -18,7 +18,7 @@ async fn setup(test: &TestDatabase) -> (TestApp, crate::recorder::Recorder) {
         .await
         .unwrap();
     let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-    (app, crate::recorder::Recorder { keys: (*keys).clone() })
+    (app, crate::recorder::Recorder::new((*keys).clone()))
 }
 
 fn happened(app: &TestApp, name: &str, actor: Uuid, subject: &str, after: Value) -> Delivered {
@@ -131,7 +131,7 @@ async fn tool_hoat_dong_gan_day_nhu_rest() {
             .await
             .unwrap();
         let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         // Hai dòng hoạt động ada đọc được: trang không rỗng, so được nội dung.
         for name in ["first", "second"] {
             let payload = json!({"after": {"org_id": null, "name": name}});

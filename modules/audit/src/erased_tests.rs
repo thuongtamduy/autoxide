@@ -123,7 +123,7 @@ async fn xoa_han_khach_giu_audit_den_het_han_roi_moi_xoa() {
         let a = app.tenant("a").await.unwrap();
         let id = a.id().as_uuid();
         let keys = app.api::<DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         let mut recorded = Vec::new();
         for (name, email) in [("Ada", "ada@example.com"), ("Bob", "bob@example.com")] {
             let delivered = Delivered::new(
@@ -203,7 +203,7 @@ async fn bo_du_lieu_theo_lo_chay_lai_vo_hai() {
         let app = app(test).await;
         let a = app.tenant("a").await.unwrap();
         let keys = app.api::<DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         for index in 0..3 {
             let delivered = Delivered::new(
                 a.clone(),
@@ -235,7 +235,7 @@ async fn bo_du_lieu_giu_duong_vao_khach() {
         let app = app(test).await;
         let a = app.tenant("a").await.unwrap();
         let keys = app.api::<DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         for index in 0..2 {
             let delivered = Delivered::new(
                 a.clone(),
@@ -283,7 +283,7 @@ async fn bo_du_lieu_khi_cache_cu_va_luoi_an_toan_cua_job() {
         let a = app.tenant("a").await.unwrap();
         let id = a.id().as_uuid();
         let keys = app.api::<DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         let delivered = Delivered::new(
             a.clone(),
             "branch",

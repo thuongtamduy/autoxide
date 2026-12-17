@@ -245,12 +245,46 @@ pub(crate) fn link(
     let sequence = head.sequence + 1;
     let payload = row.payload_hash.as_deref().unwrap_or_default();
     let hash = chain_hash_v2(key, tenant, &head.hash, &Link::of(row, sequence, payload));
+    let origin = Origin {
+        id: row.id,
+        request_id: row.request_id.as_deref(),
+        client_ip: row.client_ip.as_deref(),
+        client_port: row.client_port,
+    };
     AuditEntry {
         sequence: Some(sequence),
         chain_hash: Some(hash),
         chain_key_id: Some(key.id()),
+        origin_mac: origin.present().then(|| origin_mac(key, tenant, &origin)),
         ..row.clone()
     }
+}
+
+/// Nguồn request của một dòng (xem `AuditEntry::request_id`).
+pub(crate) struct Origin<'a> {
+    pub id: Uuid,
+    pub request_id: Option<&'a str>,
+    pub client_ip: Option<&'a str>,
+    pub client_port: Option<i32>,
+}
+
+impl Origin<'_> {
+    pub(crate) fn present(&self) -> bool {
+        self.request_id.is_some() || self.client_ip.is_some() || self.client_port.is_some()
+    }
+}
+
+/// HMAC-SHA256 (hex) của nguồn request `origin` của dòng ở khách `tenant`, dưới khoá chuỗi `key` đã ký dòng. Khách, id
+/// khoá và id dòng nằm trong phần được ký: chép nguồn sang dòng khác hay khách khác đều không khớp.
+pub(crate) fn origin_mac(key: &DataKey, tenant: TenantKey, origin: &Origin<'_>) -> String {
+    let mut text = String::from("audit-origin-v1");
+    push(&mut text, Some(&tenant.as_uuid().to_string()));
+    push(&mut text, Some(&key.id().to_string()));
+    push(&mut text, Some(&origin.id.to_string()));
+    push(&mut text, origin.request_id);
+    push(&mut text, origin.client_ip);
+    push(&mut text, origin.client_port.map(|port| port.to_string()).as_deref());
+    hex(&hmac_sha256(key.bytes(), text.as_bytes()))
 }
 
 /// Nối một phần vào chuỗi đem băm: `|<độ dài>:<giá trị>` hoặc `|-` khi không có. Ghi độ dài nên
@@ -652,6 +686,7 @@ where
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
     let forgotten = crate::forgotten::subjects(handle, tenant, keys, &head, None).await?;
     let mut walker = Walker::new(tenant, keys, v2_from, forgotten, pruned.as_ref());
+    let first = walker.expected;
     // Dòng còn sót trước mốc neo (đáng lẽ đã xoá cùng đoạn): ai đó chèn lại — chuỗi không còn khớp.
     if let Some(pruned) = &pruned
         && let Some(row) = handle
@@ -688,6 +723,9 @@ where
         }
     }
     let expected = walker.expected;
+    if let Some(broken) = verify_origins(handle, tenant, keys, first).await? {
+        return Ok(broken);
+    }
     let unchained = handle
         .find::<ChainedEntry>()
         .filter(ChainedEntry::TENANT_ID.eq(tenant))
@@ -724,6 +762,61 @@ where
         HeadState::Forged => return Ok(head_broken("the head of the chain was changed")),
     }
     Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
+}
+
+/// Nguồn request của mọi dòng từ `first` (dòng đầu còn giữ) có nguồn hay chữ ký nguồn: chữ ký phải khớp, dưới khoá
+/// đã ký dòng. Theo lô có index `(tenant_id, sequence)`. Dòng có nguồn mà không có chữ ký (hay ngược lại), hay chữ ký
+/// không khớp: nguồn đã bị sửa.
+async fn verify_origins<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
+    keys: &ChainKeys,
+    first: i64,
+) -> Result<Option<Verdict>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    use crate::entity::OriginEntry;
+    let mut from = first;
+    loop {
+        let rows = handle
+            .find::<OriginEntry>()
+            .filter(OriginEntry::TENANT_ID.eq(tenant))
+            .filter(OriginEntry::SEQUENCE.gte(Some(from)))
+            .order_asc(OriginEntry::SEQUENCE)
+            .limit(BATCH)
+            .all()
+            .await?;
+        let count = rows.len();
+        for row in &rows {
+            let origin = Origin {
+                id: row.id,
+                request_id: row.request_id.as_deref(),
+                client_ip: row.client_ip.as_deref(),
+                client_port: row.client_port,
+            };
+            if !origin.present() && row.origin_mac.is_none() {
+                continue;
+            }
+            let genuine = match (row.chain_key_id.and_then(|id| keys.get(&id)), &row.origin_mac) {
+                (Some(key), Some(stored)) => {
+                    constant_time_eq(origin_mac(key, tenant, &origin).as_bytes(), stored.as_bytes())
+                }
+                _ => false,
+            };
+            if !genuine {
+                return Ok(Some(Verdict::Broken {
+                    sequence: row.sequence.unwrap_or(from),
+                    id: Some(row.id),
+                    reason: "its request origin was changed",
+                }));
+            }
+        }
+        match rows.last().and_then(|row| row.sequence) {
+            Some(last) if (count as u64) == BATCH => from = last + 1,
+            _ => return Ok(None),
+        }
+    }
 }
 
 // Bước kiểm của doctor và task so checkpoint: file riêng (chỉ tách theo trách nhiệm).

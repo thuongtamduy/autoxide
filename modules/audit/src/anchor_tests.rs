@@ -320,7 +320,7 @@ async fn job_ky_checkpoint_dung_khach_dung_khoa() {
             .unwrap();
         let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
         let keys = (*app.api::<DataKeys>().unwrap()).clone();
-        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        let recorder = crate::recorder::Recorder::new(keys.clone());
         for (tenant, count) in [(&platform, 1), (&b, 3)] {
             for index in 0..count {
                 let event = autoxide_kernel::event::Delivered::new(
@@ -378,7 +378,7 @@ async fn kiem_chuoi_qua_moi_placement() {
         let (platform, b) = (app.default_tenant(), app.tenant("b").await.unwrap());
         assert_ne!(platform.placement(), b.placement());
         let keys = (*app.api::<DataKeys>().unwrap()).clone();
-        let recorder = crate::recorder::Recorder { keys: keys.clone() };
+        let recorder = crate::recorder::Recorder::new(keys.clone());
         for (tenant, count) in [(&platform, 1), (&b, 3)] {
             for index in 0..count {
                 let event = autoxide_kernel::event::Delivered::new(
