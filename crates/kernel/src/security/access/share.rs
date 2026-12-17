@@ -128,6 +128,16 @@ pub trait ShareTarget: Send + Sync {
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error>;
 }
 
+/// Where the caller's access to one record comes from ([`Principal::access_on`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RecordAccess {
+    /// Their own permissions reach the record's unit (or they own it, at depth `own`).
+    Scope,
+    /// Only a share of the record: with them, a role they hold, their unit, or the API key they call with.
+    Share,
+}
+
 /// Who a share is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -358,34 +368,74 @@ impl Principal {
         self.decide_on(db, permission.as_ref(), (kind, id), target, Purpose::Read).await
     }
 
+    /// How the caller READS one shareable record `id` of kind `kind` (unit and owner `target`) with `permission`:
+    /// [`RecordAccess::Scope`] through their own permissions at the record's unit, [`RecordAccess::Share`] only because
+    /// the record is shared with them (or, for an API key for selected records, with the key); `None` when they may
+    /// not read it — the same decision as [`check_on`](Self::check_on). A module uses it to treat a reader the record
+    /// was shared with as its owner chose, e.g. show fields it hides from people who only reach it by scope without a
+    /// further permission.
+    #[autoxide_macros::unstable_pub]
+    pub async fn access_on<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
+        &self,
+        db: &D,
+        permission: &P,
+        kind: &ShareKind,
+        id: Uuid,
+        target: OrgTarget,
+    ) -> Result<Option<RecordAccess>, Error> {
+        let permission = permission.as_ref();
+        Ok(self.source_on(db, permission, (kind, id), target, Purpose::Read).await?.ok().flatten())
+    }
+
     // `check_on` cho đọc hay ghi: `purpose` chỉ đổi phần theo grant (độ sâu `own`, `Reach::covers`); chia sẻ mở bản
     // ghi theo quan hệ đã khai như nhau ở cả hai đường.
     async fn decide_on<D: crate::db::Executor>(
         &self,
         db: &D,
         permission: &Permission,
-        (kind, id): (&ShareKind, Uuid),
+        record: (&ShareKind, Uuid),
         target: OrgTarget,
         purpose: Purpose,
     ) -> Result<Decision, Error> {
+        Ok(match self.source_on(db, permission, record, target, purpose).await? {
+            Err(missing) => missing,
+            Ok(Some(_)) => Decision::Allow,
+            Ok(None) => Decision::OutOfScope,
+        })
+    }
+
+    // Quyết định duy nhất, kèm NGUỒN của quyền: `Err(Missing)` khi thiếu permission, `Ok(None)` khi ngoài phạm vi,
+    // `Ok(Some(nguồn))` khi được. `check_on`, `require_on` và `access_on` cùng gọi hàm này, nên không thể lệch nhau.
+    async fn source_on<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        (kind, id): (&ShareKind, Uuid),
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<Result<Option<RecordAccess>, Decision>, Error> {
         let db = &crate::db::Via::of(db);
-        let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
+        let Some(reach) = self.reach(permission) else { return Ok(Err(Decision::Missing)) };
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);
         let tenant = self.tenant_id();
-        let mut allowed = reach.covers(db, target, purpose).await?;
-        if !allowed && !relations.is_empty() {
-            allowed = is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
-            if allowed && let Some(fence) = self.fence() {
-                allowed = super::branch::within(db, tenant, target.org, &[fence]).await?;
+        let mut source = reach.covers(db, target, purpose).await?.then_some(RecordAccess::Scope);
+        if source.is_none() && !relations.is_empty() {
+            let mut shared =
+                is_shared(db, tenant, kind, id, &relations, &self.share_subjects()).await?;
+            if shared && let Some(fence) = self.fence() {
+                shared = super::branch::within(db, tenant, target.org, &[fence]).await?;
             }
+            source = shared.then_some(RecordAccess::Share);
         }
-        if allowed && self.has_record_fence() {
+        // Key chỉ bản ghi đã chọn: tới được bản ghi chỉ vì nó được chia cho key, nên nguồn là chia sẻ.
+        if source.is_some() && self.has_record_fence() {
             let key = self.api_key_id().map(ShareSubject::ApiKey);
-            allowed = !relations.is_empty()
+            let shared = !relations.is_empty()
                 && is_shared(db, tenant, kind, id, &relations, key.as_slice()).await?;
+            source = shared.then_some(RecordAccess::Share);
         }
-        Ok(if allowed { Decision::Allow } else { Decision::OutOfScope })
+        Ok(Ok(source))
     }
 
     /// [`require_at`](Self::require_at) for a shareable record: `permission_denied` without the permission,

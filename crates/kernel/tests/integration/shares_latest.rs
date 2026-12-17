@@ -182,3 +182,52 @@ async fn tool_chia_se_cung_rest() {
     .await
     .unwrap();
 }
+
+/// `Principal::access_on`: nguồn quyền đọc một bản ghi — phạm vi của chính người đọc, hay chỉ nhờ chia sẻ; không đọc
+/// được thì `None`, đúng như `check_on`.
+#[tokio::test]
+async fn nguon_quyen_doc_pham_vi_hay_chia_se() {
+    use autoxide_kernel::unstable::access::RecordAccess;
+    TestDatabase::run(async |test| {
+        let (a, b) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
+        let reader = Uuid::from_u128(8);
+        let app =
+            TestApp::builder(test).principal("a", manager(a)).module(Probe).build().await.unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, a, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let tenant = app.default_tenant();
+        let read = tenant.db().read_latest();
+        let target = OrgTarget::unowned(NODE);
+        let access = async |principal: &Principal| {
+            principal.access_on(&read, &READ, &ITEMS, ITEM, target).await.unwrap()
+        };
+        // Người đọc chỉ có quyền ở nhánh B: chưa chia sẻ thì không đọc được.
+        let at_b = Principal::with_grants(
+            reader,
+            [("probe.read".to_owned(), Grant::new(b, Scope::Subtree))],
+        );
+        assert_eq!(access(&manager(a)).await, Some(RecordAccess::Scope));
+        assert_eq!(access(&at_b).await, None);
+        let decision = at_b.check_on(&read, &READ, &ITEMS, ITEM, target).await.unwrap();
+        assert_eq!(decision, autoxide_kernel::access::Decision::OutOfScope);
+
+        let answer = app
+            .post("/api/v1/kernel/shares")
+            .token("a")
+            .json(share("user", reader))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.text());
+        assert_eq!(access(&at_b).await, Some(RecordAccess::Share));
+        // Không có permission nào: không đọc được, kể cả khi bản ghi được chia cho họ.
+        let bare = Principal::new(reader, Vec::<String>::new());
+        assert_eq!(access(&bare).await, None);
+    })
+    .await
+    .unwrap();
+}
