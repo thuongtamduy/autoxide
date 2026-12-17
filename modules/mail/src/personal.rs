@@ -126,7 +126,9 @@ impl PersonalData for MailPersonalData {
             })).collect::<Vec<_>>(),
             // Không có tiêu đề hay nội dung thư: nhật ký không bao giờ giữ chúng.
             "messages": messages.iter().map(|row| json!({
-                "id": row.id, "recipient": row.recipient, "copy": row.copy, "template": row.template,
+                "id": row.id,
+                // Rỗng: người nhận riêng tư — không có gì để xuất.
+                "recipient": (!row.recipient.is_empty()).then_some(&row.recipient), "copy": row.copy, "template": row.template,
                 "status": row.status, "provider_code": row.provider_code, "failure": row.failure,
                 "created_at": row.created_at, "sent_at": row.sent_at,
             })).collect::<Vec<_>>(),

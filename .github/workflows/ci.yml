@@ -133,6 +133,7 @@ jobs:
       mcp: ${{ steps.plan.outputs.mcp }}
       python-sdk: ${{ steps.plan.outputs.python-sdk }}
       alerts: ${{ steps.plan.outputs.alerts }}
+      kubernetes: ${{ steps.plan.outputs.kubernetes }}
       rust: ${{ steps.plan.outputs.rust }}
       semver: ${{ steps.plan.outputs.semver }}
       signatures: ${{ steps.plan.outputs.signatures }}
@@ -209,6 +210,8 @@ jobs:
             echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^crates/app/src/lib\.rs$|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
             echo "alerts=$(touches '^deploy/prometheus/|^\.github/workflows/ci\.yml$')"
+            # Manifest Kubernetes mẫu.
+            echo "kubernetes=$(touches '^deploy/kubernetes/|^\.github/workflows/ci\.yml$')"
             # SDK Python: kiểu, test, dựng wheel — khi SDK, hợp đồng hay bộ sinh đổi.
             echo "python-sdk=$(touches '^sdk/|^docs/openapi\.json$|^xtask/src/sdk(_python)?(\.rs$|/)|^\.github/workflows/ci\.yml$')"
           } >> "$GITHUB_OUTPUT"
@@ -882,7 +885,7 @@ jobs:
             scripts/release-time-to-first-request.sh ci
 
   # Luật cảnh báo Prometheus (deploy/prometheus): cú pháp (`promtool check rules`) và test, kể cả ca series chưa tồn tại
-  # (`promtool test rules`). `promtool` dựng từ mã nguồn ghim phiên bản (module Go v0.316.0 = Prometheus 3.16, đã ra ≥ 7 ngày;
+  # (`promtool test rules`); cấu hình scrape mẫu ghép với luật thành một prometheus.yml (`promtool check config`). `promtool` dựng từ mã nguồn ghim phiên bản (module Go v0.316.0 = Prometheus 3.16, đã ra ≥ 7 ngày;
   # go.sum kiểm bởi proxy Go) bằng Go có sẵn trên runner. Chỉ chạy khi thay đổi chạm thư mục đó (job `plan`).
   alert-rules:
     name: alert rules (promtool)
@@ -901,6 +904,39 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/promtool" check rules autoxide-alerts.yml
           "$RUNNER_TEMP/bin/promtool" test rules autoxide-alerts.test.yml
+      - name: Check the scrape configuration
+        working-directory: deploy/prometheus
+        # File mẫu chỉ là phần `scrape_configs`: thêm `rule_files` trỏ tới luật như người vận hành sẽ ghép.
+        run: |
+          { cat scrape-config.example.yml; printf 'rule_files:\n  - %s/autoxide-alerts.yml\n' "$PWD"; } \
+            > "$RUNNER_TEMP/prometheus.yml"
+          "$RUNNER_TEMP/bin/promtool" check config "$RUNNER_TEMP/prometheus.yml"
+          # Job Kubernetes trong file là comment (chọn một trong hai): bỏ dấu `# ` rồi kiểm riêng.
+          { echo 'scrape_configs:'; sed -n '/^  # - job_name: autoxide/,$p' scrape-config.example.yml | sed 's/^  # /  /'; } \
+            > "$RUNNER_TEMP/prometheus-kubernetes.yml"
+          "$RUNNER_TEMP/bin/promtool" check config "$RUNNER_TEMP/prometheus-kubernetes.yml"
+
+  # Manifest Kubernetes mẫu (deploy/kubernetes): kiểm theo JSON schema của từng phiên bản Kubernetes được hỗ trợ (1.35 tới
+  # 1.38), `-strict` (trường lạ là lỗi). `kubeconform` dựng từ mã nguồn ghim phiên bản (v0.8.0, ra 04/06/2026; go.sum kiểm
+  # bởi proxy Go) bằng Go có sẵn trên runner; schema tải từ kho kubernetes-json-schema lúc chạy. Chỉ chạy khi thay đổi
+  # chạm thư mục đó (job `plan`).
+  kubernetes-manifests:
+    name: kubernetes manifests (kubeconform)
+    needs: plan
+    if: ${{ needs.plan.outputs.kubernetes == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build kubeconform
+        run: GOBIN="$RUNNER_TEMP/bin" go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
+      - name: Validate the manifests
+        run: |
+          for version in 1.35.0 1.36.0 1.37.0 1.38.0; do
+            "$RUNNER_TEMP/bin/kubeconform" -strict -summary -kubernetes-version "$version" deploy/kubernetes/
+          done
 
   # Một check tổng cho tự merge (ruleset "Protect main" chỉ cần đặt `ci-ok` làm required status check): xanh khi mọi job
   # bên trên xanh hay bị bỏ qua theo đường dẫn (`skipped` tính là đạt); `failure` / `cancelled` tính là trượt. Thêm job
@@ -930,6 +966,7 @@ jobs:
       - reuse
       - image-build
       - alert-rules
+      - kubernetes-manifests
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

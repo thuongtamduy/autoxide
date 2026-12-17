@@ -68,6 +68,10 @@ pub(crate) struct SendMail {
     /// Thư tài khoản (`MailPriority::Account`): ngân sách gửi riêng.
     #[serde(default)]
     pub(crate) account: bool,
+    /// Người nhận riêng tư (`crate::private`): `to` rỗng, `rcpt` không có — địa chỉ ở bảng `mail_private_recipients`
+    /// theo ID job, bộ chạy điền vào lúc gửi.
+    #[serde(default)]
+    pub(crate) private: bool,
 }
 
 impl Job for SendMail {
@@ -197,6 +201,18 @@ impl MailService {
             problems.push(not_an_address("reply_to".to_owned()));
         }
         problems.extend(mail.header_problems());
+        // Người nhận riêng tư: không bản sao — header `Cc` cho mọi người nhận thấy nhau, và địa chỉ sẽ nằm trong payload.
+        if mail.private_recipient {
+            for (field, list) in [("cc", &mail.cc), ("bcc", &mail.bcc)] {
+                if !list.is_empty() {
+                    problems.push(FieldError::new(
+                        field,
+                        "private_recipient",
+                        "must be empty: the mail's recipient is private",
+                    ));
+                }
+            }
+        }
         // Mỗi địa chỉ một lần, ưu tiên `to` rồi `cc` rồi `bcc`: trùng thì bỏ bản sau (một địa chỉ vừa cc vừa bcc nhận một
         // thư, và vẫn hiện trong `Cc` như người gọi đã cho mọi người thấy).
         let mut seen = std::collections::HashSet::new();
@@ -289,12 +305,23 @@ impl Mailer for MailService {
             // Địa chỉ đang chặn ở khách này: người nhận đó không nhận (để dấu vết trên sổ dội và nhật ký); người nhận khác
             // vẫn nhận. Trả `Ok` như thường để API (quên mật khẩu…) không để lộ địa chỉ nào bị chặn.
             if let Some(address) = crate::bounces::address_of(&recipient)
-                && self.bounces.skip_if_suppressed(tenant, &address, dedupe).await?
+                && self
+                    .bounces
+                    .skip_if_suppressed(tenant, &address, dedupe, mail.private_recipient)
+                    .await?
             {
                 // Lỗi chỉ ghi log: bên gọi không được nhận lỗi riêng cho địa chỉ bị chặn.
                 if let Err(error) = self
                     .messages
-                    .skipped(tenant, &recipient, dedupe, copy, mail.to_user, message_id)
+                    .skipped(
+                        tenant,
+                        &recipient,
+                        dedupe,
+                        copy,
+                        mail.to_user,
+                        message_id,
+                        mail.private_recipient,
+                    )
                     .await
                 {
                     tracing::warn!(error = %error, "mail log not updated for a skipped mail");
@@ -310,12 +337,27 @@ impl Mailer for MailService {
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
             let entry = self
                 .messages
-                .entry(tenant, &recipient, dedupe, Status::Queued, copy, mail.to_user, message_id)
+                .entry(
+                    tenant,
+                    &recipient,
+                    dedupe,
+                    Status::Queued,
+                    copy,
+                    mail.to_user,
+                    message_id,
+                    mail.private_recipient,
+                )
                 .await?;
+            // Người nhận riêng tư: địa chỉ không vào payload (bảng job giữ 7 ngày sau khi xong), mà vào bảng riêng.
+            let (to, rcpt, private) = if mail.private_recipient {
+                (String::new(), None, Some(recipient))
+            } else {
+                (mail.to.trim().to_owned(), Some(recipient), None)
+            };
             let job = SendMail {
-                to: mail.to.trim().to_owned(),
+                to,
                 cc: cc_header.clone(),
-                rcpt: Some(recipient),
+                rcpt,
                 copy: Some(copy.as_str().to_owned()),
                 subject: mail.subject.clone(),
                 text: mail.text.clone(),
@@ -337,19 +379,23 @@ impl Mailer for MailService {
                 on_behalf_of: on_behalf_of.clone(),
                 message_id: Some(message_id),
                 account: mail.priority == MailPriority::Account,
+                private: private.is_some(),
             };
-            jobs.push((job, options, entry));
+            jobs.push((job, options, entry, private));
         }
         if jobs.is_empty() {
             return Ok(());
         }
         let transaction = tenant.db().begin_write().await?;
         let mut ids = Vec::new();
-        for (job, options, entry) in jobs {
+        for (job, options, entry, private) in jobs {
             let id = self.queue.enqueue(&transaction, tenant, &job, options).await?;
             // Nhật ký: dòng của thư mang ID của job, cùng transaction (không có thư mà thiếu dòng, hay ngược lại). Khoá
             // chống trùng đã có thư: không job mới, không dòng mới.
             if let Some(id) = id {
+                if let Some(address) = &private {
+                    crate::private::keep(&transaction, tenant, id, address).await?;
+                }
                 self.messages.record(&transaction, tenant, id, entry).await?;
                 ids.push(id);
             }
