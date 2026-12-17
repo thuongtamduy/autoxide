@@ -461,8 +461,12 @@ impl Bounces {
             .filter(Row::SUPPRESSED_AT.is_not_null())
             .exists()
             .await?;
-        if !suppressed || private {
-            return Ok(suppressed);
+        if !suppressed {
+            return Ok(false);
+        }
+        if private {
+            metrics::counter!("mail_skipped_suppressed_total").increment(1);
+            return Ok(true);
         }
         let at = now();
         let transaction = tenant.db().begin_write().await?;

@@ -139,8 +139,7 @@ impl Module for MailModule {
         RetentionPolicy::new(
             "mail.private_recipients",
             "The raw address of a mail whose sender marked its recipient private, kept out of the job queue: deleted \
-             once the mail is sent or given up on, at the latest about 8 days after it was queued (daily clean-up of rows \
-             older than 7 days).",
+             once the mail is sent or given up on; the daily clean-up deletes any left over after 7 days.",
             DataCategory::Basic,
             Keep::Days(crate::private::KEEP_DAYS),
         )])

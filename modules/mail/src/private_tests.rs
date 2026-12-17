@@ -35,8 +35,16 @@ impl Drop for Outbox {
 }
 
 async fn app(test: &TestDatabase, outbox: &Outbox) -> TestApp {
-    TestApp::builder(test)
-        .setting("AUTOXIDE_MAIL_FILE_DIR", outbox.0.to_str().unwrap())
+    app_with(test, outbox, &[]).await
+}
+
+async fn app_with(test: &TestDatabase, outbox: &Outbox, extra: &[(&str, &str)]) -> TestApp {
+    let mut builder =
+        TestApp::builder(test).setting("AUTOXIDE_MAIL_FILE_DIR", outbox.0.to_str().unwrap());
+    for (name, value) in extra {
+        builder = builder.setting(name, value);
+    }
+    builder
         .tenant("a")
         .user_in("a", "reader", 1, &["mail.messages.read"])
         .module(crate::module())
@@ -265,6 +273,46 @@ async fn thu_rieng_tu_bi_bo_va_phan_hoi_theo_dia_chi() {
             .await
             .unwrap();
         assert_eq!(bounce, [(0, None)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hết lần thử (máy chủ SMTP không nghe): địa chỉ giữ trong lúc thử lại, bị xoá khi job bỏ cuộc (`gave_up`).
+#[tokio::test]
+async fn het_lan_thu_thi_xoa_dia_chi_rieng_tu() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let extra = [
+            ("AUTOXIDE_MAIL_SMTP_URL", "smtp://127.0.0.1:9"),
+            ("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "0"),
+        ];
+        let app = app_with(test, &outbox, &extra).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        mailer.send(&tenant, private("ada@example.com")).await.unwrap();
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE mail_jobs SET max_attempts = 3 WHERE kind = 'mail.send'")
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        for _ in 0..30 {
+            drain(&app).await;
+            if list(&app, "?status=failed").await["data"].as_array().unwrap().len() == 1 {
+                assert_eq!(kept(&app).await, 0, "the address goes when the job gives up");
+                return;
+            }
+            // Còn thử lại: địa chỉ vẫn giữ.
+            assert_eq!(kept(&app).await, 1);
+            let tx = all_tenants(app.database()).begin_write().await.unwrap();
+            tx.sql("UPDATE mail_jobs SET run_at = created_at WHERE completed_at IS NULL")
+                .execute()
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+        panic!("the mail never ended as failed");
     })
     .await
     .unwrap();
