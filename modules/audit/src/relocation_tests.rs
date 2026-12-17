@@ -10,7 +10,9 @@ use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of}
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::security::DataKeys;
-use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
+use autoxide_kernel::unstable::tenancy::{
+    RelocationInput, RelocationKind, TenantRelocation, TenantRelocations,
+};
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
@@ -227,17 +229,30 @@ async fn tach_gop_khach_audit_dung_khach_khong_lan() {
     .unwrap();
 }
 
-/// Chạy lượt `input` mà bảng audit lỗi giả sau `batches` lô đã ghi vào chuỗi của khách nhận `target`: lượt dừng giữa
-/// chừng; chạy lại thì xong.
-async fn relocate_failing_once(app: &TestApp, input: &RelocationInput, target: Uuid, batches: u32) {
+/// Chạy lượt `input` mà bảng audit lỗi giả lần lượt theo `failures`: mỗi `(khách, n)` là lỗi sau `n` lô đã ghi vào
+/// chuỗi của khách nhận (bước chép) hay đã xoá ở khách nguồn (bước dọn của lượt gộp) `khách`; mỗi lỗi dừng lượt giữa
+/// chừng, chạy lại thì đi tiếp, lần cuối xong. Trả lượt đã xong.
+async fn relocate_failing(
+    app: &TestApp,
+    input: &RelocationInput,
+    failures: &[(Uuid, u32)],
+) -> TenantRelocation {
     let service = app.api::<TenantRelocations>().unwrap();
     let started = service.start(Actor::system(), input, None, false).await.unwrap();
-    crate::relocation::tests::fail_after(target, batches);
-    let failed = service.run(started.id, "test").await;
-    assert!(failed.is_err(), "{failed:?}");
+    for (tenant, batches) in failures {
+        crate::relocation::tests::fail_after(*tenant, *batches);
+        let failed = service.run(started.id, "test").await;
+        assert!(failed.is_err(), "{failed:?}");
+    }
     let done = service.run(started.id, "test").await.unwrap();
     assert_eq!(done.state, "done", "{done:?}");
     settle(app).await;
+    done
+}
+
+/// Số dòng bảng `audit_entry` trong báo cáo của lượt đã xong.
+fn audit_rows(done: &TenantRelocation) -> Option<u64> {
+    done.tables.iter().find(|table| table.table == "audit_entry").map(|table| table.rows)
 }
 
 /// Chép audit theo lô, mỗi lô một transaction: lỗi giữa chừng (đã có lô ghi xong ở đích) rồi chạy lại thì khách nhận có
@@ -291,7 +306,9 @@ async fn chep_audit_theo_lo_loi_giua_chung_chay_lai_du_mot_ban() {
         .name(Some("A North".to_owned()))
         .placement(Some("spare".to_owned()))
         .keep_parent(false);
-        relocate_failing_once(&app, &split, north, 1).await;
+        let done = relocate_failing(&app, &split, &[(north, 1)]).await;
+        // Báo cáo của lượt chạy lại đếm cả lô đã ghi ở lần trước: đủ tám dòng.
+        assert_eq!(audit_rows(&done), Some(8), "{:?}", done.tables);
         let moved = tenant(&app, "a-north").await;
         let spare = moved.database().clone();
         let at_target = rows(&spare, north).await;
@@ -323,7 +340,10 @@ async fn chep_audit_theo_lo_loi_giua_chung_chay_lai_du_mot_ban() {
         )
         .into(Some("a".to_owned()))
         .under_org(Some(root.as_uuid()));
-        relocate_failing_once(&app, &merge, a.id().as_uuid(), 1).await;
+        // Lỗi lần đầu ở bước chép (sau một lô ghi vào `a`), lần hai ở bước dọn nguồn (sau một lô đã xoá ở `a-north`):
+        // dọn theo lô chạy lại xoá nốt phần còn lại.
+        let done = relocate_failing(&app, &merge, &[(a.id().as_uuid(), 1), (north, 1)]).await;
+        assert_eq!(audit_rows(&done), Some(source_rows.len() as u64), "{:?}", done.tables);
         let back = rows(&main, a.id().as_uuid()).await;
         for row in &source_rows {
             assert_eq!(back.iter().filter(|kept| kept.id == row.id).count(), 1, "{}", row.id);

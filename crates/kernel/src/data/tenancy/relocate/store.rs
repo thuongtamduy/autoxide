@@ -47,7 +47,7 @@ pub(crate) mod entity {
         pub options: String,
         /// Plan JSON at start (or when the tenant sent the request).
         pub plan: Option<String>,
-        /// JSON `[{"table": …, "rows": …}]`: rows written at the target for each table.
+        /// JSON `[{"table": …, "rows": …}]`: rows of each table's part at the target after the copy step.
         pub tables: String,
         pub error: Option<String>,
         pub runner: Option<String>,

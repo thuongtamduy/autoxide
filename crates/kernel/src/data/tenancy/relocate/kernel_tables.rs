@@ -86,12 +86,12 @@ impl RelocateTable for OrgTreeTables {
         Ok(written)
     }
 
-    async fn clean_from(
-        &self,
-        context: &RelocationContext,
-        source: &crate::db::AllTenantsTx,
-    ) -> Result<u64, Error> {
-        clean(context, &source.transaction).await
+    async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error> {
+        // Cây nhỏ: một transaction, nút và cặp tổ tiên luôn khớp nhau.
+        let source = context.begin_source().await?;
+        let deleted = clean(context, &source.transaction).await?;
+        source.commit().await?;
+        Ok(deleted)
     }
 }
 
