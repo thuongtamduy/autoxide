@@ -47,6 +47,7 @@ notifications.platform_notice
 notifications.purge
 notifications.unsubscribe
 organizations.bench_seed
+organizations.renamed_settings
 privacy.bench_seed
 privacy.remind
 webhooks.bench_seed

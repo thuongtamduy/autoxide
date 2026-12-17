@@ -439,8 +439,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
 - **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
   `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
-  audit. Hai event lời mời của `auth` chưa khai thì
-  tạm dùng danh sách cũ trong `recorder.rs` (chỉ cho event không khai gì), gỡ khi `auth` khai.
+  audit (`auth` khai cho hai event lời mời).
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,
@@ -1648,6 +1647,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (khai `optional`), lưu JSON của `Address` (mã, tên lúc ghi, dòng) trong `organizations_unit.address`, không foreign
   key; lỗi địa chỉ báo cùng các trường khác. App không có module `address` → 422 `organizations.address_unsupported`
   ở trường `address` (không lưu địa chỉ chưa kiểm).
+- **Cài đặt theo nút đổi tên** (`organizations` thực thi `OrgSetting::renamed_from`): kho cài đặt trình bày dòng khoá
+  cũ dưới khoá mới (đã `convert_old`) ở nút chưa có giá trị khoá mới — đúng ngay sau nâng cấp; job
+  `organizations.move_renamed_settings` (mỗi giờ, mọi database) chuyển hẳn trong một transaction, chạy lại vô hại. Khoá
+  mới đã có giá trị: giữ nó, bỏ dòng cũ. Không chuyển được: giữ dòng cũ, log cảnh báo mỗi lượt. Đặt / xoá giá trị khoá
+  mới ở một nút bỏ luôn dòng khoá cũ ở nút đó (cùng transaction), để giá trị cũ không hiện lại.
+  Giới hạn: lúc đọc, nút có dòng không chuyển được dùng giá trị kế thừa / mặc định (chỉ báo qua log) tới khi người vận
+  hành sửa dòng đó.
 - **Lưu trữ theo cây** (`organizations`): lưu trữ nút còn nút con chưa lưu trữ → 409 `organizations.unit_has_children`;
   bỏ lưu trữ nút dưới cha đang lưu trữ → 409 `organizations.parent_archived`. Không lưu trữ cả nhánh một lần.
   Vì: nút con `active` dưới nút lưu trữ vẫn tính hạn mức mà không ghi được; chặn đơn giản hơn và không lặng lẽ đổi

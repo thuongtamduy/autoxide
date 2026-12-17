@@ -192,7 +192,7 @@ impl OrgService {
         let system = self.setting_system()?;
         if system.has_rules(key) {
             system.lock(&transaction, tenant).await?;
-            let stored = stored(&transaction).await?;
+            let stored = stored(&transaction, &self.catalog).await?;
             system
                 .check_org_change(&transaction, tenant, org, key, checked.as_ref(), stored)
                 .await?;
@@ -203,6 +203,26 @@ impl OrgService {
             .filter(Setting::KEY.eq(key.to_owned()))
             .one()
             .await?;
+        // Cài đặt đổi tên: giá trị còn nằm dưới khoá cũ ở nút này (job chưa chuyển) là giá trị đang hiệu lực. Đặt hay xoá
+        // giá trị mới thì bỏ luôn dòng cũ, kẻo nó hiện lại (và job ghi hẳn lại) sau khi người dùng đã đổi / xoá.
+        let mut old_value = None;
+        if let Some(old_key) = declared.old_key() {
+            let old = transaction
+                .find::<Setting>()
+                .filter(Setting::ORG_ID.eq(unit_id))
+                .filter(Setting::KEY.eq(old_key.to_owned()))
+                .one()
+                .await?;
+            old_value = old
+                .and_then(|row| serde_json::from_str::<Value>(&row.value).ok())
+                .and_then(|value| declared.convert_old(&value));
+            transaction
+                .delete::<Setting>()
+                .filter(Setting::ORG_ID.eq(unit_id))
+                .filter(Setting::KEY.eq(old_key.to_owned()))
+                .exec()
+                .await?;
+        }
         match &checked {
             Some(value) => {
                 let row = Setting {
@@ -235,7 +255,8 @@ impl OrgService {
                     .await?;
             }
         }
-        let old = before.and_then(|row| serde_json::from_str::<Value>(&row.value).ok());
+        let old =
+            before.and_then(|row| serde_json::from_str::<Value>(&row.value).ok()).or(old_value);
         let change = Change::updated(
             SettingValue { org_id: unit_id, key: key.to_owned(), value: old },
             SettingValue { org_id: unit_id, key: key.to_owned(), value: checked },
@@ -257,28 +278,27 @@ impl OrgService {
 }
 
 /// Kho giá trị theo nút cắm vào hệ cài đặt của kernel: mọi giá trị của một khách trong một câu.
-pub(crate) struct Store;
+/// Mang danh mục cài đặt để trình bày giá trị của cài đặt đổi tên dưới khoá mới (`settings_rename`).
+pub(crate) struct Store(pub autoxide_kernel::unstable::tenancy::OrgSettingCatalog);
 
 #[autoxide_kernel::async_trait]
 impl OrgSettingStore for Store {
     async fn stored(&self, tenant: &TenantContext) -> Result<Vec<StoredOrgSetting>, Error> {
-        stored(&tenant.db().read()).await
+        stored(&tenant.db().read(), &self.0).await
     }
 }
 
 // Mọi giá trị đã đặt của khách, đọc qua `handle` (handle đọc, hay transaction của lần lưu) — handle tự lọc theo khách.
-async fn stored<H: Queries>(handle: &H) -> Result<Vec<StoredOrgSetting>, Error>
+// Dòng của cài đặt đổi tên trình bày dưới khoá mới (`settings_rename::effective`).
+async fn stored<H: Queries>(
+    handle: &H,
+    catalog: &autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
+) -> Result<Vec<StoredOrgSetting>, Error>
 where
     autoxide_kernel::db::Tenant: autoxide_kernel::db::AcceptedBy<H::Access>,
 {
     let rows = handle.find::<Setting>().all().await?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| {
-            let value = serde_json::from_str(&row.value).ok()?;
-            Some(StoredOrgSetting::new(OrgId::from_uuid(row.org_id), row.key, value))
-        })
-        .collect())
+    Ok(crate::settings_rename::effective(rows, catalog))
 }
 
 pub(crate) fn setting_unknown(key: &str) -> Error {
