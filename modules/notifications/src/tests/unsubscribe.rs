@@ -150,3 +150,124 @@ async fn tin_bao_mat_khong_co_link_huy() {
     .await
     .unwrap();
 }
+
+/// Gói giả: `locked` → khách chỉ đọc (khách mặc định không chịu gói, nên test dùng khách `other`).
+#[derive(Default)]
+struct Plan {
+    locked: std::sync::atomic::AtomicBool,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
+    async fn snapshot(
+        &self,
+        _: TenantId,
+    ) -> Result<Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>, Error> {
+        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
+        }
+        Ok(Arc::new(plan))
+    }
+
+    async fn reserve(
+        &self,
+        _: TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        _: TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn release(
+        &self,
+        _: TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn record_usage(
+        &self,
+        _: TenantId,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
+        _: i64,
+        _: &str,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Khách chỉ đọc (khách lấy từ token, không qua chốt của request): 403 `tenant_read_only`, không ghi gì; khách ghi
+/// được lại thì cùng link dùng được.
+#[tokio::test]
+async fn khach_chi_doc_khong_ghi() {
+    TestDatabase::run(async |test| {
+        let plan = Arc::new(Plan::default());
+        let extra = Extra { entitlements: Some(plan.clone()), ..Extra::default() };
+        let fx =
+            fixture_extra(test, "20", None, true, Some("https://app.example.test"), extra).await;
+        let other = fx.app.tenant("other").await.unwrap();
+        fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        let path = unsubscribe_path(&fx);
+
+        plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
+        let answer = fx.app.post(&path).unchecked().send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "tenant_read_only");
+
+        plan.locked.store(false, std::sync::atomic::Ordering::SeqCst);
+        let outcome = fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-2")).await.unwrap();
+        assert!(
+            !outcome.skipped.iter().any(|skip| skip.channel == Channel::Email),
+            "nothing was saved while read-only: {outcome:?}"
+        );
+        assert_eq!(post(&fx.app, &path).await, StatusCode::NO_CONTENT);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đổi khoá gốc (khoá cũ trong `AUTOXIDE_SECRET_KEY_PREVIOUS`): link trong thư gửi trước vẫn dùng được.
+#[tokio::test]
+async fn link_cu_dung_duoc_sau_khi_doi_khoa_goc() {
+    TestDatabase::run(async |test| {
+        const OLD: &str = "an-old-configured-secret-that-is-long-enough-01";
+        const NEW: &str = "a-new-configured-secret-that-is-long-enough-012";
+        let before = Extra { secret_key: OLD, ..Extra::default() };
+        let fx =
+            fixture_extra(test, "20", None, false, Some("https://app.example.test"), before).await;
+        fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "rot-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        let path = unsubscribe_path(&fx);
+        drop(fx);
+
+        // Khoá mới mà không giữ khoá cũ: link cũ không mở được (chữ ký thật sự phụ thuộc khoá).
+        let without = Extra { secret_key: NEW, ..Extra::default() };
+        let fx =
+            fixture_extra(test, "20", None, false, Some("https://app.example.test"), without).await;
+        assert_eq!(post(&fx.app, &path).await, StatusCode::BAD_REQUEST);
+        drop(fx);
+
+        let after = Extra { secret_key: NEW, previous_key: Some(OLD), ..Extra::default() };
+        let fx =
+            fixture_extra(test, "20", None, false, Some("https://app.example.test"), after).await;
+        assert!(email_enabled(&fx).await);
+        assert_eq!(post(&fx.app, &path).await, StatusCode::NO_CONTENT);
+        assert!(!email_enabled(&fx).await);
+    })
+    .await
+    .unwrap();
+}

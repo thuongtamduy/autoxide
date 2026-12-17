@@ -218,6 +218,35 @@ async fn fixture_site(
     other_tenant: bool,
     site: Option<&str>,
 ) -> Fixture {
+    fixture_extra(test, per_hour, consents, other_tenant, site, Extra::default()).await
+}
+
+/// Khoá gốc (site `https`: chuỗi đặc biệt chỉ dùng trong test, không phải secret thật) và gói của khách.
+pub(crate) struct Extra {
+    pub secret_key: &'static str,
+    pub previous_key: Option<&'static str>,
+    pub entitlements: Option<Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements>>,
+}
+
+impl Default for Extra {
+    fn default() -> Self {
+        Extra {
+            secret_key: "a-configured-secret-that-is-long-enough-0123",
+            previous_key: None,
+            entitlements: None,
+        }
+    }
+}
+
+/// Như [`fixture_site`], với khoá gốc và gói của khách tuỳ chọn.
+async fn fixture_extra(
+    test: &TestDatabase,
+    per_hour: &str,
+    consents: Option<Arc<dyn autoxide_privacy::api::Consents>>,
+    other_tenant: bool,
+    site: Option<&str>,
+    extra: Extra,
+) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
@@ -247,9 +276,15 @@ async fn fixture_site(
         builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);
         // Site `https` là bản chạy thật: kernel đòi khoá gốc đặt ngoài database (giá trị chỉ dùng trong test).
         if site.starts_with("https://") {
-            builder = builder
-                .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123");
+            builder = builder.setting("AUTOXIDE_SECRET_KEY", extra.secret_key);
+            if let Some(previous) = extra.previous_key {
+                builder = builder.setting("AUTOXIDE_SECRET_KEY_PREVIOUS", previous);
+            }
         }
+    }
+    if let Some(entitlements) = extra.entitlements {
+        builder = builder
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements);
     }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
