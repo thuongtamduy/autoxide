@@ -875,6 +875,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   từng khách, không có bảng tài khoản toàn nền tảng (chủ dự án, 09/12/2026). Realm `staff` / `end_user` (người dùng cuối
   của khách, B2B2C): cùng email là hai tài khoản; end user không có permission.
 - **Không đăng nhập bằng số điện thoại**, vì core không có bên gửi SMS; mọi tài khoản cần email (chủ dự án, 09/12/2026).
+- **Số điện thoại đã xác minh là kênh liên lạc, không phải cửa vào.** `auth_user_phone` (một dòng mỗi tài khoản): chủ
+  tài khoản nhận mã 6 số qua `SmsSender` của kernel (`context.later`, vì bộ nối SMS ở repo khác có thể đăng ký sau
+  `auth`), mã lưu HMAC theo khách, sống 10 phút; hạn mức 5 mã/giờ/tài khoản, 5 mã/giờ/số, 10 lần thử/giờ (`Throttle`).
+  Quản trị viên (`auth.users.manage` + phủ quyền, agent cần người duyệt) đặt thẳng số đã xác minh; khoá tài khoản bỏ
+  số. Module khác đọc qua `autoxide_auth::api::VerifiedPhones`.
+  Đổi / xoá số có thư bảo mật tới chủ; số chờ hết hạn do job dọn bỏ; `verified_by` ghi `sms` hay `administrator`.
+  Vì: SMS OTP dễ bị chiếm (đổi SIM), nên không dùng để đăng nhập, đặt lại mật khẩu hay làm yếu tố thứ hai.
+  Giới hạn: hạn mức đếm theo khách (như mọi `Throttle`); máy chủ nhiều khách tự tạo được thì mỗi khách thêm 5 mã/giờ
+  tới cùng một số; không có trần SMS chung mỗi khách.
+  Căn cứ: NĐ 147/2024/NĐ-CP (ban hành 09/11/2024, hiệu lực 25/12/2024, sửa đổi bởi NĐ 116/2026/NĐ-CP) Điều 23 khoản 3
+  điểm e buộc nhà cung cấp mạng xã hội xác thực tài khoản bằng số di động tại Việt Nam — core không phải mạng xã hội,
+  chỉ cung cấp số đã xác minh để sản phẩm như vậy dùng (do AI rà 17/12/2026; nguồn: bản đăng trên luatvietnam.vn và
+  thuvienphapluat.vn, chưa đọc được bản gốc trên vbpl.moj.gov.vn vì máy không kết nối được).
 - **Email trong core** (chủ dự án): SMTP qua job queue, đặt lại mật khẩu, xác minh email. Xác minh email không chặn
   đăng nhập.
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
@@ -2137,8 +2150,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   giám hộ) phải được chủ nhân xác nhận (double opt-in, `privacy/src/request_contact.rs`): yêu cầu mang hạn
   `contact_confirm_by` (7 ngày) và event `privacy.request_contact_added` (chỉ ID); `notifications` hỏi trait
   `ContactConfirmations` lúc gửi (token ký HMAC sinh lúc đó, gắn địa chỉ + hạn) và gửi một thư xác nhận (khoá theo ID yêu
-  cầu; yêu cầu qua link hay `me/requests` tối đa 3 thư mỗi địa chỉ mỗi ngày, quá thì im lặng bỏ — yêu cầu nhân sự ghi
-  không bị đếm, để người ngoài không đốt được hạn mức của địa chỉ thật); người nhận gửi token tới
+  cầu; yêu cầu qua link hay `me/requests` tối đa 3 thư mỗi địa chỉ mỗi ngày, mỗi yêu cầu đếm một lần (dấu
+  `contact_counted_at`, event giao lại không tốn lượt), quá thì im lặng bỏ — yêu cầu nhân sự ghi không bị đếm, để người
+  ngoài không đốt được hạn mức của địa chỉ thật); người nhận gửi token tới
   `POST /privacy/request-contacts/confirm` (công khai). Chưa xác nhận thì `OutcomeRecipients` trả `None`; quá hạn thì job
   dọn xoá địa chỉ (yêu cầu đóng không xoá địa chỉ đang chờ xác nhận); xác nhận khi yêu cầu đã gia hạn / đóng thì ghi
   lại event kết quả mới nhất (bên gửi chống trùng theo người nhận) và giữ địa chỉ thêm 24 giờ từ lúc xác nhận

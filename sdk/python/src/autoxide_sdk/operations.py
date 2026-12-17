@@ -568,6 +568,22 @@ class Operations:
             self._call('post', '/api/v1/auth/password-reset/confirm', body=body, content_type='application/json'),
         )
 
+    def auth_confirm_phone(
+        self,
+        *,
+        body: PhoneCodeRequest,
+        idempotency_key: str | None = None,
+    ) -> PhoneResponse:
+        """`POST /api/v1/auth/me/phone/confirm`: Confirm your phone number with the code sent by SMS.
+
+        Needs a session (not an API key or an app's token). The number waiting for the code becomes your verified number.
+        At most 10 tries per hour for an account.
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('post', '/api/v1/auth/me/phone/confirm', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_confirm_totp(
         self,
         *,
@@ -1197,6 +1213,18 @@ class Operations:
             self._call('get', '/api/v1/auth/oidc-providers/{id}', path_params={'id': id}),
         )
 
+    def auth_get_phone(
+        self,
+    ) -> PhoneResponse:
+        """`GET /api/v1/auth/me/phone`: Your phone number.
+
+        Any signed-in user, for their own account: the verified number and the one waiting for its code.
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('get', '/api/v1/auth/me/phone'),
+        )
+
     def auth_get_role(
         self,
         id: str,
@@ -1306,6 +1334,19 @@ class Operations:
         return cast(
             'Page_MembershipResponse',
             self._call('get', '/api/v1/auth/users/{id}/memberships', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_get_user_phone(
+        self,
+        id: str,
+    ) -> PhoneResponse:
+        """`GET /api/v1/auth/users/{id}/phone`: A user's phone number.
+
+        Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('get', '/api/v1/auth/users/{id}/phone', path_params={'id': id}),
         )
 
     def auth_get_user_roles(
@@ -2233,6 +2274,21 @@ class Operations:
             self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def auth_remove_phone(
+        self,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/auth/me/phone`: Remove your phone number.
+
+        Needs a session (not an API key or an app's token). Removes the verified number and any number waiting for its
+        code; no SMS goes to your account afterwards. Succeeds also when you have none.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/auth/me/phone', headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_remove_role_activation_rule(
         self,
         id: str,
@@ -2288,6 +2344,23 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/users/{id}/passkeys', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_remove_user_phone(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/users/{id}/phone`: Remove a user's phone number.
+
+        Requires `auth.users.manage`, and every permission the user has. Removes the verified number and any number
+        waiting for its code. Succeeds also when the user has none. An AI agent's call waits for a person's approval (202,
+        see `x-approval`).
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_replace_role(
@@ -3018,6 +3091,25 @@ class Operations:
             self._call('put', '/api/v1/auth/users/{id}/password', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_set_user_phone(
+        self,
+        id: str,
+        *,
+        body: PhoneRequest,
+        idempotency_key: str | None = None,
+    ) -> PhoneResponse | dict[str, Any]:
+        """`PUT /api/v1/auth/users/{id}/phone`: Set a user's verified phone number.
+
+        Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
+        you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
+        with no code sent; a number waiting for a code is dropped. The user gets a security mail, and the
+        `auth.phone_verified` event says `after.by_administrator: true`. An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'PhoneResponse | dict[str, Any]',
+            self._call('put', '/api/v1/auth/users/{id}/phone', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_start_identity_link(
         self,
         slug: str,
@@ -3078,6 +3170,25 @@ class Operations:
         return cast(
             'CeremonyResponse',
             self._call('post', '/api/v1/auth/me/passkeys/registration', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_start_phone_verification(
+        self,
+        *,
+        body: PhoneRequest,
+        idempotency_key: str | None = None,
+    ) -> PhoneResponse:
+        """`PUT /api/v1/auth/me/phone`: Add or change your phone number.
+
+        Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
+        your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
+        Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
+        most 5 codes per hour for an account, and 5 per hour to one number. Once a number is verified, a security mail tells
+        you.
+        """
+        return cast(
+            'PhoneResponse',
+            self._call('put', '/api/v1/auth/me/phone', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_start_totp(
