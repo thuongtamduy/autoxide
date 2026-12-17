@@ -11,7 +11,7 @@ use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-use super::approvals_work::{insert_request_for, insert_scoped_request};
+use super::approvals_work::approved_scope::{insert_request_for, insert_scoped_request};
 
 // Permission module không khai trong app: kernel coi như có phạm vi (chặt hơn).
 const PERMISSION: &str = "shop.things.delete";
