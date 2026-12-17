@@ -262,13 +262,22 @@ impl Module for NotificationsModule {
             ))?;
         }
         // Hạn luật định của yêu cầu chủ thể dữ liệu / báo vi phạm (module `privacy`): nhắc người quản trị.
-        for name in [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE] {
+        for name in
+            [listeners::REQUEST_DEADLINE, listeners::BREACH_DEADLINE, listeners::DOSSIER_DEADLINE]
+        {
             if context.events().contains(name) {
                 context.subscribe(Subscription::new(
                     name,
                     Arc::new(listeners::PrivacyDeadlineListener(service.clone())),
                 ))?;
             }
+        }
+        // Yêu cầu của chủ thể được gia hạn / đóng (module `privacy`): báo chính chủ thể.
+        if context.events().contains(listeners::REQUEST_OUTCOME) {
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_OUTCOME,
+                Arc::new(listeners::PrivacyOutcomeListener(service.clone())),
+            ))?;
         }
         // Chủ thể không tài khoản xin lại link yêu cầu (module `privacy`): thư tới đúng địa chỉ người đó gõ.
         if context.events().contains(listeners::REQUEST_LINK_REQUESTED) {
