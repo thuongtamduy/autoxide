@@ -260,6 +260,18 @@ async fn ket_qua_yeu_cau_toi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
         let text = log.to_string();
         assert!(!text.contains(own) && !text.contains(parent), "{text}");
 
+        // Nhật ký của `mail` cũng không hiện người nhận của các thư này, và lọc theo địa chỉ không ra chúng.
+        let mail_log = staff(&app, Method::GET, "/mail/messages?limit=100", Value::Null).await;
+        let rows = mail_log["data"].as_array().unwrap();
+        assert!(rows.len() >= 4, "{mail_log}");
+        assert!(rows.iter().all(|row| row["recipient"].is_null()), "{mail_log}");
+        for address in [own, parent] {
+            let filtered =
+                staff(&app, Method::GET, &format!("/mail/messages?email={address}"), Value::Null)
+                    .await;
+            assert!(filtered["data"].as_array().unwrap().is_empty(), "{address}: {filtered}");
+        }
+
         // Xoá địa chỉ đúng hạn: chưa quá một ngày sau khi đóng thì còn; quá thì job nhắc hạn xoá.
         run_reminders(&app).await;
         assert_eq!(kept_address(&app, &request).await.as_deref(), Some(parent));
