@@ -689,11 +689,6 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
   thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
 - **Tách / gộp khách:** ba bảng nhập là `ephemeral`; lượt đang chạy khi gộp thì dừng, phần thiếu nhập lại ở khách nhận.
-- **Người vào từ khách khác không nhập được** (nhân sự nền tảng `Autoxide-Tenant`, cấp hỗ trợ, uỷ quyền): 403
-  `access_revoked` ngay lúc tạo, trước khi nhận file, cả REST lẫn MCP; ghi đồng bộ qua REST thì vẫn làm được.
-  Vì: lượt nhập ghi ở job nền, `PrincipalSnapshot::recheck` kiểm lại người nhập trước mỗi lô, mà lối vào chéo khách
-  chỉ kiểm được trong request (lần cấp có hạn, bị thu hồi giữa chừng) — tin bản chụp thì ghi tiếp sau khi hết quyền.
-  Cần nhập hộ thì người của chính khách đó nhập.
 
 ### GraphQL
 - **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**
@@ -1080,8 +1075,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`) cũng bị từ chối; phát key thu hồi được mà không cài
   `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
   được: job không có request để kiểm lại lối vào. Không thấy phiên đăng nhập: đăng xuất không dừng việc đã chạy. Ngoài
-  khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc
-  thu hồi vẫn được ghi.
+  khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (50 dòng, lô nhỏ
+  chính vì vậy) sau lúc thu hồi vẫn được ghi.
 
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
   ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài.

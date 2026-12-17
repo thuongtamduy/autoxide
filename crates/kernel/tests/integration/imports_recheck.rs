@@ -177,7 +177,8 @@ async fn count(app: &TestApp) -> usize {
     tenant.db().read_latest().find::<Item>().all().await.unwrap().len()
 }
 
-/// Nhập 5 000 dòng bằng API key; key bị thu hồi sau lô đầu: lượt dừng trước lô hai, chỉ lô đầu được ghi.
+/// Nhập 5 000 dòng bằng API key; key bị thu hồi sau lô đầu: lượt dừng trước lô hai, chỉ lô đầu (50 dòng) được ghi —
+/// người bị thu hồi ghi thêm được nhiều nhất một lô nhỏ.
 #[tokio::test]
 async fn thu_hoi_key_sau_lo_dau_thi_luot_nhap_dung() {
     TestDatabase::run(async |test| {
@@ -189,8 +190,8 @@ async fn thu_hoi_key_sau_lo_dau_thi_luot_nhap_dung() {
         let run = import(&app, &id).await;
         assert_eq!(run["status"], "failed", "{run}");
         assert_eq!(run["error_code"], "credential_revoked", "{run}");
-        assert_eq!(run["rows_written"], 500, "{run}");
-        assert_eq!(count(&app).await, 500, "không lô nào sau khi thu hồi được ghi");
+        assert_eq!(run["rows_written"], 50, "{run}");
+        assert_eq!(count(&app).await, 50, "không lô nào sau khi thu hồi được ghi");
     })
     .await
     .unwrap();
@@ -210,8 +211,8 @@ async fn go_permission_sau_lo_dau_thi_luot_nhap_dung() {
         let run = import(&app, &id).await;
         assert_eq!(run["status"], "failed", "{run}");
         assert_eq!(run["error_code"], "permission_revoked", "{run}");
-        assert_eq!(run["rows_written"], 500, "{run}");
-        assert_eq!(count(&app).await, 500);
+        assert_eq!(run["rows_written"], 50, "{run}");
+        assert_eq!(count(&app).await, 50);
     })
     .await
     .unwrap();
@@ -232,8 +233,8 @@ async fn xoa_tai_khoan_sau_lo_dau_thi_luot_nhap_dung() {
         let run = import(&app, &id).await;
         assert_eq!(run["status"], "failed", "{run}");
         assert_eq!(run["error_code"], "access_revoked", "{run}");
-        assert_eq!(run["rows_written"], 500, "{run}");
-        assert_eq!(count(&app).await, 500);
+        assert_eq!(run["rows_written"], 50, "{run}");
+        assert_eq!(count(&app).await, 50);
     })
     .await
     .unwrap();
