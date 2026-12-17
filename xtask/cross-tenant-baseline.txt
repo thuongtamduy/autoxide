@@ -36,7 +36,6 @@ kernel.export_cleanup
 kernel.export_rows
 kernel.plan_upkeep
 kernel.relocation
-kernel.request_log_retention
 mail.bench_seed
 mail.bounces_retention
 mail.feedback_routing

@@ -269,34 +269,15 @@ impl From<JobRunRow> for JobRunView {
 
 /// Finished tracked jobs are kept this long (the requester's history), then deleted.
 const KEEP_FINISHED: jiff::SignedDuration = jiff::SignedDuration::from_hours(24 * 90);
-/// Rows deleted per statement of [`purge`], and statements per pass.
-const PURGE_BATCH: u64 = 1000;
-const PURGE_ROUNDS: usize = 10;
 
 /// Deletes on `database` the tracked jobs finished more than [`KEEP_FINISHED`] ago, in batches; returns how many.
 /// Run by the worker's hourly cleanup.
 pub(crate) async fn purge(database: &crate::database::Database) -> Result<u64, Error> {
     let before = crate::job::queue::now() - KEEP_FINISHED;
-    let mut deleted = 0;
-    for _ in 0..PURGE_ROUNDS {
-        // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
-        let batch = SqlQuery::select()
-            .column(Alias::new("id"))
-            .from(Alias::new(TABLE))
-            .and_where(Expr::col(Alias::new("finished_at")).lt(before))
-            .limit(PURGE_BATCH)
-            .to_owned();
-        let delete = SqlQuery::delete()
-            .from_table(Alias::new(TABLE))
-            .and_where(Expr::col(Alias::new("id")).in_subquery(batch))
-            .to_owned();
-        let count = database.write().execute(&delete).await?.rows_affected();
-        deleted += count;
-        if count < PURGE_BATCH {
-            break;
-        }
-    }
-    Ok(deleted)
+    // tenant-scope: dọn theo hạn mọi khách của database, không đọc dữ liệu nào ra.
+    let expired =
+        sea_orm::sea_query::Condition::all().add(Expr::col(Alias::new("finished_at")).lt(before));
+    crate::db::delete_in_batches(database.write(), TABLE, &["id"], expired).await
 }
 
 #[cfg(test)]

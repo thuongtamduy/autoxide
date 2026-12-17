@@ -125,6 +125,29 @@ pub(super) async fn idempotency(
     }
 }
 
+/// The key of an `Idempotency-Key` header value. The IETF draft (draft-ietf-httpapi-idempotency-key-header) makes
+/// the value a Structured Field string, `"abc"`; a bare token `abc` is accepted too and is the same key. `None` for a
+/// quoted value that is not a valid sf-string (no closing quote, a `\` before anything but `"` or `\`).
+fn key_text(raw: &str) -> Option<String> {
+    let Some(quoted) = raw.strip_prefix('"') else {
+        return Some(raw.to_owned());
+    };
+    let inner = quoted.strip_suffix('"')?;
+    let mut key = String::with_capacity(inner.len());
+    let mut characters = inner.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => match characters.next() {
+                Some(escaped @ ('"' | '\\')) => key.push(escaped),
+                _ => return None,
+            },
+            '"' => return None,
+            other => key.push(other),
+        }
+    }
+    Some(key)
+}
+
 async fn run(
     settings: Arc<Settings>,
     key: HeaderValue,
@@ -134,16 +157,16 @@ async fn run(
     let key = key
         .to_str()
         .ok()
+        .and_then(key_text)
         .filter(|key| (1..=MAX_KEY_LENGTH).contains(&key.len()))
         .ok_or_else(|| {
             Error::bad_request(
                 "idempotency_key_invalid",
-                "The `Idempotency-Key` header must be 1 to {max} visible ASCII characters; a \
-                 random UUID is a good choice.",
+                "The `Idempotency-Key` header must be 1 to {max} visible ASCII characters, bare or \
+                 quoted as a Structured Field string (`\"…\"`); a random UUID is a good choice.",
             )
             .with_param("max", MAX_KEY_LENGTH)
-        })?
-        .to_owned();
+        })?;
     // Người gọi = danh tính đã xác thực (người dùng, và API key nếu có) — không phải chuỗi
     // token: access token đổi mỗi lần làm mới, lần gửi lại sau đó vẫn phải nhận ra. Không
     // xác thực được thì bỏ qua idempotency: handler tự trả lỗi, không đọc, không lưu gì.
@@ -624,6 +647,18 @@ fn hash(parts: &[&[u8]]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Dạng sf-string của bản thảo IETF (`"abc"`) và dạng trần (`abc`) là cùng một key; chuỗi trích dẫn hỏng bị từ chối.
+    #[test]
+    fn key_trong_ngoac_kep_la_cung_key() {
+        assert_eq!(key_text("abc").as_deref(), Some("abc"));
+        assert_eq!(key_text("\"abc\"").as_deref(), Some("abc"));
+        assert_eq!(key_text(r#""a\"b\\c""#).as_deref(), Some(r#"a"b\c"#));
+        assert_eq!(key_text("\"\"").as_deref(), Some(""));
+        for broken in ["\"", "\"abc", r#""a"b""#, r#""a\b""#, r#""abc\""#] {
+            assert_eq!(key_text(broken), None, "{broken}");
+        }
+    }
 
     // Lỗi tạm và lời từ chối người gọi trả lời được (xác nhận lại, xin thêm scope) không được giữ; lỗi cuối thì giữ.
     #[test]

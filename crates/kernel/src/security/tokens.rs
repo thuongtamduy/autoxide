@@ -16,7 +16,7 @@ use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Order, Query};
 use uuid::Uuid;
 
 use crate::error::Error;
@@ -339,39 +339,19 @@ impl OneTimeTokens {
 
     /// Deletes tokens (all tenants) that expired before `before` (the module's cleanup job) — used tokens go
     /// away when they expire (a few minutes to a day). One condition on an indexed column instead of `OR`
-    /// with `used_at` (not indexed, forcing a full table scan). Deletes in batches of a thousand rows until none is
+    /// with `used_at` (not indexed, forcing a full table scan). Deletes in batches until none is
     /// left, so no single statement deletes a huge table. Returns the number of rows deleted.
     pub async fn purge<C: crate::db::Executor>(
         &self,
         connection: &C,
         before: Timestamp,
     ) -> Result<u64, Error> {
-        let connection = &crate::db::Via::of(connection);
-        let mut deleted = 0;
-        loop {
-            // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra.
-            let batch = Query::select()
-                .column(Alias::new("id"))
-                .from(Alias::new(&self.table))
-                .and_where(Expr::col(Alias::new("expires_at")).lt(before))
-                .limit(PURGE_BATCH)
-                .to_owned();
-            let delete = Query::delete()
-                .from_table(Alias::new(&self.table))
-                .and_where(Expr::col(Alias::new("id")).in_subquery(batch))
-                .to_owned();
-            let count = connection.execute(&delete).await?.rows_affected();
-            deleted += count;
-            if count < PURGE_BATCH {
-                break;
-            }
-        }
-        Ok(deleted)
+        // tenant-scope: dọn theo hạn mọi khách, không đọc dữ liệu nào ra.
+        let expired = Condition::all().add(Expr::col(Alias::new("expires_at")).lt(before));
+        crate::db::delete_in_batches(&crate::db::Via::of(connection), &self.table, &["id"], expired)
+            .await
     }
 }
-
-/// Rows deleted per statement of [`OneTimeTokens::purge`].
-const PURGE_BATCH: u64 = 1000;
 
 fn now() -> Timestamp {
     Timestamp::now()

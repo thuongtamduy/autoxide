@@ -68,7 +68,8 @@ the same one when you retry it. On `PUT`, `PATCH` and `DELETE` the header is opt
 lost answer then runs once). Public endpoints (sign-in, SCIM, OAuth, webhooks) do not need it, and nothing is required
 when the `idempotency` module is off. The TypeScript SDK adds a key to every `POST` that has none (and only to `POST`:
 pass `idempotencyKey` on the others); to retry with the **same** key you must pass your own. The first request runs; sending the same key again with the same request returns the stored response with
-`Idempotent-Replayed: true` and runs nothing. A key is scoped to the tenant, the caller and the API key.
+`Idempotent-Replayed: true` and runs nothing. A key is scoped to the tenant, the caller and the API key. The key may also be
+sent quoted, as the Structured Field string of the IETF draft (`Idempotency-Key: "abc"`): `"abc"` and `abc` are the same key.
 
 | Situation | Answer |
 | --- | --- |

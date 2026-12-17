@@ -130,6 +130,7 @@
 //! The library types stay inside the kernel. Kernel functions that write alongside a module take
 //! `&impl Executor`, which every handle is.
 
+mod batched;
 pub(crate) mod bounded;
 mod check;
 mod grouped;
@@ -148,6 +149,7 @@ mod write;
 
 /// `#[derive(Record)]`: see [`Record`].
 pub use autoxide_macros::Record;
+pub(crate) use batched::delete_in_batches;
 pub use check::RecordInfo;
 pub(crate) use check::control_plane_prefix_problem;
 pub(crate) use check::problems as record_problems;
