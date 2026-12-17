@@ -731,6 +731,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhiều nhất một lô. Vì: đo 100k dòng 17/12/2026 (bản debug, bộ xác thực giả của testkit) lô 50 / 100 / 200 / 500:
   Postgres 2,6 / 2,1 / 1,6 / 1,2 s, SQLite 1,8 / 1,3 / 1,1 / 0,9 s; 200 lấy gần hết lợi của lô lớn, số lần kiểm lại
   (vài câu của module `auth` mỗi lần) còn 1/4 so với lô 50. Không kiểm theo thời gian: một con số dễ hiểu, dễ test.
+  Với `auth` thật (e2e `import_recheck`, 10k dòng, phiên hay API key): mỗi lô tốn ~2 ms trên Postgres, ~1,5 ms trên
+  SQLite (gồm lần kiểm lại); lô 50 → 200: Postgres ~650 → ~350 ms, SQLite ~470 → ~240 ms.
 
 ### GraphQL
 - **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**
@@ -2821,7 +2823,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Không gộp middleware `from_fn` hay bớt span tracing** khi chưa đo được lợi: cả chồng chỉ ~0,1 ms CPU mỗi request.
 - **Nền tảng hỗ trợ**: `docs/COMPATIBILITY.md`.
 - **SQLite build với `SQLITE_ENABLE_QPSG`** và chạy `PRAGMA optimize`, vì thiếu chúng SQLite biên dịch lại câu và chọn
-  sai index.
+  sai index. `optimize` chạy lúc mở / đóng kết nối ghi VÀ mỗi giờ trong lượt dọn của worker (`job/worker/upkeep.rs`),
+  vì kết nối ghi mở suốt đời tiến trình: bảng lớn lên khi đang chạy cũng có thống kê. Đo 17/12/2026: câu con chia sẻ
+  của danh sách (165k chia sẻ một khách) 27,8 → 4,9 ms; lần `optimize` đầu 19 ms, sau đó gần 0.
 - **Lệnh quản trị của module** qua `StartContext::task` (`autoxide task <module>.<lệnh>`), chỉ gọi service.
 - **Thư mục dữ liệu SQLite tạo mới là `0700`, file SQLite tạo mới là `0600`** (unix; file cũ rộng hơn được siết lại, không thể thì cảnh báo), và unit systemd mẫu
   đặt `UMask=0077` (`docs/DEPLOY.md`), để file `-wal` / `-shm` và bản backup cùng kín. Vì: database chứa hash mật khẩu,
