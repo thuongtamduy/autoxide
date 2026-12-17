@@ -2470,8 +2470,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 
 ### CI (GitHub Actions)
 - **Ba mức** (chủ dự án, 10/12/2026): nội dung từng mức ở skill `ship`. Thêm: mức 1 bỏ cả test nâng cấp, MCP OAuth,
-  `stable-signatures`, MSRV; mức 2 thêm DCO và semver khi đổi API công khai hay PR phát hành; mức 3 có MSRV, MCP OAuth,
-  test nâng cấp, và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
+  `stable-signatures`, MSRV; mức 2 thêm DCO, semver khi đổi API công khai hay PR phát hành, và test nâng cấp khi PR
+  chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; mẫu `pr_touches` / `declares_records` của job `plan`); mức 3 có MSRV,
+  MCP OAuth, test nâng cấp (luôn chạy), và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
   Vì: các job bỏ ở bản nhanh chỉ cần trước phát hành (`scripts/ci-full-run.sh`); chỉ dời lúc kiểm Postgres, không bỏ
   yêu cầu chạy trên cả hai database.
 - **Không nhãn `full-ci`:** PR luôn mức 2; kiểm đủ một nhánh thì chạy tay `databases` = `all`.
@@ -2539,7 +2540,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Giấy phép bên thứ ba:** `THIRD-PARTY-LICENSES.html` (`cargo-about`, cùng danh sách với `deny.toml`) trong tarball,
   image và Release; SDK npm không có `dependencies`.
 - **Test nâng cấp** từ bản trước (`cargo xtask upgrade-test`, image của tag cũ; `previous` / `oldest` × hai database) chạy
-  ở CI bản đủ và trước phát hành, ngoài gate. `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
+  ở CI bản đủ, ở PR vào `main` khi PR chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; cả `previous` / `oldest` trên hai
+  database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
+  qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`). `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
 - **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi
