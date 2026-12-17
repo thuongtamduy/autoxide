@@ -40,6 +40,7 @@ pub(crate) mod sandbox_isolation;
 pub(crate) mod sandbox_webhooks;
 pub(crate) mod schema_resource;
 pub(crate) mod serve;
+mod session_idle_rename;
 pub(crate) mod startup;
 pub(crate) mod tenant_move;
 pub(crate) mod tenant_read_only;
