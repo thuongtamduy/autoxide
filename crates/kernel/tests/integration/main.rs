@@ -71,6 +71,8 @@ mod job_runs;
 mod job_sweep;
 mod job_unique;
 mod kernel_tools;
+mod kernel_tools_ops;
+mod kernel_tools_tenancy;
 mod manifest;
 mod mcp;
 mod mcp_permissions;

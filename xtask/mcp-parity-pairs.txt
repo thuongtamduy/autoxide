@@ -76,3 +76,7 @@ notifications.mark_inbox_read POST /api/v1/notifications/me/inbox/{id}/read
 notifications.mark_inbox_read POST /api/v1/notifications/me/inbox/read-all
 privacy.lift_privacy_restriction POST /api/v1/privacy/requests/{id}/lift
 webhooks.replay_skipped POST /api/v1/webhooks/{id}/replay-skipped
+kernel.share_record POST /api/v1/kernel/shares
+kernel.revoke_share DELETE /api/v1/kernel/shares/{id}
+kernel.list_import_errors GET /api/v1/kernel/imports/{id}/errors/download
+kernel.create_tenant_export_link GET /api/v1/kernel/tenants/{id}/exports/{export_id}/content

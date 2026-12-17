@@ -51,7 +51,7 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::event::EventInfo;
 
-pub(crate) use http::{RelocationRequestsWork, routes};
+pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;

@@ -333,13 +333,30 @@ pub(crate) struct ExportRef {
     export_id: Uuid,
 }
 
+/// Which tenant's exports to list.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListExportsInput {
+    /// Id or slug of the tenant; your own tenant when left out.
+    tenant: Option<String>,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `desc` (newest first, the default) or `asc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` on the first page.
+    count: Option<bool>,
+}
+
 /// Same permissions as the REST routes: `kernel.data.export`, or `kernel.tenants.operate` for platform staff;
 /// [`allowed`] then decides on the tenant, exactly as for REST.
 pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
     use crate::mcp::Tool;
     // Hạn lưu file tính từ lúc lượt xuất xong, nên task (tính từ lúc tạo) sống ít nhất chừng này.
     let kept = exports.retention.unsigned_abs();
-    let (start, get, cancel) = (exports.clone(), exports.clone(), exports);
+    let (start, get, cancel) = (exports.clone(), exports.clone(), exports.clone());
+    let (list, link) = (exports.clone(), exports);
     let own = |principal: &Principal, tenant: Option<String>| {
         tenant.unwrap_or_else(|| principal.tenant_id().to_string())
     };
@@ -348,7 +365,7 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
             "export_tenant",
             "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, \
              in the background; follow it with `kernel.get_tenant_export` until it is `ready`, \
-             then download it over REST.",
+             then get a download link with `kernel.create_tenant_export_link`.",
             move |_tenant: TenantContext, principal: Principal, input: ExportTenantInput| {
                 let exports = start.clone();
                 async move {
@@ -408,5 +425,39 @@ pub(crate) fn tools(exports: Arc<TenantExports>) -> Vec<crate::mcp::Tool> {
         .requires(DATA_EXPORT)
         .or_requires(crate::builtin::TENANTS_OPERATE)
         .idempotent(),
+        Tool::new(
+            "list_tenant_exports",
+            "List the data exports of a tenant (yours by default), newest first, with their status.",
+            move |_tenant: TenantContext, principal: Principal, input: ListExportsInput| {
+                let exports = list.clone();
+                async move {
+                    let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false))
+                        .page()?;
+                    let id = own(&principal, input.tenant);
+                    let tenant = allowed(&exports, &principal, &id).await?;
+                    exports.page(tenant, &page).await
+                }
+            },
+        )
+        .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE)
+        .read_only(),
+        // Tool không trả nội dung file (có thể rất lớn, nhị phân với agent): trả link tải 24 giờ, như REST.
+        Tool::new(
+            "create_tenant_export_link",
+            "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 \
+             hours, and a new link replaces the previous one. This is how to get the file's content.",
+            move |_tenant: TenantContext, principal: Principal, input: ExportRef| {
+                let exports = link.clone();
+                async move {
+                    let id = own(&principal, input.tenant);
+                    let tenant = allowed(&exports, &principal, &id).await?;
+                    exports.link(Actor::from(&principal), tenant, input.export_id).await
+                }
+            },
+        )
+        .requires(DATA_EXPORT)
+        .or_requires(crate::builtin::TENANTS_OPERATE),
     ]
 }

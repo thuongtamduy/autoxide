@@ -130,13 +130,21 @@ async fn delete_setting(
 /// What the platform staff handlers need: the service and the database registry (find a tenant by ID / slug).
 #[derive(Clone)]
 pub(crate) struct PlatformSettings {
-    service: Arc<SettingsService>,
+    pub(super) service: Arc<SettingsService>,
     registry: DatabaseRegistry,
 }
 
 impl PlatformSettings {
+    pub(crate) fn new(service: Arc<SettingsService>, registry: DatabaseRegistry) -> Self {
+        PlatformSettings { service, registry }
+    }
+
     /// Tenant `id_or_slug`. Being moved: a write now would go to the old database → `tenant_moving`.
-    async fn tenant(&self, id_or_slug: &str, writing: bool) -> Result<TenantContext, Error> {
+    pub(super) async fn tenant(
+        &self,
+        id_or_slug: &str,
+        writing: bool,
+    ) -> Result<TenantContext, Error> {
         let tenant = match id_or_slug.parse::<uuid::Uuid>() {
             Ok(id) => self.registry.tenant(TenantId::from_uuid(id)).await?,
             Err(_) => self.registry.tenant_by_slug(id_or_slug).await?,
@@ -262,7 +270,7 @@ async fn delete_tenant_setting(
 
 /// Routes under `/api/v1/kernel`.
 pub(crate) fn routes(service: Arc<SettingsService>, registry: DatabaseRegistry) -> OpenApiRouter {
-    let platform = PlatformSettings { service: service.clone(), registry };
+    let platform = PlatformSettings::new(service.clone(), registry);
     OpenApiRouter::new()
         .routes(routes!(list_settings))
         .routes(routes!(set_setting, delete_setting))

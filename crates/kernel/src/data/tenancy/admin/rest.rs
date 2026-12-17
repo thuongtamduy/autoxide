@@ -179,10 +179,29 @@ pub(crate) struct TenantRef {
     tenant: String,
 }
 
+// Đầu vào của tool `update_tenant`: các trường của `PATCH /tenants/{id}`.
+/// Which tenant to change, and how; omitted fields stay as they are.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateTenantInput {
+    /// Id or slug of the tenant.
+    #[validate(length(min = 1, max = 63))]
+    tenant: String,
+    /// New name, 1 to 200 characters.
+    name: Option<String>,
+    /// `active` or `suspended`. A suspended tenant refuses every request, reads included.
+    status: Option<String>,
+    /// `true`: the tenant can only read; `false`: writable again.
+    read_only: Option<bool>,
+    /// Why (1 to 500 characters), kept with the change in the audit log.
+    reason: Option<String>,
+}
+
 /// MCP tools: call exactly the functions REST uses.
 pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
-    let (current, list, get) = (admin.clone(), admin.clone(), admin);
-    vec![
+    let (current, list, get) = (admin.clone(), admin.clone(), admin.clone());
+    let (create, update, placements) = (admin.clone(), admin.clone(), admin.clone());
+    let mut tools = vec![
         Tool::new(
             "current_tenant",
             "Tell which tenant (customer) this request is for, and whether the installation runs \
@@ -220,5 +239,56 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         )
         .requires(TENANTS_READ)
         .read_only(),
-    ]
+        Tool::new(
+            "create_tenant",
+            "Create a tenant of the platform and prepare it (platform staff only); `placement` names where its \
+             data is kept (`main` when omitted).",
+            move |_tenant: TenantContext, principal: Principal, input: NewTenant| {
+                let create = create.clone();
+                async move {
+                    require_platform(&principal)?;
+                    create.create(Actor::from(&principal), input).await
+                }
+            },
+        )
+        .requires(TENANTS_MANAGE),
+        Tool::new(
+            "update_tenant",
+            "Rename, suspend, resume or make read-only one tenant of the platform (platform staff only). A \
+             suspended tenant refuses every request; the platform tenant cannot be suspended or made read-only.",
+            move |_tenant: TenantContext, principal: Principal, input: UpdateTenantInput| {
+                let update = update.clone();
+                async move {
+                    require_platform(&principal)?;
+                    // ID hay slug, như REST.
+                    let id = update.get(&input.tenant).await?.id;
+                    let changes = TenantChanges {
+                        name: input.name,
+                        status: input.status,
+                        read_only: input.read_only,
+                        reason: input.reason,
+                    };
+                    update.update(Actor::from(&principal), id, changes, None).await
+                }
+            },
+        )
+        .idempotent()
+        .requires(TENANTS_MANAGE),
+        Tool::new(
+            "list_placements",
+            "List the placements (databases where tenants' data is kept) by name, without their connection \
+             addresses (platform staff only).",
+            move |_tenant: TenantContext, principal: Principal, input: crate::mcp::PageInput| {
+                let placements = placements.clone();
+                async move {
+                    require_platform(&principal)?;
+                    placements.placements_page(&input.natural_page()?).await
+                }
+            },
+        )
+        .requires(PLACEMENTS_READ)
+        .read_only(),
+    ];
+    tools.extend(super::super::erasure::tools(admin));
+    tools
 }

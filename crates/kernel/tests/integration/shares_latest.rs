@@ -122,3 +122,63 @@ async fn chia_se_doc_ban_moi_nhat_khong_doc_ban_sao_tre() {
     .await
     .unwrap();
 }
+
+/// Tool chia sẻ: cùng service và cùng chốt với REST (chia, liệt kê, thu hồi); agent chia sẻ thì chờ người duyệt.
+#[tokio::test]
+async fn tool_chia_se_cung_rest() {
+    TestDatabase::run(async |test| {
+        let a = OrgId::from_uuid(Uuid::now_v7());
+        let agent = manager(a).with_actor_kind(autoxide_kernel::access::ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .principal("a", manager(a))
+            .principal("agent", agent)
+            .module(Probe)
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, a, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let mcp = app.mcp("a").await.unwrap();
+        let call = async |client: &autoxide_testkit::mcp::McpClient,
+                          name: &str,
+                          arguments: serde_json::Value| {
+            client
+                .call_tool(autoxide_testkit::tool(name, arguments))
+                .await
+                .unwrap()
+                .structured_content
+                .unwrap()
+        };
+        let rest = async |uri: &str| app.get(uri).token("a").send().await.unwrap().json();
+
+        let kinds = call(&mcp, "kernel.list_share_kinds", json!({"limit": 5})).await;
+        assert_eq!(kinds, rest("/api/v1/kernel/shares/kinds?limit=5").await);
+        let shared = call(&mcp, "kernel.share_record", share("user", Uuid::now_v7())).await;
+        let id = shared["data"]["id"].as_str().unwrap().to_owned();
+        let list = format!("object_kind=probe.item&object_id={ITEM}&limit=5");
+        let listed = call(
+            &mcp,
+            "kernel.list_shares",
+            json!({"object_kind": "probe.item", "object_id": ITEM, "limit": 5}),
+        )
+        .await;
+        assert_eq!(listed, rest(&format!("/api/v1/kernel/shares?{list}")).await);
+        assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
+
+        let agent = app.mcp("agent").await.unwrap();
+        let held = call(&agent, "kernel.share_record", share("user", Uuid::now_v7())).await;
+        assert_eq!(held["code"], "approval_required", "{held}");
+        let held = call(&agent, "kernel.revoke_share", json!({"id": id})).await;
+        assert_eq!(held["code"], "approval_required", "{held}");
+
+        let revoked = call(&mcp, "kernel.revoke_share", json!({"id": id})).await;
+        assert_eq!(revoked["data"]["revoked"], true, "{revoked}");
+        let again = call(&mcp, "kernel.revoke_share", json!({"id": id})).await;
+        assert_eq!(again["code"], "kernel.share_not_found", "{again}");
+    })
+    .await
+    .unwrap();
+}

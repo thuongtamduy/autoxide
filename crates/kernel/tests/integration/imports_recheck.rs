@@ -342,3 +342,46 @@ async fn nguoi_vao_tu_khach_khac_bi_tu_choi_luc_tao_ro_ly_do() {
     .await
     .unwrap();
 }
+
+/// Tool mẫu file nhập: cùng nội dung CSV với `GET …/template` của REST, cùng chốt permission của importer.
+#[tokio::test]
+async fn tool_mau_file_nhap_cung_rest() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let rest = app
+            .get(&format!("{BASE}/importers/lab.items/template"))
+            .token("ada")
+            .send()
+            .await
+            .unwrap()
+            .text();
+        let mcp = app.mcp("ada").await.unwrap();
+        let arguments = serde_json::json!({"importer": "lab.items"});
+        let template = mcp
+            .call_tool(autoxide_testkit::tool("kernel.download_import_template", arguments))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(template["data"]["content"], rest.as_str(), "{template}");
+        assert_eq!(template["data"]["file_name"], "lab-items.csv");
+        let arguments = serde_json::json!({"importer": "nothing.here"});
+        let unknown = mcp
+            .call_tool(autoxide_testkit::tool("kernel.download_import_template", arguments))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        let rest = app
+            .get(&format!("{BASE}/importers/nothing.here/template"))
+            .token("ada")
+            .unchecked()
+            .send()
+            .await
+            .unwrap()
+            .json();
+        assert_eq!(unknown["code"], rest["code"], "{unknown}");
+    })
+    .await
+    .unwrap();
+}
