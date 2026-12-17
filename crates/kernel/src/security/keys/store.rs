@@ -524,7 +524,7 @@ impl DataKeys {
             // Giữ đúng AAD đã bọc (đang hoạt động / đã nghỉ, kể cả khoá nghỉ kiểu cũ).
             let sealing = Sealing::of_row(&row)?;
             let (key, aad) =
-                self.unseal(id, tenant, &purpose, kind, with, sealing, &sealed).await?;
+                self.unseal(id, tenant, &purpose, kind, sealing, (with, &sealed)).await?;
             let fresh = provider.wrap(with, &aad, &key).await?;
             let update = Query::update()
                 .table(Alias::new(DATA_KEYS))
@@ -651,7 +651,7 @@ impl DataKeys {
         if let WrapKey::Tenant(_) = with {
             self.verify_tenant_key(database, tenant).await?;
         }
-        let (opened, _) = self.unseal(id, tenant, purpose, kind, with, sealing, &sealed).await?;
+        let (opened, _) = self.unseal(id, tenant, purpose, kind, sealing, (with, &sealed)).await?;
         let bytes: [u8; 32] = opened
             .as_slice()
             .try_into()

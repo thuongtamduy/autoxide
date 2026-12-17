@@ -71,17 +71,18 @@ pub(super) fn aad(
 }
 
 impl DataKeys {
-    /// Opens the sealed key of row `id` claiming `sealing`; returns the key and the AAD it was sealed with.
+    /// Opens the sealed key of row `id` claiming `sealing`; `wrapped`: the key that wrapped it and the wrapped value.
+    /// Returns the key and the AAD it was sealed with.
     pub(super) async fn unseal(
         &self,
         id: Uuid,
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
-        with: WrapKey,
         sealing: Sealing,
-        sealed: &str,
+        wrapped: (WrapKey, &str),
     ) -> Result<(Zeroizing<Vec<u8>>, Vec<u8>), Error> {
+        let (with, sealed) = wrapped;
         let provider = self.provider().await?;
         let claimed = aad(id, tenant, purpose, kind, sealing);
         match provider.unwrap(with, &claimed, sealed).await {
@@ -117,7 +118,7 @@ impl DataKeys {
             let sealed: String = row.try_get("", "sealed_key")?;
             let with = Sealing::wrap_of(&row, kind, tenant)?;
             let (key, _) =
-                self.unseal(id, tenant, purpose, kind, with, Sealing::Active, &sealed).await?;
+                self.unseal(id, tenant, purpose, kind, Sealing::Active, (with, &sealed)).await?;
             let retired = aad(id, tenant, purpose, kind, Sealing::Retired(last_sequence));
             let resealed = provider.wrap(with, &retired, &key).await?;
             updates.push(

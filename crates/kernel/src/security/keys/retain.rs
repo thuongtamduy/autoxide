@@ -68,7 +68,7 @@ impl DataKeys {
             let sealing = Sealing::of_row(&row)?;
             let sealed: String = row.try_get("", "sealed_key")?;
             let (key, aad) =
-                self.unseal(id, tenant, &purpose, kind, with, sealing, &sealed).await?;
+                self.unseal(id, tenant, &purpose, kind, sealing, (with, &sealed)).await?;
             let provider = self.provider().await?;
             let fresh = provider.wrap(WrapKey::Installation, &aad, &key).await?;
             // Mở lại trước khi ghi: giá trị mới phải mở ra đúng khoá cũ.
