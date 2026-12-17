@@ -94,7 +94,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ghi chú của người khác qua PHẠM VI của `notes.read` mà thiếu `notes.read_personal` thấy hai trường đó là `•••` (service
   che, nên REST, MCP, GraphQL như nhau; `ETag` riêng `…-masked`; bản hiện tại trong lỗi 412 cũng che). Không bao giờ che với
   chủ, và không che với người được chia sẻ (chủ chủ động mở): nguồn quyền đọc lấy bằng `Principal::access_on_many`
-  (chia sẻ của cả trang một câu; phần phạm vi tốn theo số cặp nút / chủ khác nhau). Người vừa có phạm vi vừa được chia sẻ tính là qua phạm vi (bị che). `notes.read_personal` là quyền toàn khách, không theo nút. Chia sẻ mở bản đủ cho người nhận, nên chia sẻ ghi chú KHÔNG phải của mình (hay chọn nó cho API key "chỉ bản ghi đã chọn") đòi thêm `notes.read_personal` (`ShareKind::guarded_by`); chủ luôn chia được: người chỉ thấy bản che không được trao bản đủ cho người khác. `q` và `sort=title` làm
+  (số câu cố định cho cả trang, mục Role, permission, phạm vi). Người vừa có phạm vi vừa được chia sẻ tính là qua phạm vi (bị che). `notes.read_personal` là quyền toàn khách, không theo nút. Chia sẻ mở bản đủ cho người nhận, nên chia sẻ ghi chú KHÔNG phải của mình (hay chọn nó cho API key "chỉ bản ghi đã chọn") đòi thêm `notes.read_personal` (`ShareKind::guarded_by`); chủ luôn chia được: người chỉ thấy bản che không được trao bản đủ cho người khác. `q` và `sort=title` làm
   lộ tiêu đề nên, với người thiếu quyền mà có grant `notes.read` sâu hơn `own`, chỉ chạy trên ghi chú của chính họ (người chỉ
   có độ sâu `own` không bị hạn chế: họ chỉ thấy ghi chú của mình và ghi chú được chia sẻ). Số từ / ký tự (`stats`) suy ra
   từ nội dung nên ghi chú của người khác qua phạm vi cũng đòi `notes.read_personal`. Event vẫn không mang nội dung.
@@ -533,6 +533,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   riêng sau trait `Claim`.
   Danh sách job hỏng đọc qua index từng phần `(tenant_id, id)` trên job `failed_at IS NOT NULL AND completed_at IS NULL`,
   thêm bằng bước nâng cấp bảng phụ `h0001_jobs_dead_letter_idx` (mục Migration).
+- **Chọn khách có job tới lượt** (`job/worker/due.rs`): CTE đệ quy nhảy theo `<m>_jobs_tenant_pending_idx`, mỗi bước
+  một lần dò index tới khách kế tiếp có job tới hạn — chi phí theo số khách, không theo số job. SQL viết tay vì SQLite
+  cần `INDEXED BY` (bộ dựng không có): chưa `ANALYZE` thì nó chọn index khác và chậm 2,5 giây; Postgres câu y hệt, bỏ
+  `INDEXED BY`. Test `due::tests` chạy cả hai database.
+  Vì: `SELECT DISTINCT tenant_id` đọc hết job tới hạn mỗi lượt claim. Đo 17/12/2026 (Postgres 16 / SQLite 3.5x, máy 4
+  nhân; 100k job tới hạn của một khách + 100k job xong): Postgres 18–20 ms → 0,27 ms; SQLite chưa `ANALYZE` 11–16 →
+  0,01 ms. Trường hợp xấu nhất của cách mới (10k khách chỉ có job hẹn giờ, 100 khách tới hạn): Postgres 1,4 ms, SQLite
+  5 ms (cách cũ 0,8 / 6 ms).
 
 ### Tìm kiếm
 - **Ô tìm `q` của danh sách**: `search::TextSearch` trên cột `search_text` (`search::word_key`), khớp khi mọi từ gõ là
@@ -719,6 +727,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026) Điều 3 khoản 3: lưu trong khoảng
   thời gian phù hợp với mục đích xử lý; do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf.
 - **Tách / gộp khách:** ba bảng nhập là `ephemeral`; lượt đang chạy khi gộp thì dừng, phần thiếu nhập lại ở khách nhận.
+- **Lô 200 dòng** (`ops/imports/run.rs` `BATCH_ROWS`), kiểm lại người nhập trước mỗi lô: thu hồi quyền thì ghi thêm
+  nhiều nhất một lô. Vì: đo 100k dòng 17/12/2026 (bản debug, bộ xác thực giả của testkit) lô 50 / 100 / 200 / 500:
+  Postgres 2,6 / 2,1 / 1,6 / 1,2 s, SQLite 1,8 / 1,3 / 1,1 / 0,9 s; 200 lấy gần hết lợi của lô lớn, số lần kiểm lại
+  (vài câu của module `auth` mỗi lần) còn 1/4 so với lô 50. Không kiểm theo thời gian: một con số dễ hiểu, dễ test.
 
 ### GraphQL
 - **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**
@@ -1118,6 +1130,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Role, permission, phạm vi
 
+- **Quyết quyền theo trang có số câu cố định** (`Principal::access_on_many`): phạm vi, rào nhánh, "nút có thật" và chia
+  sẻ mỗi thứ một câu cho cả trang (`Reach::covers_read_many`, `branch::within_many`), không một câu mỗi nút / chủ.
+  `covers_read_many` lặp đúng từng bước của `Reach::covers`; đổi luật thì sửa cả hai, test `access_many` so từng dòng
+  với `access_on`. Vì: đo trang 100 dòng ở 60 nút, chủ khác nhau: 55–215 câu → 1–4 câu (cả hai database).
+
 - **Việc chạy nền thay người dùng kiểm lại người đó trước khi ghi** (`PrincipalSnapshot::recheck`, kernel
   `security/access/recheck.rs`) — một cách duy nhất: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
   (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
@@ -1139,8 +1156,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kế tiếp; phiên chỉ hết hạn không hoạt động vẫn còn tới khi job dọn xoá token (`KEEP_EXPIRED_SESSION_DAYS`, 7 ngày); bộ xác thực
   ngoài không cài (mặc định `true`) thì đăng xuất không dừng việc đã chạy. Bản chụp chụp lại từ principal đã khôi
   phục (job của duyệt lệnh / MCP) không mang phiên: chỉ bớt một lớp kiểm, không nới quyền. Ngoài
-  khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (50 dòng, lô nhỏ
-  chính vì vậy) sau lúc thu hồi vẫn được ghi.
+  khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (200 dòng, mục Nhập dữ liệu hàng
+  loạt) sau lúc thu hồi vẫn được ghi.
 
 - **Chia sẻ bản ghi có guard**: `ShareKind::guarded_by(permission)` — loại khai guard thì chia sẻ bản ghi mà người gọi không phải chủ (`OrgTarget::owner`), hay chọn nó cho API key "chỉ bản ghi đã chọn", đòi thêm permission đó (403 `kernel.share_guard_missing`); chủ luôn được, loại không khai thì như cũ. Vì: người chỉ thấy bản che không được trao bản đủ cho người khác.
 - **Mô hình phân quyền** (chủ dự án): RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện
@@ -2102,8 +2119,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (người có tài khoản sau đăng nhập; người không tài khoản ở trang trạng thái theo token), không đi qua email. Căn cứ:
   Nghị định 356/2025/NĐ-CP Điều 5 (hiệu lực 01/01/2026; gia hạn tối đa một lần cho mỗi yêu cầu và bên kiểm soát phải
   thông báo lý do cần gia hạn cho chủ thể), Luật 91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5 (như `privacy`). Do AI
-  rà 17/12/2026; đã đọc bản đăng ở luatvietnam.vn (Điều 5 khoản 2–5); bản gốc trên vbpl.moj.gov.vn không truy cập được
-  từ máy này, thuvienphapluat.vn trả 403 — chưa đối chiếu văn bản gốc. Người nhận:
+  rà 17/12/2026; đã đọc bản ký số gốc datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, trang 4–5
+  (Điều 5 khoản 2–5: mỗi khoản "kéo dài thêm tối đa 01 lần gia hạn" và "thông báo cho chủ thể … lý do cần gia hạn"),
+  khớp hạn trong `modules/privacy/rules/vn.json`. Người nhận:
   - chủ thể có tài khoản (`user_id`): tin vào tài khoản; tài khoản đã xoá thì bỏ;
   - chủ thể không tài khoản và cha mẹ / người giám hộ gửi thay (`guardian_relation`; trẻ có tài khoản thì báo cả tài
     khoản và người giám hộ): thư tới địa chỉ họ để lại cùng yêu cầu. Địa chỉ KHÔNG nằm trong event; `notifications` hỏi
@@ -2115,15 +2133,28 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   email trong sổ chủ thể, người giám hộ chỉ có tên và quan hệ — không có địa chỉ nào để báo, mà luật bắt báo. Thu thập ít
   nhất có thể: chỉ lưu khi có người cần (có `guardian` hay chủ thể không tài khoản; người dùng được báo qua tài khoản nên
   địa chỉ bị bỏ, không lưu), chuẩn hoá và kiểm dạng email; không bao giờ ra API, event, log hay bản xuất. Giữ trên dòng
-  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`requests::CONTACT_KEEP_HOURS`, đủ cho
+  yêu cầu (`contact_email`, `contact_locale`) đến 24 giờ sau khi yêu cầu đóng (`request_contact::CONTACT_KEEP_HOURS`, đủ cho
   bên gửi thư nhận event kể cả giao lại), job nhắc hạn hằng giờ xoá; xoá ngay khi chủ thể bị xoá hay tài khoản bị xoá.
   Yêu cầu bị huỷ không phát event nên địa chỉ cũng xoá theo hạn đó. Yêu cầu còn mở giữ địa chỉ đến khi đóng (cần cho
   tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Bản sao trong
-  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký.
+  nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký,
+  và không bao giờ ra API đọc nhật ký gửi (REST, MCP: `address` luôn `null` với tin kết quả không gắn tài khoản).
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
-  nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Với người giám
-  hộ, hay nhân sự ghi thay (nhân sự được tin), địa chỉ không được xác minh (double opt-in là việc sau): thư chỉ mang ID
-  yêu cầu và ngày, hạn mức là số yêu cầu mở mỗi chủ thể qua link (5) và việc chỉ có nhân sự mới gia hạn / đóng.
+  nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Mọi địa chỉ khác
+  (người giám hộ, nhân sự ghi thay, người dùng gửi thay trẻ; trừ địa chỉ khớp chính chủ thể trong sổ khi không có người
+  giám hộ) phải được chủ nhân xác nhận (double opt-in, `privacy/src/request_contact.rs`): yêu cầu mang hạn
+  `contact_confirm_by` (7 ngày) và event `privacy.request_contact_added` (chỉ ID); `notifications` hỏi trait
+  `ContactConfirmations` lúc gửi (token ký HMAC sinh lúc đó, gắn địa chỉ + hạn) và gửi một thư xác nhận (khoá theo ID yêu
+  cầu; yêu cầu qua link hay `me/requests` tối đa 3 thư mỗi địa chỉ mỗi ngày, quá thì im lặng bỏ — yêu cầu nhân sự ghi
+  không bị đếm, để người ngoài không đốt được hạn mức của địa chỉ thật); người nhận gửi token tới
+  `POST /privacy/request-contacts/confirm` (công khai). Chưa xác nhận thì `OutcomeRecipients` trả `None`; quá hạn thì job
+  dọn xoá địa chỉ (yêu cầu đóng không xoá địa chỉ đang chờ xác nhận); xác nhận khi yêu cầu đã gia hạn / đóng thì ghi
+  lại event kết quả mới nhất (bên gửi chống trùng theo người nhận) và giữ địa chỉ thêm 24 giờ từ lúc xác nhận
+  (`contact_confirmed_at`). Trang nhận token: cấu hình khách `privacy.link.contact_confirmation`, không đặt thì thư mang mã.
+  Vì: gửi kết quả tới địa chỉ chưa ai chứng minh là của mình có thể báo cho người lạ rằng một đứa trẻ / một người vừa gửi
+  yêu cầu về dữ liệu. Thư xác nhận chỉ nêu ID yêu cầu, không nội dung, không tên chủ thể.
+  Giới hạn: nhân sự không đánh dấu tay "đã xác nhận" được (người giám hộ đến tận nơi vẫn phải bấm link); nhân sự không
+  thấy qua API địa chỉ đã được xác nhận hay chưa.
 - **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
   `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai

@@ -53,8 +53,10 @@ pub(crate) struct SubjectRequestBody {
     /// restrict or object.
     pub guardian: Option<GuardianInput>,
     /// Email address to tell how the request stands (an extension, the outcome), for the person or the parent or
-    /// guardian who made it. Never returned; deleted a day after the request closes. Without it, check the status with
-    /// the token.
+    /// guardian who made it. Without `guardian` it must be the address the link was sent to (otherwise 422 on
+    /// `contact_email`). With `guardian`, its owner must confirm it first through a mail (link valid 7 days, see
+    /// `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    /// after the request closes, or when not confirmed in time. Without it, check the status with the token.
     #[schema(format = "email")]
     pub contact_email: Option<String>,
 }
@@ -273,4 +275,46 @@ pub(super) async fn request_subject_request_link(
 ) -> Result<Queued, Error> {
     service.ask_request_link(&tenant, &input.email, client.ip, language).await?;
     Ok(Queued)
+}
+
+/// The token of a mail asking to confirm an email address left with a data subject request.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContactConfirmBody {
+    /// The token from the mail.
+    #[schema(write_only)]
+    pub token: String,
+}
+
+/// A confirmed address.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct ContactConfirmed {
+    /// Id of the request the address will be told about.
+    pub request_id: Uuid,
+}
+
+/// Confirm the email address you left with a data subject request, without an account.
+///
+/// An address that is not the person's own address on record (a parent or guardian making the request, staff
+/// recording it) gets only a mail asking to confirm it, with a token valid for 7 days. Until it is confirmed, no news
+/// about the request (an extension, the outcome) is mailed there; an address not confirmed in time is deleted. When the
+/// request already has news, it is mailed right after. Calling again after confirming answers the same.
+#[endpoint(
+    post,
+    path = "/request-contacts/confirm",
+    public,
+    request_body = ContactConfirmBody,
+    responses(
+        (status = 200, description = "Confirmed.", body = Data<ContactConfirmed>),
+        (status = 400, description = "The token is not valid for this tenant or its address was removed (`privacy.invalid_contact_token`), or it has expired (`privacy.contact_token_expired`).", body = Problem),
+        (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn confirm_request_contact(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    ValidJson(input): ValidJson<ContactConfirmBody>,
+) -> Result<NoStore<Data<ContactConfirmed>>, Error> {
+    let request_id = service.confirm_contact(&tenant, &input.token).await?;
+    Ok(NoStore(Data { data: ContactConfirmed { request_id } }))
 }

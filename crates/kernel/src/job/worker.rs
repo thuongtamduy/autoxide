@@ -8,7 +8,6 @@
 //! jobs split the free slots evenly (at least one per tenant, the starting point rotating between rounds);
 //! leftover slots go to the earliest-due jobs of any tenant.
 
-use crate::time::Timestamp;
 use futures_util::FutureExt as _;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
@@ -48,7 +47,10 @@ const MAX_TENANTS_PER_ROUND: u64 = 256;
 /// Whether a turned-off module is installed on a database, and when that was checked.
 type Installed = (bool, Instant);
 
+mod due;
 mod upkeep;
+
+use due::due_tenants;
 
 /// A database assigned to the worker: placement and connection.
 type Placement = crate::tenancy::WorkPlacement;
@@ -642,30 +644,6 @@ impl Worker {
         .with_param("module", module)
         .with_param("modules", self.modules.join(", ")))
     }
-}
-
-/// Tenants that have due jobs in table `table` (at most [`MAX_TENANTS_PER_ROUND`]).
-async fn due_tenants(
-    database: &Database,
-    table: &str,
-    now: Timestamp,
-    kinds: Option<&[&'static str]>,
-) -> Result<Vec<TenantId>, Error> {
-    let select = Query::select()
-        .distinct()
-        .column(Alias::new("tenant_id"))
-        .from(Alias::new(table))
-        .cond_where(super::claim::pending_of(now, kinds))
-        .limit(MAX_TENANTS_PER_ROUND)
-        .to_owned();
-    let rows = database.write().query_all(&select).await?;
-    let mut tenants = rows
-        .iter()
-        .map(|row| Ok(TenantId::from_uuid(row.try_get("", "tenant_id")?)))
-        .collect::<Result<Vec<_>, Error>>()?;
-    // Thứ tự ổn định để xoay vòng có nghĩa.
-    tenants.sort();
-    Ok(tenants)
 }
 
 /// Logs a job task that ended abnormally (should not happen: `run_job` catches panics itself).

@@ -165,6 +165,88 @@ impl Reach {
         }
         Ok(allowed)
     }
+
+    /// [`covers`](Self::covers) with [`Purpose::Read`] for a page of records at once: the same answer for each, in
+    /// the same order, with at most three queries for the whole page (branch, fence, unit exists) instead of up to
+    /// three per distinct target.
+    //
+    // Từng bước y hệt `covers` (đọc: không có nhánh `own`), chỉ khác là mỗi bước tra một lần cho mọi nút còn cần tra.
+    // Đổi luật thì sửa cả hai; test `access_check` / `access_many` so hai đường.
+    pub(super) async fn covers_read_many<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        targets: &[OrgTarget],
+    ) -> Result<Vec<bool>, Error> {
+        // (được phép, đã biết nút là của khách) — phần không cần database.
+        let mut states: Vec<(bool, bool)> = targets
+            .iter()
+            .map(|target| {
+                let mine =
+                    target.has_owner && !self.owns.is_empty() && target.owner == Some(self.user);
+                let owned = if target.has_owner { mine } else { self.owns.contains(&target.org) };
+                let known = self.units.contains(&target.org) || self.owns.contains(&target.org);
+                (self.everywhere || owned || self.units.contains(&target.org), known)
+            })
+            .collect();
+        let pending = |states: &[(bool, bool)], wanted: &dyn Fn((bool, bool)) -> bool| {
+            let mut orgs: Vec<OrgId> = targets
+                .iter()
+                .zip(states)
+                .filter(|(_, state)| wanted(**state))
+                .map(|(target, _)| target.org)
+                .collect();
+            orgs.sort_unstable_by_key(OrgId::as_uuid);
+            orgs.dedup();
+            orgs
+        };
+        if !self.subtrees.is_empty() {
+            let asked = pending(&states, &|(allowed, _)| !allowed);
+            let inside =
+                super::branch::within_many(db, self.tenant, &asked, &self.subtrees).await?;
+            for (target, state) in targets.iter().zip(states.iter_mut()) {
+                if !state.0 {
+                    *state = (inside.contains(&target.org), inside.contains(&target.org));
+                }
+            }
+        }
+        if let Some(fence) = self.fence {
+            let asked = pending(&states, &|(allowed, _)| allowed);
+            let inside = super::branch::within_many(db, self.tenant, &asked, &[fence]).await?;
+            for (target, state) in targets.iter().zip(states.iter_mut()) {
+                if state.0 {
+                    *state = (inside.contains(&target.org), inside.contains(&target.org));
+                }
+            }
+        }
+        // Đúng điều kiện của `covers` cho TỪNG bản ghi (hai bản ghi cùng nút có thể khác nhau ở bước trước).
+        let needs: Vec<bool> = targets
+            .iter()
+            .zip(&states)
+            .map(|(target, (allowed, known))| {
+                *allowed && !*known && !self.known.contains(self.tenant, target.org)
+            })
+            .collect();
+        let mut asked: Vec<OrgId> = targets
+            .iter()
+            .zip(&needs)
+            .filter(|(_, need)| **need)
+            .map(|(target, _)| target.org)
+            .collect();
+        asked.sort_unstable_by_key(OrgId::as_uuid);
+        asked.dedup();
+        if !asked.is_empty() {
+            let found = super::branch::existing_many(db, self.tenant, &asked).await?;
+            for org in &found {
+                self.known.remember(self.tenant, *org);
+            }
+            for ((target, state), need) in targets.iter().zip(states.iter_mut()).zip(needs) {
+                if need {
+                    state.0 = found.contains(&target.org);
+                }
+            }
+        }
+        Ok(states.into_iter().map(|(allowed, _)| allowed).collect())
+    }
 }
 
 /// What a per-record check is for. The two differ only at depth `own`: READING reaches the caller's own records

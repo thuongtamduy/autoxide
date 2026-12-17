@@ -6,6 +6,7 @@
 //!   được gia hạn / đóng.
 //! - `auth.support_access_requested`: nhân sự nền tảng xin vào dữ liệu của khách, báo người duyệt được.
 //! - `privacy.request_link_requested`: chủ thể không tài khoản xin lại link yêu cầu — thư tới đúng địa chỉ người đó gõ.
+//! - `privacy.request_contact_added`: địa chỉ để lại cùng yêu cầu chưa được xác nhận — thư xin xác nhận tới địa chỉ đó.
 //!
 //! Mỗi tin gửi trong đúng khách của event (`event.tenant`), không bao giờ sang khách khác. Event giao lại thì
 //! `dedupe_key` (ID của event, hay ID yêu cầu hỗ trợ — kèm người nhận) chặn tin thứ hai.
@@ -60,6 +61,7 @@ pub(crate) const REQUEST_OUTCOME: &str = autoxide_privacy::api::REQUEST_OUTCOME;
 
 /// Event của module `privacy`: chủ thể không tài khoản xin lại link yêu cầu bằng email.
 pub(crate) const REQUEST_LINK_REQUESTED: &str = autoxide_privacy::api::REQUEST_LINK_REQUESTED;
+pub(crate) const REQUEST_CONTACT_ADDED: &str = autoxide_privacy::api::REQUEST_CONTACT_ADDED;
 
 /// Permission của module `privacy` cho người xử lý yêu cầu của chủ thể dữ liệu. Viết thẳng tên (không phụ thuộc phần
 /// riêng của `privacy`): tên đổi mà quên sửa ở đây thì permission không còn khai → rơi về quản trị viên, không mất tin.
@@ -88,6 +90,61 @@ fn one_line(value: &Value, max: usize) -> String {
         .filter(|w| !w.is_empty())
         .collect();
     words.join(" ").chars().take(max).collect()
+}
+
+/// Địa chỉ để lại cùng một yêu cầu (`privacy`) cần chủ nhân xác nhận: hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua
+/// `ContactConfirmations` (event chỉ mang ID yêu cầu), rồi gửi thư xin xác nhận tới đúng địa chỉ đó. `privacy` trả `None`
+/// (đã xác nhận / xoá, quá hạn mức, module tắt) thì thôi. Giao lại event không gửi trùng: khoá tin theo ID yêu cầu.
+pub(crate) struct PrivacyContactListener {
+    pub service: Arc<NotificationsService>,
+    pub confirmations:
+        autoxide_kernel::module::Later<dyn autoxide_privacy::api::ContactConfirmations>,
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for PrivacyContactListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(request_id) = autoxide_privacy::api::request_contact_id(event) else {
+            return Ok(());
+        };
+        let Some(confirmations) = self.confirmations.get()? else {
+            return Ok(());
+        };
+        let Some(mail) = confirmations.contact_confirmation(&event.tenant, request_id).await?
+        else {
+            return Ok(());
+        };
+        let expires_at = mail.expires_at.format("%Y-%m-%d %H:%M");
+        let (kind, params) = match &mail.link {
+            Some(link) => (
+                registry::PRIVACY_CONTACT_CONFIRM,
+                json!({"page": link, "expires_at": expires_at, "request": request_id}),
+            ),
+            None => (
+                registry::PRIVACY_CONTACT_CONFIRM_TOKEN,
+                json!({"token": mail.token, "expires_at": expires_at, "request": request_id}),
+            ),
+        };
+        let mut notification = Notification::new(
+            kind.key(),
+            Recipient::Email(mail.email),
+            params,
+            format!("{REQUEST_CONTACT_ADDED}:{request_id}"),
+        )
+        .reason(Reason::Security);
+        if let Some(locale) = mail.locale {
+            notification = notification.locale(locale);
+        }
+        match self.service.notify(&event.tenant, notification).await {
+            Ok(_) => Ok(()),
+            // Địa chỉ `privacy` nhận mà bên gửi thư không nhận: giao lại cũng vậy — bỏ, không thử lại mãi. Không ghi địa chỉ.
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                tracing::warn!(%request_id, code = error.code(), "privacy contact confirmation not mailed: address refused");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// Chủ thể không tài khoản xin lại link yêu cầu (`privacy`): hỏi `privacy` địa chỉ và token NGAY LÚC GỬI qua

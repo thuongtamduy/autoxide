@@ -405,9 +405,9 @@ impl Principal {
     }
 
     /// [`access_on`](Self::access_on) for a page of records of one kind at once, each given as `(id, target)`: the
-    /// answer for each record, in the same order, with at most two queries for the shares of all of them (a second one
-    /// only for an API key for selected records), not one per record. The same decision as calling `access_on` for
-    /// each.
+    /// answer for each record, in the same order, with a fixed number of queries for the whole page whatever its
+    /// units and owners (the scope, the fence and the shares of all of them at once), not one per record. The same
+    /// decision as calling `access_on` for each.
     #[autoxide_macros::unstable_pub]
     pub async fn access_on_many<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
@@ -425,21 +425,14 @@ impl Principal {
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);
         let tenant = self.tenant_id();
-        // Phạm vi: một lần cho mỗi đích khác nhau (một trang thường chỉ có vài nút / chủ).
-        let mut covered: Vec<(OrgTarget, bool)> = Vec::new();
-        let mut sources = Vec::with_capacity(records.len());
-        for (_, target) in records {
-            let known = covered.iter().find(|(seen, _)| seen == target).map(|(_, yes)| *yes);
-            let yes = match known {
-                Some(yes) => yes,
-                None => {
-                    let yes = reach.covers(db, *target, Purpose::Read).await?;
-                    covered.push((*target, yes));
-                    yes
-                }
-            };
-            sources.push(yes.then_some(RecordAccess::Scope));
-        }
+        // Phạm vi: một lần tra cho cả trang (`Reach::covers_read_many`), không một lần mỗi nút / chủ.
+        let targets: Vec<OrgTarget> = records.iter().map(|(_, target)| *target).collect();
+        let mut sources: Vec<Option<RecordAccess>> = reach
+            .covers_read_many(db, &targets)
+            .await?
+            .into_iter()
+            .map(|yes| yes.then_some(RecordAccess::Scope))
+            .collect();
         // Chia sẻ: một câu cho mọi bản ghi phạm vi không phủ.
         let rest: Vec<Uuid> = records
             .iter()
@@ -451,25 +444,26 @@ impl Principal {
             let shared =
                 shared_object_ids(db, tenant, kind, &rest, &relations, &self.share_subjects())
                     .await?;
-            let mut inside: Vec<(OrgId, bool)> = Vec::new();
+            // Rào nhánh của key: một câu cho mọi nút của các bản ghi được chia.
+            let inside = match self.fence() {
+                Some(fence) => {
+                    let mut orgs: Vec<OrgId> = records
+                        .iter()
+                        .zip(&sources)
+                        .filter(|((id, _), source)| source.is_none() && shared.contains(id))
+                        .map(|((_, target), _)| target.org)
+                        .collect();
+                    orgs.sort_unstable_by_key(OrgId::as_uuid);
+                    orgs.dedup();
+                    Some(super::branch::within_many(db, tenant, &orgs, &[fence]).await?)
+                }
+                None => None,
+            };
             for ((id, target), source) in records.iter().zip(sources.iter_mut()) {
                 if source.is_some() || !shared.contains(id) {
                     continue;
                 }
-                let mut allowed = true;
-                if let Some(fence) = self.fence() {
-                    let known =
-                        inside.iter().find(|(org, _)| *org == target.org).map(|(_, yes)| *yes);
-                    allowed = match known {
-                        Some(yes) => yes,
-                        None => {
-                            let yes =
-                                super::branch::within(db, tenant, target.org, &[fence]).await?;
-                            inside.push((target.org, yes));
-                            yes
-                        }
-                    };
-                }
+                let allowed = inside.as_ref().is_none_or(|inside| inside.contains(&target.org));
                 *source = allowed.then_some(RecordAccess::Share);
             }
         }
