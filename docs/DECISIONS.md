@@ -88,11 +88,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Module sinh ra từ `notes` bắt đầu bằng MỘT migration tạo mọi bảng và index ở dạng cuối (không migration sửa chữa, không
   SQL tay rẽ nhánh theo database): `notes` chưa phát hành, nên gộp được ở 0.x. `notes` có một `Setting`
   (`AUTOXIDE_NOTES_BODY_MAX_CHARS`, hạ được giới hạn nội dung xuống dưới trần 10000 của schema). Khuôn cố ý KHÔNG minh hoạ
-  `context.require`, phân loại trường (`x-data-class`) và quan hệ GraphQL. Phân loại tiêu đề / nội dung thành `personal` kéo
-  theo che ở service khi người đọc thiếu `notes.read_personal`; người đọc qua chia sẻ (chủ ghi chú chủ động mở) không được
-  che, mà kernel chưa cho service biết quyền đọc đến từ phạm vi hay từ chia sẻ — che theo "không phải chủ" sẽ phá chia sẻ.
-  Làm xong phần kernel đó mới phân loại; quan hệ GraphQL cần operation của module thứ hai, và `require` cần một thứ ghi
-  chú thật sự dùng — không thêm đồ trang trí vào khuôn. `docs/MODULE_GUIDE.md` chỉ sang ví dụ thật ở module khác.
+  `context.require` và quan hệ GraphQL: `require` cần một thứ ghi chú thật sự dùng, quan hệ GraphQL cần operation của module
+  thứ hai — không thêm đồ trang trí vào khuôn; `docs/MODULE_GUIDE.md` chỉ sang ví dụ thật ở module khác.
+  `notes` MINH HOẠ phân loại trường: tiêu đề và nội dung (người dùng tự viết) mang `x-data-class = personal`. Người chỉ tới
+  ghi chú của người khác qua PHẠM VI của `notes.read` mà thiếu `notes.read_personal` thấy hai trường đó là `•••` (service
+  che, nên REST, MCP, GraphQL như nhau; `ETag` riêng `…-masked`; bản hiện tại trong lỗi 412 cũng che). Không bao giờ che với
+  chủ, và không che với người được chia sẻ (chủ chủ động mở): nguồn quyền đọc lấy bằng `Principal::access_on_many`
+  (chia sẻ của cả trang một câu; phần phạm vi tốn theo số cặp nút / chủ khác nhau). Người vừa có phạm vi vừa được chia sẻ tính là qua phạm vi (bị che). `notes.read_personal` là quyền toàn khách, không theo nút. Chia sẻ mở bản đủ cho người nhận kể cả khi người cấp chia sẻ là người có `notes.write` theo phạm vi chứ không phải chủ: kernel chưa cho biết ai cấp chia sẻ. `q` và `sort=title` làm
+  lộ tiêu đề nên, với người thiếu quyền mà có grant `notes.read` sâu hơn `own`, chỉ chạy trên ghi chú của chính họ (người chỉ
+  có độ sâu `own` không bị hạn chế: họ chỉ thấy ghi chú của mình và ghi chú được chia sẻ). Số từ / ký tự (`stats`) suy ra
+  từ nội dung nên ghi chú của người khác qua phạm vi cũng đòi `notes.read_personal`. Event vẫn không mang nội dung.
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
   transfer, rollback migration, quản lý placement). Binary chỉ dùng `autoxide_host::…`.

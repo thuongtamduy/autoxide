@@ -11,7 +11,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-/// Summary of a note for other modules (without its content).
+/// Summary of a note for other modules (without its text). The title is personal data and is NOT masked here (no
+/// caller): a module that shows it to a person masks it for readers without `notes.read_personal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NoteSummary {

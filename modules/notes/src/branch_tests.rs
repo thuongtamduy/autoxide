@@ -22,20 +22,31 @@ struct Tree {
 
 const READ: &str = "notes.read";
 const WRITE: &str = "notes.write";
+const PERSONAL: &str = "notes.read_personal";
 
 async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org(), a1: org() };
     let app = TestApp::builder(test)
-        .member("north", 1, tree.a, &[(READ, Scope::Subtree), (WRITE, Scope::Subtree)])
-        .member("south", 2, tree.b, &[(READ, Scope::Subtree), (WRITE, Scope::Subtree)])
-        .member("unit", 3, tree.a, &[(READ, Scope::Unit)])
+        .member(
+            "north",
+            1,
+            tree.a,
+            &[(READ, Scope::Subtree), (WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)],
+        )
+        .member(
+            "south",
+            2,
+            tree.b,
+            &[(READ, Scope::Subtree), (WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)],
+        )
+        .member("unit", 3, tree.a, &[(READ, Scope::Unit), (PERSONAL, Scope::Unit)])
         .member("own", 4, tree.a, &[(READ, Scope::Own), (WRITE, Scope::Own)])
         .member(
             "boss",
             5,
             root_of(DEFAULT_TENANT),
-            &[(READ, Scope::Tenant), (WRITE, Scope::Tenant)],
+            &[(READ, Scope::Tenant), (WRITE, Scope::Tenant), (PERSONAL, Scope::Tenant)],
         )
         .module(crate::module())
         .build()

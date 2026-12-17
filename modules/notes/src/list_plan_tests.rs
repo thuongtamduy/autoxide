@@ -23,7 +23,12 @@ async fn danh_sach_di_theo_index_khong_sap_lai() {
         let root = root_of(DEFAULT_TENANT);
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "0")
-            .member("admin", 1, root, &[("notes.read", Scope::Tenant)])
+            .member(
+                "admin",
+                1,
+                root,
+                &[("notes.read", Scope::Tenant), ("notes.read_personal", Scope::Tenant)],
+            )
             .member("ada", 2, root, &[("notes.read", Scope::Own)])
             .module(crate::module())
             .build()
