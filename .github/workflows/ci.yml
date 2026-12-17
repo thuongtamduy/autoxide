@@ -916,10 +916,12 @@ jobs:
             > "$RUNNER_TEMP/prometheus-kubernetes.yml"
           "$RUNNER_TEMP/bin/promtool" check config "$RUNNER_TEMP/prometheus-kubernetes.yml"
 
-  # Manifest Kubernetes mẫu (deploy/kubernetes): kiểm theo JSON schema của từng phiên bản Kubernetes được hỗ trợ (1.35 tới
-  # 1.38), `-strict` (trường lạ là lỗi). `kubeconform` dựng từ mã nguồn ghim phiên bản (v0.8.0, ra 04/06/2026; go.sum kiểm
-  # bởi proxy Go) bằng Go có sẵn trên runner; schema tải từ kho kubernetes-json-schema lúc chạy. Chỉ chạy khi thay đổi
-  # chạm thư mục đó (job `plan`).
+  # Manifest Kubernetes mẫu (deploy/kubernetes): kiểm theo JSON schema của từng phiên bản Kubernetes còn được upstream hỗ
+  # trợ mà schema đã ra ≥ 7 ngày (1.35 tới 1.37; lý do ghi ở đầu manifest), `-strict` (trường lạ là lỗi). `kubeconform` dựng từ mã nguồn ghim
+  # phiên bản (v0.8.0, ra 04/06/2026; go.sum kiểm bởi proxy Go) bằng Go có sẵn trên runner. Schema tải từ kho
+  # yannh/kubernetes-json-schema ghim một commit (8f3a9bdd, 10/12/2026, đã ra ≥ 7 ngày), không theo `master`: kết quả
+  # không đổi khi kho cập nhật. Thêm phiên bản Kubernetes mới thì nâng commit này tới bản có schema của nó. Chỉ chạy khi
+  # thay đổi chạm thư mục đó (job `plan`).
   kubernetes-manifests:
     name: kubernetes manifests (kubeconform)
     needs: plan
@@ -933,9 +935,12 @@ jobs:
       - name: Build kubeconform
         run: GOBIN="$RUNNER_TEMP/bin" go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
       - name: Validate the manifests
+        env:
+          SCHEMAS: https://raw.githubusercontent.com/yannh/kubernetes-json-schema/8f3a9bddccbbf525cf0ec3580f752659011e1fa8/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
         run: |
-          for version in 1.35.0 1.36.0 1.37.0 1.38.0; do
-            "$RUNNER_TEMP/bin/kubeconform" -strict -summary -kubernetes-version "$version" deploy/kubernetes/
+          for version in 1.35.0 1.36.0 1.37.0; do
+            "$RUNNER_TEMP/bin/kubeconform" -strict -summary -schema-location "$SCHEMAS" \
+              -kubernetes-version "$version" deploy/kubernetes/
           done
 
   # Một check tổng cho tự merge (ruleset "Protect main" chỉ cần đặt `ci-ok` làm required status check): xanh khi mọi job

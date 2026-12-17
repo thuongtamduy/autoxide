@@ -29,7 +29,9 @@
 # a release notes a migration the old version cannot run with (CHANGELOG.md). `kubectl -n autoxide logs
 # job/autoxide-upgrade-<version>` prints its report, with the way back.
 #
-# CI validates this file against the Kubernetes 1.35 to 1.38 API schemas (kubeconform, strict).
+# Kubernetes 1.35 to 1.37: the minor versions maintained upstream whose API schemas (kubernetes-json-schema)
+# had been published for at least a week when this file was last checked. CI validates the file against
+# them (kubeconform, strict).
 ---
 apiVersion: v1
 kind: ConfigMap
