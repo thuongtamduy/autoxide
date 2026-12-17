@@ -75,6 +75,7 @@ pub struct ShareKind {
     name: &'static str,
     manage: Permission,
     relations: &'static [ShareRelation],
+    guard: Option<Permission>,
 }
 
 impl ShareKind {
@@ -84,7 +85,23 @@ impl ShareKind {
         manage: Permission,
         relations: &'static [ShareRelation],
     ) -> Self {
-        ShareKind { name, manage, relations }
+        ShareKind { name, manage, relations, guard: None }
+    }
+
+    /// Also requires `permission` to share a record the caller does not own (its owner, `OrgTarget::owner`, is someone
+    /// else), or to choose it for an API key "for selected records only". For a kind whose readers may see less than the
+    /// record holds (for example personal data that is masked unless they hold `<module>.read_personal`): whoever
+    /// reaches the record only through their scope must not hand an unmasked view to others. The owner always may
+    /// share. The permission is tenant-wide (held anywhere counts), so it fits a module that masks with
+    /// `Principal::sees_personal`, not one that masks per unit. Without it a kind behaves as before.
+    pub const fn guarded_by(mut self, permission: Permission) -> Self {
+        self.guard = Some(permission);
+        self
+    }
+
+    /// The permission [`guarded_by`](Self::guarded_by) names.
+    pub fn guard(&self) -> Option<Permission> {
+        self.guard
     }
 
     /// The kind's name, `<module>.<kind>`.

@@ -11,6 +11,7 @@
   "text:A note was restored from the trash.": "Một ghi chú được khôi phục từ thùng rác.",
   "text:A note's title or body changed.": "Tên hay nội dung một ghi chú thay đổi.",
   "text:Create, change and delete the notes in your scope (with scope `own`: only your own).": "Tạo, sửa và xoá ghi chú trong phạm vi của bạn (độ sâu `own`: chỉ ghi chú của chính bạn).",
+  "text:See the title and text of other people's notes unmasked when you reach them through your scope, and search or sort them by title. Your own notes and notes shared with you are never masked.": "Xem tiêu đề và nội dung ghi chú của người khác không bị che khi bạn tới chúng qua phạm vi của mình, và tìm hay sắp chúng theo tiêu đề. Ghi chú của chính bạn và ghi chú được chia sẻ cho bạn không bao giờ bị che.",
   "text:See the notes in your scope (with scope `own`: only your own).": "Xem ghi chú trong phạm vi của bạn (độ sâu `own`: chỉ ghi chú của chính bạn).",
   "text:{actor} created a note": "{actor} tạo một ghi chú"
 }

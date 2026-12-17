@@ -438,6 +438,7 @@
   "field:names a relation the kind does not have": "nêu quan hệ mà loại bản ghi này không có",
   "text:A record was shared with a person, role, unit or API key.": "Một bản ghi được chia sẻ cho một người, role, nút hay API key.",
   "text:A share of a record was revoked.": "Một lượt chia sẻ bản ghi bị thu hồi.",
+  "kernel.share_guard_missing": "Để chia sẻ bản ghi `{kind}` không phải của bạn, bạn cần `{permission}`: thứ bạn chia sẻ sẽ cho thấy nhiều hơn những gì chính bạn được xem.",
   "kernel.share_escalation": "Bạn không thể chia sẻ quyền mình không có: bạn thiếu `{permission}` trên bản ghi này. Chọn quan hệ chỉ cho những permission bạn có trên bản ghi.",
   "text:Approval asked: {command}": "Cần duyệt: {command}",
   "kernel.approval_members_only": "Chỉ người của chính khách hàng này, đăng nhập thẳng vào đây, mới quyết yêu cầu này.",

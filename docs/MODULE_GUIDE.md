@@ -92,13 +92,11 @@ about 1,000 lines go in a `tests/` folder, one file per feature.
 
 ### What `notes` leaves out
 
-`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. Three
-parts of the contract have no example in it; read them here:
+`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. Two
+parts of the contract have no example in it; read them here.
 
 - **`context.require::<T>()`** (a kernel type, or a trait another module `provide`s): `modules/audit/src/lib.rs`
   (`DataKeys`), `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait of another module).
-- **Field classes** (`x-data-class`, `<module>.read_personal`, masking in the service): `modules/auth/src/http/users.rs`
-  (the schema), `modules/auth/src/find.rs` (the masking).
 - **GraphQL relations** (`Manifest::graphql`): every operation is in the GraphQL schema without declaring anything;
   a relation follows an id to another operation's records, so it needs a second module. The example is the doc of
   `Relation` in `crates/kernel/src/graphql/relation.rs`.
@@ -401,7 +399,8 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
   with `context.before_tenant_erased`.
 - Fields holding personal data: without `<module>.read_personal` (`principal.sees_personal(&…)`), the service masks them
   (`privacy::mask_email`, `mask_phone`, `mask_url`, `mask_text`), and the handler wraps the answer in
-  `version::Masked` so the masked body gets its own `ETag`. Record each unmasked read of sensitive data with
+  `version::Masked` so the masked body gets its own `ETag`. A record that can be shared: read the source of the access with
+  `Principal::access_on_many` and never mask for `RecordAccess::Share` (example: `modules/notes/src/personal.rs`). Record each unmasked read of sensitive data with
   `privacy::SensitiveReads::record` (`context.require::<SensitiveReads>()`).
 
 ## Money

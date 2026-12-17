@@ -66947,7 +66947,7 @@
                 }
               }
             },
-            "description": "You lack the kind's manage permission (`permission_denied`) or a permission of the relation on this record (`kernel.share_escalation`)."
+            "description": "You lack the kind's manage permission (`permission_denied`) a permission of the relation on this record (`kernel.share_escalation`), or, for a kind with a guard and a record that is not yours, the guard permission (`kernel.share_guard_missing`)."
           },
           "404": {
             "content": {

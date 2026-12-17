@@ -103,7 +103,11 @@ async fn sap_xep_va_tim_theo_tieu_de() {
 async fn trang_hai_nhanh_theo_cot_sap_khong_lap_khong_sot() {
     TestDatabase::run(async |test| {
         let root = root_of(DEFAULT_TENANT);
-        let full = [("notes.read", Scope::Tenant), ("notes.write", Scope::Tenant)];
+        let full = [
+            ("notes.read", Scope::Tenant),
+            ("notes.write", Scope::Tenant),
+            ("notes.read_personal", Scope::Tenant),
+        ];
         let app = TestApp::builder(test)
             .member("ada", 0xada, root, &[("notes.read", Scope::Own), ("notes.write", Scope::Own)])
             .member("carol", 0xca, root, &full)

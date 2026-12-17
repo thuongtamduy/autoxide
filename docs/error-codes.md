@@ -139,6 +139,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.setting_secret_rest_only"></a>`kernel.setting_secret_rest_only` | [403](#status-403) | Setting `{name}` is secret: set it with `PUT /api/v1/kernel/settings/{name}`, not through a tool. |
 | <a id="kernel.share_busy"></a>`kernel.share_busy` | [409](#status-409) | This record was being shared with the same subject at the same moment. Send the request again. |
 | <a id="kernel.share_escalation"></a>`kernel.share_escalation` | [403](#status-403) | You cannot share access you do not have yourself: you lack `{permission}` on this record. Choose a relation that gives only permissions you hold on it. |
+| <a id="kernel.share_guard_missing"></a>`kernel.share_guard_missing` | [403](#status-403) | To share a `{kind}` record that is not yours you need `{permission}`: what you share would show more than you may see yourself. |
 | <a id="kernel.share_kind_unknown"></a>`kernel.share_kind_unknown` | [404](#status-404) | Records of kind `{kind}` cannot be shared. See `GET /api/v1/kernel/shares/kinds` for the kinds that can. |
 | <a id="kernel.share_not_found"></a>`kernel.share_not_found` | [404](#status-404) | There is no share with this id that you can manage. |
 | <a id="kernel.share_object_not_found"></a>`kernel.share_object_not_found` | [404](#status-404) | There is no `{kind}` record `{id}` for you. |

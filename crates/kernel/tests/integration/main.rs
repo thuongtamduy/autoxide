@@ -117,6 +117,7 @@ mod secret;
 mod secret_retire;
 mod security_headers;
 mod setting_system;
+mod share_guard;
 mod shares_latest;
 mod stack;
 mod statement_reuse;

@@ -260,7 +260,9 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
   event); wrap a masked `Tagged` in `version::Masked`. Personal-data events: `EventInfo::personal(READ_PERSONAL)`.
 - **Shares**: `ShareKind::new("notes.note", NOTES_WRITE.permission(), &[ShareRelation::new("viewer",
   &[NOTES_READ.permission()]), …])`, registered with `StartContext::shareable(kind, target)`; `ShareTarget` reads with
-  `read_latest()`. Lists of a shareable kind use `scope_on`, which opens the records shared with a records-only key.
+  `read_latest()`. Lists of a shareable kind use `scope_on`, which opens the records shared with a records-only key. `.guarded_by(PERMISSION)` on the kind: a caller who does not own the
+  record needs that permission to share it or choose it for a records-only key (`kernel.share_guard_missing`, 403) —
+  for kinds whose readers see a masked view unless they hold `<module>.read_personal`. The owner always may.
 
 ## 5. Error codes
 
