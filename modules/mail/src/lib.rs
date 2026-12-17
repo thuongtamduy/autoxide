@@ -10,6 +10,7 @@ mod attachments;
 mod bench_seed;
 mod bounces;
 mod client_config;
+mod compose;
 mod config;
 mod doctor;
 mod erasure;
@@ -18,7 +19,9 @@ mod migration;
 mod personal;
 mod processors;
 mod rate;
+mod sender;
 mod service;
+mod tenant_smtp;
 mod test_send;
 mod tools;
 mod transport;
@@ -56,7 +59,8 @@ use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::MailConfig;
-use crate::service::{MailService, Sender};
+use crate::sender::Sender;
+use crate::service::MailService;
 use crate::transport::Transport;
 
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
@@ -138,7 +142,7 @@ impl Module for MailModule {
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,
-            EventInfo::of::<service::DeliveryFailed>(
+            EventInfo::of::<sender::DeliveryFailed>(
                 "A mail was refused for good because of its recipient address (SMTP enhanced status \
              5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the \
              enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, \
@@ -150,9 +154,9 @@ impl Module for MailModule {
             .about_tenant(),
         ])
         .tenant_settings([
-            service::TENANT_SMTP_URL,
-            service::TENANT_FROM,
-            service::TENANT_SMTP_COUNTRY,
+            tenant_smtp::TENANT_SMTP_URL,
+            tenant_smtp::TENANT_FROM,
+            tenant_smtp::TENANT_SMTP_COUNTRY,
             rate::TENANT_PER_MINUTE,
             rate::TENANT_PER_HOUR,
         ])
@@ -179,7 +183,7 @@ impl Module for MailModule {
                  sent; set it for production"
             );
         }
-        service::allow_private_networks(config.allow_private_networks);
+        tenant_smtp::allow_private_networks(config.allow_private_networks);
         // Trước khi `config.file_dir` bị chuyển vào `Transport`.
         let processors = processors::MailProcessors::new(
             &config,

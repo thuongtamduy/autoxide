@@ -1,0 +1,131 @@
+//! Dựng thư MIME của một job `mail.send`.
+
+use autoxide_kernel::error::Error;
+use lettre::Message;
+use lettre::address::Envelope;
+use lettre::message::header::ContentType;
+use lettre::message::header::{HeaderName, HeaderValue};
+use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
+
+use crate::attachments::Loaded;
+use crate::service::SendMail;
+
+/// Dựng thư của một job: header `To` / `Cc` như thư gốc, envelope CHỈ có người nhận `rcpt` của job — không bao giờ có
+/// header `Bcc` (người nhận bcc chỉ nằm trong envelope của job của chính họ). `token`: phần trước `@` của `Message-ID`
+/// (`None`: job cũ, `lettre` tự sinh).
+pub(crate) fn compose(
+    mail: &SendMail,
+    token: Option<String>,
+    from: Mailbox,
+    to: Mailbox,
+    rcpt: Mailbox,
+    loaded: Vec<Loaded>,
+) -> Result<Message, Error> {
+    let envelope = Envelope::new(Some(from.email.clone()), vec![rcpt.email])
+        .map_err(|error| Error::internal(format!("cannot build the envelope: {error}")))?;
+    let message_id = token.map(|token| format!("<{token}@{}>", from.email.domain()));
+    let mut builder = Message::builder()
+        .from(from)
+        .to(to)
+        .subject(mail.subject.clone())
+        .envelope(envelope)
+        .message_id(message_id);
+    for cc in &mail.cc {
+        let cc = cc
+            .parse()
+            .map_err(|error| Error::internal(format!("the cc address is invalid: {error}")))?;
+        builder = builder.cc(cc);
+    }
+    if let Some(reply_to) = &mail.reply_to {
+        let reply_to = reply_to.parse().map_err(|error| {
+            Error::internal(format!("the reply-to address is invalid: {error}"))
+        })?;
+        builder = builder.reply_to(reply_to);
+    }
+    for (name, value) in &mail.headers {
+        let name = HeaderName::new_from_ascii(name.clone())
+            .map_err(|error| Error::internal(format!("invalid header name: {error}")))?;
+        builder = builder.raw_header(HeaderValue::new(name, value.clone()));
+    }
+    let text = mail.text.clone();
+    let body = match &mail.html {
+        Some(html) => Ok(MultiPart::alternative_plain_html(text, html.clone())),
+        None => Err(SinglePart::plain(text)),
+    };
+    let built = if loaded.is_empty() {
+        match body {
+            Ok(alternative) => builder.multipart(alternative),
+            Err(plain) => builder.singlepart(plain),
+        }
+    } else {
+        let mut mixed = match body {
+            Ok(alternative) => MultiPart::mixed().multipart(alternative),
+            Err(plain) => MultiPart::mixed().singlepart(plain),
+        };
+        for file in loaded {
+            mixed = mixed.singlepart(attachment_part(file)?);
+        }
+        builder.multipart(mixed)
+    };
+    built.map_err(|error| Error::internal(format!("cannot build the mail: {error}")))
+}
+
+/// Phần đính kèm: tên đã làm sạch; Content-Type không đọc được thì `application/octet-stream`.
+fn attachment_part(file: Loaded) -> Result<SinglePart, Error> {
+    let content_type = ContentType::parse(&file.content_type)
+        .or_else(|_| ContentType::parse("application/octet-stream"))
+        .map_err(|error| Error::internal(format!("content type: {error}")))?;
+    Ok(Attachment::new(file.name).body(file.bytes, content_type))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::service::Role;
+
+    #[test]
+    fn bcc_chi_o_envelope_khong_o_header() {
+        let mail = SendMail {
+            to: "Ada <ada@example.com>".to_owned(),
+            cc: vec!["bob@example.com".to_owned()],
+            rcpt: Some("spy@example.com".to_owned()),
+            copy: Some("bcc".to_owned()),
+            subject: "Invoice".to_owned(),
+            text: "Hello".to_owned(),
+            html: None,
+            reply_to: None,
+            headers: Vec::new(),
+            dedupe_key: None,
+            attachments: Vec::new(),
+            on_behalf_of: None,
+            account: false,
+            message_id: Some(uuid::Uuid::nil()),
+        };
+        let loaded = vec![Loaded {
+            name: crate::attachments::safe_name("in\r\nBcc: eve@example.com.pdf"),
+            content_type: "not a type".to_owned(),
+            bytes: b"%PDF".to_vec(),
+        }];
+        let message = compose(
+            &mail,
+            mail.message_id.map(|id| id.to_string()),
+            "Shop <no-reply@shop.example>".parse().unwrap(),
+            mail.to.parse().unwrap(),
+            "spy@example.com".parse().unwrap(),
+            loaded,
+        )
+        .unwrap();
+        let to: Vec<String> = message.envelope().to().iter().map(ToString::to_string).collect();
+        assert_eq!(to, ["spy@example.com"]);
+        let text = String::from_utf8(message.formatted()).unwrap();
+        assert!(!text.contains("spy@example.com"), "{text}");
+        assert!(!text.to_lowercase().contains("\nbcc:"), "{text}");
+        assert!(text.contains("Cc: bob@example.com"), "{text}");
+        assert!(text.contains("application/octet-stream"), "{text}");
+        assert!(
+            text.contains("Message-ID: <00000000-0000-0000-0000-000000000000@shop.example>"),
+            "{text}"
+        );
+        assert_eq!((mail.recipient(), mail.copy()), ("spy@example.com", Role::Bcc));
+    }
+}

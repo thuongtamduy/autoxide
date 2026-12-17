@@ -35,6 +35,7 @@ mod consent;
 mod dedupe;
 mod dedupe_probe;
 mod email;
+mod email_access;
 mod emergency;
 mod group;
 mod inbox;
