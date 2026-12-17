@@ -17943,12 +17943,12 @@
         "idempotent": false,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": true
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content.",
+      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval.",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
