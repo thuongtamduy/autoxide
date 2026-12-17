@@ -2002,7 +2002,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Web push bị từ chối hẳn (lỗi `Validation`) không gỡ đăng ký (chỉ đẩy di động gỡ).
 - **Trần thiết bị mỗi người** (`devices.rs`): tối đa 10 đăng ký web push và 10 token di động; đăng ký thêm gỡ dòng lâu
   không dùng nhất (`last_used_at`, chưa dùng thì `created_at`; sắp trong Rust vì hai database xếp NULL khác nhau), cùng
-  transaction, event `push_subscription_removed` lý do `limit`. Job gửi đọc tới trần, mới tạo trước.
+  transaction, event `push_subscription_removed` lý do `limit`; đầu transaction đăng ký khoá các dòng của người đó (lệnh
+  ghi không đổi gì) nên hai đăng ký đồng thời không vượt trần trên Postgres. Job gửi đọc tới trần, mới tạo trước.
   Vì: endpoint web push do người dùng gửi (URL https công khai bất kỳ) — không trần thì một người khiến máy chủ gọi hàng
   nghìn URL mỗi tin; và đọc có giới hạn mà không trần thì có thiết bị lặng lẽ không nhận.
   Giới hạn: chưa có danh sách host dịch vụ đẩy cho phép (endpoint vẫn là URL công khai bất kỳ, đã chặn mạng nội bộ).
@@ -2020,8 +2021,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `notifications.unsubscribe`) + ID người dùng, 8 hex băm khoá loại tin, 32 hex HMAC-SHA256 (khoá `derive_for(khách,
   "notifications.unsubscribe")`, nhận cả khoá cũ sau đổi khoá gốc); không hạn dùng (thư cũ vẫn huỷ được, token chỉ tắt
   đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc → 403
-  (`ensure_writable_from_token`). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, chưa đặt
-  `AUTOXIDE_HTTP_PUBLIC_URL`. Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
+  (`ensure_writable_from_token`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
+  xoá). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, `AUTOXIDE_HTTP_PUBLIC_URL` chưa đặt hay không
+  `https` (RFC 8058). Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
   Giới hạn: ai có thư (người nhận chuyển tiếp thư) tắt được email loại đó của người nhận — chỉ một kênh, bật lại được.
 
 ### address

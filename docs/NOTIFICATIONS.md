@@ -137,7 +137,8 @@ Not valid: a bare array, a map such as `{"email": false}`, or `kind` /
 Email of a `transactional` kind sent to an account carries `List-Unsubscribe: <$BASE/api/v1/notifications/public/unsubscribe/{token}>`
 and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058): mailboxes show an unsubscribe button and POST that
 address. It saves `kind:<key>` / `email` / `false` for that person, like `PUT /me/preferences`; other channels and kinds
-stay. Needs `AUTOXIDE_HTTP_PUBLIC_URL` (no link without it). The token names its tenant and is signed with that
+stay. Needs an `https://` `AUTOXIDE_HTTP_PUBLIC_URL` (RFC 8058; no link without it), and mailboxes act on it only
+when the relay's DKIM signature covers both headers. For a deleted account it answers the same and saves nothing. The token names its tenant and is signed with that
 tenant's key; it has no expiry and does only that one thing. Only `POST` works: a link scanner's `GET` unsubscribes
 nobody. Not on `security` kinds, email to a raw address, or the email digest; `cc` / `bcc` copies never carry it.
 

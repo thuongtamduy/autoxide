@@ -215,6 +215,8 @@ impl NotificationsService {
         let key = autoxide_kernel::secret::sha256(&endpoint);
         let user_agent = input.user_agent.map(|agent| agent.chars().take(300).collect::<String>());
         let transaction = tenant.db().begin_write().await?;
+        // Trần mỗi người: khoá trước khi thêm (`crate::devices`).
+        self.lock_push_subscriptions(&transaction, principal.user_id()).await?;
         let existing = transaction
             .find::<PushSubscription>()
             .filter(PushSubscription::ENDPOINT_KEY.eq(key.clone()))
@@ -392,6 +394,7 @@ impl NotificationsService {
         let sealer = secret.sealer().await?;
         let key = autoxide_kernel::secret::sha256(&input.token);
         let transaction = tenant.db().begin_write().await?;
+        self.lock_device_tokens(&transaction, principal.user_id()).await?;
         let existing = transaction
             .find::<DeviceToken>()
             .filter(DeviceToken::TOKEN_KEY.eq(key.clone()))

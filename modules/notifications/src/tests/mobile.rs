@@ -315,3 +315,46 @@ async fn tran_so_thiet_bi_moi_nguoi() {
     .await
     .unwrap();
 }
+
+/// Hai đăng ký cùng lúc của một người đã đủ trần: lần sau chờ lần trước (khoá trong `crate::devices`), nên vẫn không quá
+/// trần — cả SQLite và Postgres.
+#[tokio::test]
+async fn dang_ky_dong_thoi_khong_vuot_tran() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let max = usize::try_from(crate::devices::MAX_DEVICES).unwrap();
+        let p256dh = "B".repeat(87);
+        let body = |n: usize| {
+            json!({"endpoint": format!("https://push.example/send/{n}"), "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}})
+        };
+        for n in 0..max {
+            let (status, created) =
+                call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body(n))).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            register(&fx, "alice", &format!("apns-token-{n}")).await;
+        }
+        let (a, b, c, d) = tokio::join!(
+            call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body(100))),
+            call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(body(101))),
+            register(&fx, "alice", "apns-token-100"),
+            register(&fx, "alice", "apns-token-101"),
+        );
+        assert_eq!((a.0, b.0), (StatusCode::CREATED, StatusCode::CREATED), "{a:?} {b:?}");
+        assert_ne!(c, d);
+        let browsers = all_tenants(fx.app.database())
+            .read_latest()
+            .find::<crate::entity::PushSubscription>()
+            .all()
+            .await
+            .unwrap();
+        let devices = all_tenants(fx.app.database())
+            .read_latest()
+            .find::<crate::entity::DeviceToken>()
+            .all()
+            .await
+            .unwrap();
+        assert_eq!((browsers.len(), devices.len()), (max, max));
+    })
+    .await
+    .unwrap();
+}

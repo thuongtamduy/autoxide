@@ -67,7 +67,8 @@ impl NotificationsService {
         else {
             return Ok(mail);
         };
-        if !has_unsubscribe(kind) {
+        // RFC 8058: link một chạm phải là `https` (hộp thư bỏ qua link khác); máy phát triển chạy `http://` thì không gắn.
+        if !has_unsubscribe(kind) || !base.starts_with("https://") {
             return Ok(mail);
         }
         let key = kind.key();
@@ -112,6 +113,14 @@ impl NotificationsService {
         let Some(kind) = kind else {
             return Err(invalid());
         };
+        // Tài khoản đã xoá (dữ liệu cá nhân đã xoá theo yêu cầu): không ghi lại tuỳ chọn gắn ID của họ; trả như thành
+        // công (không lộ tài khoản còn hay không). Máy chủ không có module tài khoản thì không có ai để tắt.
+        let Some(users) = &self.users else {
+            return Ok(());
+        };
+        if users.find(&tenant, user).await?.is_none() {
+            return Ok(());
+        }
         // Khách lấy từ token: không qua chốt "khách chỉ đọc" của kernel lúc lấy khách của request.
         autoxide_kernel::unstable::tenancy::ensure_writable_from_token(&tenant, &self.entitlements)
             .await?;

@@ -222,6 +222,20 @@ impl JobHandler for Sender {
             self.note(tenant, job.id, Status::Skipped, None).await;
             return Ok(());
         }
+        let route = match self.route_for(tenant).await {
+            Ok(route) => route,
+            // Trước hạn mức: thư không gửi được thì không tốn lượt. Khách chưa đặt người gửi cho máy chủ SMTP riêng: thử lại vô ích; thư `failed` có mã, người quản trị thấy lỗi
+            // ở trạng thái kết nối.
+            Err(error) if error.code() == SENDER_MISSING => {
+                tracing::warn!(job_id = %job.id, "mail not sent: the tenant's own SMTP server has no sender set");
+                autoxide_kernel::unstable::connections::ConnectionStatus
+                    .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
+                    .await;
+                self.fail(tenant, job.id, SENDER_MISSING).await;
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         // Hạn mức của khách (sau bước chặn: thư bị bỏ không tốn lượt). Hết lượt: lỗi `Deferred`, worker đưa thư về
         // hàng đợi tới lúc cửa sổ đếm mở lại mà không tính lần thử. Lượt đã lấy vẫn tính khi gửi lỗi (máy chủ SMTP đã
         // nhận một lần thử) — đếm dư chỉ làm chậm hơn, không bao giờ vượt mức.
@@ -251,20 +265,6 @@ impl JobHandler for Sender {
                 metrics::counter!("mail_attachment_failures_total").increment(1);
                 return Ok(());
             }
-        };
-        let route = match self.route_for(tenant).await {
-            Ok(route) => route,
-            // Khách chưa đặt người gửi cho máy chủ SMTP riêng: thử lại vô ích; thư `failed` có mã, người quản trị thấy lỗi
-            // ở trạng thái kết nối.
-            Err(error) if error.code() == SENDER_MISSING => {
-                tracing::warn!(job_id = %job.id, "mail not sent: the tenant's own SMTP server has no sender set");
-                autoxide_kernel::unstable::connections::ConnectionStatus
-                    .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
-                    .await;
-                self.fail(tenant, job.id, SENDER_MISSING).await;
-                return Ok(());
-            }
-            Err(error) => return Err(error),
         };
         // `Message-ID` mang khách gửi (như token trong link): phản hồi của nhà cung cấp về thư này, qua máy chủ SMTP chung
         // của mọi khách, gán được về đúng khách và đúng thư (`bounces/feedback.rs`).

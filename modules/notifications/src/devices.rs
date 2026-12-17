@@ -35,6 +35,39 @@ fn excess(rows: Vec<(Uuid, Timestamp)>, keep: Uuid) -> Vec<Uuid> {
 }
 
 impl NotificationsService {
+    /// Khoá các đăng ký web push của `user` (lệnh ghi không đổi gì) — gọi đầu transaction đăng ký, TRƯỚC khi thêm dòng.
+    /// Hai lần đăng ký cùng lúc của một người thì lần sau chờ lần trước commit, rồi mới đọc để gỡ phần vượt trần: không
+    /// vượt trần (Postgres READ COMMITTED; SQLite đã chỉ một bên ghi một lúc). Người chưa có dòng nào thì không có gì để
+    /// khoá, nhưng hai lần đăng ký đầu không thể vượt trần.
+    pub(crate) async fn lock_push_subscriptions(
+        &self,
+        transaction: &TenantTx,
+        user: Uuid,
+    ) -> Result<(), Error> {
+        transaction
+            .update::<PushSubscription>()
+            .set(PushSubscription::USER_ID, user)
+            .filter(PushSubscription::USER_ID.eq(user))
+            .exec()
+            .await?;
+        Ok(())
+    }
+
+    /// Như [`lock_push_subscriptions`](Self::lock_push_subscriptions), cho token thiết bị di động.
+    pub(crate) async fn lock_device_tokens(
+        &self,
+        transaction: &TenantTx,
+        user: Uuid,
+    ) -> Result<(), Error> {
+        transaction
+            .update::<DeviceToken>()
+            .set(DeviceToken::USER_ID, user)
+            .filter(DeviceToken::USER_ID.eq(user))
+            .exec()
+            .await?;
+        Ok(())
+    }
+
     /// Gỡ đăng ký web push vượt trần của `user` (trừ `keep`), mỗi dòng một event `push_subscription_removed`.
     pub(crate) async fn trim_push_subscriptions(
         &self,

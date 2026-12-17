@@ -245,6 +245,11 @@ async fn fixture_site(
     }
     if let Some(site) = site {
         builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);
+        // Site `https` là bản chạy thật: kernel đòi khoá gốc đặt ngoài database (giá trị chỉ dùng trong test).
+        if site.starts_with("https://") {
+            builder = builder
+                .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123");
+        }
     }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
@@ -349,9 +354,8 @@ async fn email_va_hop_thu_khong_gui_trung() {
         // Thư gắn tài khoản người nhận: module `mail` xuất và xoá nó theo tài khoản.
         assert_eq!(mails[0].to_user, Some(Uuid::from_u128(2)));
         assert_eq!(mails[0].subject, "Order DH001 shipped");
-        // Tin giao dịch tắt được: link huỷ nhận một chạm (RFC 8058), test ở `tests/unsubscribe.rs`.
-        let names: Vec<&str> = mails[0].headers.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["List-Unsubscribe", "List-Unsubscribe-Post"]);
+        // Link huỷ nhận một chạm chỉ khi site là `https` (`tests/unsubscribe.rs`); site ở đây là `http`.
+        assert!(mails[0].headers.is_empty(), "{:?}", mails[0].headers);
 
         let (status, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         assert_eq!(status, StatusCode::OK, "{inbox}");
