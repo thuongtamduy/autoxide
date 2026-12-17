@@ -370,12 +370,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (loại + ID đường vào khách) và mọi cột "ai, làm gì, bản ghi nào, lúc nào". Vì: phần giữ lại theo NĐ 333 là nhật ký
   hoạt động; giá trị trước / sau là dữ liệu của bản ghi (có dữ liệu cá nhân của khách hàng của khách) mà mục đích xử lý
   đã hết khi khách bị xoá — Luật 91/2025/QH15 Điều 3 (dữ liệu lưu trong thời gian phù hợp với mục đích xử lý, trừ khi
-  luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Audit không
-  giữ IP / cổng nguồn đăng nhập. Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
+  luật khác quy định; do AI rà 16/12/2026 qua bản trích trên thuvienphapluat.vn, chưa đọc bản Công báo). Dữ liệu audit không mã hoá bằng khoá khách nên huỷ khoá không làm mất khả năng đọc.
   Gộp khách: dòng đã ghi lại ở khách nhận, module dọn ở khách nguồn (`clean_from`); event tới muộn ở khách `merged` /
   `deleted` không được ghi (bộ ghi bỏ qua, có log). Chi tiết: `modules/audit/src/erased.rs`.
   Giới hạn (chấp nhận): chuỗi của khách đã xoá không kiểm được nữa (khoá chuỗi huỷ cùng khách; checkpoint ngoài database
-  cuối cùng là bằng chứng nguyên vẹn tới lúc ký), doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
+  cuối cùng là bằng chứng nguyên vẹn tới lúc ký). Không làm được trong module: `kernel.tenant_deleted` ghi SAU khi khoá
+  đã huỷ, kernel không có bước nào cho module chạy trước lúc huỷ; muốn kiểm được thì cần kernel thêm bước "trước khi
+  huỷ khoá khách" để audit kiểm chuỗi rồi ký (khoá `sign` của bản cài) một dấu niêm không cần khoá khách — chuỗi
+  SHA-256 không khoá qua `chain_hash` từng dòng, đầu chuỗi ký Ed25519 — mà job dọn theo tuổi vẫn giữ được mốc. Doctor bỏ qua nó — máy có cache sổ khách cũ có thể báo hỏng tạm thời
   tới khi cache hết hạn; truy xuất phần giữ lại chỉ bằng SQL của người vận hành (API trả `tenant_not_found`); dòng ghi
   lại khi gộp có `recorded_at` cũ nằm cuối chuỗi nên bị dọn muộn hơn hạn (giữ thừa, không thiếu).
   Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026) Điều 16 khoản 6 điểm c — thời gian lưu trữ nhật ký hệ
@@ -387,6 +389,28 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phải truy xuất được đủ 12 tháng kể từ lúc ghi. Do AI rà 16/12/2026: đọc toàn văn bản Công báo ký số
   (congbaocdn.chinhphu.vn, Công báo số 499/2026, trang 46–84) — Điều 1, 2, 16, 20, 30, 31; chưa thấy văn bản sửa đổi /
   thay thế (tìm trên chinhphu.vn và các trang tin luật ngày 16/12/2026; vbpl.vn không vào được từ máy rà).
+- **Nhật ký đăng nhập chưa có IP / cổng nguồn.** NĐ 333 Điều 16 khoản 6 điểm b bắt nhật ký hệ thống có tối thiểu tài
+  khoản, giờ đăng nhập / đăng xuất, địa chỉ IP, cổng nguồn khi đăng nhập / đăng xuất và nhật ký xử lý thông tin được
+  đăng tải, truy xuất được 12 tháng (điểm c). Audit giữ `auth.signed_in` / `signed_out` / `session_expired` nhưng event
+  không mang IP, cổng: cần kernel ghi nguồn request (request id, IP, cổng) vào outbox và `Delivered`; audit sẽ giữ phần
+  đó trong chuỗi băm và giữ lại khi bỏ dữ liệu của tài khoản / khách đã xoá (nhật ký theo luật, không phải dữ liệu bản
+  ghi). Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
+- **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
+  là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
+  định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,
+  còn lúc đổi thật là thời điểm trong `id`. Nhờ vậy `id` và `occurred_at` mọi dòng mới lệch không quá vài mili giây, bộ
+  lọc thời gian thành khoảng `id` nới 60 giây mỗi bên trên index `(tenant_id, id)` — index sắp trang — kèm so
+  `occurred_at` cho đúng biên; không còn index `occurred_at` (`m0003_drop_occurred_index`). Có test EXPLAIN, test `id` lệch.
+  Giới hạn: dòng ghi trước thay đổi này với `id` lệch `occurred_at` quá 60 giây có thể lọt ngoài bộ lọc (0.x).
+- **Kiểm chuỗi qua API là job** `audit.verify_chain`: `POST /audit/verification` xếp (yêu cầu tới lúc job đang chạy thì
+  job xếp thêm một lần khi xong; job vào dead-letter thì bỏ cờ chờ), `GET` trả kết quả lần gần
+  nhất ở `audit_verification`. Hai khoá chống trùng (nhiều nhất hai job): job đang chạy giữ một khoá tới khi hàng đợi
+  đánh dấu xong, yêu cầu tới lúc đó xếp ở khoá kia. Kết quả ký HMAC bằng khoá chuỗi của khách: bị sửa hay mất chữ ký →
+  `broken`; khoá đã ký đã nghỉ → `unchecked`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
+  Giới hạn: kẻ ghi được database có thể xoá dòng (→ `unchecked`) hay đặt lại một kết quả cũ đã ký (lộ qua `checked_at`
+  cũ); bằng chứng thật vẫn là checkpoint ngoài database và `autoxide doctor`.
+- **Tách / gộp khách đọc audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn.
+  Giới hạn: mọi dòng chép vẫn trong MỘT transaction của kernel ở đích (`RelocateTable::copy_into`), dài theo số dòng.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
@@ -1523,6 +1547,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gọi được xem. Giá trị cài đặt hiệu lực ở nút người gọi xem được (kể cả phần kế thừa và `source_unit_id`) là của chính
   nút đó, không tính là lộ; `OrgDirectory` không lọc theo quyền nên bên gọi chỉ đưa ra id / tên / loại của nút người xem
   không đọc được.
+- **Địa chỉ của nút qua `AdministrativeUnits`** (`organizations`, tuỳ chọn): kiểm bằng trait của module `address`
+  (khai `optional`), lưu JSON của `Address` (mã, tên lúc ghi, dòng) trong `organizations_unit.address`, không foreign
+  key; lỗi địa chỉ báo cùng các trường khác. App không có module `address` → 422 `organizations.address_unsupported`
+  ở trường `address` (không lưu địa chỉ chưa kiểm).
+- **Lưu trữ theo cây** (`organizations`): lưu trữ nút còn nút con chưa lưu trữ → 409 `organizations.unit_has_children`;
+  bỏ lưu trữ nút dưới cha đang lưu trữ → 409 `organizations.parent_archived`. Không lưu trữ cả nhánh một lần.
+  Vì: nút con `active` dưới nút lưu trữ vẫn tính hạn mức mà không ghi được; chặn đơn giản hơn và không lặng lẽ đổi
+  trạng thái (hạn mức, event) của nhiều nút người gọi có thể không quản lý được.
+- **Sửa / dời nút: 404 khi không đọc cũng không ghi được nút, 403 `org_out_of_scope` khi đọc được mà không ghi được**,
+  để agent biết cần xin quyền thay vì tưởng nút không tồn tại; quyền ghi không kèm quyền đọc vẫn sửa được.
 - **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.
@@ -1600,11 +1634,31 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khi có `AUTOXIDE_MAIL_SMTP_URL`, không thì ghi `.eml`. Khách dùng SMTP riêng qua `mail.connection.smtp.*`. Không gửi
   mật khẩu qua mail.
 - **Lỗi người nhận** chỉ là SMTP 5xx mã `5.1.x` / `5.2.x` (không retry, phát `mail.delivery_failed`); 5xx khác retry.
+- **Thử lại vài ngày:** job `mail.send` chạy tối đa 120 lần (`SEND_ATTEMPTS`, qua `EnqueueOptions::max_attempts` của
+  kernel; backoff của kernel 2, 4, 8… giây rồi trần một giờ, hệ số 0,5–1) — khoảng 2,3 tới 4,5 ngày trước dead-letter.
+  Vì: RFC 5321 §4.5.4.1 gợi ý thử ít nhất 4–5 ngày; 10 lần mặc định (~17 phút) làm relay ngừng nửa giờ là mất thư, kể
+  cả link đặt lại mật khẩu. `notifications.deliver` giữ 10 lần: với email nó chỉ giao thư cho `mail`; push / SMS cũ
+  vài ngày thì vô ích.
+  Giới hạn: thư mang link ngắn hạn có thể tới sau khi link hết hạn.
+- **SMTP riêng của khách bắt buộc người gửi riêng:** khách đặt `mail.connection.smtp.url` mà thiếu
+  `mail.connection.smtp.from` thì thư `failed` ngay (`mail.sender_missing`, ghi trạng thái kết nối, nút thử kết nối báo),
+  không mượn `AUTOXIDE_MAIL_FROM`. Vì: tên miền người vận hành qua máy chủ của khách hỏng SPF / DMARC (thử lại tới hết
+  lượt) và là thư mạo tên miền người vận hành.
+  Giới hạn: kiểm lúc gửi, không lúc lưu — bộ kiểm cài đặt của kernel (`TenantSetting::checked`) chỉ thấy một giá trị;
+  chặn lúc lưu (422) cần kernel kiểm chéo hai cài đặt.
+- **Envelope sender:** thư qua SMTP chung dùng `AUTOXIDE_MAIL_RETURN_PATH` làm `MAIL FROM` (không đặt: địa chỉ của
+  `AUTOXIDE_MAIL_FROM`); qua SMTP của khách là địa chỉ `From` của khách. Không VERP: thư báo dội (RFC 3464) trích
+  `Message-ID`, đã mang khách và thư (mục "Phản hồi dội / khiếu nại gán theo `Message-ID`").
+- **`Auto-Submitted: auto-generated` trên mọi thư** (RFC 3834), thêm lúc dựng thư (`compose.rs`) trừ khi bên gửi đã đặt,
+  để trả lời tự động (vắng mặt, máy chủ danh sách) không tạo vòng thư.
+- **Kết nối SMTP riêng của khách giữ theo ID khách** (không theo URL có mật khẩu), so mã băm URL để biết khách đổi URL,
+  dùng lại tới 10 phút; mỗi lần thêm mục thì gỡ mục quá hạn — bộ nhớ không giữ thông tin đăng nhập cũ hay của khách đã
+  xoá quá 10 phút sau lần gửi cuối.
 - **Chặn địa chỉ theo khách** sau `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` (3) lần dội cứng, một khiếu nại spam hay chặn tay.
   Gửi tới địa chỉ chặn trả `Ok` nhưng bỏ thư, vì không được lộ địa chỉ nào bị chặn (vd qua quên mật khẩu). Chặn vì
   khiếu nại / chặn tay là lời từ chối nhận thư: giữ tới khi gỡ hay chủ dữ liệu xin xoá, không dọn theo hạn.
 - **Hạn mức gửi theo khách** (`Throttle`, phút + giờ): trần từ gói hay máy chủ, khách chỉ HẠ được; thư vượt mức chờ
-  FIFO, không ưu tiên thư giao dịch.
+  FIFO trong ngân sách của nó (thư tài khoản có ngân sách riêng, mục dưới).
 - **Nhật ký từng thư** (`mail_messages`) không lưu tiêu đề / thân; người nhận che bớt + HMAC khoá riêng từng khách.
   Vì sao: nguyên tắc tối thiểu hoá dữ liệu cá nhân của Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (thay Nghị định 13/2023)
   — giữ đủ để tra soát giao thư, không giữ nội dung.
@@ -1644,7 +1698,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xoá tài khoản xoá dữ liệu mail của người đó:** thư gửi tới tài khoản mang `Mail::to_user(user_id)` (địa chỉ của chính
   tài khoản hay địa chỉ đang xác minh: thư đặt lại mật khẩu, xác minh; thư `notifications` gửi theo `user_id`); dòng nhật ký và bản ghi bounce của người nhận `to` gắn
   với tài khoản, vào bản xuất dữ liệu cá nhân và bị xoá khi xoá tài khoản (`privacy::USER_DELETED`); `cc` / `bcc` không bao
-  giờ gắn. Payload event không mang email thô.
+  giờ gắn. Payload event không mang email thô: `mail.delivery_failed` mang `message_id` (dòng nhật ký, người nhận đã
+  che) và `user_id`, vì bảng event (7 ngày) và webhook giữ payload sau khi tài khoản bị xoá. Audit vẫn băm trường `to`
+  của event này (`modules/audit/src/recorder.rs`, `EMAIL_FIELDS`) — nay không còn trường đó, dòng ấy thừa.
 - **Mật khẩu SMTP chỉ đi qua kết nối bắt buộc mã hoá:** URL có mật khẩu phải là `smtps://` hay `smtp://…?tls=required`;
   `smtp://` trần và `?tls=opportunistic` bị từ chối — `AUTOXIDE_MAIL_SMTP_URL` lúc khởi động, `mail.connection.smtp.url`
   lúc khách lưu và lúc kết nối (giá trị lưu từ trước). Vì: `lettre` gửi `AUTH` cả khi kết nối không mã hoá, còn
@@ -1667,27 +1723,40 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (chữ ký webhook); hộp thư dội nhận DSN không xác thực thì người nhận cc / bcc giả được dội cứng cho địa chỉ `to`
   (cần đủ ngưỡng dội cách nhau 24 giờ) hay khiếu nại giả (ARF), chặn ngay địa chỉ `to` trong khách đó. Chặn hẳn thì cần token riêng từng bản (VERP + HMAC) — chưa làm. Bộ nối chạy
   NGOÀI server chỉ có REST theo khách (API key của từng khách), không có đường REST xuyên khách. Thư gửi trước bản này (không có `message_id`) chỉ gán theo địa chỉ như cũ.
-- **Căn cứ chống thư rác** (do AI rà 16/12/2026): Nghị định 91/2020/NĐ-CP ngày 14/8/2020 về chống tin nhắn rác, thư điện
-  tử rác, cuộc gọi rác, hiệu lực 01/10/2020 (Điều 35 khoản 1); chưa thấy văn bản đã ban hành sửa các điều về thư điện tử.
-  - Thư của core là thư giao dịch / hệ thống (xác minh, đặt lại mật khẩu, thông báo dịch vụ), không phải "thư điện tử
-    quảng cáo" (Điều 3 khoản 1: thư nhằm giới thiệu sản phẩm, hàng hoá, dịch vụ tới công chúng) — suy từ định nghĩa, luật
-    không có điều loại trừ riêng cho thư giao dịch. Core không gửi quảng cáo (mục `notifications`); thư giao dịch chèn quảng
-    cáo thì coi là thư quảng cáo.
-  - Module gửi quảng cáo (repo riêng) tự chịu: đồng ý trước (Điều 11 khoản 2, 4) và lưu đăng ký / từ chối ít nhất 01 năm
+- **Căn cứ chống thư rác** (do AI rà 17/12/2026): Nghị định 91/2020/NĐ-CP ngày 14/8/2020 về chống tin nhắn rác, thư điện
+  tử rác, cuộc gọi rác, hiệu lực 01/10/2020 (Điều 35 khoản 1), hướng dẫn bởi Thông tư 22/2021/TT-BTTTT; chưa có văn bản
+  sửa đổi / thay thế đã ban hành (danh sách văn bản trên vanban.chinhphu.vn tới NĐ 442/2026/NĐ-CP ngày 15/12/2026).
+  - Thư của core là thư giao dịch / hệ thống, không phải "thư điện tử quảng cáo" (Điều 3 khoản 1: thư nhằm giới thiệu
+    sản phẩm, dịch vụ tới công chúng; trừ thông tin cá nhân…) nên không là "thư điện tử rác" (Điều 3 khoản 4: thư quảng
+    cáo không được đồng ý / sai quy định, hay thư có nội dung bị cấm). Luật không đòi link huỷ nhận trong thư không quảng
+    cáo; link huỷ nhận một chạm của `notifications` là lựa chọn sản phẩm. Thư giao dịch chèn quảng cáo thì coi là thư
+    quảng cáo.
+  - Module gửi quảng cáo (repo riêng) tự chịu: đồng ý trước (Điều 11 khoản 2, 4), lưu đăng ký / từ chối ít nhất 01 năm
     (Điều 11 khoản 7); nhãn `[QC]` / `[AD]` đầu tiêu đề (Điều 18), thông tin người quảng cáo (Điều 19), chức năng từ chối
-    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2), thư xác nhận từ chối gửi đúng một lần, không quảng cáo
-    (Điều 20 khoản 3–4); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13
-    khoản 5; không giới hạn giờ gửi với thư điện tử, khoản 6). Core cho đặt header `List-Unsubscribe*` và có sổ chặn theo
-    khách.
+    đủ ba kênh web / email / điện thoại (Điều 17, 20 khoản 1–2), xác nhận từ chối gửi đúng một lần, không quảng cáo
+    (Điều 20 khoản 3–4); tối đa 03 thư quảng cáo một địa chỉ trong 24 giờ (Điều 13 khoản 5). Khung giờ (Điều 13 khoản 6)
+    chỉ áp cho tin nhắn và cuộc gọi, không cho thư điện tử. Core cho đặt header `List-Unsubscribe*` và có sổ chặn.
   - Từ chối có hiệu lực ngay (Điều 13 khoản 4, Điều 20 khoản 3): khiếu nại và chặn tay chặn địa chỉ ngay, kiểm cả lúc xếp
     hàng và lúc gửi; giữ tới khi gỡ hay chủ dữ liệu xin xoá (không dọn theo hạn).
   - Hạn mức gửi theo khách (`AUTOXIDE_MAIL_TENANT_PER_*`) là chống lạm dụng / uy tín gửi, không phải giới hạn 03 thư / 24
     giờ của Điều 13 (giới hạn đó theo người nhận, thuộc module quảng cáo).
-  - Nguồn đã đọc: toàn văn NĐ 91/2020 (bản PDF văn bản gốc, qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf —
-    bản sao, chưa mở được vbpl.vn / Công báo để đối chiếu trạng thái); dự thảo nghị định thay thế của Bộ Công an công bố
-    09/2026 (bocongan.gov.vn, dự kiến hiệu lực 01/01/2027, bỏ NĐ 91/2020; giữ 03 thư / 24 giờ, nhãn `[QC]`, từ chối ngay;
-    thêm thu đồng ý theo Luật 91/2025/QH15) — chưa ban hành theo thông cáo văn bản tháng 10/2026 của Bộ Tư pháp
-    (datafiles.chinhphu.vn). Rà lại trước 01/01/2027.
+  - Điều 10 khoản 6 (lưu phần tiêu đề thư ít nhất 180 ngày "để phục vụ giải quyết khiếu nại, tố cáo về thư điện tử quảng
+    cáo") là nghĩa vụ của "doanh nghiệp cung cấp dịch vụ thư điện tử" (Điều 2 khoản 3, Điều 10) — bên cấp hộp thư / dịch
+    vụ thư cho người sử dụng (khoản 1–3 nói hướng dẫn, công cụ chặn thư rác cho người sử dụng). Người vận hành Autoxide
+    tự gửi thư giao dịch cho người dùng của mình là người gửi, không phải bên đó: core không lưu header 180 ngày, nhật ký
+    thư giữ `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90) theo nguyên tắc tối thiểu hoá. Vùng xám: người vận hành cho nhiều
+    khách dùng chung SMTP của mình giống dịch vụ gửi thư cho bên thứ ba (NĐ 91 không định nghĩa "dịch vụ thư điện tử");
+    người vận hành muốn phòng thì đặt hạn giữ nhật ký ≥ 180 ngày (nhật ký có `Message-ID`, người nhận che, thời điểm,
+    kết quả, không thân thư).
+  - Nguồn đã đọc (17/12/2026): trang văn bản vanban.chinhphu.vn (docid=200773) và bản gốc ký số
+    datafiles.chinhphu.vn/cpp/files/vbpq/2020/08/91.signed.pdf (bản quét; đối chiếu trang chứa Điều 2–3, 10–11, 20–23
+    với bản chữ qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf — khớp; điều khác lấy từ bản chữ đó); vbpl.vn không
+    mở được (403). Dự thảo nghị định thay thế của Bộ Công an (bocongan.gov.vn, đăng khoảng 09/09/2026, 46 điều, Điều 43:
+    dự kiến hiệu lực 01/01/2027, thay NĐ 91/2020 và TT 22/2021): Điều 14 chép nguyên Điều 10 (180 ngày, cùng chủ thể);
+    thêm khái niệm "thư điện tử phục vụ hoạt động kinh doanh" (Điều 3 khoản 3) — thư giao dịch của core thuộc nhóm này,
+    vi phạm quy định gửi thư thì thành thư rác (Điều 3 khoản 6 điểm b); Điều 15 khoản 1 đòi tên định danh khi gửi thư phục
+    vụ kinh doanh, nhưng cơ chế (Điều 18) chỉ thiết kế cho SMS / cuộc gọi; không đòi link huỷ nhận cho thư phục vụ kinh
+    doanh. Chưa ban hành: rà lại khi có văn bản chính thức (sau 01/01/2027).
 
 ### files
 - **Hạn lưu khai ở `Manifest::retention`** (`modules/files/src/retention.rs`), chỉ khai điều job đang làm: file giữ tới khi
@@ -1893,7 +1962,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước mỗi lần gửi / thử lại; một mục đích không còn tính thì cả mail không gửi (an toàn hơn gửi thiếu). Giới hạn có
   sẵn: thư đã trao cho module `mail` (hàng đợi của nó) thì rút đồng ý không chặn được thư đó nữa; cửa sổ là vài giây
   tới lúc `mail` gửi xong hay hết lượt thử của nó. Dừng ngay lúc rút, chặt hơn hạn 15 ngày của NĐ 356. Không biến
-  `notifications` thành kênh quảng cáo: vẫn không nhãn quảng cáo hay link từ chối (Luật 91 Điều 28 khoản 3–5).
+  `notifications` thành kênh quảng cáo: không nhãn quảng cáo hay quy trình từ chối quảng cáo (Luật 91 Điều 28 khoản
+  3–5); link huỷ nhận một chạm (mục dưới) chỉ là tuỳ chọn nhận của một loại tin giao dịch.
   Căn cứ (do AI rà 2026-12-12; đã đọc Luật 91/2025/QH15 bản Công báo số 971+972 —
   congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
   Điều 38 khoản 1; NĐ 356/2025/NĐ-CP bản ký số — datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf, hiệu
@@ -2003,9 +2073,36 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lỗi, gỡ token) sau khi gửi hỏng chỉ log, không làm job chạy lại.
   Vì: không cần bảng ghi nhận theo thiết bị mà vẫn không gửi trùng khi thử lại.
   Giới hạn: thiết bị lỗi tạm trong lúc thiết bị khác đã nhận thì lỡ tin đó; job chết giữa lượt hay ghi kết quả tin
-  hỏng sau khi đã gửi thì lần chạy lại có thể gửi trùng — `PushContent::reference` (ID tin) để bộ nối chống trùng phía
-  nhà cung cấp. Muốn kín hẳn cần bảng ghi nhận theo thiết bị (chưa làm: chủ dự án chưa chốt giữ web push trong core).
+  hỏng sau khi đã gửi thì lần chạy lại có thể gửi trùng — `PushContent::reference` (ID tin): bộ nối gửi làm `Topic`
+  web push (RFC 8030) / collapse key, service worker dùng làm `tag`, để bản lặp thay bản trước (ghi ở NOTIFICATIONS.md).
+  Không làm bảng ghi nhận theo thiết bị: ghi "đã gửi" trước khi gửi thì job chết là mất tin, ghi sau thì vẫn còn khe
+  trùng — đánh đổi không đáng cho kênh đã có cách gộp ở phía nhận; bộ gửi web push ở repo riêng (chủ dự án).
   Web push bị từ chối hẳn (lỗi `Validation`) không gỡ đăng ký (chỉ đẩy di động gỡ).
+- **Trần thiết bị mỗi người** (`devices.rs`): tối đa 10 đăng ký web push và 10 token di động; đăng ký thêm gỡ dòng lâu
+  không dùng nhất (`last_used_at`, chưa dùng thì `created_at`; sắp trong Rust vì hai database xếp NULL khác nhau), cùng
+  transaction, event `push_subscription_removed` lý do `limit`; đầu transaction đăng ký khoá các dòng của người đó (lệnh
+  ghi không đổi gì) nên hai đăng ký đồng thời không vượt trần trên Postgres. Job gửi đọc tới trần, mới tạo trước.
+  Vì: endpoint web push do người dùng gửi (URL https công khai bất kỳ) — không trần thì một người khiến máy chủ gọi hàng
+  nghìn URL mỗi tin; và đọc có giới hạn mà không trần thì có thiết bị lặng lẽ không nhận.
+  Giới hạn: chưa có danh sách host dịch vụ đẩy cho phép (endpoint vẫn là URL công khai bất kỳ, đã chặn mạng nội bộ).
+- **Số điện thoại không đoán nước:** `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` (mã gọi, vd `84`) cho số dạng trong
+  nước; không đặt thì chỉ nhận số quốc tế (`+…`, `00…`), số dạng trong nước → 422 `recipient.phone`. Vì: core trung lập,
+  không gắn một nước. Địa chỉ đã lưu là E.164 nên lúc gửi đọc lại không cần mã nước.
+- **SMS tới tài khoản không có số:** `Recipient::User` không có số điện thoại (`autoxide_auth::api::User` không mang số,
+  kể cả tài khoản đăng ký bằng số điện thoại), nên kênh `sms` của tin gửi theo tài khoản luôn `no_address`; SMS chỉ tới
+  `Recipient::Phone`. Tài khoản không email (passkey / SCIM / chỉ số điện thoại) nhận tin bảo mật qua hộp thư trong ứng
+  dụng và push. Mở rộng cần `auth` công bố số đã xác minh qua `api` (việc của module `auth`).
+- **Huỷ nhận một chạm** (`unsubscribe.rs`, RFC 8058): email của loại tin `transactional` gửi tới tài khoản mang
+  `List-Unsubscribe: <AUTOXIDE_HTTP_PUBLIC_URL/api/v1/notifications/public/unsubscribe/{token}>` +
+  `List-Unsubscribe-Post`; `POST` công khai lưu `kind:<khoá>` / `email` / `false` cho người đó (cùng đường lưu với
+  `PUT /me/preferences`, actor hệ thống). Token = `link_token` của kernel (khách lấy từ token, lý do xuyên khách
+  `notifications.unsubscribe`) + ID người dùng, 8 hex băm khoá loại tin, 32 hex HMAC-SHA256 (khoá `derive_for(khách,
+  "notifications.unsubscribe")`, nhận cả khoá cũ sau đổi khoá gốc); không hạn dùng (thư cũ vẫn huỷ được, token chỉ tắt
+  đúng một loại email của một người); chỉ `POST` (trình quét link GET không huỷ); khách chỉ đọc → 403
+  (`ensure_writable_from_token`); tài khoản đã xoá → trả như thành công, không ghi (không tạo lại dữ liệu gắn ID người đã
+  xoá). Không có link: tin bảo mật, tin tới địa chỉ thô, mail tổng hợp, `AUTOXIDE_HTTP_PUBLIC_URL` chưa đặt hay không
+  `https` (RFC 8058). Link dùng địa chỉ máy chủ, không `kernel.public_url` của khách (đó là giao diện).
+  Giới hạn: ai có thư (người nhận chuyển tiếp thư) tắt được email loại đó của người nhận — chỉ một kênh, bật lại được.
 
 ### address
 - **`ETag` = bộ đang hiệu lực tại `as_of` (mặc định hôm nay giờ VN) ghép với bộ nhập mới nhất:** nhập một bộ hiệu lực
@@ -2033,8 +2130,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (danhmuchanhchinh.nso.gov.vn/DMDVHC.asmx, hỏi ngày 14/12/2026 cho từng ngày hiệu lực; mỗi bộ khớp từng đơn vị về tên,
   loại, tỉnh; mã không đổi). Các nghị quyết trên chỉ đổi tên và loại, không gộp hay tách đơn vị; tổng vẫn 34 tỉnh /
   thành, 3.321 đơn vị cấp xã. Chưa kiểm: nghị quyết nào khác sau 20/9/2026 (web service không báo thay đổi tới 14/12/2026).
-- **Bộ đầu `vn-2025` từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép); tên cần chắc pháp lý thì đối chiếu văn
-  bản gốc. Ba bộ 2026 lấy từ web service của Cục Thống kê (nguồn chính thức).
+- **Bộ đầu `vn-2025` từ provinces.open-api.vn** nhúng binary (chủ dự án cho phép), đã đối chiếu web service chính thức
+  `DMDVHC.asmx` (`DenNgay` 01/07/2025, hỏi 17/12/2026): 34 tỉnh / thành, 3.321 xã khớp từng đơn vị về mã, tên, loại, tỉnh;
+  nguồn chỉ thừa khoảng trắng ở 42 tên. Manifest giữ tên nguồn cũ (bộ đã phát hành không sửa). Ba bộ 2026 lấy từ web
+  service của Cục Thống kê (nguồn chính thức).
+- **Tự nhập bộ đóng gói**: job `address.import_bundled` mỗi giờ trên database điều khiển (lượt đầu ngay khi khởi động)
+  nhập các bộ đóng gói khi chưa có gì hay bản cập nhật mang bộ mới hơn; bộ đóng gói cũ hơn bộ đang dùng thì bỏ qua.
+  Vì: bản cài mới không kiểm được địa chỉ tới khi người vận hành nhớ chạy `address.import`.
+- **`AdministrativeUnits::validate` trả hai lớp lỗi**: `Result<Result<Address, Vec<FieldError>>, Error>` — lỗi nhập
+  liệu bên trong để bên gọi gộp vào lỗi của mình, lỗi máy chủ bên ngoài (503 `address.unavailable`), không gói lỗi
+  database thành 422.
+- **Tìm `q` bằng `LIKE '%…%'` trên `name_folded`** (không index phục vụ được): danh mục vài nghìn dòng dùng chung, quét
+  đủ nhanh; không thêm `TextIndex`.
 - **Bảng đổi địa chỉ cũ → mới** (`modules/address/data/vn-2025-mapping`: `manifest.json` + `mappings.csv`, 10.571 dòng,
   1,28 MB nhúng binary) chuyển từ file xlsx chính thức của Cục Thống kê, sheet `Tổng hợp_không merge`
   (danhmuchanhchinh.nso.gov.vn/TAPTIN/BangChuyendoiĐVHCmoi_cu_final.xlsx, tải 15/12/2026, SHA-256

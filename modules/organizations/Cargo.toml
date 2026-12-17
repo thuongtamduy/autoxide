@@ -18,12 +18,15 @@ bench-seed = ["dep:autoxide-testkit"]
 [dependencies]
 autoxide-testkit = { workspace = true, optional = true, features = ["unstable"] }
 autoxide-kernel = { workspace = true, features = ["unstable"] }
+# Chỉ `autoxide_address::api` (trait kiểm địa chỉ); module `address` có thể không chạy (khai optional).
+autoxide-address.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+autoxide-address = { workspace = true, features = ["testing"] }
 autoxide-testkit = { workspace = true, features = ["unstable"] }
 serde_json.workspace = true
 tokio.workspace = true

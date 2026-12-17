@@ -35,6 +35,7 @@ mod consent;
 mod dedupe;
 mod dedupe_probe;
 mod email;
+mod email_access;
 mod emergency;
 mod group;
 mod inbox;
@@ -50,6 +51,7 @@ mod schedule;
 mod support_requests;
 mod templates;
 mod tools;
+mod unsubscribe;
 mod unverified;
 mod web_push;
 
@@ -216,6 +218,35 @@ async fn fixture_site(
     other_tenant: bool,
     site: Option<&str>,
 ) -> Fixture {
+    fixture_extra(test, per_hour, consents, other_tenant, site, Extra::default()).await
+}
+
+/// Khoá gốc (site `https`: chuỗi đặc biệt chỉ dùng trong test, không phải secret thật) và gói của khách.
+pub(crate) struct Extra {
+    pub secret_key: &'static str,
+    pub previous_key: Option<&'static str>,
+    pub entitlements: Option<Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements>>,
+}
+
+impl Default for Extra {
+    fn default() -> Self {
+        Extra {
+            secret_key: "a-configured-secret-that-is-long-enough-0123",
+            previous_key: None,
+            entitlements: None,
+        }
+    }
+}
+
+/// Như [`fixture_site`], với khoá gốc và gói của khách tuỳ chọn.
+async fn fixture_extra(
+    test: &TestDatabase,
+    per_hour: &str,
+    consents: Option<Arc<dyn autoxide_privacy::api::Consents>>,
+    other_tenant: bool,
+    site: Option<&str>,
+    extra: Extra,
+) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
@@ -243,6 +274,17 @@ async fn fixture_site(
     }
     if let Some(site) = site {
         builder = builder.setting("AUTOXIDE_HTTP_PUBLIC_URL", site);
+        // Site `https` là bản chạy thật: kernel đòi khoá gốc đặt ngoài database (giá trị chỉ dùng trong test).
+        if site.starts_with("https://") {
+            builder = builder.setting("AUTOXIDE_SECRET_KEY", extra.secret_key);
+            if let Some(previous) = extra.previous_key {
+                builder = builder.setting("AUTOXIDE_SECRET_KEY_PREVIOUS", previous);
+            }
+        }
+    }
+    if let Some(entitlements) = extra.entitlements {
+        builder = builder
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(entitlements);
     }
     let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
@@ -347,7 +389,8 @@ async fn email_va_hop_thu_khong_gui_trung() {
         // Thư gắn tài khoản người nhận: module `mail` xuất và xoá nó theo tài khoản.
         assert_eq!(mails[0].to_user, Some(Uuid::from_u128(2)));
         assert_eq!(mails[0].subject, "Order DH001 shipped");
-        assert!(mails[0].headers.is_empty(), "tin giao dịch không có List-Unsubscribe");
+        // Link huỷ nhận một chạm chỉ khi site là `https` (`tests/unsubscribe.rs`); site ở đây là `http`.
+        assert!(mails[0].headers.is_empty(), "{:?}", mails[0].headers);
 
         let (status, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         assert_eq!(status, StatusCode::OK, "{inbox}");

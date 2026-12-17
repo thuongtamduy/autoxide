@@ -161,10 +161,13 @@ export type Address = {
 
 /** An address to check: codes only; names are filled in. */
 export type AddressInput = {
+  /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
   commune_code: string;
+  /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
   country: string;
   /** House number, street, village… (1 to 300 characters). */
   line: string;
+  /** Code of the province (2 digits for Vietnam). */
   province_code: string;
 };
 
@@ -1222,6 +1225,20 @@ export type CreateShareLinkRequest = {
 
 /** A new unit. */
 export type CreateUnitRequest = {
+  /**
+   * Postal address; the commune must be in force today and in the province. Needs the `address` module
+   * (`organizations.address_unsupported` otherwise).
+   */
+  address?: {
+    /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
+    commune_code: string;
+    /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
+    country: string;
+    /** House number, street, village… (1 to 300 characters). */
+    line: string;
+    /** Code of the province (2 digits for Vietnam). */
+    province_code: string;
+  } | null;
   /** Internal code, 1 to 64 characters, unique in the tenant. */
   code?: string | null;
   /** 1 to 200 characters. */
@@ -4158,6 +4175,7 @@ export type Data_TotpSetupResponse = {
 export type Data_UnitResponse = {
   /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
   data: {
+    address?: Address | null;
     /** Internal code, unique in the tenant when set. */
     code?: string | null;
     created_at: string;
@@ -4420,14 +4438,14 @@ export type Data_Vec_RoleResponse = {
 
 /** Envelope of a single result. */
 export type Data_VerificationResponse = {
-  /** Result of checking the audit log. */
+  /** Result of the latest check of the audit log, and whether a check waits or runs. */
   data: {
     /** Id of that entry, when it still exists. */
     broken_entry_id?: string | null;
     /** Position of the first entry that does not match, when `broken`. */
     broken_sequence?: number | null;
-    /** When the check ran. */
-    checked_at: string;
+    /** When the latest check finished; `null` when `unchecked`. */
+    checked_at?: string | null;
     /**
      * Position of the latest checkpoint kept outside the database that was compared; `null` when
      * none is configured or none was written yet.
@@ -4438,6 +4456,8 @@ export type Data_VerificationResponse = {
      * `broken_sequence` when `broken`.
      */
     entries: number;
+    /** `true` while a requested check waits or runs: read this again later for its result. */
+    pending: boolean;
     /** Why it is `broken`, in English, e.g. `its data was changed`. */
     reason?: string | null;
     /**
@@ -4446,7 +4466,12 @@ export type Data_VerificationResponse = {
      * was removed.
      */
     removed_before?: number | null;
-    /** `intact` (nothing was changed, removed or inserted) or `broken`. */
+    /** When the check that waits or runs was requested. */
+    requested_at?: string | null;
+    /**
+     * Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+     * `unchecked` (no check ran yet).
+     */
     status: string;
   };
 };
@@ -9274,6 +9299,7 @@ export type Page_UnitMapping = {
 export type Page_UnitResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    address?: Address | null;
     /** Internal code, unique in the tenant when set. */
     code?: string | null;
     created_at: string;
@@ -11703,6 +11729,7 @@ export type UnitMapping = {
 
 /** A unit of the organization tree of the tenant (head office, region, store, warehouse…). */
 export type UnitResponse = {
+  address?: Address | null;
   /** Internal code, unique in the tenant when set. */
   code?: string | null;
   created_at: string;
@@ -11882,10 +11909,23 @@ export type UpdateServiceAccountRequest = {
 
 /** Changes to a unit; omitted fields stay as they are. */
 export type UpdateUnitRequest = {
+  /** New postal address (checked as on create). */
+  address?: {
+    /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
+    commune_code: string;
+    /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
+    country: string;
+    /** House number, street, village… (1 to 300 characters). */
+    line: string;
+    /** Code of the province (2 digits for Vietnam). */
+    province_code: string;
+  } | null;
   /** New internal code, 1 to 64 characters; an empty string removes the code. */
   code?: string | null;
   /** New name, 1 to 200 characters. */
   name?: string | null;
+  /** `true` removes the address; not together with `address`. */
+  remove_address?: boolean | null;
   /**
    * New unit type (its code, see `GET /api/v1/organizations/unit-types`); not `tenant`, and not for the root.
    * Counts against the new type's limit (`organizations.units.<type>`) and frees a slot of the old one.
@@ -12078,14 +12118,14 @@ export type VerificationConfirmation = {
   token: string;
 };
 
-/** Result of checking the audit log. */
+/** Result of the latest check of the audit log, and whether a check waits or runs. */
 export type VerificationResponse = {
   /** Id of that entry, when it still exists. */
   broken_entry_id?: string | null;
   /** Position of the first entry that does not match, when `broken`. */
   broken_sequence?: number | null;
-  /** When the check ran. */
-  checked_at: string;
+  /** When the latest check finished; `null` when `unchecked`. */
+  checked_at?: string | null;
   /**
    * Position of the latest checkpoint kept outside the database that was compared; `null` when
    * none is configured or none was written yet.
@@ -12096,6 +12136,8 @@ export type VerificationResponse = {
    * `broken_sequence` when `broken`.
    */
   entries: number;
+  /** `true` while a requested check waits or runs: read this again later for its result. */
+  pending: boolean;
   /** Why it is `broken`, in English, e.g. `its data was changed`. */
   reason?: string | null;
   /**
@@ -12104,7 +12146,12 @@ export type VerificationResponse = {
    * was removed.
    */
   removed_before?: number | null;
-  /** `intact` (nothing was changed, removed or inserted) or `broken`. */
+  /** When the check that waits or runs was requested. */
+  requested_at?: string | null;
+  /**
+   * Result of the latest finished check: `intact` (nothing was changed, removed or inserted), `broken`, or
+   * `unchecked` (no check ran yet).
+   */
   status: string;
 };
 
@@ -12402,6 +12449,7 @@ export interface paths {
         200: Data_Address;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -12460,11 +12508,22 @@ export interface paths {
     };
   };
   "/api/v1/audit/verification": {
-    /** Check the audit log. */
+    /** Get the result of the latest audit log check. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; };
       responses: {
         200: Data_VerificationResponse;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Start a check of the audit log. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      responses: {
+        202: Data_VerificationResponse;
         401: Problem;
         403: Problem;
         429: Problem;
@@ -17211,6 +17270,19 @@ export interface paths {
       };
     };
   };
+  "/api/v1/notifications/public/unsubscribe/{token}": {
+    /** Turn off one kind of notification email from the mail itself. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; };
+      responses: {
+        204: void;
+        400: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/notifications/public/web-push-key": {
     /** Get the web push public key. */
     get: {
@@ -17571,7 +17643,7 @@ export interface paths {
   "/api/v1/organizations/units": {
     /** List the organization units in your scope. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { parent_id?: string; type?: string; status?: "pending" | "active" | "suspended" | "archived"; q?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { parent_id?: string; under?: string; type?: string; status?: "pending" | "active" | "suspended" | "archived"; q?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_UnitResponse;
         401: Problem;
