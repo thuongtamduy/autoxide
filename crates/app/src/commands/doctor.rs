@@ -666,8 +666,8 @@ mod tests {
                 // Bản cài mới chưa có bản backup theo lịch nào.
                 ("kernel.backup_age", "warning"),
                 ("auth.administrator", "warning"),
-                // Chưa đặt khoá ký access token: máy chủ tự sinh khoá mỗi lần khởi động.
-                ("auth.token_secret", "warning"),
+                // Chưa đặt khoá ký access token: khoá dẫn từ khoá gốc (ổn định), không phải cảnh báo.
+                ("auth.token_secret", "ok"),
                 ("files.storage", "ok"),
                 ("mail.smtp", "warning"),
                 // Chưa nhập danh mục đơn vị hành chính.
@@ -678,9 +678,9 @@ mod tests {
             assert!(lines.iter().all(|line| line.status != "failed"), "{lines:?}");
             let text = render(&lines, true);
             assert!(text.contains("→ Run `autoxide user create"), "{text}");
-            assert!(text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
+            assert!(!text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
             assert!(
-                text.ends_with("No failed checks; 6 warning(s) to look at before going live.\n"),
+                text.ends_with("No failed checks; 5 warning(s) to look at before going live.\n"),
                 "{text}"
             );
 
