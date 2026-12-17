@@ -299,6 +299,13 @@ async fn han_muc_thu_xac_nhan_tru_yeu_cau_nhan_su_ghi() {
             assert!(recipients.outcome_recipient(&tenant, request).await.unwrap().is_none());
             let mail = confirmations.contact_confirmation(&tenant, request).await.unwrap();
             assert_eq!(mail.is_some(), round < 3, "lần {round}");
+            // Event của yêu cầu đầu giao lại (hai lần): vẫn có thư, không tốn thêm lượt.
+            if round == 0 {
+                for _ in 0..2 {
+                    let again = confirmations.contact_confirmation(&tenant, request).await.unwrap();
+                    assert!(again.is_some(), "giao lại");
+                }
+            }
         }
         // Tài khoản tự gửi thay trẻ (`me/requests`): cũng bị đếm — địa chỉ này đã hết lượt hôm nay; địa chỉ mới có 3 lượt.
         let body = json!({"birth_date": born});
@@ -324,6 +331,68 @@ async fn han_muc_thu_xac_nhan_tru_yeu_cau_nhan_su_ghi() {
         for _ in 0..2 {
             let request = record_for_guardian(&app, other, GUARDIAN).await;
             assert!(confirmations.contact_confirmation(&tenant, request).await.unwrap().is_some());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Event của cùng một yêu cầu qua link giao song song (4 lần): không bao giờ vượt hạn mức 3 thư; sau khi một lần được
+/// phép, giao lại tuần tự vẫn có thư mà không tốn lượt. Yêu cầu bị từ chối vì hết lượt: giao lại vẫn không có thư.
+#[tokio::test]
+async fn giao_lai_song_song_khong_vuot_han_muc() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let tenant = app.default_tenant();
+        let body = json!({"kind": "email", "value": "kid.two@example.com"});
+        let (_, found) = rest(&app, "POST", "/subjects/resolve", "dpo", Some(body)).await;
+        let kid = found["data"]["id"].as_str().unwrap().to_owned();
+        let born = (Timestamp::now() - Duration::from_hours(24 * 365 * 5)).format("%Y-%m-%d");
+        let body = json!({"birth_date": born});
+        rest(&app, "PUT", &format!("/subjects/{kid}/birth-date"), "dpo", Some(body)).await;
+        let (_, issued) =
+            rest(&app, "GET", &format!("/subjects/{kid}/request-token"), "dpo", None).await;
+        let token = issued["data"]["token"].as_str().unwrap().to_owned();
+        let submit = || {
+            let (app, token) = (&app, token.clone());
+            async move {
+                let body = json!({
+                    "token": token, "kind": "access", "contact_email": "busy.parent@example.com",
+                    "guardian": {"relation": "parent", "name": "A Parent"},
+                });
+                let answer = app
+                    .request(Method::POST, "/api/v1/privacy/subject-requests")
+                    .json(body)
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
+                answer.json()["data"]["id"].as_str().unwrap().parse::<Uuid>().unwrap()
+            }
+        };
+        let confirmations = app.api::<dyn ContactConfirmations>().unwrap();
+        let first = submit().await;
+        let ask = || confirmations.contact_confirmation(&tenant, first);
+        let (a, b, c, d) = tokio::join!(ask(), ask(), ask(), ask());
+        let allowed =
+            [a, b, c, d].into_iter().filter(|mail| mail.as_ref().unwrap().is_some()).count();
+        assert!((1..=3).contains(&allowed), "{allowed}");
+        // Đã được phép một lần: giao lại tuần tự có thư, không tốn lượt.
+        assert!(ask().await.unwrap().is_some());
+        // Lượt còn lại (3 − số lần đã đếm) cho yêu cầu mới; hết thì không thư, giao lại cũng không.
+        let mut sent = 0;
+        let mut refused = None;
+        for _ in 0..3 {
+            let request = submit().await;
+            match confirmations.contact_confirmation(&tenant, request).await.unwrap() {
+                Some(_) => sent += 1,
+                None => refused = Some(request),
+            }
+        }
+        let refused = refused.expect("hết lượt trong ngày");
+        assert!(allowed + sent <= 3, "{allowed} + {sent}");
+        for _ in 0..2 {
+            assert!(confirmations.contact_confirmation(&tenant, refused).await.unwrap().is_none());
         }
     })
     .await

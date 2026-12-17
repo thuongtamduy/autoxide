@@ -96,6 +96,7 @@ async fn close_gone(
         .set(Request::CONTACT_LOCALE, None::<String>)
         .set(Request::CONTACT_CONFIRM_BY, None::<autoxide_kernel::time::Timestamp>)
         .set(Request::CONTACT_CONFIRMED_AT, None::<autoxide_kernel::time::Timestamp>)
+        .set(Request::CONTACT_COUNTED_AT, None::<autoxide_kernel::time::Timestamp>)
         .filter(Request::USER_ID.eq(user_id))
         .exec()
         .await?;
