@@ -256,6 +256,33 @@ fn problem(
     let bound_at =
         |index: usize| matches!(tokens.get(index), Some(Token::Placeholder(i)) if is_tenant(*i));
     let assignments = assignments(&tokens);
+    // `ON CONFLICT … DO UPDATE`: nhánh cập nhật chạm dòng đang có, nên cũng phải lọc khách.
+    let do_update = tokens
+        .windows(2)
+        .any(|pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"));
+    // Gán `tenant_id` trong SET (UPDATE hay `DO UPDATE`) chỉ được gán chính khách của handle — một tham số gắn khách
+    // đó, hay `excluded.tenant_id` (giá trị dòng INSERT, đã kiểm ở dưới). Gán giá trị khác đẩy dòng sang khách khác.
+    for (index, token) in tokens.iter().enumerate() {
+        if *token != Token::Equals || index == 0 || !assignments[index] || !column_at(index - 1) {
+            continue;
+        }
+        let ends = |at: usize| match tokens.get(at) {
+            None | Some(Token::Comma | Token::Close) => true,
+            Some(Token::Name(name)) => ["where", "from", "returning"].contains(&name.as_str()),
+            _ => false,
+        };
+        let own_tenant = bound_at(index + 1) && ends(index + 2);
+        let excluded = do_update
+            && name_at(index + 1) == Some("excluded")
+            && tokens.get(index + 2) == Some(&Token::Dot)
+            && column_at(index + 3)
+            && ends(index + 4);
+        if !own_tenant && !excluded {
+            let table =
+                references.first().map_or_else(|| "tenant_id".to_owned(), |r| r.table.clone());
+            return Some(table);
+        }
+    }
     for (index, token) in tokens.iter().enumerate() {
         // `SET tenant_id = ?` của UPDATE / `DO UPDATE` là gán giá trị, không phải lọc.
         if *token != Token::Equals || index == 0 || assignments[index] {
@@ -280,10 +307,6 @@ fn problem(
     }
     let names_column =
         tokens.iter().any(|token| matches!(token, Token::Name(name) if name == "tenant_id"));
-    // `ON CONFLICT … DO UPDATE`: nhánh cập nhật chạm dòng đang có, nên cũng phải lọc khách.
-    let do_update = tokens
-        .windows(2)
-        .any(|pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"));
     for reference in &references {
         if reference.into {
             // Bảng đích của `INSERT`: ghi cột `tenant_id` với giá trị của khách — với `VALUES`, đúng ở vị trí của
@@ -670,5 +693,37 @@ mod tests {
         assert_eq!(sqlite(rows, &[uuid(OTHER), t(), uuid(OTHER), t()]), None);
         let rows_pg = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES ($1, $2), ($3, $4)"#;
         assert_eq!(postgres(rows_pg, &[uuid(OTHER), t(), uuid(OTHER), t()]), None);
+    }
+
+    // Chiều "đẩy": câu có lọc khách đúng nhưng gán `tenant_id` sang khách khác trong SET — dòng của mình chuyển sang
+    // khách khác. Chỉ được gán chính khách của handle (tham số gắn khách đó, hay `excluded.tenant_id` của upsert).
+    #[test]
+    fn gan_tenant_id_sang_khach_khac_bi_chan() {
+        let t = || uuid(TENANT);
+        let push = "UPDATE notes_note SET tenant_id = ? WHERE tenant_id = ?";
+        assert_eq!(sqlite(push, &[uuid(OTHER), t()]).as_deref(), Some("notes_note"));
+        let push_pg = "UPDATE notes_note SET title = $1, tenant_id = $2::uuid WHERE tenant_id = $3";
+        assert_eq!(
+            postgres(push_pg, &["x".into(), uuid(OTHER), t()]).as_deref(),
+            Some("notes_note")
+        );
+        // Giá trị không phải tham số (hằng, biểu thức, cột khác) cũng bị chặn.
+        for value in ["'x'", "? || ''", "parent_id", "(SELECT ?)"] {
+            let sql = format!("UPDATE notes_note SET tenant_id = {value} WHERE tenant_id = ?");
+            assert!(sqlite(&sql, &[t(), t()]).is_some(), "let through: {sql}");
+        }
+        let upsert = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "tenant_id" = ? WHERE "notes_note"."tenant_id" = ?"#;
+        assert_eq!(
+            sqlite(upsert, &[uuid(OTHER), t(), uuid(OTHER), t()]).as_deref(),
+            Some("notes_note")
+        );
+        // Gán đúng khách của handle: đạt.
+        assert_eq!(sqlite(push, &[t(), t()]), None);
+        assert_eq!(postgres(push_pg, &["x".into(), t(), t()]), None);
+        let excluded = r#"INSERT INTO "notes_note" ("id", "tenant_id") VALUES (?, ?) ON CONFLICT ("id") DO UPDATE SET "tenant_id" = "excluded"."tenant_id" WHERE "notes_note"."tenant_id" = ?"#;
+        assert_eq!(sqlite(excluded, &[uuid(OTHER), t(), t()]), None);
+        // `excluded` ngoài upsert không phải dòng vừa chèn.
+        let fake = "UPDATE notes_note SET tenant_id = excluded.tenant_id FROM excluded WHERE notes_note.tenant_id = ?";
+        assert!(sqlite(fake, &[t()]).is_some());
     }
 }
