@@ -2330,10 +2330,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Số điện thoại không đoán nước:** `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` (mã gọi, vd `84`) cho số dạng trong
   nước; không đặt thì chỉ nhận số quốc tế (`+…`, `00…`), số dạng trong nước → 422 `recipient.phone`. Vì: core trung lập,
   không gắn một nước. Địa chỉ đã lưu là E.164 nên lúc gửi đọc lại không cần mã nước.
-- **SMS tới tài khoản không có số:** `Recipient::User` không có số điện thoại (`autoxide_auth::api::User` không mang số,
-  kể cả tài khoản đăng ký bằng số điện thoại), nên kênh `sms` của tin gửi theo tài khoản luôn `no_address`; SMS chỉ tới
-  `Recipient::Phone`. Tài khoản không email (passkey / SCIM / chỉ số điện thoại) nhận tin bảo mật qua hộp thư trong ứng
-  dụng và push. Mở rộng cần `auth` công bố số đã xác minh qua `api` (việc của module `auth`).
+- **SMS tới tài khoản chỉ tới số đã xác minh:** kênh `sms` của tin gửi theo tài khoản dùng số `auth` công bố qua
+  trait `autoxide_auth::api::VerifiedPhones` (lấy bằng `context.require` tuỳ chọn; tra chỉ khi loại tin có kênh `sms`).
+  Không có số đã xác minh, tài khoản bị khoá, hay không có `auth` → `no_address`. Job gửi hỏi lại ngay trước khi gửi
+  (tài khoản còn hoạt động, số vẫn là số đã chụp): số bị gỡ / đổi trong lúc tin chờ thì `no_address`, không gửi tới số
+  cũ. Vì: như email — số chưa xác minh có thể là của người khác. Tài khoản không email cũng nhận được SMS khi có số đã
+  xác minh.
 - **Huỷ nhận một chạm** (`unsubscribe.rs`, RFC 8058): email của loại tin `transactional` gửi tới tài khoản mang
   `List-Unsubscribe: <AUTOXIDE_HTTP_PUBLIC_URL/api/v1/notifications/public/unsubscribe/{token}>` +
   `List-Unsubscribe-Post`; `POST` công khai lưu `kind:<khoá>` / `email` / `false` cho người đó (cùng đường lưu với

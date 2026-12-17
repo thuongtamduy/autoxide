@@ -131,6 +131,11 @@ impl NotificationsService {
             tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the account's email is not usable");
             return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoAddress)).await;
         }
+        // SMS theo tài khoản: như email — số chụp lúc xếp hàng có thể đã bị gỡ / thay, tài khoản có thể bị khoá.
+        if channel == Channel::Sms && !self.account_phone_usable(tenant, &row).await? {
+            tracing::info!(message_id = %row.id, kind = row.kind.as_str(), "notification skipped at sending: the account's phone number is not usable");
+            return self.finish(tenant, &row, Sent::Skipped(SkipReason::NoAddress)).await;
+        }
         // Email gửi tay: nội dung đã chụp lúc nhận yêu cầu, không dựng lại từ mẫu (`crate::manual_email`).
         let result = if channel == Channel::Email && row.mail_extras.is_some() {
             self.send_manual_email(tenant, &row).await
@@ -187,6 +192,23 @@ impl NotificationsService {
         Ok(users.find(tenant, user).await?.is_some_and(|found| {
             found.is_active() && found.email_verified_at.is_some() && found.email == *address
         }))
+    }
+
+    /// Tin SMS tới tài khoản: số đã chụp vẫn là số đã xác minh hiện tại của tài khoản còn hoạt động. Tin tới số thô
+    /// (`Recipient::Phone`): luôn được.
+    async fn account_phone_usable(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+    ) -> Result<bool, Error> {
+        let (Some(user), Some(address)) = (row.user_id, &row.address) else {
+            return Ok(true);
+        };
+        let active = match &self.users {
+            Some(users) => users.find(tenant, user).await?.is_some_and(|found| found.is_active()),
+            None => false,
+        };
+        Ok(self.account_phone(tenant, user, active).await?.as_deref() == Some(address.as_str()))
     }
 
     /// Tiêu đề, chữ thuần (kèm link) và HTML (trong khung thương hiệu của khách) của email từ nội dung đã dựng.

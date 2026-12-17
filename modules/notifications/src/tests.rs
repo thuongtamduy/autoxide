@@ -31,6 +31,7 @@ use crate::api::{
     SkipReason,
 };
 
+mod account_sms;
 mod basics;
 mod consent;
 mod dedupe;

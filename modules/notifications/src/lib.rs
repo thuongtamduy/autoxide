@@ -162,6 +162,7 @@ impl Module for NotificationsModule {
                 .map(|key| (*key).clone()),
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
+            phones: context.require::<dyn autoxide_auth::api::VerifiedPhones>().ok(),
             holders: context
                 .optional::<dyn autoxide_kernel::unstable::access::PermissionHolders>()?,
             permissions: context.permissions().clone(),
