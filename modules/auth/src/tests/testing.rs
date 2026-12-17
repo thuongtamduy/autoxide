@@ -423,5 +423,7 @@ pub fn phone_service(
         )])
         .unwrap(),
         country: country.map(str::to_owned),
+        tenants: autoxide_testkit::tenant_directory(&services.database, &manifest()),
+        server_per_number: 10,
     }
 }

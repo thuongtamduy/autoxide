@@ -9,14 +9,15 @@
 //! - Module khác đọc số qua [`crate::api::VerifiedPhones`] (`notifications` gửi SMS tới người dùng).
 //!
 //! Hạn mức (đếm trong database, đúng khi chạy nhiều máy chủ — `Throttle` của kernel, khoá lưu dạng HMAC): mỗi tài
-//! khoản [`SENDS_PER_HOUR`] mã mỗi giờ, mỗi số [`SENDS_PER_NUMBER_PER_HOUR`] mã mỗi giờ (không biến API thành công cụ
-//! nhắn tin hàng loạt tới số của người khác), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
+//! khoản [`SENDS_PER_HOUR`] mã mỗi giờ, mỗi số [`SENDS_PER_NUMBER_PER_HOUR`] mã mỗi giờ trong khách và
+//! `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` mã mỗi giờ trên toàn máy chủ (không biến API thành công cụ nhắn tin hàng loạt
+//! tới số của người khác, kể cả bằng nhiều khách), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
 //! không được). Số điện thoại là dữ liệu cá nhân: không ghi log (chỉ dạng che), event chỉ lưu bản băm ở audit.
 
 use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::module::Later;
@@ -37,7 +38,7 @@ use crate::user::entity::UserRow;
 pub(crate) const CODE_MINUTES: i64 = 10;
 /// Số mã một tài khoản xin được mỗi giờ.
 pub(crate) const SENDS_PER_HOUR: u32 = 5;
-/// Số mã gửi tới một số điện thoại mỗi giờ (mọi tài khoản của khách cộng lại).
+/// Số mã gửi tới một số điện thoại mỗi giờ (mọi tài khoản của khách cộng lại); trần chung toàn máy chủ là cấu hình.
 pub(crate) const SENDS_PER_NUMBER_PER_HOUR: u32 = 5;
 /// Số lần thử mã của một tài khoản mỗi giờ.
 pub(crate) const CONFIRMS_PER_HOUR: u32 = 10;
@@ -116,6 +117,10 @@ pub(crate) struct PhoneService {
     pub translations: Translations,
     /// Mã nước gọi cho số viết dạng trong nước (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`); `None`: chỉ số quốc tế.
     pub country: Option<String>,
+    /// Mở khách nền tảng, nơi đếm hạn mức chung toàn máy chủ.
+    pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
+    /// Số mã gửi tới một số mỗi giờ trên toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`).
+    pub server_per_number: u32,
 }
 
 impl PhoneService {
@@ -151,17 +156,9 @@ impl PhoneService {
             return Err(already_verified());
         }
         let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
-        // Hạn mức trước khi ghi: tài khoản rồi tới số (số chỉ bị đếm khi tài khoản còn trong hạn mức).
-        refuse_limited(
-            Throttle::new("auth", SENDS_PER_HOUR, HOUR)?
-                .hit(tenant, &format!("phone-code:user:{user_id}"))
-                .await?,
-        )?;
-        refuse_limited(
-            Throttle::new("auth", SENDS_PER_NUMBER_PER_HOUR, HOUR)?
-                .hit(tenant, &format!("phone-code:number:{}", number.as_str()))
-                .await?,
-        )?;
+        // Hạn mức trước khi ghi: tài khoản, rồi số trong khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc trước
+        // còn trong hạn mức). Lượt đã đếm được hoàn lại nếu gửi SMS lỗi.
+        let counted = self.count_send(tenant, user_id, &number).await?;
         let code = crate::view_as::six_digits()?;
         let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
         let now = Timestamp::now();
@@ -181,7 +178,7 @@ impl PhoneService {
             verified_at: None,
             verified_by: None,
             pending_number: Some(number.as_str().to_owned()),
-            code_hash: Some(hash),
+            code_hash: Some(hash.clone()),
             code_expires_at: Some(expires),
             updated_at: now,
         };
@@ -206,9 +203,23 @@ impl PhoneService {
             .render(&self.translations, language, &[("code", &code), ("minutes", &minutes)])
             .text;
         let reference = format!("auth.phone:{}", Uuid::now_v7());
-        sender
-            .send(SmsMessage::new(tenant.id(), number.clone(), text, SmsPurpose::Otp, reference))
-            .await?;
+        let message =
+            SmsMessage::new(tenant.id(), number.clone(), text, SmsPurpose::Otp, reference);
+        if let Err(error) = sender.send(message).await {
+            // Mã không tới: bỏ số chờ của chính lần này (GET không báo "đang chờ mã" sai). Lỗi vĩnh viễn (`Validation`:
+            // số sai, bị chặn) thì tin chắc không đi: hoàn mọi lượt. Lỗi khác có thể là tạm (hết giờ chờ sau khi nhà cung
+            // cấp đã nhận tin, tin vẫn tới và vẫn tính tiền): chỉ hoàn lượt của tài khoản, giữ lượt của số — hoàn cả thì
+            // cổng SMS chập chờn mở đường gửi vô hạn tới một số. Dọn dẹp cố hết sức: hỏng thì ghi log, vẫn trả lỗi gửi.
+            let permanent = error.kind() == ErrorKind::Validation;
+            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
+                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed SMS");
+            }
+            let refunded = if permanent { counted.len() } else { 1 };
+            refund(&counted[..refunded.min(counted.len())]).await;
+            // Câu lỗi của bộ nối có thể chứa số: chỉ ghi mã lỗi.
+            tracing::warn!(%user_id, phone = %number.masked(), code = error.code(), "phone verification code not sent");
+            return Err(error);
+        }
         tracing::info!(%user_id, phone = %number.masked(), "phone verification code sent");
         Ok(PhoneStatus {
             pending_number: Some(number.as_str().to_owned()),
@@ -380,6 +391,75 @@ impl PhoneService {
         transaction.commit().await
     }
 
+    /// Đếm một lần gửi mã ở mọi bậc hạn mức; vượt bậc nào thì `auth.phone_code_throttled`. Trả các lượt đã đếm (để hoàn
+    /// lại khi gửi lỗi).
+    async fn count_send(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        number: &PhoneNumber,
+    ) -> Result<Vec<(Throttle, TenantContext, String)>, Error> {
+        // Bậc chung toàn máy chủ đếm ở khách nền tảng (một bộ đếm cho mọi khách, dù khách ở database nào): ai tạo được
+        // nhiều khách cũng không nhân được số SMS gửi tới một số (SMS pumping). Khoá là số, không mang khách. Sandbox
+        // không gửi SMS thật (kernel giả lập) nên không đếm ở bậc này: không ai dùng sandbox khoá được số thật.
+        let mut levels = vec![
+            (SENDS_PER_HOUR, tenant.clone(), format!("phone-code:user:{user_id}")),
+            (
+                SENDS_PER_NUMBER_PER_HOUR,
+                tenant.clone(),
+                format!("phone-code:number:{}", number.as_str()),
+            ),
+        ];
+        if !tenant.is_sandbox() {
+            let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
+            levels.push((
+                self.server_per_number,
+                platform,
+                format!("phone-code:server-number:{}", number.as_str()),
+            ));
+        }
+        let mut counted = Vec::new();
+        for (limit, counted_in, key) in levels {
+            let throttle = Throttle::new("auth", limit, HOUR)?;
+            if let Outcome::Limited { retry_after } = throttle.hit(&counted_in, &key).await? {
+                // Bậc này từ chối: không gửi gì, nên trả lại lượt các bậc trước (người dùng của khách này không mất
+                // hạn mức tài khoản vì số đã hết trần chung do người khác).
+                refund(&counted).await;
+                return Err(send_throttled(retry_after));
+            }
+            counted.push((throttle, counted_in, key));
+        }
+        Ok(counted)
+    }
+
+    /// Bỏ số chờ của lần gửi có mã băm `hash` (gửi SMS lỗi); dòng không còn gì thì xoá. Lần gửi mới hơn đã thay mã thì
+    /// không đổi gì.
+    async fn forget_code(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        hash: &str,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<PhoneRow>()
+            .set(PhoneRow::PENDING_NUMBER, None)
+            .set(PhoneRow::CODE_HASH, None)
+            .set(PhoneRow::CODE_EXPIRES_AT, None)
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .filter(PhoneRow::CODE_HASH.eq(Some(hash.to_owned())))
+            .exec()
+            .await?;
+        transaction
+            .delete::<PhoneRow>()
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .filter(PhoneRow::NUMBER.is_null())
+            .filter(PhoneRow::PENDING_NUMBER.is_null())
+            .exec()
+            .await?;
+        transaction.commit().await
+    }
+
     /// Số `raw` ở dạng E.164; sai dạng thì lỗi trường `phone`.
     fn parse(&self, raw: &str) -> Result<PhoneNumber, Error> {
         let parsed = match &self.country {
@@ -499,17 +579,23 @@ pub(crate) async fn remove_in(
     Ok(())
 }
 
-fn refuse_limited(outcome: Outcome) -> Result<(), Error> {
-    match outcome {
-        Outcome::Allowed => Ok(()),
-        Outcome::Limited { retry_after } => Err(Error::too_many_requests(
-            "auth.phone_code_throttled",
-            "Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, \
-             then try again.",
-        )
-        .with_param("seconds", retry_after)
-        .with_retry_after(retry_after)),
+/// Trả lại một lượt ở từng bậc đã đếm; cố hết sức (hỏng thì ghi log).
+async fn refund(counted: &[(Throttle, TenantContext, String)]) {
+    for (throttle, counted_in, key) in counted {
+        if let Err(error) = throttle.refund(counted_in, key).await {
+            tracing::warn!(%error, "phone code rate limit not refunded");
+        }
     }
+}
+
+fn send_throttled(retry_after: u64) -> Error {
+    Error::too_many_requests(
+        "auth.phone_code_throttled",
+        "Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, then \
+         try again.",
+    )
+    .with_param("seconds", retry_after)
+    .with_retry_after(retry_after)
 }
 
 fn confirm_throttled(retry_after: u64) -> Error {
