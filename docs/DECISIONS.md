@@ -376,13 +376,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không mang IP, cổng: cần kernel ghi nguồn request (request id, IP, cổng) vào outbox và `Delivered`; audit sẽ giữ phần
   đó trong chuỗi băm và giữ lại khi bỏ dữ liệu của tài khoản / khách đã xoá (nhật ký theo luật, không phải dữ liệu bản
   ghi). Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
-- **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh cùng lúc `occurred_at` (dời khách giữ cả
-  hai), nên bộ lọc thời gian thành khoảng `id` nới 60 giây mỗi bên trên index `(tenant_id, id)` — index sắp trang — kèm
-  so `occurred_at` cho đúng biên; không còn index `occurred_at` (`m0003_drop_occurred_index`). Có test EXPLAIN.
-  Giới hạn: dòng có `id` lệch `occurred_at` quá 60 giây (event dựng tay với `occurred_at` cũ) có thể lọt ngoài bộ lọc.
-- **Kiểm chuỗi qua API là job** `audit.verify_chain`: `POST /audit/verification` xếp (đang có lần chờ thì không xếp
-  thêm), `GET` trả kết quả lần gần nhất ở `audit_verification`. Kết quả ký HMAC bằng khoá chuỗi của khách: dòng bị sửa
-  hay khoá đã ký không còn → báo `broken`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
+- **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event (dời khách giữ cả `id` lẫn
+  `occurred_at`), nên bộ lọc thời gian thành khoảng `id` trên index `(tenant_id, id)` — index sắp trang — kèm so
+  `occurred_at` cho đúng biên; không còn index `occurred_at` (`m0003_drop_occurred_index`). Biên dưới lùi 25 giờ vì event
+  ghi bù với `id` cố định có `id` sớm hơn `occurred_at` (bản xuất dữ liệu của kernel: tới 24 giờ), biên trên nới 60 giây.
+  Có test EXPLAIN và test `id` lệch.
+  Giới hạn: trang `order=asc` bắt đầu từ `from` đọc qua tối đa 25 giờ dòng trước đó; kernel ghi `occurred_at` theo thời
+  điểm trong `id` của event ghi bù thì thu hẹp được biên dưới. Event có `id` sớm hơn `occurred_at` quá 25 giờ lọt ngoài.
+- **Kiểm chuỗi qua API là job** `audit.verify_chain`: `POST /audit/verification` xếp (`unique_while_pending`; yêu cầu tới
+  lúc job đang chạy thì job xếp thêm một lần khi xong; job vào dead-letter thì bỏ cờ chờ), `GET` trả kết quả lần gần
+  nhất ở `audit_verification`. Kết quả ký HMAC bằng khoá chuỗi của khách: bị sửa → `broken`; khoá đã ký không còn →
+  `unchecked`. Vì: đọc cả chuỗi trong request quá lâu với khách lớn.
+  Giới hạn: kẻ ghi được database có thể xoá dòng (→ `unchecked`) hay đặt lại một kết quả cũ đã ký (lộ qua `checked_at`
+  cũ); bằng chứng thật vẫn là checkpoint ngoài database và `autoxide doctor`.
 - **Tách / gộp khách đọc audit theo lô** 1000 dòng (keyset `sequence`) trong snapshot đã kiểm chuỗi nguồn.
   Giới hạn: mọi dòng chép vẫn trong MỘT transaction của kernel ở đích (`RelocateTable::copy_into`), dài theo số dòng.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
@@ -1526,8 +1532,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bỏ lưu trữ nút dưới cha đang lưu trữ → 409 `organizations.parent_archived`. Không lưu trữ cả nhánh một lần.
   Vì: nút con `active` dưới nút lưu trữ vẫn tính hạn mức mà không ghi được; chặn đơn giản hơn và không lặng lẽ đổi
   trạng thái (hạn mức, event) của nhiều nút người gọi có thể không quản lý được.
-- **Sửa / dời nút: 404 theo quyền đọc, 403 `org_out_of_scope` theo quyền ghi** (như đổi trạng thái), để agent biết cần
-  xin quyền thay vì tưởng nút không tồn tại.
+- **Sửa / dời nút: 404 khi không đọc cũng không ghi được nút, 403 `org_out_of_scope` khi đọc được mà không ghi được**,
+  để agent biết cần xin quyền thay vì tưởng nút không tồn tại; quyền ghi không kèm quyền đọc vẫn sửa được.
 - **Đổi loại nút qua `PATCH /units/{id}` (`unit_type`)** với `organizations.units.write`, không phải lệnh riêng (chủ dự
   án cho đổi loại, 11/12/2026): không đổi gốc, không thành `tenant`; chỉ nút ghi được (đang hoạt động). Giữ chỗ loại mới
   trước transaction, xác nhận sau commit rồi trả chỗ loại cũ; mức chung không đổi. Event `organizations.unit_updated`.

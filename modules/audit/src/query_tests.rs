@@ -128,6 +128,22 @@ async fn loc_theo_khoang_thoi_gian() {
         let arguments = json!({"from": raw(new), "to": raw(old)});
         let wrong = call_tool(&app, "auditor", "audit.list_entries", arguments).await;
         assert_eq!(wrong["code"], "validation_failed", "{wrong}");
+        // Event ghi bù với `id` cố định cũ hơn lúc ghi tới nhiều giờ (bản xuất dữ liệu của kernel): vẫn lọc theo lúc xảy ra.
+        let late = Delivered::new(
+            app.default_tenant(),
+            "kernel",
+            "kernel.tenant_export_cancelled",
+            json!({}),
+        )
+        .occurred_at(new)
+        .id(id_at(new - Duration::from_hours(20)));
+        recorder(&app).handle(&late).await.unwrap();
+        let since = format!("/api/v1/audit?from={}", at(new - Duration::from_mins(1)));
+        let (_, page) = get(&app, &since, "auditor").await;
+        assert!(ids(&page).contains(&json!(late.id)), "{page}");
+        let early = format!("/api/v1/audit?to={}", at(new - Duration::from_hours(10)));
+        let (_, page) = get(&app, &early, "auditor").await;
+        assert!(!ids(&page).contains(&json!(late.id)), "{page}");
     })
     .await
     .unwrap();
@@ -368,6 +384,14 @@ async fn kiem_chuoi_qua_api() {
         tx.commit().await.unwrap();
         let (_, forged) = get(&app, "/api/v1/audit/verification", "checker").await;
         assert_eq!(forged["data"]["status"], "broken", "{forged}");
+
+        // Job hỏng hẳn (dead-letter): không còn báo `pending` mãi, yêu cầu sau xếp được lần mới.
+        let queued = app.post("/api/v1/audit/verification").token("checker").send().await.unwrap();
+        assert_eq!(queued.json()["data"]["pending"], true);
+        crate::verification::clear_pending(&app.default_tenant()).await.unwrap();
+        let (_, idle) = get(&app, "/api/v1/audit/verification", "checker").await;
+        assert_eq!(idle["data"]["pending"], false, "{idle}");
+        while app.run_jobs().await.unwrap() > 0 {}
 
         // Tool MCP: bắt đầu một lần kiểm, rồi đọc kết quả.
         let started = call_tool(&app, "checker", "audit.verify_chain", json!({})).await;

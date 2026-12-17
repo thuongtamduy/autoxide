@@ -29,8 +29,9 @@ impl AddressService {
     /// Bộ dữ liệu mới nhất của `country` (bản đang dùng), nếu đã nhập: ngày hiệu lực muộn nhất; cùng ngày
     /// (bộ đính chính) thì bộ nhập sau.
     pub(crate) async fn latest(&self, country: &str) -> Result<Option<Dataset>, Error> {
+        // Bản đã commit mới nhất, không phải bản sao có thể trễ: job tự nhập và lệnh nhập quyết ghi gì theo kết quả này.
         self.control
-            .read()
+            .read_latest()
             .find::<Dataset>()
             .filter(Dataset::COUNTRY.eq(country.to_owned()))
             .order_desc(Dataset::EFFECTIVE_FROM)

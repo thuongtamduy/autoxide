@@ -42,7 +42,32 @@ impl JobHandler for VerifyJob {
             .ok_or_else(|| Error::internal("audit.verify_chain needs a tenant"))?;
         self.0.record_check(tenant).await
     }
+
+    /// Job hỏng hẳn (vào dead-letter): bỏ cờ "đang chờ" để `GET` không báo `pending` mãi và `POST` sau xếp được lần mới.
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        let Some(tenant) = &job.tenant else { return };
+        tracing::warn!(tenant = %tenant.id(), error, "audit chain check gave up");
+        let cleared = clear_pending(tenant);
+        if let Err(error) = cleared.await {
+            tracing::warn!(error = %error, "cannot clear the pending audit chain check");
+        }
+    }
 }
+
+/// Bỏ cờ "đang chờ" của khách `tenant`.
+pub(crate) async fn clear_pending(tenant: &TenantContext) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .update::<Verification>()
+        .set(Verification::REQUESTED_AT, None)
+        .set(Verification::REQUESTED_BY, None)
+        .exec()
+        .await?;
+    transaction.commit().await
+}
+
+/// Khoá chống xếp trùng: một lần kiểm chờ hay chạy mỗi khách.
+const UNIQUE: &str = "audit.verify_chain";
 
 /// Kết quả một lần kiểm (chưa ký).
 struct Outcome {
@@ -110,7 +135,7 @@ impl AuditService {
         Ok(())
     }
 
-    /// Xếp một lần kiểm chuỗi của khách `tenant` (job `audit.verify_chain`); đã có lần đang chờ thì không xếp thêm. Trả
+    /// Xếp một lần kiểm chuỗi của khách `tenant` (job `audit.verify_chain`); đã có job chờ hay chạy thì không xếp thêm. Trả
     /// trạng thái hiện tại (kết quả lần trước, `pending: true`).
     pub(crate) async fn request_verification(
         &self,
@@ -136,18 +161,27 @@ impl AuditService {
             .one()
             .await?
             .ok_or_else(|| Error::internal("audit_verification has no row"))?;
-        let row = if row.requested_at.is_some() {
-            row
-        } else {
-            jobs.enqueue(&transaction, tenant, &VerifyChain {}, EnqueueOptions::default()).await?;
-            let now = Timestamp::now().truncate_to(TimeUnit::Microsecond);
-            transaction
-                .update::<Verification>()
-                .set(Verification::REQUESTED_AT, Some(now))
-                .set(Verification::REQUESTED_BY, Some(principal.user_id()))
-                .exec()
-                .await?;
-            Verification { requested_at: Some(now), requested_by: Some(principal.user_id()), ..row }
+        // Mỗi yêu cầu xếp job (không xếp trùng khi đã có job chờ hay chạy) và ghi lúc yêu cầu: tới khi job đang chạy thì
+        // job đó thấy yêu cầu mới hơn lúc nó bắt đầu và xếp thêm một lần (`record_check`). Không dựa cờ trên dòng để
+        // chống trùng: job vào dead-letter thì cờ có thể còn mãi.
+        jobs.enqueue(
+            &transaction,
+            tenant,
+            &VerifyChain {},
+            EnqueueOptions::default().unique_while_pending(UNIQUE),
+        )
+        .await?;
+        let now = Timestamp::now().truncate_to(TimeUnit::Microsecond);
+        transaction
+            .update::<Verification>()
+            .set(Verification::REQUESTED_AT, Some(now))
+            .set(Verification::REQUESTED_BY, Some(principal.user_id()))
+            .exec()
+            .await?;
+        let row = Verification {
+            requested_at: Some(now),
+            requested_by: Some(principal.user_id()),
+            ..row
         };
         transaction.commit().await?;
         self.answer(tenant, row).await
@@ -192,21 +226,30 @@ impl AuditService {
             .ok_or_else(|| Error::internal("the audit chain keys are not set up"))?;
         let known = crate::chain::keys_of(&chain.keys.for_tenant(tenant)).await?;
         let id = TenantKey::new(tenant.id());
-        let genuine = match (row.key_id.and_then(|key| known.get(&key)), &row.mac) {
-            (Some(key), Some(stored)) => {
-                constant_time_eq(mac(key, id, &row).as_bytes(), stored.as_bytes())
-            }
-            _ => false,
-        };
-        if !genuine {
-            // Khoá đã ký đã bị xoá (xoay khoá) thì cũng không chứng minh được: báo như bị sửa, chạy lại để có kết quả mới.
-            answer.status = "broken".to_owned();
-            answer.reason = Some(
-                "the stored result of the last check was changed; request a new check".to_owned(),
-            );
+        let blank_result = |answer: &mut VerificationResponse, status: &str, reason: &str| {
+            answer.status = status.to_owned();
+            answer.reason = Some(reason.to_owned());
             answer.entries = 0;
             answer.broken_sequence = None;
             answer.broken_entry_id = None;
+        };
+        match (row.key_id.and_then(|key| known.get(&key)), &row.mac) {
+            (Some(key), Some(stored)) => {
+                if !constant_time_eq(mac(key, id, &row).as_bytes(), stored.as_bytes()) {
+                    blank_result(
+                        &mut answer,
+                        "broken",
+                        "the stored result of the last check was changed; request a new check",
+                    );
+                }
+            }
+            // Khoá đã ký không còn (đã xoay khoá) hay dòng mất chữ ký: không chứng minh được, nhưng cũng không phải bằng
+            // chứng bị sửa — coi như chưa kiểm, không bao giờ báo `intact`.
+            _ => blank_result(
+                &mut answer,
+                "unchecked",
+                "the result of the last check cannot be proven any more (its key was retired); request a new check",
+            ),
         }
         Ok(answer)
     }
@@ -237,6 +280,7 @@ impl AuditService {
             .ok_or_else(|| Error::internal("audit_verification has no row"))?;
         let again = current.requested_at.is_some_and(|at| at > started);
         if again && let Some(jobs) = &self.jobs {
+            // Không khoá chống trùng: chính job này còn giữ khoá đó tới khi xong.
             jobs.enqueue(&transaction, tenant, &VerifyChain {}, EnqueueOptions::default()).await?;
         }
         let mut row = Verification {

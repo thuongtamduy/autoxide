@@ -416,8 +416,9 @@ impl OrgService {
         // Thứ tự khoá như mọi lệnh đổi cây: dòng gốc của khách TRƯỚC, dòng nút sau. Khoá dòng nút trước rồi mới khoá
         // (chia sẻ) dòng gốc trong `require_write_at` thì trên Postgres lệnh đổi tên và lệnh đổi loại (khoá gốc độc quyền
         // trước) cùng nút chờ nhau thành deadlock.
-        // Không đọc được nút: 404 (không lộ nút có tồn tại); đọc được mà không ghi được: 403 của bước kiểm ghi dưới.
-        hidden(principal.require_at(&transaction, &UNITS_READ, at(id)).await, id)?;
+        // Không đọc cũng không ghi được nút: 404 (không lộ nút có tồn tại); đọc được mà không ghi được: 403 của bước kiểm
+        // ghi dưới.
+        seen_or_hidden(principal, &transaction, id).await?;
         if unit_type.is_some() {
             // Đổi loại kiểm loại đích có trong khách: khoá cây như lệnh thêm nút, để lệnh xoá loại (đếm nút dùng loại
             // trong cùng khoá) không xoá loại mà nút sắp mang. `_unlocked`: dòng gốc vừa khoá độc quyền (xem đầu file).
@@ -503,8 +504,8 @@ impl OrgService {
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find(&transaction, id).await?;
-        // Như `write_update`: 404 theo quyền đọc, 403 theo quyền ghi.
-        hidden(principal.require_at(&transaction, &UNITS_READ, at(id)).await, id)?;
+        // Như `write_update`: 404 khi không đọc cũng không ghi được, 403 theo quyền ghi.
+        seen_or_hidden(principal, &transaction, id).await?;
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(parent_id)).await?;
         let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));
@@ -614,6 +615,19 @@ fn type_not_found(code: &str) -> Error {
 }
 
 /// Nút ngoài phạm vi báo như không có — không lộ nút tồn tại.
+/// Nút `id` có lộ với người gọi không: đọc được hay ghi được (quyền ghi không kèm quyền đọc vẫn sửa được nút của mình) thì
+/// được; không thì lỗi kiểm ghi, `org_out_of_scope` đổi thành 404 như nút không tồn tại.
+async fn seen_or_hidden(
+    principal: &Principal,
+    transaction: &autoxide_kernel::db::TenantTx,
+    id: Uuid,
+) -> Result<(), Error> {
+    if principal.require_at(transaction, &UNITS_READ, at(id)).await.is_ok() {
+        return Ok(());
+    }
+    hidden(principal.require_at(transaction, &UNITS_WRITE, at(id)).await, id)
+}
+
 fn hidden(result: Result<(), Error>, id: Uuid) -> Result<(), Error> {
     result.map_err(|error| if error.code() == "org_out_of_scope" { not_found(id) } else { error })
 }

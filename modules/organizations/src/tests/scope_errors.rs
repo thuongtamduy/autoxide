@@ -30,13 +30,26 @@ async fn doc_duoc_khong_ghi_duoc_thi_403_khong_doc_duoc_thi_404() {
             });
             let outsider =
                 autoxide_kernel::access::Principal::with_grants(Uuid::from_u128(10), outsider);
-            builder.principal("reader", reader).principal("outsider", outsider)
+            // Chỉ quyền ghi ở R1, không quyền đọc: vẫn sửa được nút trong nhánh (không đòi thêm quyền đọc).
+            let writer = [("organizations.units.write", org(&r1), Scope::Subtree)].map(
+                |(name, at, scope)| {
+                    (name.to_owned(), autoxide_kernel::access::Grant::new(at, scope))
+                },
+            );
+            let writer =
+                autoxide_kernel::access::Principal::with_grants(Uuid::from_u128(12), writer);
+            builder
+                .principal("reader", reader)
+                .principal("outsider", outsider)
+                .principal("writer", writer)
         })
         .await;
         let rename = Some(json!({"name": "Store renamed"}));
         let unit = format!("/units/{}", tree.s1);
         let moved = format!("/units/{}/move", tree.s1);
         let to_r2 = Some(json!({"parent_id": tree.r2}));
+        let (status, answer) = call(&app, "PATCH", &unit, "writer", rename.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
         for (method, uri, body) in [("PATCH", &unit, &rename), ("POST", &moved, &to_r2)] {
             let (status, answer) = call(&app, method, uri, "reader", body.clone()).await;
             assert_eq!(

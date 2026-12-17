@@ -127,7 +127,7 @@ impl OrgService {
         {
             return Err(Error::conflict(
                 "organizations.unit_has_children",
-                "The unit `{id}` still has child units that are not archived. Archive or move them first.",
+                "The unit `{id}` still has child units that are not archived. Archive or move them first (approve a pending child before archiving it).",
             )
             .with_param("id", id));
         }
