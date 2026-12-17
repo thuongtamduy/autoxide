@@ -136,6 +136,40 @@ pub(crate) const PRIVACY_REQUEST_TOKEN: NotificationKind = NotificationKind::new
     ),
 ).server_only();
 
+/// Ai đó để lại địa chỉ này cùng một yêu cầu về dữ liệu cá nhân (người giám hộ gửi thay, nhân sự ghi thay — module
+/// `privacy`): thư xin người nhận xác nhận địa chỉ, mang link (trang của khách, đã điền token). Chưa xác nhận thì không
+/// thư kết quả nào tới đây. Nhóm bảo mật, không tắt được; `privacy` giới hạn số thư mỗi địa chỉ mỗi ngày. Thư chỉ nêu ID
+/// yêu cầu, không nội dung, không tên chủ thể.
+pub(crate) const PRIVACY_CONTACT_CONFIRM: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_contact_confirm",
+        "Confirm your address for a personal data request",
+        "This address was left to be told how a request about personal data stands (request {request}). If it is \
+         yours and you made or followed that request, confirm it before {expires_at} (UTC):\n\n{page}\n\nUntil \
+         then nothing more is sent here. If you know nothing about it, ignore this mail: the address is removed from \
+         the request after that date.",
+        "Confirm address for a data request",
+    ),
+).server_only();
+
+/// Như [`PRIVACY_CONTACT_CONFIRM`] khi khách chưa đặt trang xác nhận (`privacy.link.contact_confirmation`): thư mang
+/// token.
+pub(crate) const PRIVACY_CONTACT_CONFIRM_TOKEN: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::Email],
+    NotificationTemplate::new(
+        "notifications.privacy_contact_confirm_token",
+        "Confirm your address for a personal data request",
+        "This address was left to be told how a request about personal data stands (request {request}). If it is \
+         yours and you made or followed that request, confirm it before {expires_at} (UTC) with this code, where the \
+         sender asks for it:\n\n{token}\n\nUntil then nothing more is sent here. If you know nothing about it, \
+         ignore this mail: the address is removed from the request after that date.",
+        "Confirm address for a data request",
+    ),
+).server_only();
+
 /// Một lần báo bắt buộc về vi phạm dữ liệu cá nhân (báo cơ quan trong 72 giờ, báo chủ thể) sắp tới hạn.
 pub(crate) const PRIVACY_BREACH_DUE_SOON: NotificationKind = NotificationKind::new(
     Category::Security,
@@ -298,14 +332,28 @@ pub(crate) const MAIL_SUPPRESSED: NotificationKind = NotificationKind::new(
     ),
 ).server_only();
 
+/// Loại tin `privacy` gửi tới địa chỉ thô của người không tài khoản / người giám hộ (kết quả yêu cầu, link yêu cầu, xác
+/// nhận địa chỉ): địa chỉ không bao giờ ra API đọc nhật ký gửi, và job dọn xoá nó (cùng tham số, có thể mang token) sau
+/// 2 ngày thay vì hạn lưu của nhật ký.
+pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 7] = [
+    PRIVACY_OUTCOME_EXTENDED,
+    PRIVACY_OUTCOME_COMPLETED,
+    PRIVACY_OUTCOME_REJECTED,
+    PRIVACY_REQUEST_LINK,
+    PRIVACY_REQUEST_TOKEN,
+    PRIVACY_CONTACT_CONFIRM,
+    PRIVACY_CONTACT_CONFIRM_TOKEN,
+];
+
+/// `kind` là một loại trong [`PRIVATE_ADDRESS_KINDS`].
+pub(crate) fn is_private_address_kind(kind: &str) -> bool {
+    PRIVATE_ADDRESS_KINDS.iter().any(|private| private.key() == kind)
+}
+
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
-/// Loại tin kết quả yêu cầu của chủ thể dữ liệu (gửi được tới địa chỉ thô của người không tài khoản / người giám hộ).
-pub(crate) const OUTCOME_KINDS: [NotificationKind; 3] =
-    [PRIVACY_OUTCOME_EXTENDED, PRIVACY_OUTCOME_COMPLETED, PRIVACY_OUTCOME_REJECTED];
-
-pub(crate) const BUILT_IN: [NotificationKind; 21] = [
+pub(crate) const BUILT_IN: [NotificationKind; 23] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
@@ -323,6 +371,8 @@ pub(crate) const BUILT_IN: [NotificationKind; 21] = [
     PRIVACY_OUTCOME_REJECTED,
     PRIVACY_REQUEST_LINK,
     PRIVACY_REQUEST_TOKEN,
+    PRIVACY_CONTACT_CONFIRM,
+    PRIVACY_CONTACT_CONFIRM_TOKEN,
     SUPPORT_ACCESS_REQUESTED,
     WEBHOOK_PAUSED,
     FILE_INFECTED,

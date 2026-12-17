@@ -30,6 +30,7 @@ use crate::events::{self, RequestSnapshot};
 use crate::intake::{Submitter, check_representative};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
 use crate::purposes::purpose_not_found;
+use crate::request_contact::Contact;
 use crate::rules::{KINDS, RuleVersion, add_working_days};
 use crate::service::{
     PrivacyService, first_reminder, invalid, keep_due, next_reminder, now, one_of, past_moment,
@@ -68,18 +69,6 @@ pub(crate) struct NewRequest {
     /// Nơi báo kết quả cho người không tài khoản hay người gửi thay; bỏ qua (không lưu) với người dùng tự gửi.
     pub contact: Option<Contact>,
 }
-
-/// Địa chỉ nhận tin về yêu cầu: giữ trên dòng yêu cầu tới [`CONTACT_KEEP_HOURS`] giờ sau khi đóng (xem
-/// [`PrivacyService::purge_contacts`]).
-#[derive(Debug, Clone)]
-pub(crate) struct Contact {
-    pub email: String,
-    /// `vi` / `en` từ `Accept-Language`; `None`: mặc định của bên gửi (tool MCP không có ngôn ngữ).
-    pub locale: Option<String>,
-}
-
-/// Số giờ giữ địa chỉ nhận tin sau khi yêu cầu đóng: đủ cho bên gửi thư nhận event, kể cả giao lại sau sự cố.
-pub(crate) const CONTACT_KEEP_HOURS: i64 = 24;
 
 /// Yêu cầu nhân sự ghi thay (nhận qua thư, giấy, điện thoại…).
 #[derive(Debug, Clone)]
@@ -192,6 +181,20 @@ impl PrivacyService {
             email.map(|email| (email, contact.locale.clone()))
         });
         invalid(problems)?;
+        // Địa chỉ trùng địa chỉ của chính chủ thể trong sổ (khớp mã băm) và không ai gửi thay: không cần xác nhận —
+        // bên kiểm soát đã biết người đó theo địa chỉ này. Mọi địa chỉ khác chỉ nhận thư xác nhận tới khi được xác nhận.
+        let own_address = match (&contact, &input.guardian) {
+            (Some((email, _)), None) => {
+                match crate::subjects::Identifier::parse(crate::subjects::EMAIL, email) {
+                    Ok(identifier) => self
+                        .find_subject(tenant, &identifier)
+                        .await?
+                        .is_some_and(|found| found.subject_id == user_id),
+                    Err(_) => false,
+                }
+            }
+            _ => false,
+        };
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
@@ -270,6 +273,8 @@ impl PrivacyService {
             refusal_basis: None,
             contact_email: None,
             contact_locale: None,
+            contact_confirm_by: None,
+            contact_confirmed_at: None,
         };
         // Địa chỉ chỉ giữ khi có ai cần nó: người gửi thay, hay chủ thể không có tài khoản (người dùng được báo qua tài
         // khoản). Thu thập ít nhất có thể.
@@ -278,6 +283,9 @@ impl PrivacyService {
         if let (Some((email, locale)), true) = (contact, needs_contact) {
             request.contact_email = Some(email);
             request.contact_locale = locale;
+            if !own_address {
+                request.contact_confirm_by = Some(crate::request_contact::confirm_by(now())?);
+            }
         }
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -290,6 +298,16 @@ impl PrivacyService {
         // Hạn chế / phản đối có hiệu lực ngay: báo module đang xử lý định kỳ dừng lại.
         crate::restrictions::record_restricted(&self.outbox, &transaction, tenant, actor, &request)
             .await?;
+        if request.contact_confirm_by.is_some() {
+            crate::request_contact::record_contact_added(
+                self,
+                &transaction,
+                tenant,
+                actor,
+                &request,
+            )
+            .await?;
+        }
         transaction.commit().await?;
         tracing::info!(request_id = %request.id, kind = %request.kind, "data subject request received");
         Ok(request)
@@ -567,6 +585,21 @@ impl PrivacyService {
             None
         };
         let Some(outcome) = outcome else { return Ok(()) };
+        self.record_outcome(transaction, tenant, actor, after, outcome).await
+    }
+
+    /// Ghi event `privacy.request_outcome` (`outcome`: `extended`, `completed`, `rejected`) cho `request`, trong
+    /// `transaction`. Bên gửi tin chống trùng theo yêu cầu + kết quả + người nhận, nên ghi lại (khi địa chỉ vừa được xác
+    /// nhận) chỉ tới người chưa nhận.
+    pub(crate) async fn record_outcome(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        after: &Request,
+        outcome: &str,
+    ) -> Result<(), Error> {
+        let subject = events::request_subject(after.id);
         // Người không có tài khoản có dòng chủ thể loại khác `user`; người dùng có thể không có dòng nào.
         let kind = transaction
             .find::<crate::entity::Subject>()
@@ -712,59 +745,6 @@ pub(crate) async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Valu
         })
         .collect();
     Ok(Value::Array(requests))
-}
-
-impl PrivacyService {
-    /// Xoá địa chỉ nhận tin của yêu cầu đã đóng quá [`CONTACT_KEEP_HOURS`] giờ, của mọi khách (job nhắc hạn gọi mỗi giờ).
-    /// Trả số yêu cầu đã xoá địa chỉ.
-    pub(crate) async fn purge_contacts(
-        sweep: &autoxide_kernel::db::AllTenants<'_>,
-    ) -> Result<u64, Error> {
-        let cutoff = now() - Duration::from_hours(CONTACT_KEEP_HOURS);
-        let transaction = sweep.begin_write().await?;
-        let cleared = transaction
-            .update::<Request>()
-            .set(Request::CONTACT_EMAIL, None::<String>)
-            .set(Request::CONTACT_LOCALE, None::<String>)
-            .filter(Request::CLOSED_AT.lte(Some(cutoff)))
-            .filter(Request::CONTACT_EMAIL.is_not_null())
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok(cleared)
-    }
-
-    /// Địa chỉ báo kết quả của yêu cầu `request_id` (xem [`crate::api::OutcomeRecipients`]); `None` khi không có hay đã
-    /// xoá, hay chủ thể đã bị xoá.
-    pub(crate) async fn outcome_recipient(
-        &self,
-        tenant: &TenantContext,
-        request_id: Uuid,
-    ) -> Result<Option<crate::api::OutcomeRecipient>, Error> {
-        let request = tenant
-            .db()
-            .read_latest()
-            .find::<Request>()
-            .filter(Request::ID.eq(request_id))
-            .one()
-            .await?;
-        Ok(request.filter(|request| request.subject_deleted_at.is_none()).and_then(|request| {
-            request
-                .contact_email
-                .map(|email| crate::api::OutcomeRecipient::new(email, request.contact_locale))
-        }))
-    }
-}
-
-#[autoxide_kernel::async_trait]
-impl crate::api::OutcomeRecipients for PrivacyService {
-    async fn outcome_recipient(
-        &self,
-        tenant: &TenantContext,
-        request_id: Uuid,
-    ) -> Result<Option<crate::api::OutcomeRecipient>, Error> {
-        PrivacyService::outcome_recipient(self, tenant, request_id).await
-    }
 }
 
 /// Tài khoản dịch vụ (bên gọi mang `ActorKind::Service`) không dùng được việc tự phục vụ: gửi yêu cầu về dữ liệu, đồng ý /

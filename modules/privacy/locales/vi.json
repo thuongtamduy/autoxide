@@ -112,5 +112,8 @@
   "field:must not be in the future": "không được ở tương lai",
   "text:A filed impact assessment must be updated (a new purpose, or new data protection contacts) and the deadline is near, or past it (`overdue`).": "Một hồ sơ đánh giá tác động đã nộp phải cập nhật (có mục đích mới, hay đổi liên lạc bảo vệ dữ liệu) và hạn sắp tới, hay đã quá (`overdue`).",
   "field:is required to refuse this kind of request: name the legal ground (`legal_bases` whose `refuses` lists it, in `GET /privacy/rules`)": "bắt buộc khi từ chối loại yêu cầu này: nêu căn cứ luật (`legal_bases` có loại này trong `refuses`, xem `GET /privacy/rules`)",
-  "field:is only for refusing a request to delete, withdraw consent, restrict or object": "chỉ dùng khi từ chối yêu cầu xoá, rút đồng ý, hạn chế hay phản đối"
+  "field:is only for refusing a request to delete, withdraw consent, restrict or object": "chỉ dùng khi từ chối yêu cầu xoá, rút đồng ý, hạn chế hay phản đối",
+  "privacy.invalid_contact_token": "Link xác nhận này không hợp lệ, hoặc địa chỉ nó xác nhận đã bị gỡ. Hãy dùng đúng link bạn nhận được.",
+  "privacy.contact_token_expired": "Link xác nhận này đã hết hạn; địa chỉ đang được gỡ khỏi yêu cầu. Hãy liên hệ bên gửi để biết yêu cầu đang tới đâu.",
+  "text:A data subject request was made with an email address that is not the subject's own address on record (a parent or guardian, staff recording it). Carries no address and no token: the mailing module gets both from `ContactConfirmations` and asks the owner to confirm; until then no outcome is mailed there.": "Một yêu cầu về dữ liệu được gửi kèm địa chỉ email không phải địa chỉ của chính chủ thể trong sổ (cha mẹ hay người giám hộ, nhân sự ghi thay). Không mang địa chỉ hay token: module gửi thư lấy cả hai từ `ContactConfirmations` và xin chủ nhân xác nhận; trước đó không thư kết quả nào gửi tới địa chỉ này."
 }

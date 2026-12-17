@@ -17,7 +17,8 @@ use uuid::Uuid;
 
 use super::{GuardianInput, RequestResponse};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
-use crate::requests::{Contact, NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
+use crate::request_contact::Contact;
+use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
 use crate::service::PrivacyService;
 use autoxide_kernel::i18n::Language;
 
@@ -40,7 +41,9 @@ pub(crate) struct SubmitRequest {
     /// restrict or object.
     pub guardian: Option<GuardianInput>,
     /// Email address to tell how the request stands, kept only when `guardian` is given (a signed-in person is told in
-    /// the app and by their account mail). Deleted a day after the request closes.
+    /// the app and by their account mail). Its owner must confirm it first through a mail (link valid 7 days, see
+    /// `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Deleted a day after the request
+    /// closes, or when not confirmed in time.
     #[schema(format = "email")]
     pub contact_email: Option<String>,
 }
@@ -65,7 +68,10 @@ pub(crate) struct RecordRequestBody {
     /// consent, restrict or object.
     pub guardian: Option<GuardianInput>,
     /// Email address to tell how the request stands, for a person without an account or the parent or guardian who
-    /// made it (ignored for a user without `guardian`). Never returned; deleted a day after the request closes.
+    /// made it (ignored for a user without `guardian`). Unless it is the subject's own address on record (and no
+    /// `guardian`), its owner must confirm it first through a mail (link valid 7 days, see
+    /// `POST /api/v1/privacy/request-contacts/confirm`); no news is mailed there before. Never returned; deleted a day
+    /// after the request closes, or when not confirmed in time.
     #[schema(format = "email")]
     pub contact_email: Option<String>,
 }
