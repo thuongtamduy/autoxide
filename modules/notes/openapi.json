@@ -6,7 +6,7 @@
         "description": "A new note.",
         "properties": {
           "body": {
-            "description": "Text of the note, up to 10000 characters.",
+            "description": "Text of the note, up to 10000 characters (an installation may set a lower limit).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -526,7 +526,7 @@
         "description": "Changes to a note. Omitted fields stay as they are.",
         "properties": {
           "body": {
-            "description": "New text, up to 10000 characters.",
+            "description": "New text, up to 10000 characters (an installation may set a lower limit).",
             "type": [
               "string",
               "null"

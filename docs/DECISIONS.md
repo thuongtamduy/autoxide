@@ -85,6 +85,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Cột `org_id` của `notes` NOT NULL (tạo ghi chú khi người gọi ở nhiều nút mà không nêu → 422 `org_required`); `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
   (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm). Mẫu giữ `LIKE` cho dễ chép (chủ dự án, 14/12/2026);
   `docs/MODULE_GUIDE.md` nói theo đây.
+  Module sinh ra từ `notes` bắt đầu bằng MỘT migration tạo mọi bảng và index ở dạng cuối (không migration sửa chữa, không
+  SQL tay rẽ nhánh theo database): `notes` chưa phát hành, nên gộp được ở 0.x. `notes` có một `Setting`
+  (`AUTOXIDE_NOTES_BODY_MAX_CHARS`, hạ được giới hạn nội dung xuống dưới trần 10000 của schema). Khuôn cố ý KHÔNG minh hoạ
+  `context.require`, phân loại trường (`x-data-class`) và quan hệ GraphQL. Phân loại tiêu đề / nội dung thành `personal` kéo
+  theo che ở service khi người đọc thiếu `notes.read_personal`; người đọc qua chia sẻ (chủ ghi chú chủ động mở) không được
+  che, mà kernel chưa cho service biết quyền đọc đến từ phạm vi hay từ chia sẻ — che theo "không phải chủ" sẽ phá chia sẻ.
+  Làm xong phần kernel đó mới phân loại; quan hệ GraphQL cần operation của module thứ hai, và `require` cần một thứ ghi
+  chú thật sự dùng — không thêm đồ trang trí vào khuôn. `docs/MODULE_GUIDE.md` chỉ sang ví dụ thật ở module khác.
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
   transfer, rollback migration, quản lý placement). Binary chỉ dùng `autoxide_host::…`.
