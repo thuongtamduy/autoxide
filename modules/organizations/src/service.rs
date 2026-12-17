@@ -407,7 +407,8 @@ impl OrgService {
         // Thứ tự khoá như mọi lệnh đổi cây: dòng gốc của khách TRƯỚC, dòng nút sau. Khoá dòng nút trước rồi mới khoá
         // (chia sẻ) dòng gốc trong `require_write_at` thì trên Postgres lệnh đổi tên và lệnh đổi loại (khoá gốc độc quyền
         // trước) cùng nút chờ nhau thành deadlock.
-        hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
+        // Không đọc được nút: 404 (không lộ nút có tồn tại); đọc được mà không ghi được: 403 của bước kiểm ghi dưới.
+        hidden(principal.require_at(&transaction, &UNITS_READ, at(id)).await, id)?;
         if unit_type.is_some() {
             // Đổi loại kiểm loại đích có trong khách: khoá cây như lệnh thêm nút, để lệnh xoá loại (đếm nút dùng loại
             // trong cùng khoá) không xoá loại mà nút sắp mang. `_unlocked`: dòng gốc vừa khoá độc quyền (xem đầu file).
@@ -493,7 +494,8 @@ impl OrgService {
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find(&transaction, id).await?;
-        hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
+        // Như `write_update`: 404 theo quyền đọc, 403 theo quyền ghi.
+        hidden(principal.require_at(&transaction, &UNITS_READ, at(id)).await, id)?;
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(parent_id)).await?;
         let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));

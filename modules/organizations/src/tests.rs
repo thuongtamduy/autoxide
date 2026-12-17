@@ -708,12 +708,14 @@ async fn tim_toan_van_khong_lan_khach_va_xep_theo_muc_khop() {
 }
 
 mod ancestors;
+mod archive_tree;
 mod groups;
 mod labels;
 mod moves;
 mod pages;
 mod quota;
 mod retype;
+mod scope_errors;
 mod settings;
 mod statements;
 

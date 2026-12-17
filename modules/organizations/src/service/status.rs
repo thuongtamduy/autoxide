@@ -1,7 +1,7 @@
 //! Vòng đời nút (duyệt, tạm khoá, lưu trữ, bỏ lưu trữ): phần của `OrgService`, tách khỏi `service.rs` cho file ngắn.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::TenantTx;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
@@ -112,6 +112,34 @@ impl OrgService {
             )
             .with_param("from", current.as_str())
             .with_param("to", target.as_str()));
+        }
+        // Không có nút còn dùng dưới nút lưu trữ: nút lưu trữ không tính hạn mức và không ghi được, nên nút con còn
+        // `active` dưới nó vẫn tính hạn mức mà không làm gì được. Lưu trữ đòi mọi nút con đã lưu trữ (hay đã dời đi) —
+        // nút con lưu trữ thì cả nhánh của nó đã lưu trữ, nên chỉ cần xét con trực tiếp; bỏ lưu trữ đòi nút cha không lưu
+        // trữ. Cây đã khoá (`OrgTree::lock`) nên không lệnh nào chen thêm nút con giữa lúc xét và lúc ghi.
+        if target == UnitStatus::Archived
+            && transaction
+                .find::<UnitRow>()
+                .filter(UnitRow::PARENT_ID.eq(Some(id)))
+                .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))
+                .exists()
+                .await?
+        {
+            return Err(Error::conflict(
+                "organizations.unit_has_children",
+                "The unit `{id}` still has child units that are not archived. Archive or move them first.",
+            )
+            .with_param("id", id));
+        }
+        if current == UnitStatus::Archived
+            && let Some(parent) = before.parent_id
+            && find(transaction, parent).await?.status == UnitStatus::Archived.as_str()
+        {
+            return Err(Error::conflict(
+                "organizations.parent_archived",
+                "The parent unit `{parent}` is archived. Reactivate it first.",
+            )
+            .with_param("parent", parent));
         }
         Ok((before, target, reason))
     }

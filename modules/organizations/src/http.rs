@@ -475,7 +475,8 @@ async fn move_unit(
 ///
 /// Requires `organizations.units.manage` covering the unit. Allowed: `pending → active`,
 /// `active ↔ suspended`, `active` or `suspended → archived`, `archived → active`. While a unit is
-/// not active, nothing can be written to it or to any unit below it.
+/// not active, nothing can be written to it or to any unit below it. A unit is archived only once
+/// every child unit is archived (or moved away), and reactivated only under a parent that is not archived.
 #[endpoint(
     post,
     path = "/units/{id}/status",
@@ -488,7 +489,7 @@ async fn move_unit(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `organizations.units.manage` (`permission_denied`), or it does not cover this unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No such unit in your scope; code `organizations.unit_not_found`.", body = Problem),
-        (status = 409, description = "The change is not allowed from the current status (`organizations.invalid_transition`), or the unit is the root (`org_root_immutable`).", body = Problem),
+        (status = 409, description = "The change is not allowed from the current status (`organizations.invalid_transition`), the unit is the root (`org_root_immutable`), archiving a unit with child units not archived (`organizations.unit_has_children`), or reactivating a unit under an archived parent (`organizations.parent_archived`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
