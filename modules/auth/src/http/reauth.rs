@@ -132,8 +132,10 @@ async fn reauthenticate(
     let issued = state.reauth.issue(&tenant, principal.user_id(), proof, language).await?;
     // Phiên của chính token đang gọi được ghi là vừa xác thực.
     let authorization = headers.get("authorization");
-    let session = crate::session::bearer_token(authorization)
-        .and_then(|token| state.sessions.verify_access(token))
+    let session = state
+        .sessions
+        .verify_bearer(authorization)
+        .await
         .ok()
         .and_then(|verified| verified.session);
     let access_token = match session {

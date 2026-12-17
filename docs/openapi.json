@@ -38553,7 +38553,7 @@
                 }
               }
             },
-            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "content": {
@@ -40023,7 +40023,7 @@
                 }
               }
             },
-            "description": "The address is already verified; code `auth.email_already_verified`."
+            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -42081,7 +42081,7 @@
                 }
               }
             },
-            "description": "The body is missing a field, or the new password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`) (see `errors`)."
+            "description": "The body is missing a field, or the new password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`) (see `errors`)."
           },
           "429": {
             "content": {
@@ -45572,7 +45572,7 @@
                 }
               }
             },
-            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -45867,7 +45867,7 @@
                 }
               }
             },
-            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords or contains the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "content": {
@@ -52656,7 +52656,7 @@
                 }
               }
             },
-            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords or contains the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -53168,7 +53168,7 @@
                 }
               }
             },
-            "description": "The address is already verified; code `auth.email_already_verified`."
+            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -54461,7 +54461,7 @@
                 }
               }
             },
-            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and not on the list of common or breached passwords (field code `common_password`); see `errors`."
+            "description": "The password breaks the rules: it must be 15 to 128 characters (more when the tenant raises `auth.password_min_length`) and neither on the list of common or breached passwords nor contain the account email, account name, tenant name or service name (field code `common_password`); see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

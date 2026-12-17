@@ -43,14 +43,11 @@ impl Probe for TokenSecret {
         if self.configured {
             Finding::ok("Access tokens are signed with the configured AUTOXIDE_AUTH_TOKEN_SECRET.")
         } else {
-            Finding::warning(
-                "AUTOXIDE_AUTH_TOKEN_SECRET is not set: the server signs access tokens with a \
-                 random key made at startup, so signed-in clients must refresh their token after \
-                 every restart and several servers cannot share tokens.",
-            )
-            .with_hint(
-                "Set AUTOXIDE_AUTH_TOKEN_SECRET to a long random value (`openssl rand -base64 \
-                 48`), the same on every server, before going live.",
+            // Không đặt thì khoá dẫn từ khoá gốc (`SecretKey`): ổn định, chung mọi máy chủ; kiểm khoá gốc là việc của
+            // check `secret_key` của kernel.
+            Finding::ok(
+                "Access tokens are signed with a key derived from the server's secret key \
+                 (AUTOXIDE_SECRET_KEY, or the key kept in the database).",
             )
         }
     }
@@ -125,10 +122,9 @@ mod tests {
     /// Không đặt khoá ký thì cảnh báo kèm cách tạo khoá; đặt rồi thì đạt.
     #[tokio::test]
     async fn bao_khi_chua_dat_khoa_ky_access_token() {
-        let missing = TokenSecret { configured: false }.probe().await;
-        assert_eq!(missing.status, Status::Warning, "{missing:?}");
-        assert!(missing.message.contains("AUTOXIDE_AUTH_TOKEN_SECRET"), "{missing:?}");
-        assert!(missing.hint.unwrap().contains("openssl rand"));
+        let derived = TokenSecret { configured: false }.probe().await;
+        assert_eq!(derived.status, Status::Ok, "{derived:?}");
+        assert!(derived.message.contains("AUTOXIDE_SECRET_KEY"), "{derived:?}");
         assert_eq!(TokenSecret { configured: true }.probe().await.status, Status::Ok);
     }
 

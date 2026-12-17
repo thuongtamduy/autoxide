@@ -7,9 +7,10 @@ use autoxide_kernel::config::{ConfigReader, Invalid, Setting, parse_bool, parse_
 pub(crate) const TOKEN_SECRET: Setting = Setting::new(
     "AUTOXIDE_AUTH_TOKEN_SECRET",
     "Secret key that signs access tokens: at least 32 characters, random. Generate one with \
-     `openssl rand -base64 48`. Every server of one deployment must use the same value. When \
-     unset, a random key is generated at startup: access tokens then stop working after a \
-     restart (clients refresh them), and several servers cannot share them.",
+     `openssl rand -base64 48`. Every server of one deployment must use the same value. Optional: \
+     when unset, the key is derived from AUTOXIDE_SECRET_KEY (or the key the server keeps in its \
+     database), so it is the same on every server and survives restarts. Set it only to rotate \
+     access-token keys on their own.",
 )
 .stable()
 .secret()
@@ -150,10 +151,11 @@ pub(crate) const OAUTH_CONSENT_URL: Setting = Setting::new(
 pub(crate) const OAUTH_DYNAMIC_REGISTRATION: Setting = Setting::new(
     "AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION",
     "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; \
-     deprecated by MCP 2026-07-28 in favour of client metadata documents, kept for clients that \
-     still use it) (`true` or `false`).",
+     deprecated by MCP 2026-07-28 in favour of client metadata documents) (`true` or `false`). \
+     Off by default: anyone can call it without signing in, and every registration stores a \
+     client. Turn it on only for MCP clients that cannot use a client metadata document.",
 )
-.with_default("true");
+.with_default("false");
 
 pub(crate) const OAUTH_ALLOW_PRIVATE_NETWORKS: Setting = Setting::new(
     "AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS",

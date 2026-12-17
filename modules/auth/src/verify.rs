@@ -166,13 +166,9 @@ impl EmailVerifications {
         if user.email_verified_at.is_some() {
             return Err(already_verified());
         }
-        // Tài khoản chỉ có số điện thoại: chưa có email để xác minh.
-        if user.email.is_empty() {
-            return Err(Error::validation(vec![FieldError::new(
-                "email",
-                "missing",
-                "this account has no email yet; add one first",
-            )]));
+        // Tài khoản dịch vụ không có email (quản trị viên gửi lại thư theo ID, hay key của chính nó gọi).
+        if user.service_account {
+            return Err(user::not_a_person(user_id));
         }
         self.send(tenant, actor, &user, &user.email, language).await
     }

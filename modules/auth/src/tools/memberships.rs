@@ -32,6 +32,22 @@ pub(crate) struct MembershipInput {
     pub(super) eligible_role_ids: Vec<Uuid>,
 }
 
+/// Whose memberships to list, and which page.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UserMembershipsInput {
+    /// Id of the user.
+    pub(super) user_id: Uuid,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    pub(super) limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    pub(super) cursor: Option<String>,
+    /// `asc` (by unit id, the default) or `desc`.
+    pub(super) order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    pub(super) count: Option<bool>,
+}
+
 /// Which memberships to list.
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]

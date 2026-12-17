@@ -187,8 +187,10 @@ async fn confirm_totp(
 ) -> Result<Data<RecoveryCodesResponse>, Error> {
     require_session(&principal)?;
     // Phiên của chính token đang gọi: giữ lại; mọi phiên khác kết thúc khi TOTP bật.
-    let keep = crate::session::bearer_token(headers.get("authorization"))
-        .and_then(|token| state.sessions.verify_access(token))
+    let keep = state
+        .sessions
+        .verify_bearer(headers.get("authorization"))
+        .await
         .ok()
         .and_then(|verified| verified.session);
     let recovery_codes =

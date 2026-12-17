@@ -786,6 +786,7 @@ mod grant_revoke;
 mod grant_tools;
 mod password_change;
 mod refresh_reuse_alert;
+mod registration;
 mod revoked_reuse;
 mod setup;
 mod token_exchange;

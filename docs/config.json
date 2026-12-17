@@ -217,8 +217,8 @@
       "tier": "advanced"
     },
     {
-      "default": "true",
-      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents, kept for clients that still use it) (`true` or `false`).",
+      "default": "false",
+      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents) (`true` or `false`). Off by default: anyone can call it without signing in, and every registration stores a client. Turn it on only for MCP clients that cannot use a client metadata document.",
       "name": "AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION",
       "old_names": [],
       "required": false,
@@ -335,7 +335,7 @@
     },
     {
       "default": null,
-      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. When unset, a random key is generated at startup: access tokens then stop working after a restart (clients refresh them), and several servers cannot share them.",
+      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. Optional: when unset, the key is derived from AUTOXIDE_SECRET_KEY (or the key the server keeps in its database), so it is the same on every server and survives restarts. Set it only to rotate access-token keys on their own.",
       "name": "AUTOXIDE_AUTH_TOKEN_SECRET",
       "old_names": [],
       "required": false,

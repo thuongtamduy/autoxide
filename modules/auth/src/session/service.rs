@@ -32,7 +32,7 @@ use uuid::Uuid;
 use super::entity::RefreshTokenRow;
 use crate::api::User;
 use crate::token::{self, AccessTokens};
-use crate::user::UserService;
+use crate::user::{PasswordOwner, UserService};
 
 use super::throttle::{account_key, throttle_key};
 use super::{LoginThrottle, challenge};
@@ -312,7 +312,11 @@ impl SessionService {
         // Mọi lỗi của đầu vào báo một lần.
         let problems: Vec<FieldError> = FieldError::blank("current_password", current)
             .into_iter()
-            .chain(self.users.password_problem(tenant, "new_password", &new).await?)
+            .chain(
+                self.users
+                    .password_problem(tenant, "new_password", &new, PasswordOwner::Account(user_id))
+                    .await?,
+            )
             .collect();
         if !problems.is_empty() {
             return Err(Error::validation(problems));
@@ -619,11 +623,11 @@ impl SessionService {
         tracing::info!(user_id = %user_id, "signed in");
         let session =
             Stamp { id: family_id, authenticated_at: now, multi_factor, ends_at: expires_at };
-        self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
+        self.tokens(tenant, user_id, session, &refresh_token, expires_at, now).await
     }
 
     /// Token "xem như", xem [`token::AccessTokens::issue_view_as`].
-    pub(crate) fn issue_view_as(
+    pub(crate) async fn issue_view_as(
         &self,
         tenant: autoxide_kernel::tenancy::TenantId,
         target: Uuid,
@@ -632,13 +636,21 @@ impl SessionService {
         now: Timestamp,
         expires_at: Timestamp,
     ) -> Result<String, Error> {
-        self.access_tokens.issue_view_as(tenant, target, actor, session, now, expires_at)
+        self.access_tokens.issue_view_as(tenant, target, actor, session, now, expires_at).await
     }
 
     /// Kiểm access token `token` (không có chữ `Bearer`): khách ghi trong token, người dùng, phiên,
     /// lần xác thực gần nhất. Chữ ký đã kiểm bằng khoá của đúng khách đó; chưa hỏi database nào.
-    pub(crate) fn verify_access(&self, token: &str) -> Result<token::Verified, Error> {
-        self.access_tokens.verify(token, Timestamp::now())
+    pub(crate) async fn verify_access(&self, token: &str) -> Result<token::Verified, Error> {
+        self.access_tokens.verify(token, Timestamp::now()).await
+    }
+
+    /// Như [`verify_access`](Self::verify_access) với nguyên giá trị header `Authorization` (`Bearer …`).
+    pub(crate) async fn verify_bearer(
+        &self,
+        authorization: Option<&str>,
+    ) -> Result<token::Verified, Error> {
+        self.verify_access(bearer_token(authorization)?).await
     }
 
     /// Người dùng `user_id` của một access token đã kiểm, tra ở khách `tenant` của token: không
@@ -666,7 +678,7 @@ impl SessionService {
         tenant: &TenantContext,
         authorization: Option<&str>,
     ) -> Result<User, Error> {
-        let verified = self.verify_access(bearer_token(authorization)?)?;
+        let verified = self.verify_access(bearer_token(authorization)?).await?;
         if verified.tenant != tenant.id() {
             return Err(token::invalid_token());
         }
@@ -675,7 +687,7 @@ impl SessionService {
 
     /// Cặp token của khách `tenant`: access token mang `tid`, refresh token (phần thô
     /// `refresh_token`) mang khách như token trong link.
-    fn tokens(
+    async fn tokens(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
@@ -684,7 +696,7 @@ impl SessionService {
         refresh_token_expires_at: Timestamp,
         now: Timestamp,
     ) -> Result<Tokens, Error> {
-        let access_token = self.access_tokens.issue(tenant.id(), user_id, now, session)?;
+        let access_token = self.access_tokens.issue(tenant.id(), user_id, now, session).await?;
         Ok(Tokens {
             access_token,
             // Access token không sống quá phiên (xem `AccessTokens::issue`): báo đúng thời gian còn lại.

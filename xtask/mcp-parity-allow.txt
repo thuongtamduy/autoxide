@@ -39,7 +39,6 @@ rest-only GET /api/v1/auth/support-grants # cấp quyền, duyệt hay mạo dan
 rest-only GET /api/v1/auth/support-grants/allowed # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only GET /api/v1/auth/support-requests # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only GET /api/v1/auth/support-requests/{id} # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
-rest-only GET /api/v1/auth/users/{id}/memberships # chưa có tool MCP; thêm khi chủ dự án giao
 rest-only GET /api/v1/kernel/events/stream # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
 rest-only GET /api/v1/kernel/imports/importers/{key}/template # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao
 rest-only GET /api/v1/kernel/imports/{id}/errors/download # chưa có tool MCP (luồng sự kiện / nhập / đồng bộ / chia sẻ / tên miền); thêm khi chủ dự án giao

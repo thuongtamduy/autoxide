@@ -101,3 +101,64 @@ fn chan_mat_khau_da_lo_sau_luat_do_dai() {
     assert_eq!(check_length("password", "Password123456789", MIN_LENGTH), None);
     assert_eq!(check_common("password", PASSWORD), None);
 }
+
+/// "Mật khẩu tiếng Việt" gõ dấu dựng sẵn (NFC, Windows / điện thoại) và dấu tách rời (NFD, macOS).
+const NFC: &str = "m\u{1EAD}t kh\u{1EA9}u ti\u{1EBF}ng vi\u{1EC7}t";
+fn nfd() -> String {
+    NFC.nfd().collect()
+}
+
+#[tokio::test]
+async fn dat_mat_khau_nfc_dang_nhap_bang_nfd_van_dung() {
+    let passwords = Passwords::new();
+    assert_ne!(NFC, nfd(), "hai dạng phải khác byte thì test mới có nghĩa");
+    let hash = passwords.hash(NFC.to_owned()).await.unwrap();
+
+    let verification = passwords.verify(nfd(), Some(hash)).await.unwrap();
+
+    assert_eq!(verification, Verification::Valid { rehash: false });
+}
+
+#[tokio::test]
+async fn hash_cu_tinh_tren_chuoi_tho_van_kiem_duoc_va_can_hash_lai() {
+    // Hash lưu trước khi có chuẩn hoá: Argon2 trên chính byte NFD người dùng gõ.
+    let old = argon2().unwrap().hash_password(nfd().as_bytes()).unwrap().to_string();
+    let passwords = Passwords::new();
+
+    let verification = passwords.verify(nfd(), Some(old.clone())).await.unwrap();
+    let wrong = passwords
+        .verify("m\u{1EAD}t kh\u{1EA9}u kh\u{00E1}c h\u{1EB3}n".to_owned(), Some(old))
+        .await
+        .unwrap();
+
+    assert_eq!(verification, Verification::Valid { rehash: true });
+    assert_eq!(wrong, Verification::Invalid);
+}
+
+#[tokio::test]
+async fn hash_gia_van_sai_voi_mat_khau_can_chuan_hoa() {
+    let verification = Passwords::new().verify(nfd(), None).await.unwrap();
+
+    assert_eq!(verification, Verification::Invalid);
+}
+
+#[test]
+fn chu_theo_ngu_canh() {
+    let refused = |password: &str, account: &[&str], tenant: &[&str]| {
+        check_context("password", password, account.iter().copied(), tenant.iter().copied())
+            .is_some()
+    };
+    let ada = ["ada.lovelace@example.com", "Ada Lovelace"];
+    // Email, phần trước `@`, tên (bỏ khoảng trắng, không phân biệt hoa thường), tên dịch vụ: ở bất kỳ đâu.
+    assert!(refused("x ada.lovelace@example.com 1", &ada, &[]));
+    assert!(refused("my ADA.LOVELACE password", &ada, &[]));
+    assert!(refused("i am adalovelace forever", &ada, &[]));
+    assert!(refused("the autoxide admin pass", &ada, &[]));
+    // Chữ ngắn hơn 4 ký tự không xét: "ada" nằm trong quá nhiều mật khẩu tốt.
+    assert!(!refused("canada geese fly south", &["ada@example.com", "Ada"], &[]));
+    // Tên khách: chỉ ở đầu một cụm chữ-số.
+    assert!(refused("acmecorp 2026 forever!", &[], &["acme-corp", "Acme Corp"]));
+    assert!(refused("we love Acme every day", &[], &["acme", "ACME"]));
+    assert!(!refused("another long passphrase", &[], &["other", "Other"]));
+    assert!(!refused("a long and unusual passphrase", &ada, &["default", "Default"]));
+}

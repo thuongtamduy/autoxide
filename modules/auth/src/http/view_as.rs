@@ -91,8 +91,10 @@ async fn open_view_as(
     ValidJson(input): ValidJson<ViewAsRequest>,
 ) -> Result<Created<ViewAsResponse>, Error> {
     // Phiên đăng nhập của người xem (từ access token của request): phiên xem gắn với nó.
-    let actor_session = crate::session::bearer_token(headers.get("authorization"))
-        .and_then(|token| state.sessions.verify_access(token))
+    let actor_session = state
+        .sessions
+        .verify_bearer(headers.get("authorization"))
+        .await
         .ok()
         .filter(|verified| verified.view_as.is_none())
         .and_then(|verified| verified.session);
@@ -142,7 +144,7 @@ async fn end_view_as(
 ) -> Result<NoContent, Error> {
     // Không nhận `Principal`: token "xem như" bị kernel chặn mọi lệnh ghi ngay ở đó; đây là lệnh ghi duy nhất nó làm.
     let token = crate::session::bearer_token(headers.get("authorization"))?;
-    let verified = state.sessions.verify_access(token)?;
+    let verified = state.sessions.verify_access(token).await?;
     let claim = verified.view_as.ok_or_else(crate::token::invalid_token)?;
     if verified.tenant != tenant.id() {
         return Err(crate::token::invalid_token());

@@ -832,8 +832,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 - **Access token: JWT HS256 tự viết**, chỉ nhận `alg = HS256`, sống ngắn (15 phút).
   Vì: `jsonwebtoken` kéo RSA / đường cong elliptic có lỗ hổng chưa vá; khoá cứng thuật toán loại lỗi `alg: none`.
-- **Khoá ký theo khách**, dẫn xuất từ `AUTOXIDE_AUTH_TOKEN_SECRET`: đổi `tid` thì chữ ký không khớp. Xoay khoá qua
-  `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
+- **Khoá ký access token** mặc định dẫn từ khoá gốc của kernel (`SecretKey::derive("auth.access_token")`, như mọi khoá
+  của module); `AUTOXIDE_AUTH_TOKEN_SECRET` là tuỳ chọn, chỉ để xoay khoá token riêng. Vì: khoá ngẫu nhiên lúc khởi
+  động làm nhiều máy sau load balancer từ chối token của nhau (401 ngẫu nhiên) và mọi token chết khi khởi động lại;
+  khoá gốc đã bắt buộc khi `https://` / nhiều khách, không thì kernel giữ nó trong database, nên chung mọi tiến trình.
+  Xoay: `AUTOXIDE_SECRET_KEY_PREVIOUS` (khoá dẫn), hay `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (khoá cấu hình).
+- **Khoá ký theo khách**, dẫn xuất từ khoá ký ở trên: đổi `tid` thì chữ ký không khớp. Xoay khoá qua
+  `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
   Giới hạn: khách mặc định ký bằng chính khoá cấu hình.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
@@ -1289,7 +1294,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Việc chỉ dành cho phiên** (tạo / duyệt credential, duyệt grant, vào khách khác) kiểm `Principal::is_session()`, không
   bao giờ kiểm "không có API key". Hạn mức, khoá chống gọi trùng gắn `credential_id()`; principal OAuth luôn `agent`,
   không vào khách khác.
-- **Client:** CIMD là đường chính; DCR deprecated, tắt được. Chỉ public client, `authorization_code` + PKCE `S256`.
+- **Client:** CIMD là đường chính; DCR deprecated, mặc định tắt (`AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION`), vì ai không đăng nhập cũng gọi được và mỗi lần ghi một client vào khách nền tảng. Chỉ public client, `authorization_code` + PKCE `S256`.
   Code / refresh token dùng lại → thu hồi grant, không ân hạn.
 - **Refresh token OAuth đã xoay vòng bị gửi lại → cảnh báo người duyệt** (`auth.oauth_refresh_token_reused` + thư
   `security_mail.rs`): event ghi cùng transaction với lần thu hồi grant (`auth.oauth_revoked`, `refresh_reused`), chỉ

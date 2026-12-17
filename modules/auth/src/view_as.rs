@@ -235,14 +235,17 @@ impl ViewAsService {
             )
             .await?;
         transaction.commit().await?;
-        let token = self.sessions.issue_view_as(
-            tenant.id(),
-            target,
-            principal.user_id(),
-            session.id,
-            now,
-            session.expires_at,
-        )?;
+        let token = self
+            .sessions
+            .issue_view_as(
+                tenant.id(),
+                target,
+                principal.user_id(),
+                session.id,
+                now,
+                session.expires_at,
+            )
+            .await?;
         tracing::info!(session_id = %session.id, "view as started");
         Ok(Opened { token, session, target_name: user.name })
     }

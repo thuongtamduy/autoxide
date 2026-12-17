@@ -95,15 +95,7 @@ impl Reauthentication {
                     .get(tenant, user_id)
                     .await?
                     .ok_or_else(|| crate::user::user_not_found(user_id))?;
-                // Tài khoản không có email (tạo trước khi gỡ đăng nhập bằng số điện thoại): không có
-                // địa chỉ để gửi.
-                if user.email.is_empty() {
-                    return Err(Error::validation(vec![FieldError::new(
-                        "method",
-                        "unavailable",
-                        "this account has no email; use another method",
-                    )]));
-                }
+                // Xác nhận lại chỉ chạy trong phiên đăng nhập: tài khoản dịch vụ (không email) không tới đây.
                 Some(user.email)
             }
         };
