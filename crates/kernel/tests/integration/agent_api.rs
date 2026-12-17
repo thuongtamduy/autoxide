@@ -245,7 +245,7 @@ async fn module_khai_trang_tai_lieu_loi_rieng() {
         let kernel = kernel.json();
         assert_eq!(
             kernel["type"],
-            autoxide_kernel::response::problem_type("unknown_query_parameter")
+            autoxide_kernel::unstable::response::problem_type("unknown_query_parameter")
         );
     })
     .await

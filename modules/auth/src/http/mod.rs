@@ -74,7 +74,7 @@ pub(crate) struct HttpState {
     /// Xác nhận lại danh tính (`POST /me/reauth`).
     pub reauth: Arc<crate::reauth::Reauthentication>,
     /// Dữ liệu cá nhân của mọi module, cho `GET /me/export`.
-    pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
+    pub personal_data: autoxide_kernel::unstable::privacy::PersonalDataExport,
     /// Cho người lạ tự đăng ký (`POST /registrations`).
     pub self_registration: bool,
     /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`), cho `POST /registrations`.

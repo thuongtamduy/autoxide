@@ -85,7 +85,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Dữ liệu cá nhân | Tự viết: trait `PersonalData` để xuất, event `auth.user_deleted` để mọi module xoá | |
 | MCP endpoint | Tự viết trong kernel (`http/mcp/`, JSON-RPC 2.0 + Streamable HTTP, bản `2026-07-28` và bản cũ còn `initialize`) | `rmcp` bắt buộc `chrono`; client test: `autoxide_testkit::mcp` |
 | GraphQL | `async-graphql` 7.2, chỉ `dynamic-schema` | Chỉ kernel khai; MIT / Apache-2.0; schema chiếu từ OpenAPI lúc chạy, field chạy handler REST; parser có `psm` nên query lồng sâu không tràn stack (license build-time `ar_archive_writer` ngoại lệ ở `deny.toml`); 8.0 còn rc |
-| Lưu file | Ổ đĩa tự viết (`tokio::fs`: file tạm, `fsync`, đổi tên); S3 qua `rusty-s3` 0.12 (chỉ ký SigV4) + `reqwest` 0.13 (`rustls-no-provider`, `stream`), `rustls` 0.23 (`ring`), IMDSv2 tự viết | Sau trait `Storage`; không `object_store` (kéo `humantime` bị bỏ hoang); test S3 trên `moto` |
+| Lưu file | Ổ đĩa tự viết (`tokio::fs`: file tạm, `fsync`, đổi tên); S3 qua `rusty-s3` 0.12 (chỉ ký SigV4) + `reqwest` 0.13 (`rustls-no-provider`, `stream`), `rustls` 0.23 (`ring`); credential tạm (IMDSv2, STS web identity, tác tử container ECS / EKS) tự viết | Sau trait `Storage`; không `object_store` (kéo `humantime` bị bỏ hoang); test S3 trên `moto` |
 | Loại thật của file | `infer` 0.22 (MIT) | Đọc magic bytes: khác nhóm với loại khai (vd ảnh mà là file chạy) thì từ chối |
 | Ảnh thu nhỏ | `image` 0.25 (`gif`, `jpeg`, `png`, `webp`) | Job nền, trần pixel / bộ nhớ / thời gian; ảnh động bỏ qua |
 | Nhập .xlsx / CSV | `calamine` 0.40 + `zip` 9.9 (MIT); CSV tự viết ~150 dòng | Giải nén thử trước để chặn zip bomb; không thêm thư viện `csv` |

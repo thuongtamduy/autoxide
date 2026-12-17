@@ -225,12 +225,53 @@ impl Slot {
     }
 }
 
-/// Một lần thử gửi tới `endpoint_id` vừa lỗi: tăng chuỗi lỗi, tới ngưỡng thì endpoint chờ. Trên transaction ghi kết
-/// quả lần thử.
+/// Bên nhận xin chờ lâu nhất ngần này (`Retry-After`); xin lâu hơn thì chỉ chờ ngần này — một câu trả lời không giữ
+/// endpoint quá lần chờ dài nhất của job queue giữa hai lần thử.
+pub(crate) const MAX_ASKED_WAIT: Duration = Duration::from_hours(1);
+
+/// Bên nhận trả `status` kèm header `Retry-After` = `header`: chờ bao lâu trước lần gửi kế (mọi lần gửi tới endpoint).
+/// Chỉ theo 429 (quá tải) và 503 (tạm ngừng) như RFC 9110 §10.2.3; giá trị là số giây hay ngày giờ HTTP
+/// (`Sun, 06 Nov 1994 08:49:37 GMT`), chặn ở [`MAX_ASKED_WAIT`]. Giá trị không đọc được: `None` (backoff thường).
+pub(crate) fn asked_wait(status: u16, header: Option<&str>, now: Timestamp) -> Option<Duration> {
+    if status != 429 && status != 503 {
+        return None;
+    }
+    let raw = header?.trim();
+    let wait = match raw.parse::<u64>() {
+        Ok(seconds) => Duration::from_secs(i64::try_from(seconds).unwrap_or(i64::MAX)),
+        Err(_) => http_date(raw)?.since(now),
+    };
+    (wait > Duration::ZERO).then(|| if wait > MAX_ASKED_WAIT { MAX_ASKED_WAIT } else { wait })
+}
+
+/// Ngày giờ HTTP dạng IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`, dạng RFC 9110 bắt bên gửi dùng); dạng cũ thì
+/// `None`.
+fn http_date(raw: &str) -> Option<Timestamp> {
+    const MONTHS: [&str; 12] =
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (_, rest) = raw.split_once(", ")?;
+    let parts: Vec<&str> = rest.split(' ').collect();
+    let [day, month, year, time, "GMT"] = parts.as_slice() else { return None };
+    let month = MONTHS.iter().position(|name| name == month)?;
+    let clock: Vec<&str> = time.split(':').collect();
+    let [hour, minute, second] = clock.as_slice() else { return None };
+    Timestamp::from_utc(
+        year.parse().ok()?,
+        i8::try_from(month + 1).ok()?,
+        day.parse().ok()?,
+        hour.parse().ok()?,
+        minute.parse().ok()?,
+        second.parse().ok()?,
+    )
+}
+
+/// Một lần thử gửi tới `endpoint_id` vừa lỗi: tăng chuỗi lỗi, tới ngưỡng thì endpoint chờ; bên nhận xin chờ
+/// (`asked`, [`asked_wait`]) thì chờ ít nhất ngần đó, kể cả trước ngưỡng. Trên transaction ghi kết quả lần thử.
 pub(crate) async fn failed(
     transaction: &TenantTx,
     endpoint_id: Uuid,
     now: Timestamp,
+    asked: Option<Duration>,
 ) -> Result<(), Error> {
     // `RETURNING`: số lỗi sau khi cộng, đúng cả khi nhiều lần gửi cùng lỗi một lúc.
     let updated = transaction
@@ -239,13 +280,21 @@ pub(crate) async fn failed(
         .filter(EndpointRow::ID.eq(endpoint_id))
         .returning()
         .await?;
-    let Some(wait) = updated.first().and_then(|row| backoff(row.failures)) else {
+    let backoff = updated.first().and_then(|row| backoff(row.failures));
+    let Some(wait) = backoff.into_iter().chain(asked).max() else {
         return Ok(());
     };
+    // Chỉ kéo dài: lần thử song song lỗi với backoff ngắn không rút ngắn lần chờ bên nhận vừa xin (`Retry-After`).
+    let until = now + wait;
     transaction
         .update::<EndpointRow>()
-        .set(EndpointRow::RETRY_AFTER, Some(now + wait))
+        .set(EndpointRow::RETRY_AFTER, Some(until))
         .filter(EndpointRow::ID.eq(endpoint_id))
+        .filter(
+            autoxide_kernel::db::Cond::any()
+                .with(EndpointRow::RETRY_AFTER.is_null())
+                .with(EndpointRow::RETRY_AFTER.lt(Some(until))),
+        )
         .exec()
         .await?;
     Ok(())
@@ -276,6 +325,22 @@ mod tests {
         assert_eq!(backoff(BACKOFF_AFTER + 1), Some(Duration::from_secs(10)));
         assert_eq!(backoff(BACKOFF_AFTER + 6), Some(MAX_BACKOFF));
         assert_eq!(backoff(i32::MAX), Some(MAX_BACKOFF));
+    }
+
+    #[test]
+    fn ben_nhan_xin_cho_theo_retry_after() {
+        let now = Timestamp::from_utc(2026, 12, 17, 10, 0, 0).unwrap();
+        assert_eq!(asked_wait(429, Some("120"), now), Some(Duration::from_secs(120)));
+        assert_eq!(asked_wait(503, Some(" 7 "), now), Some(Duration::from_secs(7)));
+        let date = Some("Thu, 17 Dec 2026 10:02:00 GMT");
+        assert_eq!(asked_wait(503, date, now), Some(Duration::from_secs(120)));
+        // Quá lâu: chặn; đã qua, không đọc được, mã khác hay không có header: không theo.
+        assert_eq!(asked_wait(429, Some("999999999999"), now), Some(MAX_ASKED_WAIT));
+        assert_eq!(asked_wait(429, Some("Thu, 17 Dec 2026 09:00:00 GMT"), now), None);
+        assert_eq!(asked_wait(429, Some("0"), now), None);
+        assert_eq!(asked_wait(429, Some("soon"), now), None);
+        assert_eq!(asked_wait(500, Some("120"), now), None);
+        assert_eq!(asked_wait(429, None, now), None);
     }
 
     #[test]

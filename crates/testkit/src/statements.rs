@@ -45,7 +45,7 @@ impl StatementLog {
             // Một test panic giữa chừng làm Mutex "nhiễm độc"; dữ liệu bên trong vẫn dùng được.
             let mut recording = log.recording.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some((measurement, statements)) = recording.as_mut()
-                && autoxide_kernel::database::statement_scope() == Some(*measurement)
+                && crate::host_bridge::statement_scope() == Some(*measurement)
             {
                 statements.push(sql.to_owned());
             }
@@ -62,7 +62,7 @@ impl StatementLog {
             .replace((measurement, Vec::new()));
         // Phạm vi đo của kernel (task-local): câu của task khác không tính; việc kernel tách ra thay cho request
         // (lệnh idempotent chạy và lưu kết quả trong task riêng) vẫn tính.
-        let output = autoxide_kernel::database::in_statement_scope(measurement, work).await;
+        let output = crate::host_bridge::in_statement_scope(measurement, work).await;
         let mut recording = self.recording.lock().unwrap_or_else(PoisonError::into_inner);
         let statements = recording.take().map(|(_, statements)| statements).unwrap_or_default();
         *recording = previous;

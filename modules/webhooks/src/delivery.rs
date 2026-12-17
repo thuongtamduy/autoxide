@@ -145,7 +145,7 @@ impl Sender {
         timeout: Duration,
         allow_private_networks: bool,
     ) -> Result<reqwest::Client, Error> {
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let mut builder = reqwest::Client::builder()
             .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
@@ -327,6 +327,10 @@ impl JobHandler for Sender {
     }
 }
 
+/// Lý do ghi vào lịch sử gửi khi bên nhận trả 410 Gone (endpoint tạm dừng, `endpoint_gone`).
+pub(crate) const GONE: &str = "endpoint_gone: the endpoint answered 410 Gone; the server turned it off and does not \
+                               retry. Turn it on again once the address takes deliveries";
+
 /// Lý do ghi vào lịch sử gửi khi địa chỉ là `http://` mà máy chủ không còn cho phép (endpoint tạm dừng, `insecure_url`).
 pub(crate) const INSECURE_URL: &str = "insecure_url: not sent: the URL starts with `http://` and the server no \
      longer allows it (`AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off), so the server turns the endpoint off. Set an \
@@ -448,7 +452,7 @@ impl Sender {
             request = request.header(name.as_str(), value.as_str());
         }
         // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
-        let mut request = autoxide_kernel::telemetry::propagate(request)
+        let mut request = autoxide_kernel::unstable::telemetry::propagate(request)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())
@@ -466,6 +470,14 @@ impl Sender {
         match sent {
             Ok(response) => {
                 let status = response.status();
+                let asked = crate::load::asked_wait(
+                    status.as_u16(),
+                    response
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|value| value.to_str().ok()),
+                    now,
+                );
                 // Máy chủ cho gửi vào mạng riêng: không giữ thân phản hồi, để endpoint trỏ vào dịch vụ nội bộ không
                 // thành cách đọc câu trả lời của dịch vụ đó (SSRF có đọc).
                 let body = if self.keep_answers { read_body(response).await } else { None };
@@ -476,10 +488,27 @@ impl Sender {
                     body,
                     duration_ms,
                     sent: true,
+                    asked,
                 };
                 if status.is_success() {
                     self.finish(tenant, row, STATUS_SUCCEEDED, answer, None).await?;
                     metrics::counter!("webhooks_delivered_total").increment(1);
+                    return Ok(());
+                }
+                if status == reqwest::StatusCode::GONE {
+                    // 410: bên nhận nói địa chỉ đã bỏ hẳn (như Svix): thử lại không giúp gì — endpoint tạm dừng
+                    // (`endpoint_gone`, người quản trị bật lại khi địa chỉ dùng lại được), lần gửi hỏng hẳn ngay. Tạm
+                    // dừng trước khi ghi `failed`: tạm dừng lỗi thì job thử lại khi lần gửi còn `pending`.
+                    // Người vừa sửa / bật lại endpoint chen giữa (không tạm dừng được): thử lại, lần sau xét địa chỉ mới.
+                    let reason = crate::health::ENDPOINT_GONE;
+                    if !crate::health::pause(&self.outbox, tenant, &endpoint, reason).await? {
+                        return Err(failed(
+                            "the endpoint changed while it was being turned off",
+                            last,
+                        ));
+                    }
+                    self.finish(tenant, row, STATUS_FAILED, answer, Some(GONE)).await?;
+                    metrics::counter!("webhooks_gone_total").increment(1);
                     return Ok(());
                 }
                 let problem = format!("the endpoint answered {status}");
@@ -566,7 +595,7 @@ impl Sender {
             crate::load::succeeded(&transaction, row.endpoint_id).await?;
         } else if sent {
             // Bên nhận trả lỗi / không trả lời: chuỗi lỗi của endpoint dài thêm (lần không gửi thì không tính).
-            crate::load::failed(&transaction, row.endpoint_id, now).await?;
+            crate::load::failed(&transaction, row.endpoint_id, now, answer.asked).await?;
         }
         let mut update = transaction
             .update::<DeliveryRow>()
@@ -616,6 +645,8 @@ struct Answer {
     duration_ms: Option<i32>,
     /// Đã gửi request tới bên nhận (lần thử tính vào chuỗi lỗi / thành công của endpoint, `load`).
     sent: bool,
+    /// Bên nhận xin chờ ngần này trước lần gửi kế (`Retry-After` của 429 / 503, `load::asked_wait`).
+    asked: Option<autoxide_kernel::time::Duration>,
 }
 
 /// Mili giây từ `started`, chặn ở `i32::MAX` (cột `integer`).

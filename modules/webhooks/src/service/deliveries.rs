@@ -522,9 +522,11 @@ impl WebhookService {
             event_org_id: None,
             endpoint_version: Some(endpoint.updated_at),
         };
+        // Event mới (id vừa sinh): lần gửi luôn mới.
         let row =
             crate::delivery::queue(&transaction, tenant, id, event.id, TEST_EVENT, &body, decided)
-                .await?;
+                .await?
+                .ok_or_else(|| Error::internal("a new test delivery already exists"))?;
         let sent = events::TestSent(Change::created(TestDelivery {
             endpoint_id: id,
             delivery_id: row.id,

@@ -85,6 +85,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Cột `org_id` của `notes` NOT NULL (tạo ghi chú khi người gọi ở nhiều nút mà không nêu → 422 `org_required`); `sort` = `created` / `updated` / `title`, ô `q` tìm tiêu đề bằng `LIKE` không có index
   (bảng lớn thì module thật nên dùng full-text, xem mục Tìm kiếm). Mẫu giữ `LIKE` cho dễ chép (chủ dự án, 14/12/2026);
   `docs/MODULE_GUIDE.md` nói theo đây.
+  Module sinh ra từ `notes` bắt đầu bằng MỘT migration tạo mọi bảng và index ở dạng cuối (không migration sửa chữa, không
+  SQL tay rẽ nhánh theo database): `notes` chưa phát hành, nên gộp được ở 0.x. `notes` có một `Setting`
+  (`AUTOXIDE_NOTES_BODY_MAX_CHARS`, hạ được giới hạn nội dung xuống dưới trần 10000 của schema). Khuôn cố ý KHÔNG minh hoạ
+  `context.require`, phân loại trường (`x-data-class`) và quan hệ GraphQL. Phân loại tiêu đề / nội dung thành `personal` kéo
+  theo che ở service khi người đọc thiếu `notes.read_personal`; người đọc qua chia sẻ (chủ ghi chú chủ động mở) không được
+  che, mà kernel chưa cho service biết quyền đọc đến từ phạm vi hay từ chia sẻ — che theo "không phải chủ" sẽ phá chia sẻ.
+  Làm xong phần kernel đó mới phân loại; quan hệ GraphQL cần operation của module thứ hai, và `require` cần một thứ ghi
+  chú thật sự dùng — không thêm đồ trang trí vào khuôn. `docs/MODULE_GUIDE.md` chỉ sang ví dụ thật ở module khác.
 - **Hạng nội bộ `autoxide_kernel::host::…`** (feature `host`, chỉ `autoxide-host` bật; `testing` của testkit kéo
   theo, chạm qua mô-đun riêng `host_bridge`; gate `host-tier`): phần chỉ binary dùng mà kernel tự chạy (backup,
   transfer, rollback migration, quản lý placement). Binary chỉ dùng `autoxide_host::…`.
@@ -147,9 +155,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide_kernel::unstable::…` sau feature `unstable`, đổi ở minor; nội bộ = `autoxide-host`, `host::…`. Lên hạng ổn
   định là quyết định mới.
 - **`xtask/stable-surface.txt` là nguồn duy nhất** của đường ổn định; gate `stable-signatures` chặn mục `pub` mới ngoài
-  danh sách (thêm vào là hứa SemVer, ghi ở đây); mục cũ ở `xtask/stable-surface-baseline.txt`, chỉ giảm.
-- **Mục nào vào tập ổn định:** chỉ kiểu mà chữ ký một mục ổn định cần hay `examples/external-module` dùng (do AI chọn,
-  06/12); phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
+  danh sách (thêm vào là hứa SemVer, ghi ở đây); không có baseline: mọi mục `pub` của bản dựng mặc định đã xếp hạng.
+- **Mục nào vào tập ổn định:** kiểu mà chữ ký một mục ổn định cần, thứ `examples/external-module` dùng, và thứ module
+  nghiệp vụ thường cần khi thiết kế đã dùng thật, chữ ký không lộ thư viện bọc (do AI chọn, 06/12, nới 17/12); phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
+- **Xếp hạng mục `pub` cũ (17/12/2026, do AI chọn)** theo tiêu chí mục trên. Lên ổn định: kernel `privacy::{DataCategory, Keep,
+  RetentionPolicy, MASK, mask_*, SensitiveReads}`, `pagination::{PageRequest, Pagination, Order, MAX_LIMIT, page_of}`, `response::{Accepted, AcceptedAt}`, `version::Masked`, `time::{TimeOfDay, Precision, TimeUnit,
+  ParseError}`, `secret::{Sealer, is_sealed}`, `database::Database` (chỉ `backend()`; hàm khác sau feature `host`),
+  `graphql::Relation`; testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
+  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `module_openapi`, `check_openapi_snapshot`,
+  `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, graphql, response, db::is_transient}`,
+  `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
+  `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
+  Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
+  Giới hạn: `Sealer::open` trả `zeroize::Zeroizing<Vec<u8>>` (xoá bản rõ khỏi bộ nhớ) — `zeroize` 1 thành thư viện
+  từ vựng của riêng hàm này; module chỉ dùng qua `Deref`, không cần khai.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -1377,8 +1396,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ việc của kernel dùng (vd dọn cài đặt cũ); binary dùng `host::tenancy::all_tenants`, module dùng
   `TenantDirectory::every_tenant(&REASON)`. Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`),
   `autoxide_testkit::all_tenants(&db)` (chỉ test).
-  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: `files` còn mở khách theo ID bằng `DatabaseRegistry::tenant`
-  ở job dọn lượt tải lên (không qua `TenantDirectory::open_other_tenant`), test của `audit`, `mail` dựng
+  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: test của `audit`, `mail` dựng
   `DatabaseRegistry::single`, và `crates/app` (`keys`, `upgrade`, `rollback`, `backup`), `host::tenancy`,
   `Modules::tenancy()` cần kiểu này; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một schema, một `Migrator` cho mọi database**; bảng control plane chỉ có dữ liệu ở database điều khiển.
@@ -1680,6 +1698,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
   R2 bằng `rusty-s3` + `reqwest`; test S3 trên `moto`.
+- **Credential S3 theo chuỗi nguồn của AWS SDK, tự viết** (`store/s3/credentials.rs`, không thêm SDK): khoá tĩnh (kèm
+  `AWS_SESSION_TOKEN`), rồi web identity (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`, STS `AssumeRoleWithWebIdentity`),
+  rồi credential container (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` / `_FULL_URI`, token từ file), rồi IMDSv2. Địa chỉ
+  container `http://` chỉ tới loopback / tác tử ECS, EKS như AWS SDK. Nơi lưu riêng của placement dùng cùng nguồn tạm.
+  Vì: trên EKS pod thường không tới IMDS (hop 1), nên thiếu hai nguồn giữa thì không dùng IAM role được.
+- **Giới hạn tải lên theo khách chỉ hẹp lại**: cài đặt khách `files.allowed_types`, `files.max_bytes` giao với
+  `AUTOXIDE_FILES_ALLOWED_TYPES` / `AUTOXIDE_FILES_MAX_BYTES`, kiểm lúc bắt đầu và lúc hoàn tất lượt tải lên.
 - **Một đường tải lên cho ổ đĩa, S3, R2** (chủ dự án, 10/12/2026): file không đi trong thân request của API thường;
   `POST /files/uploads` cấp đích, client tự PUT, `…/complete` tạo file. Client viết một lần, đổi nơi lưu không đổi code
   client. Tải về luôn `attachment` + `nosniff`; không quyền → 404.
@@ -1761,6 +1786,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Máy quét virus cắm vào được** (`api::Scanner`, module khác khai `provides`, `files` khai `optional`): có module quét thì
   dùng nó; chỉ có `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` thì dùng clamd dựng sẵn; có CẢ HAI là lỗi khởi động (không đoán người
   cài muốn cái nào). Bước kiểm của `autoxide doctor` hỏi bằng PING, hạn 10 giây, để máy quét treo không làm doctor treo.
+- **Quét lại hàng loạt theo trạng thái** (`POST /files/scan`, tool `rescan_files`): job nền theo lô 200 file (theo index
+  `(tenant_id, scan_status, id)`), mỗi lô một transaction, rồi xếp lô kế — cho file `unscanned` tải lên trước khi có máy
+  quét và quét lại khi có mẫu virus mới. Không tự quét bù khi máy quét vừa bật: người quản trị chọn lúc chạy.
+  Giới hạn: gọi lại khi lượt trước đã qua lô đầu thì chạy thêm một lượt từ đầu (file đã quét xong có thể quét lần nữa).
 
 ### webhooks
 - **Gửi.** Chỉ tới endpoint cùng khách, chỉ `https://`, ký theo Standard Webhooks; không theo chuyển hướng, chặn địa chỉ
@@ -1778,7 +1807,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY`, mặc định 2, nhỏ hơn `AUTOXIDE_JOBS_CONCURRENCY` mặc định 4) bằng bảng
   chỗ gửi `webhooks_send_slot` (index unique `(endpoint, slot)`, chỗ hết hạn khi tiến trình chết) — đúng trên mọi tiến
   trình, cả hai database; (2) backoff theo endpoint: từ 3 lần thử lỗi liên tiếp, endpoint chờ 5 giây gấp đôi tới 5
-  phút (`failures`, `retry_after`). Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
+  phút (`failures`, `retry_after`); bên nhận trả 429 / 503 kèm `Retry-After` thì chờ ít nhất ngần đó (trần 1 giờ, RFC 9110),
+  410 Gone thì tạm dừng endpoint (`endpoint_gone`, như Svix) không thử lại. Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
   không giữ worker); hoãn vì hết chỗ dài dần theo thời gian đã chờ (1 giây tới 2 phút) để hàng chờ dài không bị lấy ra
   liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
   đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
@@ -1795,6 +1825,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Lần gửi mang `event_org_id` và `endpoint_version`** (`updated_at` của endpoint lúc quyết), để bộ gửi xét lại chủ và danh sách
   event HIỆN TẠI khi endpoint đã đổi từ lúc ghi. Lần gửi mở lại bằng tay (gửi lại, gửi lại `skipped`) luôn xét lại quyền
   chủ hiện tại; bộ gửi đọc `read_latest` khi xét lại. Không bao giờ gửi khi chưa chắc.
+- **Quyết định giao đọc bản mới nhất**: bộ nhận event (tạo / bỏ qua lần gửi, tạm dừng endpoint) và bộ gửi đều xét cây tổ
+  chức, chia sẻ, quyền chủ qua `read_latest`, không qua bản sao đọc.
+  Vì: quyết định dẫn tới một lần ghi; bản sao trễ chưa thấy nút con vừa tạo thì event bị bỏ qua mà không ai thử lại.
+- **Đăng ký `<module>.*`** (mọi event của module, kể cả event thêm sau) bên cạnh tên đúng và `*`; lúc lưu đòi quyền của
+  mọi event mẫu phủ, lúc giao xét từng event như với `*`: endpoint nhánh xét `stream_permission` và quyền dữ liệu cá nhân
+  của chủ; endpoint cả khách (cấu hình của nút gốc, sống qua việc người tạo nghỉ) chỉ xét lại quyền dữ liệu cá nhân. Mẫu
+  phải khớp ít nhất một event gửi được, không thì `unknown`.
+- **Trần số endpoint mỗi khách của máy chủ** `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` (mặc định 1000, tối đa 10000), áp cả khách
+  không có gói; hạn mức gói `webhooks.endpoints` chỉ thấp hơn. Bộ nhận event ghi mọi đích của một event chung transaction
+  (lô 100).
+  Vì: mỗi event xét mọi endpoint của khách; trần giữ việc mỗi event có cận, và danh sách ID endpoint trong `IN (…)` của
+  `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
+  Giới hạn: đếm trong transaction tạo; trên Postgres vài lần tạo đồng thời có thể cùng vượt trần một chút (cận tải, không
+  phải hạn mức bán — hạn mức gói vẫn chính xác qua sổ của kernel).
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
@@ -2407,6 +2451,26 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành
   công khi database của khách là SQLite (`AUTOXIDE_REQUEST_LOG_READS=auto`), vì trên SQLite mỗi dòng nhật ký xếp hàng
   chung một bên ghi với lệnh ghi thật.
+- **Phạm vi nhật ký hệ thống (luật):** `kernel_request_log` là nhật ký chẩn đoán API (14 ngày mặc định, tối đa 365), không
+  phải "nhật ký hệ thống" theo luật. Thứ luật đòi giữ ≥ 12 tháng là bản ghi đăng nhập / đăng xuất (tài khoản, thời gian,
+  IP, cổng nguồn) và nhật ký xử lý thông tin đăng tải: audit giữ phần đó (≥ 12 tháng); cổng nguồn chỉ proxy biết, nên
+  `docs/OPERATIONS.md` ("Keeping logs") bảo người vận hành giữ log truy cập của reverse proxy và log stderr ≥ 12 tháng.
+  Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026; hiệu lực 19/08/2026) Điều 16 khoản 6 điểm b, c; Điều 20
+  khoản 3. Do AI rà 17/12/2026: đọc toàn văn bản Công báo ký số (congbaocdn.chinhphu.vn, số 499/2026); chưa thấy văn bản
+  sửa đổi / thay thế.
+- **Định danh tiến trình trong OTLP:** `service.instance.id` là UUIDv7 mới mỗi lần chạy (sinh ở `crates/app`, đưa vào
+  `OtlpExport::start`), vì nhiều pod gửi số đo cộng dồn cùng resource sẽ đè nhau. JSON log tự thêm `trace_id` / `span_id`
+  khi nằm trong span OpenTelemetry (đọc context OpenTelemetry của thread, không dùng `Span::current()`: trong lúc `tracing`
+  gọi lớp ghi log nó trả về rỗng).
+- **Số đo tiến trình** (`process_*`, `autoxide_build_info`) tự đọc `/proc/self` trên Linux (không thêm thư viện), làm mới
+  mỗi 5 giây; `process_cpu_seconds_total` là gauge (bộ đếm của `metrics` chỉ nhận số nguyên, làm tròn giây thì `rate()`
+  nhảy bậc).
+- **Dọn bản sao lưu của `upgrade`:** chỉ khi người vận hành đặt `--keep N`; chỉ xoá thư mục `upgrade-…` có `backup.json` trong
+  `backups/`, chỉ sau khi mọi database đã nâng, không đi với `--backup-dir`. `compose.yml` mẫu dùng `--keep 3`.
+- **`cargo autoxide new`** tải `Cargo.lock` của đúng tag từ GitHub raw (lệnh `curl`, không thêm thư viện HTTP; `--core-path`
+  chép lock của bản checkout) rồi chạy `cargo update --workspace`: repo mới bắt đầu từ bộ phiên bản thư viện mà bản phát
+  hành đã được test. Không tải lock vào `template.bundle`: mỗi lần đổi lock (Dependabot) sẽ buộc regen. Không tải được
+  thì cảnh báo và để cargo tự giải.
 
 ### Giám sát
 - **Số liệu tồn đọng xuyên khách** (`/kernel/ops/backlog`) chỉ cho nhân sự khách nền tảng, vì gồm mọi khách trên database.
@@ -2644,7 +2708,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`; `0.x` cảnh báo, `1.x` chặn.
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
-  (`xtask/stable-surface-baseline.txt`, chỉ giảm).
+  (không baseline).
 - **Baseline bảo mật:** chỗ cũ vi phạm `tenant-scope` / `mcp-principal` ở `xtask/security-baseline.txt`, chỉ giảm.
 - **`toolchain`:** `rust-toolchain.toml` gốc, của `examples/external-module` và `RUST_VERSION` của Dockerfile phải khớp.
 - **SDK TypeScript:** `cargo xtask sdk` (bộ sinh Rust) sinh `schema.ts`, `client.ts` viết tay không phụ thuộc; gate

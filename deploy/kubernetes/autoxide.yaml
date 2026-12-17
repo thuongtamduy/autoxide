@@ -35,6 +35,10 @@ metadata:
   name: autoxide
 data:
   AUTOXIDE_HTTP_ADDRESS: "0.0.0.0:8080"
+  # Prometheus metrics on a port of their own (no authentication): only the NetworkPolicy below lets the monitoring
+  # namespace reach it. Scrape configuration and alert rules: deploy/prometheus.
+  AUTOXIDE_HTTP_METRICS: "true"
+  AUTOXIDE_HTTP_METRICS_ADDRESS: "0.0.0.0:9090"
   AUTOXIDE_LOG_FORMAT: json
   # The first administrator, created on start while there is none, and the reference data (administrative units).
   # The password is in the Secret (AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD); change it after the first sign-in.
@@ -98,8 +102,17 @@ spec:
                 name: autoxide
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          # The root filesystem is read-only: the temporary folder (scheduled backups are built there before they go
+          # to S3) is a volume of its own.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -118,6 +131,12 @@ spec:
     metadata:
       labels:
         app: autoxide
+      # The convention most Prometheus `kubernetes_sd` configurations (deploy/prometheus/scrape-config.example.yml) follow;
+      # with the Prometheus Operator use a PodMonitor on the `metrics` port instead.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
     spec:
       securityContext:
         runAsNonRoot: true
@@ -135,6 +154,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: metrics
+              containerPort: 9090
           envFrom:
             - configMapRef:
                 name: autoxide
@@ -142,8 +163,12 @@ spec:
                 name: autoxide
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /health/ready
@@ -171,6 +196,21 @@ spec:
               memory: 256Mi
             limits:
               memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# A node drain or cluster upgrade evicts one pod at a time: with 2 replicas one is always left serving. Raise
+# `minAvailable` together with `replicas`.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: autoxide
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: autoxide
 ---
 apiVersion: v1
 kind: Service
@@ -230,3 +270,10 @@ spec:
               kubernetes.io/metadata.name: ingress-nginx
       ports:
         - port: 8080
+    # Metrics: only the namespace Prometheus runs in. Adjust the label to yours.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 9090

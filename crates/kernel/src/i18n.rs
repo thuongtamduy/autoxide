@@ -290,7 +290,7 @@ impl Translations {
 
     /// The `type` URI of a problem with `code`: `<page>#<code>` when the module that owns the code (`<module>.…`)
     /// declared [`error_docs`](crate::module::Manifest::error_docs); otherwise the row of the code in Autoxide's
-    /// error catalog ([`problem_type`](crate::response::problem_type)).
+    /// error catalog (`…/docs/error-codes.md#<code>`).
     pub fn problem_type(&self, code: &str) -> String {
         match self.module_docs(code) {
             Some(page) => format!("{page}#{code}"),

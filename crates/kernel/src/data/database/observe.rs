@@ -33,6 +33,7 @@ tokio::task_local! {
 /// super::Database::observe_statements)) can tell the statements of `work` (read with [`statement_scope`]) from those
 /// of other tasks. The work the kernel moves to a task of its own on behalf of `work` (the idempotency layer runs a
 /// write command and saves its result in a detached task) stays in the scope. For tests and benchmarks.
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub async fn in_statement_scope<F: Future>(scope: u64, work: F) -> F::Output {
     STATEMENT_SCOPE.scope(scope, work).await
 }

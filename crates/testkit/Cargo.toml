@@ -12,7 +12,9 @@ categories.workspace = true
 publish.workspace = true
 
 [features]
-# The experimental tier: fakes of the kernel's `unstable::` contracts (SMS, push, permission holders) and the helpers that return `unstable::` types. Off by default.
+# The experimental tier: fakes of the kernel's `unstable::` contracts (SMS, push, mail, file storage, idempotency, DNS,
+# providers, permission holders), the helpers that take or return `unstable::` types, and tools of this repository
+# (API coverage, template database, S3 settings). Off by default; the stable part is listed in `xtask/stable-surface.txt`.
 unstable = []
 
 [dependencies]
