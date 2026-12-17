@@ -56,7 +56,7 @@ pub(super) fn s3_error(body: &str) -> String {
 }
 
 /// Chữ (đã giải mã thực thể) trong thẻ `<tag>…</tag>` đầu tiên của `xml`.
-fn text(xml: &str, tag: &str) -> Option<String> {
+pub(super) fn text(xml: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}>");
     let start = xml.find(&open)? + open.len();
     let end = xml[start..].find(&format!("</{tag}>"))?;

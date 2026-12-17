@@ -13,7 +13,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::entitlement::EntitlementsHandle;
 use autoxide_kernel::unstable::storage::{Storage as _, TenantStorage};
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -131,7 +131,7 @@ impl FileService {
     /// sau thử lại. Chạy lại được. Trả số lượt bỏ dở / kẹt đã dọn.
     pub(crate) async fn sweep_uploads(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         sweep: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
@@ -175,7 +175,7 @@ impl FileService {
                 after = Some((expires_at, id));
                 let tenant = TenantId::from_uuid(tenant_id.as_uuid());
                 let stuck = status == UPLOAD_COMPLETING;
-                match self.sweep_one(databases, tenant, id, stuck, now).await {
+                match self.sweep_one(tenants, tenant, id, stuck, now).await {
                     Ok(true) => removed += 1,
                     Ok(false) => {}
                     Err(error) => {
@@ -198,7 +198,7 @@ impl FileService {
             .exec()
             .await?;
         transaction.commit().await?;
-        let stale = self.sweep_stale_scans(databases, &sweep, now).await?;
+        let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
         if removed > 0 || failed > 0 || stale > 0 {
             tracing::info!(uploads = removed, failed, stale_scans = stale, "uploads swept");
         }
@@ -209,16 +209,13 @@ impl FileService {
     /// tất (job đã bỏ cuộc mà không kịp đánh dấu), thành `failed`.
     async fn sweep_one(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         tenant_id: TenantId,
         id: Uuid,
         stuck: bool,
         now: Timestamp,
     ) -> Result<bool, Error> {
-        // Mở khách theo ID qua sổ trần (không qua `TenantDirectory::open_other_tenant`, không đếm số đo xuyên khách):
-        // giới hạn còn ghi ở `docs/COMPATIBILITY.md`; chuyển cần đổi cách dựng `Sweep` trong `lib.rs` (ngoài vùng việc
-        // này). Phần quét đã đi qua `files.sweep_uploads`.
-        let tenant = databases.tenant(tenant_id).await?;
+        let tenant = tenants.open_other_tenant(tenant_id, &crate::SWEEP_UPLOADS_REASON).await?;
         if stuck {
             return self.fail_upload(&tenant, id, FAILED_CODE).await;
         }
@@ -276,7 +273,7 @@ pub(super) async fn remove_content(
 
 pub(crate) struct Sweep {
     pub service: Arc<FileService>,
-    pub databases: DatabaseRegistry,
+    pub tenants: TenantDirectory,
 }
 
 #[autoxide_kernel::async_trait]
@@ -284,7 +281,7 @@ impl JobHandler for Sweep {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         self.service
             .sweep_uploads(
-                &self.databases,
+                &self.tenants,
                 job.sweep_all_tenants(&crate::SWEEP_UPLOADS_REASON)?,
                 Timestamp::now(),
             )
