@@ -20,7 +20,7 @@ use autoxide_kernel::unstable::tenancy::{
 use uuid::Uuid;
 
 use crate::chain;
-use crate::entity::{AuditEntry, ChainHead, ForgottenSubject};
+use crate::entity::{AuditEntry, ChainHead, ForgottenSubject, Verification};
 
 /// Chỗ giữ khoá chuỗi của mọi khách: manifest (khai chính sách) dựng trước khi module khởi động, `start` điền sau.
 #[derive(Clone, Default)]
@@ -51,6 +51,9 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::unstable::tenancy::R
         )
         .handled_by("audit_chain", "audit_entry")
         .handled_by("audit_forgotten", "audit_entry")
+        // Kết quả kiểm chuỗi nói về chuỗi của chính khách nguồn: không chép (khách nhận kiểm lại chuỗi của mình), gộp thì
+        // dọn ở nguồn cùng các bảng kia.
+        .handled_by("audit_verification", "audit_entry")
         // `org_id` của dòng quyết định ai thấy dòng trong "hoạt động gần đây": gắn lại dòng vào nút khác là mở quyền
         // xem, nên công cụ "nút lạc" không liệt kê, không gắn lại.
         .access_scoped(&["audit_entry"])
@@ -289,6 +292,7 @@ impl RelocateTable for AuditRelocation {
             .filter(ForgottenSubject::TENANT_ID.eq(tenant))
             .exec()
             .await?;
+        source.delete::<Verification>().filter(Verification::TENANT_ID.eq(tenant)).exec().await?;
         Ok(removed)
     }
 }
