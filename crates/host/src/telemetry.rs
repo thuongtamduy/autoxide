@@ -16,6 +16,7 @@
 use std::fmt;
 use std::sync::OnceLock;
 
+use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Meter, MeterProvider};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
@@ -26,6 +27,7 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
+use opentelemetry_sdk::resource::TelemetryResourceDetector;
 use opentelemetry_sdk::trace::{Sampler, SdkTracerProvider};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::filter_fn;
@@ -106,19 +108,7 @@ impl OtlpExport {
             return Ok(None);
         };
         autoxide_kernel::unstable::tls::install_crypto_provider();
-        let resource = Resource::builder()
-            .with_service_name(config.service_name.clone())
-            // `service.version` (semantic conventions): phiên bản của binary đang chạy.
-            .with_attribute(opentelemetry::KeyValue::new(
-                "service.version",
-                env!("CARGO_PKG_VERSION"),
-            ))
-            // `service.instance.id`: mỗi tiến trình một giá trị, để nhiều pod gửi số đo cộng dồn không đè nhau.
-            .with_attribute(opentelemetry::KeyValue::new(
-                "service.instance.id",
-                instance_id.to_owned(),
-            ))
-            .build();
+        let resource = resource(config, instance_id);
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
         // của từng tín hiệu (`/v1/traces`, `/v1/metrics`, `/v1/logs`).
         let exporter = SpanExporter::builder()
@@ -208,6 +198,27 @@ impl OtlpExport {
     }
 }
 
+/// The resource of everything exported: the SDK's own attributes (`telemetry.sdk.*`), then `OTEL_RESOURCE_ATTRIBUTES`,
+/// then `service.name`, `service.version` and `service.instance.id`, a later one winning on the same key.
+fn resource(config: &TraceConfig, instance_id: &str) -> Resource {
+    // `builder_empty()` + bộ dò `telemetry.sdk.*`: `Resource::builder()` tự đọc `OTEL_RESOURCE_ATTRIBUTES` và
+    // `OTEL_SERVICE_NAME` thẳng từ biến môi trường, bỏ qua cấu hình đã kiểm (file cấu hình, lỗi rõ lúc khởi động).
+    Resource::builder_empty()
+        .with_detector(Box::new(TelemetryResourceDetector))
+        .with_attributes(
+            config
+                .resource_attributes
+                .iter()
+                .map(|(key, value)| KeyValue::new(key.clone(), value.clone())),
+        )
+        .with_service_name(config.service_name.clone())
+        // `service.version` (semantic conventions): phiên bản của binary đang chạy.
+        .with_attribute(KeyValue::new("service.version", env!("CARGO_PKG_VERSION")))
+        // `service.instance.id`: mỗi tiến trình một giá trị, để nhiều pod gửi số đo cộng dồn không đè nhau.
+        .with_attribute(KeyValue::new("service.instance.id", instance_id.to_owned()))
+        .build()
+}
+
 fn cannot_create(signal: &str, error: &impl fmt::Display) -> TelemetryError {
     TelemetryError(format!("cannot create the OTLP {signal} exporter: {error}"))
 }
@@ -217,4 +228,27 @@ fn from_exporter(target: &str) -> bool {
     ["opentelemetry", "reqwest", "hyper", "h2", "tower", "rustls"]
         .iter()
         .any(|prefix| target.starts_with(prefix))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_mang_thuoc_tinh_cau_hinh_va_ten_dich_vu_thang() {
+        let config = TraceConfig::new(Some("http://collector:4318".to_owned()), "shop-api")
+            .with_resource_attributes(vec![
+                ("deployment.environment.name".to_owned(), "prod".to_owned()),
+                ("service.name".to_owned(), "ignored".to_owned()),
+            ]);
+        let resource = resource(&config, "instance-1");
+        let get = |key: &'static str| {
+            resource.get(&opentelemetry::Key::new(key)).map(|value| value.to_string())
+        };
+        assert_eq!(get("deployment.environment.name").as_deref(), Some("prod"));
+        assert_eq!(get("service.name").as_deref(), Some("shop-api"));
+        assert_eq!(get("service.version").as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(get("telemetry.sdk.language").as_deref(), Some("rust"));
+        assert_eq!(get("service.instance.id").as_deref(), Some("instance-1"));
+    }
 }

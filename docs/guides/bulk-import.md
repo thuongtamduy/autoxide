@@ -19,7 +19,8 @@ image, and the examples need a source build. To try them, build from source
   read; some may have failed), `failed` (unreadable file, missing required column, too many rows, the starter may
   no longer import; reason in `error`), `cancelled`. The file is deleted when the import ends.
 - **Checks per row:** the column types, then the module's own endpoint checks (your permission at the row's unit,
-  unique values, plan limits). Valid rows are written in batches of 500, one short transaction each.
+  unique values, plan limits). Valid rows are written in batches of 50, one short transaction each, and the person
+  who started the import is checked again before each batch.
 - **`dry_run=true`:** check and report errors, write nothing.
 - **Crash-safe:** a stopped server resumes after the last saved batch; no row is written twice. A batch refused for
   one row is retried row by row, so only that row fails.

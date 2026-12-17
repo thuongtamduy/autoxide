@@ -3917,16 +3917,19 @@ class Operations:
         export_id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> TenantExportLink:
+    ) -> TenantExportLink | dict[str, Any]:
         """`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`: Create a download link for a data export.
 
         Same permissions as `POST /tenants/{id}/exports`. The link works without signing in for 24
         hours (to open in a browser); a new link replaces the previous one. Links work only while the tenant is
         active, so none is created for a suspended tenant, even for platform staff: download with
         `GET /tenants/{id}/exports/{export_id}/content` instead.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`): the link hands out every record of the
+        tenant, personal data included.
         """
         return cast(
-            'TenantExportLink',
+            'TenantExportLink | dict[str, Any]',
             self._call('post', '/api/v1/kernel/tenants/{id}/exports/{export_id}/link', path_params={'id': id, 'export_id': export_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 

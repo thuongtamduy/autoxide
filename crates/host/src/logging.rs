@@ -13,7 +13,7 @@
 //!
 //! This file decides where logs go and what they look like: to **stderr** (stdout is reserved for
 //! command output, e.g. `autoxide openapi`), as text for people or JSON for
-//! collectors, filtered by the configured level.
+//! collectors, filtered by the configured directives (a default level and levels per target).
 //!
 //! Do NOT log secrets, passwords, tokens or whole request bodies.
 
@@ -23,6 +23,7 @@ use opentelemetry::trace::TraceContextExt as _;
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Subscriber};
 use tracing_subscriber::Layer;
+use tracing_subscriber::filter::Targets;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::format::{Format, Json, Writer};
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
@@ -30,7 +31,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::registry::Registry;
 
-use autoxide_kernel::host::config::{LogConfig, LogFormat, LogLevel};
+use autoxide_kernel::host::config::{LogConfig, LogFilter, LogFormat, LogLevel};
 
 /// Error when enabling logging.
 #[derive(Debug)]
@@ -87,8 +88,15 @@ where
     };
     let mut layers = vec![format];
     layers.extend(extra);
-    // Lọc theo mức áp cho mọi lớp.
-    Registry::default().with(layers).with(level_filter(config.level))
+    // Lọc theo đích (crate / module) áp cho mọi lớp, kể cả lớp gửi log và trace qua OTLP.
+    Registry::default().with(layers).with(targets(&config.filter))
+}
+
+// `Targets` (không phải `EnvFilter`): đúng cú pháp `mức,đích=mức` kernel đã kiểm, không kéo thêm thư viện regex.
+fn targets(filter: &LogFilter) -> Targets {
+    Targets::new().with_default(level_filter(filter.default)).with_targets(
+        filter.targets.iter().map(|(target, level)| (target.clone(), level_filter(*level))),
+    )
 }
 
 /// Dạng JSON của thư viện, thêm `trace_id` và `span_id` (hex, như trong trace gửi đi) vào đầu mỗi dòng khi sự kiện nằm
@@ -139,6 +147,9 @@ fn level_filter(level: LogLevel) -> LevelFilter {
         LogLevel::Info => LevelFilter::INFO,
         LogLevel::Warn => LevelFilter::WARN,
         LogLevel::Error => LevelFilter::ERROR,
+        LogLevel::Off => LevelFilter::OFF,
+        // `LogLevel` là `non_exhaustive`: mức mới mà host chưa biết thì ghi như mặc định của kernel.
+        _ => LevelFilter::INFO,
     }
 }
 
@@ -185,7 +196,7 @@ mod tests {
 
     #[test]
     fn dang_chu_co_muc_noi_ghi_thong_diep_va_truong() {
-        let config = LogConfig::new(LogLevel::Info, LogFormat::Text);
+        let config = LogConfig::new(LogFilter::level(LogLevel::Info), LogFormat::Text);
 
         let output = capture(config, || tracing::info!(user_id = 7, "password changed"));
 
@@ -198,7 +209,7 @@ mod tests {
 
     #[test]
     fn dang_json_moi_dong_mot_doi_tuong_kem_truong_cua_span() {
-        let config = LogConfig::new(LogLevel::Info, LogFormat::Json);
+        let config = LogConfig::new(LogFilter::level(LogLevel::Info), LogFormat::Json);
 
         let output = capture(config, || {
             let span = tracing::info_span!("request", request_id = "abc");
@@ -223,7 +234,7 @@ mod tests {
         let layer: BoxedLayer =
             Box::new(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
         let buffer = Buffer::default();
-        let config = LogConfig::new(LogLevel::Info, LogFormat::Json);
+        let config = LogConfig::new(LogFilter::level(LogLevel::Info), LogFormat::Json);
         let mut expected = None;
         tracing::subscriber::with_default(subscriber(&config, buffer.clone(), vec![layer]), || {
             let span = tracing::info_span!("request", request_id = "abc");
@@ -245,7 +256,7 @@ mod tests {
 
     #[test]
     fn muc_thap_hon_cau_hinh_bi_bo() {
-        let config = LogConfig::new(LogLevel::Warn, LogFormat::Text);
+        let config = LogConfig::new(LogFilter::level(LogLevel::Warn), LogFormat::Text);
 
         let output = capture(config, || {
             tracing::debug!("debug detail");
@@ -256,5 +267,28 @@ mod tests {
 
         assert!(!output.contains("debug detail") && !output.contains("routine"), "{output}");
         assert!(output.contains("worth a look") && output.contains("broken"), "{output}");
+    }
+
+    #[test]
+    fn loc_theo_tung_dich() {
+        let filter = LogFilter::level(LogLevel::Info)
+            .with_target("autoxide_notes", LogLevel::Debug)
+            .with_target("hyper", LogLevel::Warn);
+        let config = LogConfig::new(filter, LogFormat::Text);
+
+        let output = capture(config, || {
+            tracing::debug!(target: "autoxide_notes::service", "note detail");
+            tracing::debug!(target: "autoxide_files", "file detail");
+            tracing::info!(target: "hyper::client", "connection pooled");
+            tracing::warn!(target: "hyper::client", "connection reset");
+            tracing::info!(target: "autoxide_files", "file stored");
+        });
+
+        assert!(output.contains("note detail") && output.contains("file stored"), "{output}");
+        assert!(output.contains("connection reset"), "{output}");
+        assert!(
+            !output.contains("file detail") && !output.contains("connection pooled"),
+            "{output}"
+        );
     }
 }

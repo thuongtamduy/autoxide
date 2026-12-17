@@ -31,7 +31,7 @@ pub mod telemetry {
 /// The binary's own configuration: where logs and traces go, and the generated `.env.example` / configuration manifest.
 pub mod config {
     pub use crate::config::env_example::render_env_example;
-    pub use crate::config::log::{LogConfig, LogFormat, LogLevel};
+    pub use crate::config::log::{LogConfig, LogFilter, LogFormat, LogLevel};
     pub use crate::config::manifest::render_config_manifest;
     pub use crate::config::trace::{TraceConfig, TraceSampler};
 }

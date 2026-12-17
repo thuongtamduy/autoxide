@@ -40,6 +40,16 @@ pub(super) async fn app_with_store(test: &TestDatabase, storage: Arc<dyn Storage
             "admin",
             autoxide_kernel::access::Principal::with_all_permissions(Uuid::from_u128(5)),
         )
+        // Agent của khách, cùng permission với `owner`: tạo link tải phải có người duyệt.
+        .principal_in(
+            "acme",
+            "agent",
+            autoxide_kernel::access::Principal::new(
+                Uuid::from_u128(6),
+                ["kernel.data.export".to_owned()],
+            )
+            .with_actor_kind(autoxide_kernel::access::ActorKind::Agent),
+        )
         .tenant("beta")
         .domain("beta", "shop-beta.test")
         .user_in("beta", "stranger", 3, &["kernel.data.export"])
@@ -738,6 +748,85 @@ async fn tool_xuat_du_lieu_cung_quyen_voi_rest() {
                 }
             }
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool danh sách lượt xuất và tạo link tải: cùng trang với REST, cùng chốt khách; link do tool tạo tải được file
+/// (agent lấy nội dung lượt xuất qua link, không qua luồng nhị phân).
+#[tokio::test]
+async fn tool_danh_sach_va_link_tai_cung_rest() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let (_, export) = call(&app, Method::POST, &base, "owner", None).await;
+        let id = export["data"]["id"].as_str().unwrap().to_owned();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        let mcp = app.mcp("owner").await.unwrap();
+        let tool_call =
+            async |client: &autoxide_testkit::mcp::McpClient, name: &str, arguments: Value| {
+                client
+                    .call_tool(autoxide_testkit::tool(name, arguments))
+                    .await
+                    .unwrap()
+                    .structured_content
+                    .unwrap()
+            };
+        let listed =
+            tool_call(&mcp, "kernel.list_tenant_exports", serde_json::json!({"limit": 5})).await;
+        let (_, rest) = call(&app, Method::GET, &format!("{base}?limit=5"), "owner", None).await;
+        assert_eq!(listed, rest);
+        assert_eq!(listed["data"][0]["status"], "ready", "{listed}");
+
+        let link = tool_call(
+            &mcp,
+            "kernel.create_tenant_export_link",
+            serde_json::json!({"export_id": id}),
+        )
+        .await;
+        let url = link["data"]["url"].as_str().unwrap().to_owned();
+        let file = app.get(&url).send().await.unwrap();
+        assert_eq!(file.status_code(), StatusCode::OK, "{}", file.text());
+        assert!(file.text().lines().count() > 1, "header line, then the records");
+
+        // Agent: link mang toàn bộ dữ liệu của khách nên chờ người duyệt, ở cả hai đường; không link nào được tạo.
+        let agent = app.mcp("agent").await.unwrap();
+        let held = tool_call(
+            &agent,
+            "kernel.create_tenant_export_link",
+            serde_json::json!({"export_id": id}),
+        )
+        .await;
+        assert_eq!(held["code"], "approval_required", "{held}");
+        let (status, pending) =
+            call(&app, Method::POST, &format!("{base}/{id}/link"), "agent", None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{pending}");
+        // Link do người tạo lúc trước vẫn là link đang dùng.
+        let file = app.get(&url).send().await.unwrap();
+        assert_eq!(file.status_code(), StatusCode::OK, "{}", file.text());
+
+        // Người khác khách: như REST, không thấy khách này.
+        let stranger = app.mcp("stranger").await.unwrap();
+        let tenant = acme.id().to_string();
+        let refused = tool_call(
+            &stranger,
+            "kernel.list_tenant_exports",
+            serde_json::json!({"tenant": tenant}),
+        )
+        .await;
+        assert_eq!(refused["code"], "tenant_not_found", "{refused}");
+        let refused = tool_call(
+            &stranger,
+            "kernel.create_tenant_export_link",
+            serde_json::json!({"tenant": tenant, "export_id": id}),
+        )
+        .await;
+        assert_eq!(refused["code"], "tenant_not_found", "{refused}");
     })
     .await
     .unwrap();

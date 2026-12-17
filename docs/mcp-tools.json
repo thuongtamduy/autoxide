@@ -17662,6 +17662,352 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Create a tenant of the platform and prepare it (platform staff only); `placement` names where its data is kept (`main` when omitted).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A new tenant.",
+        "maxProperties": 1000,
+        "properties": {
+          "name": {
+            "description": "1 to 200 characters.",
+            "example": "Acme Ltd",
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "Parent tenant, for chains.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement": {
+            "description": "Name of the placement for its data; `main` (the platform's database) when omitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.",
+            "example": "acme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.create_tenant",
+      "output_schema": {
+        "$defs": {
+          "Placement": {
+            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
+            "properties": {
+              "backend": {
+                "description": "`sqlite` or `postgres`.",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
+                "type": "string"
+              },
+              "name": {
+                "example": "main",
+                "type": "string"
+              },
+              "schema_state": {
+                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
+                "type": "string"
+              },
+              "storage": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PlacementStorage",
+                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "backend",
+              "schema_state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "PlacementStorage": {
+            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
+            "properties": {
+              "bucket": {
+                "description": "Bucket (`s3`).",
+                "example": "acme-files",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credentials": {
+                "description": "Whether an access key is stored (`s3`); its value is never shown.",
+                "type": "boolean"
+              },
+              "dir": {
+                "description": "Directory on the server (`local`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "endpoint": {
+                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
+                "example": "s3",
+                "type": "string"
+              },
+              "prefix": {
+                "description": "Folder inside the bucket (`s3`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "region": {
+                "description": "Region of the bucket (`s3`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "credentials"
+            ],
+            "type": "object"
+          },
+          "TenantExpanded": {
+            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "properties": {
+              "placement": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Placement",
+                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "subscription": {
+                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "usage": {
+                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "items": {
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "placement",
+              "subscription",
+              "usage"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A customer (tenant) of the platform.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expanded": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/TenantExpanded",
+                    "description": "Related records asked for with `expand` in `GET /api/v1/kernel/tenants`; absent otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent_id": {
+                "description": "Parent tenant, when the tenant belongs to a chain.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "description": "Name of the placement (database) that keeps its data.",
+                "example": "main",
+                "type": "string"
+              },
+              "read_only": {
+                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "type": "boolean"
+              },
+              "slug": {
+                "description": "Short name: lower-case letters, digits and `-`; unique on the platform.",
+                "example": "acme",
+                "type": "string"
+              },
+              "status": {
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "example": "active",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "name",
+              "status",
+              "read_only",
+              "placement",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.manage"
+      ],
+      "stability": "official",
+      "title": "Create tenant"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": true
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Create a download link for a `ready` data export of a tenant: it works without signing in for 24 hours, and a new link replaces the previous one. This is how to get the file's content. An AI agent's call waits for a person's approval.",
+      "input_schema": {
+        "additionalProperties": false,
+        "maxProperties": 1000,
+        "properties": {
+          "export_id": {
+            "description": "Id of the export.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant; your own tenant when left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "export_id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.create_tenant_export_link",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A link to download an export without signing in.",
+            "properties": {
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "description": "Path to open, relative to the API, e.g. `/api/v1/kernel/exports/download?token=…`. Anyone\nwith it can download until `expires_at`; a new link replaces the previous one.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.data.export",
+        "kernel.tenants.operate"
+      ],
+      "stability": "official",
+      "title": "Create tenant export link"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": true,
@@ -18023,6 +18369,63 @@
     {
       "annotations": {
         "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a sandbox of your tenant now, with everything tried in it; this cannot be undone.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A sandbox to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the sandbox.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.delete_sandbox",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.sandboxes.manage"
+      ],
+      "stability": "official",
+      "title": "Delete sandbox"
+    },
+    {
+      "annotations": {
+        "destructive": true,
         "idempotent": true,
         "open_world": false,
         "read_only": false,
@@ -18081,6 +18484,284 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove a setting of one tenant of the platform (platform staff only): the server-wide configuration applies to it again. Removing a setting it never set changes nothing.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A setting of a tenant to remove.",
+        "maxProperties": 1000,
+        "properties": {
+          "name": {
+            "description": "Name of the setting.",
+            "type": "string"
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.delete_setting_of_tenant",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The answer of `kernel.delete_setting`.",
+            "properties": {
+              "deleted": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.manage"
+      ],
+      "stability": "official",
+      "title": "Delete setting of tenant"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get the CSV template of an importer you may run: one header line with the columns it reads. Fill in rows below it and send the file to `create_import`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which importer's template.",
+        "maxProperties": 1000,
+        "properties": {
+          "importer": {
+            "description": "Key of the importer, `<module>.<kind>` (see `list_importers`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "importer"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.download_import_template",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The CSV template of an importer, as text.",
+            "properties": {
+              "content": {
+                "description": "The CSV: one header line with the columns the importer reads.",
+                "type": "string"
+              },
+              "file_name": {
+                "description": "The name REST gives the file, e.g. `notes-note.csv`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_name",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Download import template"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Delete a suspended tenant of the platform and its data for good (platform staff only); this cannot be undone. `confirm` must repeat its slug. Export its data first if it is wanted (`kernel.export_tenant`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which tenant to delete for good (MCP), with the same confirmation REST asks for.",
+        "maxProperties": 1000,
+        "properties": {
+          "confirm": {
+            "description": "The tenant's slug again, to confirm.",
+            "example": "acme",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, 1 to 500 characters (kept in the audit log of the platform).",
+            "type": "string"
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant",
+          "confirm",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.erase_tenant",
+      "output_schema": {
+        "$defs": {
+          "TenantErasedCopy": {
+            "description": "A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or\nby an aborted move).",
+            "properties": {
+              "files": {
+                "description": "Files deleted from the placement's own file storage.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "placement": {
+                "description": "Name of the placement that kept the copy.",
+                "example": "old-db",
+                "type": "string"
+              },
+              "rows": {
+                "description": "Rows deleted there.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "placement",
+              "rows",
+              "files"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "What deleting a tenant removed.",
+            "properties": {
+              "copies": {
+                "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
+                "items": {
+                  "$ref": "#/$defs/TenantErasedCopy"
+                },
+                "type": "array"
+              },
+              "files": {
+                "description": "Files deleted.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "retained_tables": {
+                "description": "Tables kept, as modules require (accounting records must be kept for years).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "rows": {
+                "description": "Total rows deleted.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows deleted, per table (tables with none are left out).",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenant_id",
+              "slug",
+              "tables",
+              "rows",
+              "files",
+              "retained_tables",
+              "copies"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.delete"
+      ],
+      "stability": "official",
+      "title": "Erase tenant"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": false,
         "open_world": false,
@@ -18093,7 +18774,7 @@
         "status_tool": "kernel.get_tenant_export"
       },
       "deprecation": null,
-      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then download it over REST.",
+      "description": "Start an export of all the data of a tenant (yours by default) into one JSON Lines file, in the background; follow it with `kernel.get_tenant_export` until it is `ready`, then get a download link with `kernel.create_tenant_export_link`.",
       "input_schema": {
         "additionalProperties": false,
         "maxProperties": 1000,
@@ -20015,6 +20696,748 @@
       "permissions": [],
       "stability": "official",
       "title": "Get record activity"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a split or merge of tenants (platform staff only): its `state` (`planned` → `frozen` → `copied` → `verified` → `switched` → `cleaned` → `done`, or `failed`) and `error`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which split / merge, or which request of your tenant.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the split / merge (or of the request).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_relocation",
+      "output_schema": {
+        "$defs": {
+          "RelocationBlocker": {
+            "description": "Something that blocks a split or merge.",
+            "properties": {
+              "code": {
+                "description": "Stable code, the same as the error a real run would answer.",
+                "example": "tenancy.relocation_same_database",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "RelocationConflict": {
+            "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
+            "properties": {
+              "code": {
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "example": "unique",
+                "type": "string"
+              },
+              "count": {
+                "description": "Rows in conflict.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rows": {
+                "description": "Keys of the first rows in conflict (at most 20).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "table": {
+                "example": "content_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message",
+              "count",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationKind": {
+            "description": "Split or merge.",
+            "enum": [
+              "split",
+              "merge"
+            ],
+            "type": "string"
+          },
+          "RelocationPlan": {
+            "description": "What a split or merge would do (dry run). Nothing is changed.",
+            "properties": {
+              "blocking": {
+                "items": {
+                  "$ref": "#/$defs/RelocationBlocker"
+                },
+                "type": "array"
+              },
+              "conflicts": {
+                "items": {
+                  "$ref": "#/$defs/RelocationConflict"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "placement": {
+                "description": "Placement (database) of the target.",
+                "example": "acme-north-db",
+                "type": "string"
+              },
+              "ready": {
+                "description": "`true` when nothing blocks and there is no conflict.",
+                "type": "boolean"
+              },
+              "rows": {
+                "description": "Rows that move or are copied.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "example": "acme",
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "description": "Tenant whose rows go.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Every tenant-level table, in copy order.",
+                "items": {
+                  "$ref": "#/$defs/RelocationTable"
+                },
+                "type": "array"
+              },
+              "target": {
+                "example": "acme-north",
+                "type": "string"
+              },
+              "target_tenant_id": {
+                "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RelocationWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_tenant_id",
+              "source",
+              "target_tenant_id",
+              "target",
+              "org_id",
+              "placement",
+              "ready",
+              "blocking",
+              "conflicts",
+              "warnings",
+              "tables",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationTable": {
+            "description": "What happens to one table.",
+            "properties": {
+              "action": {
+                "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first) or `custom`.",
+                "example": "move",
+                "type": "string"
+              },
+              "existing": {
+                "description": "Merge: rows whose key the target already has (the copy made when the tenant was split);\nthey are skipped as the same rows.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "policy": {
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `must_be_empty`, `handled_by` or `custom`.",
+                "example": "follow_parent",
+                "type": "string"
+              },
+              "rows": {
+                "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "ledger_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "policy",
+              "action",
+              "rows",
+              "existing"
+            ],
+            "type": "object"
+          },
+          "RelocationWarning": {
+            "description": "Something the operator should know; it does not block.",
+            "properties": {
+              "code": {
+                "example": "relocation_policy_inferred",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "table": {
+                "example": "shop_notes",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A split or merge of tenants.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the last run stopped; running it again resumes it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RelocationPlan",
+                    "description": "The plan made when it started (or when it was requested)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "state": {
+                "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
+                "example": "done",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows written to the target per table (after `copied`).",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "target_tenant_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "state",
+              "source_tenant_id",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.read"
+      ],
+      "stability": "official",
+      "title": "Get relocation"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Get a split / merge request of your tenant: `state` is `requested` until the platform staff run it.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which split / merge, or which request of your tenant.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the split / merge (or of the request).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_relocation_request",
+      "output_schema": {
+        "$defs": {
+          "RelocationBlocker": {
+            "description": "Something that blocks a split or merge.",
+            "properties": {
+              "code": {
+                "description": "Stable code, the same as the error a real run would answer.",
+                "example": "tenancy.relocation_same_database",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "RelocationConflict": {
+            "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
+            "properties": {
+              "code": {
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "example": "unique",
+                "type": "string"
+              },
+              "count": {
+                "description": "Rows in conflict.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rows": {
+                "description": "Keys of the first rows in conflict (at most 20).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "table": {
+                "example": "content_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message",
+              "count",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationKind": {
+            "description": "Split or merge.",
+            "enum": [
+              "split",
+              "merge"
+            ],
+            "type": "string"
+          },
+          "RelocationPlan": {
+            "description": "What a split or merge would do (dry run). Nothing is changed.",
+            "properties": {
+              "blocking": {
+                "items": {
+                  "$ref": "#/$defs/RelocationBlocker"
+                },
+                "type": "array"
+              },
+              "conflicts": {
+                "items": {
+                  "$ref": "#/$defs/RelocationConflict"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "placement": {
+                "description": "Placement (database) of the target.",
+                "example": "acme-north-db",
+                "type": "string"
+              },
+              "ready": {
+                "description": "`true` when nothing blocks and there is no conflict.",
+                "type": "boolean"
+              },
+              "rows": {
+                "description": "Rows that move or are copied.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "example": "acme",
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "description": "Tenant whose rows go.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Every tenant-level table, in copy order.",
+                "items": {
+                  "$ref": "#/$defs/RelocationTable"
+                },
+                "type": "array"
+              },
+              "target": {
+                "example": "acme-north",
+                "type": "string"
+              },
+              "target_tenant_id": {
+                "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RelocationWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_tenant_id",
+              "source",
+              "target_tenant_id",
+              "target",
+              "org_id",
+              "placement",
+              "ready",
+              "blocking",
+              "conflicts",
+              "warnings",
+              "tables",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationTable": {
+            "description": "What happens to one table.",
+            "properties": {
+              "action": {
+                "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first) or `custom`.",
+                "example": "move",
+                "type": "string"
+              },
+              "existing": {
+                "description": "Merge: rows whose key the target already has (the copy made when the tenant was split);\nthey are skipped as the same rows.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "policy": {
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `must_be_empty`, `handled_by` or `custom`.",
+                "example": "follow_parent",
+                "type": "string"
+              },
+              "rows": {
+                "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "ledger_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "policy",
+              "action",
+              "rows",
+              "existing"
+            ],
+            "type": "object"
+          },
+          "RelocationWarning": {
+            "description": "Something the operator should know; it does not block.",
+            "properties": {
+              "code": {
+                "example": "relocation_policy_inferred",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "table": {
+                "example": "shop_notes",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A split or merge of tenants.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the last run stopped; running it again resumes it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RelocationPlan",
+                    "description": "The plan made when it started (or when it was requested)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "state": {
+                "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
+                "example": "done",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows written to the target per table (after `copied`).",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "target_tenant_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "state",
+              "source_tenant_id",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.relocations.request"
+      ],
+      "stability": "official",
+      "title": "Get relocation request"
     },
     {
       "annotations": {
@@ -23625,6 +25048,438 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the recent placement migration runs, newest first. Platform staff only.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_placement_migrations",
+      "output_schema": {
+        "$defs": {
+          "MigrationRun": {
+            "description": "A run of the migrations of the tenant databases (placements).",
+            "properties": {
+              "applied": {
+                "description": "Migrations applied, per placement done (also when a later placement failed).",
+                "items": {
+                  "$ref": "#/$defs/PlacementMigrationList"
+                },
+                "type": "array"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why it failed: the placement and its error. Fix it and start a new run; what is already\napplied is skipped.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "from_version": {
+                "description": "The release a rollback goes from; `null` for a placement run.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).",
+                "example": "placements",
+                "type": "string"
+              },
+              "placement": {
+                "description": "The placement it runs on; `null`: every placement, by name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requested_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending`, `running`, `done` or `failed`.",
+                "example": "done",
+                "type": "string"
+              },
+              "to_version": {
+                "description": "The release a rollback goes to; `null` for a placement run.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "kind",
+              "applied",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "PlacementMigrationList": {
+            "description": "Migrations of one placement.",
+            "properties": {
+              "migrations": {
+                "description": "`<module>/<migration>`: pending ones for a dry run, applied ones for a run.",
+                "example": [
+                  "notes/m0002_add_tags"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "placement": {
+                "example": "eu-1",
+                "type": "string"
+              }
+            },
+            "required": [
+              "placement",
+              "migrations"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/MigrationRun"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.operate"
+      ],
+      "stability": "official",
+      "title": "List placement migrations"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the placements (databases where tenants' data is kept) by name, without their connection addresses (platform staff only).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_placements",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "Placement": {
+            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
+            "properties": {
+              "backend": {
+                "description": "`sqlite` or `postgres`.",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
+                "type": "string"
+              },
+              "name": {
+                "example": "main",
+                "type": "string"
+              },
+              "schema_state": {
+                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
+                "type": "string"
+              },
+              "storage": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PlacementStorage",
+                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "backend",
+              "schema_state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "PlacementStorage": {
+            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
+            "properties": {
+              "bucket": {
+                "description": "Bucket (`s3`).",
+                "example": "acme-files",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credentials": {
+                "description": "Whether an access key is stored (`s3`); its value is never shown.",
+                "type": "boolean"
+              },
+              "dir": {
+                "description": "Directory on the server (`local`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "endpoint": {
+                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
+                "example": "s3",
+                "type": "string"
+              },
+              "prefix": {
+                "description": "Folder inside the bucket (`s3`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "region": {
+                "description": "Region of the bucket (`s3`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "credentials"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Placement"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.placements.read"
+      ],
+      "stability": "official",
+      "title": "List placements"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the plans of the platform with their modules, features and limit levels, oldest first (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
@@ -24479,6 +26334,757 @@
       ],
       "stability": "official",
       "title": "List settings"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the settings of one tenant of the platform (platform staff only): every setting the installed modules take per tenant and whether that tenant set it; secret values are never returned.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which tenant's settings to list.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "description": "Only settings of this group, e.g. `connection`. Omit for every setting.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (by name, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.list_settings_of_tenant",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "TenantSettingState": {
+            "description": "A setting the installed modules take per tenant, and its state in the current tenant.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "group": {
+                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
+                "example": "connection",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_set": {
+                "description": "Whether this tenant has set it; otherwise the server-wide configuration applies.",
+                "type": "boolean"
+              },
+              "last_error": {
+                "description": "For a setting of a partner connection: why its last use failed; omitted when it worked.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_used_at": {
+                "description": "For a setting of a partner connection: the last time the connection was used (or tested\nwith `POST /api/v1/kernel/settings/{name}/test`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "`<module>.<key>`, e.g. `kernel.public_url`; a partner connection is named\n`<module>.connection.<kind>.<field>`, e.g. `mail.connection.smtp.url`.",
+                "example": "kernel.public_url",
+                "type": "string"
+              },
+              "problem": {
+                "description": "The stored value is not used any more, and why: `kernel.public_url_unverified` /\n`kernel.link_unverified` / `kernel.domain_unverified` (its host is not a verified domain of this\ntenant — verify the domain or change the value). Omitted when the value is used.",
+                "example": "kernel.public_url_unverified",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "secret": {
+                "description": "Secret settings are stored encrypted and never returned: `value` is always `null`.",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value": {
+                "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "secret",
+              "is_set"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/TenantSettingState"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.read"
+      ],
+      "stability": "official",
+      "title": "List settings of tenant"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the kinds of records that can be shared, with their relations (e.g. `viewer`) and the permissions each relation gives.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Nothing to send (MCP).",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_share_kinds",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "RelationInfo": {
+            "description": "A relation a share of this kind can carry.",
+            "properties": {
+              "name": {
+                "description": "The relation's name.",
+                "example": "viewer",
+                "type": "string"
+              },
+              "permissions": {
+                "description": "The permissions it gives on the shared record. The person receiving the share must still hold each\npermission somewhere (a share widens which records a permission reaches, it never adds a permission).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "name",
+              "permissions"
+            ],
+            "type": "object"
+          },
+          "ShareKindInfo": {
+            "description": "A kind of record that can be shared.",
+            "properties": {
+              "kind": {
+                "description": "`<module>.<kind>`, e.g. `notes.note`.",
+                "example": "notes.note",
+                "type": "string"
+              },
+              "manage": {
+                "description": "The permission needed on a record to list, grant and revoke its shares.",
+                "example": "notes.write",
+                "type": "string"
+              },
+              "relations": {
+                "items": {
+                  "$ref": "#/$defs/RelationInfo"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "manage",
+              "relations"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/ShareKindInfo"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List share kinds"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the shares of one record (needs the kind's manage permission on it).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which record's shares to list (MCP).",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "object_id": {
+            "description": "Id of the record.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "object_kind": {
+            "description": "Kind of the record, e.g. `notes.note`.",
+            "type": "string"
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "object_kind",
+          "object_id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.list_shares",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "Share": {
+            "description": "A share of a record.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the share ends; `null`: until revoked.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted_by": {
+                "description": "Who shared it.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "object_id": {
+                "description": "Id of the shared record.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "object_kind": {
+                "description": "Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).",
+                "example": "notes.note",
+                "type": "string"
+              },
+              "relation": {
+                "description": "The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.",
+                "example": "viewer",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "Id of the user, role, organization unit or API key.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_kind": {
+                "description": "`user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.",
+                "example": "user",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "object_kind",
+              "object_id",
+              "subject_kind",
+              "subject_id",
+              "relation",
+              "granted_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/Share"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "List shares"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the data exports of a tenant (yours by default), newest first, with their status.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which tenant's exports to list.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant; your own tenant when left out.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "kernel.list_tenant_exports",
+      "output_schema": {
+        "$defs": {
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "TenantExport": {
+            "description": "An export of all the data of a tenant.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "The file is deleted after this time.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "description": "`manual`, or `subscription_canceled` when the subscription was canceled.",
+                "type": "string"
+              },
+              "requested_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "description": "Size of the file in bytes, once ready.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending`, `running`, `ready` (download it), `failed` (see `error`), `cancelled` or `expired`\n(deleted after the retention days).",
+                "example": "ready",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows exported per table.",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "tenant_id",
+              "status",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/TenantExport"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.data.export",
+        "kernel.tenants.operate"
+      ],
+      "stability": "official",
+      "title": "List tenant exports"
     },
     {
       "annotations": {
@@ -25956,6 +28562,517 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Split a branch of a tenant into a tenant of its own, or merge a tenant into another (platform staff only). With `dry_run` (the default) nothing changes and the answer lists what blocks, the conflicts and the rows of every table; with `dry_run: false` a background job runs it (follow it with `kernel.get_relocation`).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A split or merge of tenants to run (platform staff), for `kernel.relocate_tenant`.",
+        "maxProperties": 1000,
+        "properties": {
+          "dry_run": {
+            "default": true,
+            "description": "Only report what would happen, changing nothing. Defaults to `true`: send `false` to run.",
+            "type": "boolean"
+          },
+          "into": {
+            "description": "Merge: id or slug of the tenant that receives the rows.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keep_parent": {
+            "default": true,
+            "description": "Split: the new tenant is a child of the source tenant. Defaults to `true`.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "`split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`.",
+            "example": "split",
+            "type": "string"
+          },
+          "name": {
+            "description": "Split: name of the new tenant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "org_id": {
+            "description": "Split: the root unit of the branch. The new tenant gets this id.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement": {
+            "description": "Split: placement (database) of the new tenant, another database than the source tenant's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why the data moves between tenants (contract, consent); kept with the run and in the audit log.",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Carry out this request of a tenant (from `kernel.request_relocation`); the other fields still apply.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "description": "Split: slug of the new tenant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the tenant that is merged).",
+            "type": "string"
+          },
+          "under_org": {
+            "description": "Merge: the unit of `into` that the root of the merged tenant goes under.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "tenant",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.relocate_tenant",
+      "output_schema": {
+        "$defs": {
+          "RelocationBlocker": {
+            "description": "Something that blocks a split or merge.",
+            "properties": {
+              "code": {
+                "description": "Stable code, the same as the error a real run would answer.",
+                "example": "tenancy.relocation_same_database",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "RelocationConflict": {
+            "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
+            "properties": {
+              "code": {
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "example": "unique",
+                "type": "string"
+              },
+              "count": {
+                "description": "Rows in conflict.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rows": {
+                "description": "Keys of the first rows in conflict (at most 20).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "table": {
+                "example": "content_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message",
+              "count",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationKind": {
+            "description": "Split or merge.",
+            "enum": [
+              "split",
+              "merge"
+            ],
+            "type": "string"
+          },
+          "RelocationPlan": {
+            "description": "What a split or merge would do (dry run). Nothing is changed.",
+            "properties": {
+              "blocking": {
+                "items": {
+                  "$ref": "#/$defs/RelocationBlocker"
+                },
+                "type": "array"
+              },
+              "conflicts": {
+                "items": {
+                  "$ref": "#/$defs/RelocationConflict"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "placement": {
+                "description": "Placement (database) of the target.",
+                "example": "acme-north-db",
+                "type": "string"
+              },
+              "ready": {
+                "description": "`true` when nothing blocks and there is no conflict.",
+                "type": "boolean"
+              },
+              "rows": {
+                "description": "Rows that move or are copied.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "example": "acme",
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "description": "Tenant whose rows go.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Every tenant-level table, in copy order.",
+                "items": {
+                  "$ref": "#/$defs/RelocationTable"
+                },
+                "type": "array"
+              },
+              "target": {
+                "example": "acme-north",
+                "type": "string"
+              },
+              "target_tenant_id": {
+                "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RelocationWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_tenant_id",
+              "source",
+              "target_tenant_id",
+              "target",
+              "org_id",
+              "placement",
+              "ready",
+              "blocking",
+              "conflicts",
+              "warnings",
+              "tables",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationTable": {
+            "description": "What happens to one table.",
+            "properties": {
+              "action": {
+                "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first) or `custom`.",
+                "example": "move",
+                "type": "string"
+              },
+              "existing": {
+                "description": "Merge: rows whose key the target already has (the copy made when the tenant was split);\nthey are skipped as the same rows.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "policy": {
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `must_be_empty`, `handled_by` or `custom`.",
+                "example": "follow_parent",
+                "type": "string"
+              },
+              "rows": {
+                "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "ledger_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "policy",
+              "action",
+              "rows",
+              "existing"
+            ],
+            "type": "object"
+          },
+          "RelocationWarning": {
+            "description": "Something the operator should know; it does not block.",
+            "properties": {
+              "code": {
+                "example": "relocation_policy_inferred",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "table": {
+                "example": "shop_notes",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "TenantRelocation": {
+            "description": "A split or merge of tenants.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the last run stopped; running it again resumes it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RelocationPlan",
+                    "description": "The plan made when it started (or when it was requested)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "state": {
+                "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
+                "example": "done",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows written to the target per table (after `copied`).",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "target_tenant_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "state",
+              "source_tenant_id",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "What `kernel.relocate_tenant` gives: the dry run's report, or the run just started.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/RelocationPlan"
+              },
+              {
+                "$ref": "#/$defs/TenantRelocation"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.relocate"
+      ],
+      "stability": "official",
+      "title": "Relocate tenant"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove one of the current tenant's domains: it becomes `revoked`, requests to it no longer reach the tenant and no new TLS certificate is issued for it. Removing it again changes nothing.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which domain to verify.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the domain, from `kernel.list_domains` or `kernel.add_domain`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.remove_tenant_domain",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The result of a tool that deletes a record: the id of the record deleted.",
+            "properties": {
+              "deleted": {
+                "description": "Id of the deleted record.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "deleted"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.domains.manage"
+      ],
+      "stability": "official",
+      "title": "Remove tenant domain"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "open_world": false,
@@ -26547,6 +29664,426 @@
       "annotations": {
         "destructive": false,
         "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Ask the platform staff to split a branch of your tenant into a tenant of its own, or to merge your tenant into another. Nothing changes now: the request goes to their work inbox; follow it with `kernel.get_relocation_request`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "What your tenant asks the platform staff to do, for `kernel.request_relocation`.",
+        "maxProperties": 1000,
+        "properties": {
+          "into": {
+            "description": "Merge: id or slug of the tenant to join.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins `into`.",
+            "example": "split",
+            "type": "string"
+          },
+          "name": {
+            "description": "Split: wished name of the new tenant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "org_id": {
+            "description": "Split: the root unit of the branch.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "placement": {
+            "description": "Split: wished placement (database), if the platform offers a choice.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why (contract, consent of the people whose data moves).",
+            "type": "string"
+          },
+          "slug": {
+            "description": "Split: wished slug of the new tenant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "under_org": {
+            "description": "Merge: the unit of `into` to go under.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.request_relocation",
+      "output_schema": {
+        "$defs": {
+          "RelocationBlocker": {
+            "description": "Something that blocks a split or merge.",
+            "properties": {
+              "code": {
+                "description": "Stable code, the same as the error a real run would answer.",
+                "example": "tenancy.relocation_same_database",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "RelocationConflict": {
+            "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
+            "properties": {
+              "code": {
+                "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant already has the value) or a code of the module.",
+                "example": "unique",
+                "type": "string"
+              },
+              "count": {
+                "description": "Rows in conflict.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "rows": {
+                "description": "Keys of the first rows in conflict (at most 20).",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "table": {
+                "example": "content_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message",
+              "count",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationKind": {
+            "description": "Split or merge.",
+            "enum": [
+              "split",
+              "merge"
+            ],
+            "type": "string"
+          },
+          "RelocationPlan": {
+            "description": "What a split or merge would do (dry run). Nothing is changed.",
+            "properties": {
+              "blocking": {
+                "items": {
+                  "$ref": "#/$defs/RelocationBlocker"
+                },
+                "type": "array"
+              },
+              "conflicts": {
+                "items": {
+                  "$ref": "#/$defs/RelocationConflict"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "placement": {
+                "description": "Placement (database) of the target.",
+                "example": "acme-north-db",
+                "type": "string"
+              },
+              "ready": {
+                "description": "`true` when nothing blocks and there is no conflict.",
+                "type": "boolean"
+              },
+              "rows": {
+                "description": "Rows that move or are copied.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "example": "acme",
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "description": "Tenant whose rows go.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Every tenant-level table, in copy order.",
+                "items": {
+                  "$ref": "#/$defs/RelocationTable"
+                },
+                "type": "array"
+              },
+              "target": {
+                "example": "acme-north",
+                "type": "string"
+              },
+              "target_tenant_id": {
+                "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "warnings": {
+                "items": {
+                  "$ref": "#/$defs/RelocationWarning"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_tenant_id",
+              "source",
+              "target_tenant_id",
+              "target",
+              "org_id",
+              "placement",
+              "ready",
+              "blocking",
+              "conflicts",
+              "warnings",
+              "tables",
+              "rows"
+            ],
+            "type": "object"
+          },
+          "RelocationTable": {
+            "description": "What happens to one table.",
+            "properties": {
+              "action": {
+                "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first) or `custom`.",
+                "example": "move",
+                "type": "string"
+              },
+              "existing": {
+                "description": "Merge: rows whose key the target already has (the copy made when the tenant was split);\nthey are skipped as the same rows.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "policy": {
+                "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`tenant_wide`, `must_be_empty`, `handled_by` or `custom`.",
+                "example": "follow_parent",
+                "type": "string"
+              },
+              "rows": {
+                "description": "Rows concerned.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "ledger_entries",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "policy",
+              "action",
+              "rows",
+              "existing"
+            ],
+            "type": "object"
+          },
+          "RelocationWarning": {
+            "description": "Something the operator should know; it does not block.",
+            "properties": {
+              "code": {
+                "example": "relocation_policy_inferred",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "table": {
+                "example": "shop_notes",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          },
+          "TenantTableRows": {
+            "description": "Rows of the tenant in one table.",
+            "properties": {
+              "rows": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "table": {
+                "example": "notes_note",
+                "type": "string"
+              }
+            },
+            "required": [
+              "table",
+              "rows"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A split or merge of tenants.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the last run stopped; running it again resumes it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/RelocationKind"
+              },
+              "org_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RelocationPlan",
+                    "description": "The plan made when it started (or when it was requested)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "source_tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "state": {
+                "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
+                "example": "done",
+                "type": "string"
+              },
+              "tables": {
+                "description": "Rows written to the target per table (after `copied`).",
+                "items": {
+                  "$ref": "#/$defs/TenantTableRows"
+                },
+                "type": "array"
+              },
+              "target_tenant_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "state",
+              "source_tenant_id",
+              "reason",
+              "tables",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.relocations.request"
+      ],
+      "stability": "official",
+      "title": "Request relocation"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
         "open_world": true,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -26858,6 +30395,60 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Revoke a share of a record (needs the kind's manage permission on it).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which share to revoke (MCP).",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the share.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.revoke_share",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The answer of `revoke_share`.",
+            "properties": {
+              "revoked": {
+                "description": "Always `true`.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "revoked"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Revoke share"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "open_world": false,
@@ -27103,6 +30694,132 @@
       ],
       "stability": "official",
       "title": "Set setting"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Set a setting of one tenant of the platform that is not secret (platform staff only); the tenant's servers use it within `AUTOXIDE_TENANCY_CACHE_SECONDS`. Secret settings are refused with `kernel.setting_secret_rest_only`: a person sets them with `PUT /api/v1/kernel/tenants/{id}/settings/{name}`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A setting of a tenant to set.",
+        "maxProperties": 1000,
+        "properties": {
+          "name": {
+            "description": "Name of the setting, `<module>.<key>`.",
+            "example": "kernel.public_url",
+            "type": "string"
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant",
+          "name",
+          "value"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.set_setting_of_tenant",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A setting the installed modules take per tenant, and its state in the current tenant.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "group": {
+                "description": "Group of the setting, to filter the list by (`?group=`); `connection`: a connection to a\npartner service (mail server, SMS gateway, storage service…). `null`: no group.",
+                "example": "connection",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "is_set": {
+                "description": "Whether this tenant has set it; otherwise the server-wide configuration applies.",
+                "type": "boolean"
+              },
+              "last_error": {
+                "description": "For a setting of a partner connection: why its last use failed; omitted when it worked.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_used_at": {
+                "description": "For a setting of a partner connection: the last time the connection was used (or tested\nwith `POST /api/v1/kernel/settings/{name}/test`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "`<module>.<key>`, e.g. `kernel.public_url`; a partner connection is named\n`<module>.connection.<kind>.<field>`, e.g. `mail.connection.smtp.url`.",
+                "example": "kernel.public_url",
+                "type": "string"
+              },
+              "problem": {
+                "description": "The stored value is not used any more, and why: `kernel.public_url_unverified` /\n`kernel.link_unverified` / `kernel.domain_unverified` (its host is not a verified domain of this\ntenant — verify the domain or change the value). Omitted when the value is used.",
+                "example": "kernel.public_url_unverified",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "secret": {
+                "description": "Secret settings are stored encrypted and never returned: `value` is always `null`.",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "value": {
+                "description": "The value, for settings that are not secret and are set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "secret",
+              "is_set"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.manage"
+      ],
+      "stability": "official",
+      "title": "Set setting of tenant"
     },
     {
       "annotations": {
@@ -27422,6 +31139,141 @@
       ],
       "stability": "official",
       "title": "Set tenant plan"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Share one record with a person (`user`), everyone holding a role (`role`) or everyone whose membership is at an organization unit (`org`), with a relation such as `viewer`, optionally until `expires_at`. You can only share access you hold on the record.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "What to share.",
+        "maxProperties": 1000,
+        "properties": {
+          "expires_at": {
+            "description": "When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject\nand relation sets the new expiry.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "object_id": {
+            "description": "Id of the record.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "object_kind": {
+            "description": "Kind of the record, from `GET /api/v1/kernel/shares/kinds`.",
+            "example": "notes.note",
+            "type": "string"
+          },
+          "relation": {
+            "description": "One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record.",
+            "example": "viewer",
+            "type": "string"
+          },
+          "subject_id": {
+            "description": "Id of the user, role or organization unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "subject_kind": {
+            "description": "`user`, `role` or `org` (everyone whose membership is at that unit, not the units below it).",
+            "example": "user",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_kind",
+          "object_id",
+          "subject_kind",
+          "subject_id",
+          "relation"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.share_record",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A share of a record.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the share ends; `null`: until revoked.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "granted_by": {
+                "description": "Who shared it.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "object_id": {
+                "description": "Id of the shared record.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "object_kind": {
+                "description": "Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).",
+                "example": "notes.note",
+                "type": "string"
+              },
+              "relation": {
+                "description": "The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.",
+                "example": "viewer",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "Id of the user, role, organization unit or API key.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_kind": {
+                "description": "`user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.",
+                "example": "user",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "object_kind",
+              "object_id",
+              "subject_kind",
+              "subject_id",
+              "relation",
+              "granted_by",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Share record"
     },
     {
       "annotations": {
@@ -27828,6 +31680,297 @@
       ],
       "stability": "official",
       "title": "Update plan"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Rename, suspend, resume or make read-only one tenant of the platform (platform staff only). A suspended tenant refuses every request; the platform tenant cannot be suspended or made read-only.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which tenant to change, and how; omitted fields stay as they are.",
+        "maxProperties": 1000,
+        "properties": {
+          "name": {
+            "description": "New name, 1 to 200 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "read_only": {
+            "description": "`true`: the tenant can only read; `false`: writable again.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why (1 to 500 characters), kept with the change in the audit log.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`active` or `suspended`. A suspended tenant refuses every request, reads included.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenant": {
+            "description": "Id or slug of the tenant.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The `version` of the tenant you read (its `updated_at`, the `ETag` of REST). When given, the change is made only\nif nobody changed the tenant since; otherwise `precondition_failed`. Omit to change it without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tenant"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.update_tenant",
+      "output_schema": {
+        "$defs": {
+          "Placement": {
+            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
+            "properties": {
+              "backend": {
+                "description": "`sqlite` or `postgres`.",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
+                "type": "string"
+              },
+              "name": {
+                "example": "main",
+                "type": "string"
+              },
+              "schema_state": {
+                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
+                "type": "string"
+              },
+              "storage": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PlacementStorage",
+                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "backend",
+              "schema_state",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "PlacementStorage": {
+            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
+            "properties": {
+              "bucket": {
+                "description": "Bucket (`s3`).",
+                "example": "acme-files",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "credentials": {
+                "description": "Whether an access key is stored (`s3`); its value is never shown.",
+                "type": "boolean"
+              },
+              "dir": {
+                "description": "Directory on the server (`local`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "endpoint": {
+                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
+                "example": "s3",
+                "type": "string"
+              },
+              "prefix": {
+                "description": "Folder inside the bucket (`s3`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "region": {
+                "description": "Region of the bucket (`s3`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "credentials"
+            ],
+            "type": "object"
+          },
+          "TenantExpanded": {
+            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "properties": {
+              "placement": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Placement",
+                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "subscription": {
+                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "usage": {
+                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "items": {
+                  "type": "object"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "placement",
+              "subscription",
+              "usage"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A customer (tenant) of the platform.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expanded": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/TenantExpanded",
+                    "description": "Related records asked for with `expand` in `GET /api/v1/kernel/tenants`; absent otherwise."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent_id": {
+                "description": "Parent tenant, when the tenant belongs to a chain.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placement": {
+                "description": "Name of the placement (database) that keeps its data.",
+                "example": "main",
+                "type": "string"
+              },
+              "read_only": {
+                "description": "Read-only: its data can be read (and its users can sign in and export), but every change\nis refused with `403 tenant_read_only`. Independent of `status`. Always present.",
+                "type": "boolean"
+              },
+              "slug": {
+                "description": "Short name: lower-case letters, digits and `-`; unique on the platform.",
+                "example": "acme",
+                "type": "string"
+              },
+              "status": {
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "example": "active",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "name",
+              "status",
+              "read_only",
+              "placement",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.tenants.manage"
+      ],
+      "stability": "official",
+      "title": "Update tenant"
     },
     {
       "annotations": {

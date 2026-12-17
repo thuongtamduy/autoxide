@@ -7074,6 +7074,9 @@ type Mutation {
 	active, so none is created for a suspended tenant, even for platform staff: download with
 	`GET /tenants/{id}/exports/{export_id}/content` instead.
 	
+	An AI agent's call waits for a person's approval (202, see `x-approval`): the link hands out every record of the
+	tenant, personal data included.
+	
 	REST: `POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`. Permission: `kernel.data.export` or `kernel.tenants.operate`.
 	"""
 	kernel_create_tenant_export_link(
@@ -7088,7 +7091,11 @@ type Mutation {
 		"""
 		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
 		"""
-		idempotency_key: String!
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
 	): TenantExportLink
 	"""
 	Create a sandbox of a tenant.

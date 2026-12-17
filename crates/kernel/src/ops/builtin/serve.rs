@@ -28,15 +28,6 @@ impl KernelModule {
         if let Some(section) = self.client_config()? {
             context.client_config(section)?;
         }
-        // Tool chia sẻ bản ghi chỉ có khi một module cho chia sẻ loại bản ghi nào đó: sổ loại chỉ đủ sau khi mọi
-        // module đã khởi động. Không có loại nào thì agent không thấy tool vô dụng.
-        if let Some(shares) = self.shares.clone() {
-            context.when_storage_known(move |registered| {
-                if !shares.kinds().all().is_empty() {
-                    registered.tools.extend(crate::ops::shares::tools(shares.clone()));
-                }
-            });
-        }
         // Tài liệu của `GET /client-config` ghép phần của mọi module: chỉ đủ sau khi mọi module đã khởi động.
         let configs = self.client_configs.clone();
         context.when_storage_known(move |registered| {
@@ -163,6 +154,14 @@ impl KernelModule {
         }
         if let Some(settings) = &self.settings {
             tools.extend(crate::tenancy::settings::tools(settings.clone()));
+            if let Some(registry) = &self.registry {
+                tools.extend(crate::tenancy::settings::platform_tools(
+                    crate::tenancy::settings::PlatformSettings::new(
+                        settings.clone(),
+                        registry.clone(),
+                    ),
+                ));
+            }
             tools.extend(crate::ops::connections::tools(self.catalog.connection_probes()));
         }
         if let Some(accounts) = &self.accounts {
@@ -184,6 +183,7 @@ impl KernelModule {
             tools.extend(crate::tenancy::migration_runs::tools(runs.clone()));
         }
         tools.extend(crate::ops::request_log::tools());
+        tools.extend(self.relocations.tools());
         tools.extend(self.sandboxes.tools());
         if let Some(flags) = &self.feature_flags {
             tools.extend(crate::ops::flags::tools(flags.clone()));
@@ -199,6 +199,11 @@ impl KernelModule {
                 permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
                 resources: self.resources.as_ref().map(|(directory, _)| directory.clone()),
             }));
+        }
+        // Tool chia sẻ đi cùng route chia sẻ (cùng điều kiện), kể cả khi chưa module nào khai loại chia sẻ được: hợp
+        // đồng tool không đổi theo module đang bật, như OpenAPI.
+        if let Some(shares) = &self.shares {
+            tools.extend(crate::ops::shares::tools(shares.clone()));
         }
         (tools, exports_at)
     }

@@ -472,6 +472,41 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
     utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(erase_tenant))
 }
 
+/// Which tenant to delete for good (MCP), with the same confirmation REST asks for.
+#[derive(Debug, Deserialize, crate::http::Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EraseInput {
+    /// Id or slug of the tenant.
+    tenant: String,
+    /// The tenant's slug again, to confirm.
+    #[schema(example = "acme")]
+    confirm: String,
+    /// Why, 1 to 500 characters (kept in the audit log of the platform).
+    reason: String,
+}
+
+/// MCP tool of the erasure: the same checks and function as `POST /tenants/{id}/erase`; an agent's call waits for a
+/// person's approval, as over REST.
+pub(super) fn tools(admin: Arc<TenantAdmin>) -> Vec<crate::mcp::Tool> {
+    vec![
+        crate::mcp::Tool::new(
+            "erase_tenant",
+            "Delete a suspended tenant of the platform and its data for good (platform staff only); this cannot be \
+             undone. `confirm` must repeat its slug. Export its data first if it is wanted \
+             (`kernel.export_tenant`).",
+            move |_tenant: crate::tenancy::TenantContext, principal: Principal, input: EraseInput| {
+                let admin = admin.clone();
+                async move {
+                    admin.erase_confirmed(&principal, &input.tenant, &input.confirm, &input.reason).await
+                }
+            },
+        )
+        .destructive()
+        .requires_approval_for_agent()
+        .requires(TENANTS_DELETE),
+    ]
+}
+
 /// Delete a tenant and its data for good.
 ///
 /// Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
