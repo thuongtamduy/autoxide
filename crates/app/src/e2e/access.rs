@@ -340,11 +340,13 @@ async fn moi_endpoint_khong_cong_khai_tra_401_va_403() {
         // `kernel.domains.manage`, xem là một phần của quản lý; `auth.list_invitations` —
         // lời mời chỉ có một permission `auth.invitations.manage`;
         // `webhooks.list_deliveries` — lần giao chứa dữ liệu event gửi ra ngoài, chỉ người quản lý
-        // webhook xem (`webhooks.manage`, như REST).
-        const READ_ONLY_EXCEPTIONS: [&str; 3] = [
+        // webhook xem (`webhooks.manage`, như REST); `kernel.get_relocation_request` — yêu cầu tách / gộp của khách
+        // chỉ có một permission `kernel.relocations.request`, người gửi yêu cầu đọc lại nó (như REST).
+        const READ_ONLY_EXCEPTIONS: [&str; 4] = [
             "kernel.list_domains",
             "auth.list_invitations",
             "webhooks.list_deliveries",
+            "kernel.get_relocation_request",
         ];
         for tool in app.modules().tools().unwrap() {
             let permissions: Vec<_> = tool.permissions().collect();

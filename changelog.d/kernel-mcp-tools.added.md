@@ -7,3 +7,6 @@
   services with the same permissions as REST; the destructive ones wait for a person's approval when an AI agent calls
   them. The record-sharing tools (`kernel.list_share_kinds`, `kernel.list_shares`, `kernel.share_record`,
   `kernel.revoke_share`) are now always listed with the sharing routes.
+- Creating a download link for a tenant's data export (`POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link`,
+  `kernel.create_tenant_export_link`) now waits for a person's approval when an AI agent calls it, and the link is never
+  cached.

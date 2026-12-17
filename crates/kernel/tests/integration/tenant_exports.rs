@@ -40,6 +40,16 @@ pub(super) async fn app_with_store(test: &TestDatabase, storage: Arc<dyn Storage
             "admin",
             autoxide_kernel::access::Principal::with_all_permissions(Uuid::from_u128(5)),
         )
+        // Agent của khách, cùng permission với `owner`: tạo link tải phải có người duyệt.
+        .principal_in(
+            "acme",
+            "agent",
+            autoxide_kernel::access::Principal::new(
+                Uuid::from_u128(6),
+                ["kernel.data.export".to_owned()],
+            )
+            .with_actor_kind(autoxide_kernel::access::ActorKind::Agent),
+        )
         .tenant("beta")
         .domain("beta", "shop-beta.test")
         .user_in("beta", "stranger", 3, &["kernel.data.export"])
@@ -783,6 +793,22 @@ async fn tool_danh_sach_va_link_tai_cung_rest() {
         let file = app.get(&url).send().await.unwrap();
         assert_eq!(file.status_code(), StatusCode::OK, "{}", file.text());
         assert!(file.text().lines().count() > 1, "header line, then the records");
+
+        // Agent: link mang toàn bộ dữ liệu của khách nên chờ người duyệt, ở cả hai đường; không link nào được tạo.
+        let agent = app.mcp("agent").await.unwrap();
+        let held = tool_call(
+            &agent,
+            "kernel.create_tenant_export_link",
+            serde_json::json!({"export_id": id}),
+        )
+        .await;
+        assert_eq!(held["code"], "approval_required", "{held}");
+        let (status, pending) =
+            call(&app, Method::POST, &format!("{base}/{id}/link"), "agent", None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{pending}");
+        // Link do người tạo lúc trước vẫn là link đang dùng.
+        let file = app.get(&url).send().await.unwrap();
+        assert_eq!(file.status_code(), StatusCode::OK, "{}", file.text());
 
         // Người khác khách: như REST, không thấy khách này.
         let stranger = app.mcp("stranger").await.unwrap();

@@ -262,6 +262,26 @@ async fn nguon_quyen_doc_pham_vi_hay_chia_se() {
         let many = at_b.access_on_many(&read, &READ, &ITEMS, &large).await.unwrap();
         assert_eq!(many.iter().filter(|answer| answer.is_some()).count(), 1);
         assert_eq!(many[1200], Some(RecordAccess::Share));
+        // API key "chỉ bản ghi đã chọn" của người quản lý nhánh A: chỉ tới bản ghi chia cho key, nguồn là chia sẻ.
+        let key = Uuid::from_u128(0x4e7);
+        let shares = app.api::<autoxide_kernel::unstable::access::Shares>().unwrap();
+        let chosen = shares
+            .prepare_for_key(
+                &tenant,
+                &manager(a),
+                &[("probe.item".to_owned(), ITEM, "viewer".to_owned())],
+            )
+            .await
+            .unwrap();
+        let tx = tenant.db().begin_write().await.unwrap();
+        shares.grant_to_key(&tx, &tenant, key, &manager(a), &chosen, None).await.unwrap();
+        tx.commit().await.unwrap();
+        let keyed = manager(a).via_api_key(key).with_record_fence(["probe.read".to_owned()]);
+        let many = keyed.access_on_many(&read, &READ, &ITEMS, &page).await.unwrap();
+        assert_eq!(many, [Some(RecordAccess::Share), None, None]);
+        for ((id, at), answer) in page.iter().zip(&many) {
+            assert_eq!(keyed.access_on(&read, &READ, &ITEMS, *id, *at).await.unwrap(), *answer);
+        }
         let none = Principal::new(reader, Vec::<String>::new());
         assert_eq!(
             none.access_on_many(&read, &READ, &ITEMS, &page).await.unwrap(),
