@@ -311,6 +311,12 @@ async fn yeu_to_dau_tien_cua_admin_can_chung_minh_hop_thu() {
             call(&app, "POST", "/me/mfa/totp", Some(&boss_bearer), Some(body)).await;
         assert!(status == StatusCode::FORBIDDEN && refused(&answer), "{status} {answer}");
 
+        // Đổi email sang hộp thư khác cũng cần token qua mail: không thì kẻ có mật khẩu đổi email rồi qua bước hộp thư.
+        let body = json!({"new_email": "attacker@example.net", "current_password": PASSWORD});
+        let (status, answer) =
+            call(&app, "POST", "/me/email", Some(&boss_bearer), Some(body)).await;
+        assert!(status == StatusCode::FORBIDDEN && refused(&answer), "{status} {answer}");
+
         // Token qua mail: bật được, và từ đó quản trị được.
         let body = json!({"method": "email_link"});
         let (status, mailed) =

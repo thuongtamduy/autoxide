@@ -872,7 +872,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Token SCIM cần xác thực gần đây** (`step_up_required` nếu không): nó là quyền bền làm thay người tạo như API key.
 - **Token SCIM có hạn và dải IP như API key:** `expires_in_days` 1–365 (mặc định 365), `allowed_ips` tuỳ chọn (≤ 50 dải,
   cùng luật đọc với API key); quá hạn hay gọi từ ngoài dải → 401 SCIM như token lạ, log nêu lý do. Token có trước
-  (`m0013_scim_token_limits`) được hạn 365 ngày tính từ lúc tạo; dòng không có hạn coi như đã hết hạn. Vì: token lộ ra
+  (`m0013_scim_token_limits`) được hạn 365 ngày tính từ lúc tạo, nhưng không sớm hơn 30 ngày sau lúc nâng cấp; dòng
+  không có hạn coi như đã hết hạn; token hết hạn không tính vào trần 5 token. Vì: token lộ ra
   (cấu hình IdP, log) không được sống mãi hay dùng được từ bất kỳ đâu.
 
 ### Token và phiên
@@ -999,6 +1000,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hay token có bằng mật khẩu → 403 `auth.mfa_enrollment_mailbox_required` (mật khẩu bị từ chối trước khi kiểm, không
   tính lần sai). Bật xong có thư bảo mật như thường. Vì: kẻ chỉ biết mật khẩu của quản trị viên chưa bật MFA không
   được tự bật TOTP của chúng rồi giữ toàn quyền; mail là kênh ngoài đơn giản nhất core đã có, không thêm endpoint.
+  Đổi email lúc đó cũng đòi token qua mail (không thì kẻ có mật khẩu đổi email sang hộp thư của chúng rồi qua bước này).
+  Giới hạn: chỉ xét role ở khách nhà — role được uỷ quyền bị khách con giữ vì `auth.require_mfa` không tính.
   Giới hạn: email CHƯA xác minh (tài khoản người vận hành tạo — có thể chưa có SMTP) thì mật khẩu vẫn đủ: đòi hộp thư
   thì khoá chết quản trị viên đầu tiên. Với họ: bật MFA ngay khi tạo (`autoxide demo` tạo kèm TOTP); nghi lộ thì
   `autoxide user reset-mfa` và đổi mật khẩu.
@@ -1232,7 +1235,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đăng nhập sai để lại dấu vết gắn tài khoản** (OWASP ASVS 5.0 V16.3.1): mỗi lần sai mật khẩu với tài khoản có thật ghi
   event `auth.sign_in_failed` (`after.locked`), lần sai bật khoá ghi thêm `auth.login_throttled` (`after.scope`
   `network` / `account`, một lần mỗi khoá); log có `user_id`; số đo `auth_login_failures_total{reason}` với `reason`
-  ∈ `wrong_password`, `throttled`, `busy`. Email lạ: chỉ log không email và số đo, không event (không có tài khoản để
+  ∈ `wrong_password`, `throttled`, `busy`. Event ghi trên task riêng SAU khi trả lời: transaction ghi thêm chỉ cho tài
+  khoản có thật thì thời gian trả lời lộ email nào đã đăng ký. Email lạ: chỉ log không email và số đo, không event (không có tài khoản để
   gắn; người lạ không đẻ được dòng event tuỳ ý — số event bị chặn bởi chính trần lần sai). Response không đổi. Ghi
   event lỗi thì chỉ log. Giới hạn: lần gõ lúc đang khoá chỉ có log + số đo (event đã ghi lúc khoá bật).
 - **Địa chỉ client** giải một lần mỗi request (`ClientInfo` / `ClientIp`); sau proxy dùng `AUTOXIDE_HTTP_CLIENT_IP_HEADER`
@@ -1345,8 +1349,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   điều trên; người dùng cuối không bị. Mật khẩu kiểm TRƯỚC chính sách: email lạ / mật khẩu sai vẫn cùng lỗi, không lộ
   ai là tài khoản khẩn cấp (đổi lại: lộ mật khẩu đúng hay sai với tài khoản không dùng mật khẩu được nữa). Vì: khách
   dùng IdP muốn khoá ở IdP là hết đường vào; không thì người bị khoá ở IdP vẫn đặt lại mật khẩu qua mail.
-  Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; tắt IdP mà chưa
-  đánh dấu tài khoản khẩn cấp thì chỉ người vận hành (CLI) gỡ được.
+  Nhận lời mời ở khách đó tạo tài khoản không mật khẩu và không mở phiên; link đăng nhập bị từ chối trước khi tiêu.
+  Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; lượt chờ mã MFA mở
+  ngay trước lúc bật chính sách vẫn hoàn tất được trong hạn của nó (vài phút); tắt IdP mà chưa đánh dấu tài khoản khẩn
+  cấp thì chỉ người vận hành (CLI) gỡ được.
 - **SCIM 2.0** với token riêng `axscim1_…`; lệch envelope chung có chủ đích (`application/scim+json`, OFFSET, lỗi SCIM)
   để tương thích Entra / Okta. SCIM không bao giờ ghi mật khẩu, MFA, passkey.
 - **SCIM không mạnh hơn người chịu trách nhiệm:** token mạnh đúng bằng quyền HIỆN TẠI của người tạo; luật nhóm chỉ cấp

@@ -209,7 +209,9 @@ impl EmailVerifications {
             return Err(Error::validation(problems));
         }
         let confirm = confirm.map_err(|problem| Error::validation(vec![problem]))?;
-        let (user, _) = confirm.check(&self.sessions, tenant, user_id).await?;
+        // Như bật yếu tố thứ hai đầu tiên: tài khoản bị role đòi MFA chưa bật MFA, email đã xác minh, đổi email cũng cần
+        // token qua mail — không thì kẻ chỉ có mật khẩu đổi email sang hộp thư của chúng rồi qua được bước hộp thư.
+        let user = confirm.check_mailbox_when_pending(&self.sessions, tenant, user_id).await?;
         if email == user.email && user.email_verified_at.is_some() {
             return Err(already_verified());
         }

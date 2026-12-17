@@ -7,7 +7,8 @@
 //! - Event `auth.sign_in_failed` mỗi lần sai với tài khoản CÓ THẬT, và `auth.login_throttled` khi lần sai đó bật khoá
 //!   (một lần mỗi khoá). Email lạ không ghi event (không có tài khoản để gắn, và không cho người lạ đẻ dòng event tuỳ
 //!   ý); số lần ghi bị chặn bởi chính trần lần sai.
-//! - Ghi event lỗi thì chỉ log: client vẫn nhận lỗi đăng nhập như cũ.
+//! - Event ghi trên task riêng sau khi trả lời (không lộ email có thật qua thời gian); ghi lỗi thì chỉ log: client vẫn
+//!   nhận lỗi đăng nhập như cũ. Tiến trình chết đúng lúc đó thì mất event đó (log vẫn có).
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
@@ -37,7 +38,9 @@ pub(super) fn refused(error: &Error, account: Option<Uuid>) {
     }
 }
 
-/// Mật khẩu sai cho tài khoản `account` (`None`: email lạ); `lock`: khoá lần sai này vừa bật.
+/// Mật khẩu sai cho tài khoản `account` (`None`: email lạ); `lock`: khoá lần sai này vừa bật. Event ghi trên một task
+/// riêng, NGOÀI đường trả lời: transaction ghi thêm chỉ cho tài khoản có thật sẽ làm lần trả lời chậm hơn với email có
+/// thật — đo thời gian là dò được ai đã đăng ký.
 pub(super) async fn wrong_password(
     tenant: &TenantContext,
     outbox: &Outbox,
@@ -58,9 +61,12 @@ pub(super) async fn wrong_password(
         ),
         None => tracing::info!(%user_id, "wrong password"),
     }
-    if let Err(error) = record(tenant, outbox, user_id, lock).await {
-        tracing::error!(%user_id, error = %error, "cannot record the failed sign-in event");
-    }
+    let (tenant, outbox) = (tenant.clone(), outbox.clone());
+    tokio::spawn(async move {
+        if let Err(error) = record(&tenant, &outbox, user_id, lock).await {
+            tracing::error!(%user_id, error = %error, "cannot record the failed sign-in event");
+        }
+    });
 }
 
 async fn record(

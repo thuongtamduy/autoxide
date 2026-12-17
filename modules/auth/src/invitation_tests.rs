@@ -711,3 +711,48 @@ async fn moi_doc_ban_vua_commit() {
     .await
     .unwrap();
 }
+
+/// Khách chỉ cho đăng nhập qua SSO: nhận lời mời tạo tài khoản KHÔNG mật khẩu (mật khẩu gửi kèm bị bỏ) và không mở
+/// phiên — lời mời không thành cửa vượt SSO.
+#[tokio::test]
+async fn loi_moi_o_khach_chi_sso_khong_mo_phien_khong_dat_mat_khau() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let orgs = Arc::new(crate::registration_tests::OrgValues::default());
+        orgs.set(tenant.id(), "auth.sso_only", serde_json::json!(true));
+        let provided: Arc<dyn autoxide_organizations::api::OrgDirectory> = orgs.clone();
+        let policy = crate::policy::TenantPolicy::new(Some(provided));
+        let users = Arc::new(crate::user::UserService::new(
+            crate::password::Passwords::new().with_policy(policy),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        ));
+        let invitations = Invitations { users, ..invitations(&services) };
+        let role = role(&services, &["auth.users.read"]).await;
+        let boss = admin(&services).await;
+        invitations
+            .create(tenant, Some(&boss), invite("new@example.com", role), Language::En)
+            .await
+            .unwrap();
+        let token = deliver(&services, &invitations).await;
+        let password = Some("a long and unusual passphrase".to_owned());
+        let accepted = invitations
+            .accept(Some(tenant), &token, None, password, Accepter::default())
+            .await
+            .unwrap();
+        assert!(accepted.tokens.is_none(), "no session through an invitation under sso_only");
+        let user = services.users.find_by_email(tenant, "new@example.com").await.unwrap().unwrap();
+        let login = services
+            .sessions
+            .login(tenant, "new@example.com", "a long and unusual passphrase", None)
+            .await;
+        assert_eq!(
+            login.err().unwrap().code(),
+            "auth.invalid_credentials",
+            "no password was stored"
+        );
+        assert_eq!(user.id, accepted.user_id);
+    })
+    .await
+    .unwrap();
+}

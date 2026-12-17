@@ -95,13 +95,17 @@ impl Reauthentication {
                     .get(tenant, user_id)
                     .await?
                     .ok_or_else(|| crate::user::user_not_found(user_id))?;
-                // Xác nhận lại chỉ chạy trong phiên đăng nhập: tài khoản dịch vụ (không email) không tới đây.
+                // Xác nhận lại chỉ chạy trong phiên đăng nhập, nên tài khoản dịch vụ (không email) không tới đây; vẫn chặn
+                // để không bao giờ gửi tới địa chỉ rỗng.
+                if user.email.is_empty() {
+                    return Err(crate::user::not_a_person(user_id));
+                }
                 Some(user.email)
             }
         };
         let transaction = tenant.db().begin_write().await?;
         // Token gửi qua mail mang dấu `email`: nó chứng minh giữ hộp thư, điều bật yếu tố thứ hai đầu tiên của tài
-        // khoản bị role đòi MFA cần (`Confirm::check_first_factor`).
+        // khoản bị role đòi MFA cần (`Confirm::check_mailbox_when_pending`).
         let data = mail_to.as_ref().map(|_| BY_MAIL);
         let issued = tokens()
             .issue(&transaction, tenant, PURPOSE, &user_id.to_string(), data, self.ttl)
@@ -200,10 +204,10 @@ impl<'a> Confirm<'a> {
         }
     }
 
-    /// Như [`check`](Self::check), cho lệnh thêm yếu tố thứ hai (bật TOTP, thêm passkey): khi đó là yếu tố ĐẦU TIÊN
-    /// của tài khoản bị role đòi MFA có email đã xác minh, chỉ nhận token xác nhận lại phát qua mail
+    /// Như [`check`](Self::check), cho lệnh thêm yếu tố thứ hai (bật TOTP, thêm passkey) và đổi email: khi tài khoản bị
+    /// role đòi MFA chưa có yếu tố thứ hai nào và email đã xác minh, chỉ nhận token xác nhận lại phát qua mail
     /// (`auth.mfa_enrollment_mailbox_required`). Mật khẩu bị từ chối TRƯỚC khi kiểm (không tính vào lần sai).
-    pub(crate) async fn check_first_factor(
+    pub(crate) async fn check_mailbox_when_pending(
         self,
         sessions: &SessionService,
         tenant: &TenantContext,

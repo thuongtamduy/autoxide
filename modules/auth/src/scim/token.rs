@@ -205,7 +205,12 @@ impl ScimService {
         }
         // Đếm trong transaction ghi: hai lần tạo đồng thời không vượt trần (SQLite một bên ghi;
         // Postgres khoá theo thứ tự nhờ dòng đếm không có — trần chỉ là chặn nhầm, không bảo mật).
-        let existing = transaction.find::<ScimTokenRow>().count().await?;
+        // Token đã hết hạn không tính: chúng không làm được gì, người quản trị không phải gỡ trước khi tạo token mới.
+        let existing = transaction
+            .find::<ScimTokenRow>()
+            .filter(ScimTokenRow::EXPIRES_AT.gt(Some(now())))
+            .count()
+            .await?;
         if existing.unsigned_abs() >= MAX_TOKENS {
             transaction.rollback().await?;
             return Err(Error::conflict(

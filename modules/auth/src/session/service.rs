@@ -530,7 +530,7 @@ impl SessionService {
         // Tài khoản chờ xác minh email: từ chối trước bước xác nhận lại (lần quyết định ở `MfaService::start_totp`,
         // dưới khoá dòng).
         crate::pending_registration::refuse_pending(tenant, user_id).await?;
-        let user = confirm.into().check_first_factor(self, tenant, user_id).await?;
+        let user = confirm.into().check_mailbox_when_pending(self, tenant, user_id).await?;
         self.mfa.start_totp(tenant, user.id, &user.email).await
     }
 

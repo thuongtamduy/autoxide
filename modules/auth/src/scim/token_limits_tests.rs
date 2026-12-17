@@ -122,6 +122,37 @@ async fn migration_cho_token_cu_han_tu_luc_tao() {
         assert_eq!(rows.len(), 1);
         let (created, expires) = rows[0];
         assert_eq!(expires, Some(created + autoxide_kernel::time::Duration::from_days(365)));
+        // Token tạo hơn 365 ngày trước: ân hạn 30 ngày tính từ lúc nâng cấp, không chết ngay.
+        crate::testing::write_sql(
+            &services.database,
+            "UPDATE auth_scim_tokens SET expires_at = NULL",
+        )
+        .await;
+        let old = autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_days(400);
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        write
+            .sql("UPDATE auth_scim_tokens SET created_at = :old")
+            .bind("old", old)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        migrator
+            .down(&services.database, "auth", u32::try_from(all.len() - at).unwrap())
+            .await
+            .unwrap();
+        migrator.up(&services.database).await.unwrap();
+        let rows: Vec<(Option<autoxide_kernel::time::Timestamp>,)> =
+            autoxide_testkit::all_tenants(&services.database)
+                .read()
+                .sql("SELECT expires_at FROM auth_scim_tokens")
+                .all()
+                .await
+                .unwrap();
+        let expires = rows[0].0.unwrap();
+        let now = autoxide_kernel::time::Timestamp::now();
+        assert!(expires > now + autoxide_kernel::time::Duration::from_days(29), "{expires:?}");
     })
     .await
     .unwrap();

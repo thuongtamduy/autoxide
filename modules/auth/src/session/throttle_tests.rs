@@ -199,7 +199,22 @@ async fn sai_mat_khau_ghi_event_gan_tai_khoan() {
             .unwrap_err();
         assert_eq!(unknown.code(), "auth.invalid_credentials");
 
-        let events = crate::testing::recorded_events(&services.database).await;
+        // Event ghi trên task riêng sau khi trả lời: chờ tới khi đủ (tối đa vài giây).
+        let mut events = Vec::new();
+        for _ in 0..200 {
+            events = crate::testing::recorded_events(&services.database).await;
+            if events
+                .iter()
+                .filter(|(name, ..)| {
+                    name.starts_with("auth.sign_in_failed") || name == "auth.login_throttled"
+                })
+                .count()
+                >= 6
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
         let subject = format!("auth.user:{ada}");
         let failed: Vec<&String> = events
             .iter()

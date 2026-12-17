@@ -69,8 +69,17 @@ async fn sai_mat_khau_den_khoa_thi_chu_nhan_thu() {
             let (status, _, _) = call(&app, "POST", "/login", None, Some(body)).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
         }
-        settle(&app).await;
-        one(&take(&services), "Sign-in to your account was paused after wrong passwords");
+        // Event ghi trên task riêng sau khi trả lời: giao tới khi có thư (tối đa vài giây).
+        let mut mails = Vec::new();
+        for _ in 0..200 {
+            settle(&app).await;
+            mails = take(&services);
+            if !mails.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        one(&mails, "Sign-in to your account was paused after wrong passwords");
     })
     .await
     .unwrap();

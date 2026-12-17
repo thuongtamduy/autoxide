@@ -35,10 +35,13 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
-/// Token có sẵn: hết hạn [`crate::scim::TOKEN_MAX_DAYS`] ngày sau lúc tạo (đã quá thì hết hạn ngay — người quản trị tạo
-/// token mới). Mỗi khách tối đa 5 token nên đọc hết một lượt; ngày tính trong Rust (cộng thời gian khác nhau giữa
-/// SQLite và Postgres).
+/// Token có sẵn: hết hạn [`crate::scim::TOKEN_MAX_DAYS`] ngày sau lúc tạo, nhưng không sớm hơn [`GRACE_DAYS`] ngày sau
+/// lúc nâng cấp — token cũ không ngừng đồng bộ ngay lúc nâng cấp, người quản trị kịp xoay. Mỗi khách tối đa 5 token nên
+/// đọc hết một lượt; ngày tính trong Rust (cộng thời gian khác nhau giữa SQLite và Postgres).
 struct FillExpiry;
+
+/// Ân hạn của token có sẵn, tính từ lúc nâng cấp.
+const GRACE_DAYS: i64 = 30;
 
 #[autoxide_kernel::async_trait]
 impl DataStep for FillExpiry {
@@ -48,9 +51,12 @@ impl DataStep for FillExpiry {
             .sql("SELECT id, created_at FROM auth_scim_tokens WHERE expires_at IS NULL")
             .all::<(Uuid, Timestamp)>()
             .await?;
+        let grace = Timestamp::now() + Duration::from_days(GRACE_DAYS);
         for (id, created_at) in rows {
+            let expires =
+                (created_at + Duration::from_days(crate::scim::TOKEN_MAX_DAYS)).max(grace);
             db.sql("UPDATE auth_scim_tokens SET expires_at = :expires WHERE id = :id")
-                .bind("expires", created_at + Duration::from_days(crate::scim::TOKEN_MAX_DAYS))
+                .bind("expires", expires)
                 .bind("id", id)
                 .execute()
                 .await?;
