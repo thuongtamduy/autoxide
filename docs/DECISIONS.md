@@ -939,7 +939,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: đường nóng không giảm tải được sang bản sao đọc.
 - **Refresh token xoay vòng theo họ (họ = phiên):** gửi lại token đã dùng → thu hồi cả họ, không thời gian ân hạn.
 - **Phiên có hạn tuyệt đối** tính từ lần đăng nhập mở họ (`session_started_at`): `AUTOXIDE_AUTH_SESSION_MAX_DAYS`, mặc
-  định 30; khách chỉ siết được (`auth.session_max_days`), như `auth.session_days`. Refresh token mới, access token cấp
+  định 30; khách chỉ siết được (`auth.session_max_days`), như `auth.session_idle_minutes` (theo phút; đổi tên từ `auth.session_days`, giá trị đã lưu chuyển × 1440 qua `OrgSetting::renamed_from`). Refresh token mới, access token cấp
   kèm (cả lúc xác nhận lại) không hết hạn sau mốc; refresh hay xác nhận lại quá mốc → 401 `auth.session_expired` và thu
   hồi cả họ, ghi event `auth.session_expired`. "Phiên còn sống" (mỗi request, kể cả phiên "xem như" của người xem) đòi
   token cuối của họ chưa hết hạn. Giới hạn: khách (hay máy chủ) siết hạn giữa chừng thì hạn đã lưu không đổi ngay — access
@@ -953,7 +953,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   sống mãi.
   Grant OAuth là loại khác (người dùng duyệt riêng một client, tối đa `AUTOXIDE_AUTH_OAUTH_GRANT_DAYS`): refresh token
   của nó vốn hết hạn đúng `expires_at` cố định của grant, token-exchange không quá grant cha; không theo hạn phiên đăng
-  nhập. Giới hạn: refresh đọc hai cài đặt khách (`auth.session_days`, `auth.session_max_days`).
+  nhập. Giới hạn: refresh đọc hai cài đặt khách (`auth.session_idle_minutes`, `auth.session_max_days`).
 - **Token một lần dùng chung `OneTimeTokens`** (kernel; chỉ lưu SHA-256, tiêu bằng `UPDATE` có điều kiện); token trong link
   mail mang khách (`tenancy::link_token`).
 
@@ -1123,8 +1123,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ngoài giữ mặc định `acting_principal_of` / `principal_of` (`None`) cũng bị từ chối; phát key thu hồi được mà không cài
   `credential_active` thì key thu hồi không dừng việc. Người vào từ khách khác (uỷ quyền, hỗ trợ) không nhập hàng loạt
   được: job không có request để kiểm lại lối vào. Phiên chỉ kiểm với `Acting` (webhook `Standing` không tắt vì người
-  cấu hình đăng xuất); phiên hết hạn vẫn tính là còn (như credential). Bộ xác thực chưa cài `session_active` (mặc định
-  `true`, module `auth` hiện chưa cài) thì đăng xuất không dừng việc đã chạy. Bản chụp chụp lại từ principal đã khôi
+  cấu hình đăng xuất); phiên hết hạn vẫn tính là còn (như credential). Module `auth` cài `session_active`: đăng xuất, "đăng
+  xuất mọi nơi", đổi mật khẩu, khoá tài khoản (họ refresh token bị thu hồi) dừng việc ở lần kiểm kế tiếp; bộ xác thực
+  ngoài không cài (mặc định `true`) thì đăng xuất không dừng việc đã chạy. Bản chụp chụp lại từ principal đã khôi
   phục (job của duyệt lệnh / MCP) không mang phiên: chỉ bớt một lớp kiểm, không nới quyền. Ngoài
   khung giờ (với `Acting`) hay gói bỏ API key thì việc thất bại luôn, không chờ. Chậm nhất một lô (500 dòng) sau lúc
   thu hồi vẫn được ghi.

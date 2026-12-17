@@ -52,7 +52,7 @@ use devices::*;
 pub(crate) use issue::acr;
 use issue::{SessionDetails, new_refresh_token};
 use proof::{Proof, lock_active_user, lock_user};
-pub(crate) use proof::{lock_grant, session_live_in};
+pub(crate) use proof::{lock_grant, session_live_in, session_not_ended};
 
 /// Mã lỗi khi sai email hoặc mật khẩu (tạo ở `user::service`).
 const INVALID_CREDENTIALS: &str = "auth.invalid_credentials";
@@ -113,7 +113,7 @@ pub(crate) struct SessionService {
     outbox: Outbox,
     /// Sổ database: tìm khách ghi trong refresh token / `mfa_token`.
     tenants: TenantDirectory,
-    /// Thời hạn phiên theo khách (`auth.session_days`, chỉ ngắn hơn `refresh_token_ttl`).
+    /// Thời hạn phiên theo khách (`auth.session_idle_minutes`, chỉ ngắn hơn `refresh_token_ttl`).
     policy: crate::policy::TenantPolicy,
 }
 

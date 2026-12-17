@@ -101,3 +101,58 @@ async fn viec_chay_nen_thay_khoa_va_go_role_ngay_ca_khi_ban_doc_tre() {
     .await
     .unwrap();
 }
+
+/// `Authenticator::session_active`: việc nền bắt đầu từ một phiên (nhập hàng loạt, thư gửi thay) dừng khi phiên đó bị
+/// kết thúc — đăng xuất, "đăng xuất mọi nơi" (kể cả qua đổi mật khẩu); phiên chỉ HẾT HẠN vẫn tính là còn (việc chạy tiếp
+/// khi người đó không làm gì). Đọc bản vừa commit (bản đọc của app bị đóng băng).
+#[tokio::test]
+async fn viec_nen_dung_khi_phien_bi_dang_xuat_khong_dung_khi_het_han() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = app.default_tenant();
+        let account = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        let ada =
+            Accounts::create(services.users.as_ref(), &services.tenant, account).await.unwrap();
+        let sessions = &services.sessions;
+        let signed_out = sessions.open_session(&tenant, ada.id, "password", None).await.unwrap();
+        let expiring = sessions.open_session(&tenant, ada.id, "password", None).await.unwrap();
+        let revoked = sessions.open_session(&tenant, ada.id, "password", None).await.unwrap();
+        let authenticator = app.modules().api::<dyn Authenticator>().unwrap();
+        for open in [&signed_out, &expiring, &revoked] {
+            assert!(authenticator.session_active(&tenant, ada.id, open.session_id).await.unwrap());
+        }
+        // Phiên của người khác (hay ID bịa): không còn.
+        let stranger = uuid::Uuid::now_v7();
+        assert!(
+            !authenticator.session_active(&tenant, stranger, signed_out.session_id).await.unwrap()
+        );
+
+        test.freeze_reads(app.database()).await.unwrap();
+        sessions.logout(Some(&tenant), &signed_out.refresh_token).await.unwrap();
+        crate::testing::write_sql(
+            &services.database,
+            &format!(
+                "UPDATE auth_refresh_token SET expires_at = created_at WHERE family_id = '{}'",
+                expiring.session_id
+            ),
+        )
+        .await;
+        sessions.revoke_session(&tenant, ada.id, revoked.session_id).await.unwrap();
+
+        assert!(
+            !authenticator.session_active(&tenant, ada.id, signed_out.session_id).await.unwrap()
+        );
+        assert!(!authenticator.session_active(&tenant, ada.id, revoked.session_id).await.unwrap());
+        assert!(
+            authenticator.session_active(&tenant, ada.id, expiring.session_id).await.unwrap(),
+            "hết hạn không phải bị kết thúc"
+        );
+    })
+    .await
+    .unwrap();
+}
