@@ -36,6 +36,9 @@ pub(crate) fn relocation() -> Relocation {
         .follow("auth_identity", "user_id", "auth_user")
         // Dấu "tự đăng ký, chưa xác minh" đi theo tài khoản.
         .follow("auth_pending_registration", "user_id", "auth_user")
+        // Số điện thoại đi theo tài khoản. Mã đang chờ băm bằng khoá của khách nguồn nên hết dùng được ở khách mới: người
+        // dùng xin mã mới; số đã xác minh giữ nguyên.
+        .follow("auth_user_phone", "user_id", "auth_user")
         // Uỷ quyền cấp cho khách con là của khách nguồn.
         .stay(&["auth_delegation"])
         // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::http::HttpState;
 use crate::http::phone::PhoneResponse;
-use crate::permissions::{READ_PERSONAL, USERS_MANAGE, USERS_READ};
+use crate::permissions::{USERS_MANAGE, USERS_READ};
 
 /// A phone number for your account, and the language of the SMS.
 #[derive(Debug, Deserialize, Validate, Schema)]
@@ -156,8 +156,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             },
         )
         .read_only()
-        .requires(USERS_READ)
-        .also_requires(READ_PERSONAL),
+        // Như REST (`GET /users/{id}/phone`): `auth.read_personal` kiểm trong `user_phone`, hàm dùng chung.
+        .requires(USERS_READ),
         Tool::new(
             "set_user_phone",
             "Set a user's verified phone number at once, with no code sent: for a number you checked yourself. A \

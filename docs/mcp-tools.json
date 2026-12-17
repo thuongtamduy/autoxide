@@ -5498,9 +5498,6 @@
       "title": "Get user memberships"
     },
     {
-      "also_requires": [
-        "auth.read_personal"
-      ],
       "annotations": {
         "destructive": false,
         "idempotent": true,
