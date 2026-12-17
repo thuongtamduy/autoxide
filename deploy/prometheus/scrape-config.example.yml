@@ -1,0 +1,37 @@
+# Scrape configuration for Autoxide (Prometheus 2.x / 3.x), the `scrape_configs` part of prometheus.yml.
+# Copy the job that fits and adjust the targets. Keep the job name `autoxide`: the alert rule `AutoxideDown`
+# in autoxide-alerts.yml uses `up{job="autoxide"}`.
+#
+# `/metrics` has no authentication and is served on a port of its own (AUTOXIDE_HTTP_METRICS_ADDRESS), never on the
+# API port: let only Prometheus reach it. Alert rules: autoxide-alerts.yml (`rule_files`).
+scrape_configs:
+  # Docker Compose: run Prometheus on the same Compose network as `compose.yml` (the metrics port 9090 is not
+  # published to the host). Several `app` replicas resolve to several targets.
+  - job_name: autoxide
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["app"]
+        type: A
+        port: 9090
+
+  # Kubernetes (deploy/kubernetes/autoxide.yaml): the pods carry the prometheus.io/* annotations. The NetworkPolicy
+  # there lets the `monitoring` namespace reach port 9090; adjust it to the namespace Prometheus runs in. With the
+  # Prometheus Operator use a PodMonitor on the container port named `metrics` instead.
+  # - job_name: autoxide
+  #   kubernetes_sd_configs:
+  #     - role: pod
+  #       namespaces:
+  #         names: ["autoxide"]
+  #   relabel_configs:
+  #     - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+  #       regex: "true"
+  #       action: keep
+  #     - source_labels: [__meta_kubernetes_pod_label_app]
+  #       regex: autoxide
+  #       action: keep
+  #     - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+  #       regex: ([^:]+)(?::\d+)?;(\d+)
+  #       replacement: $1:$2
+  #       target_label: __address__
+  #     - source_labels: [__meta_kubernetes_pod_name]
+  #       target_label: instance

@@ -30,6 +30,8 @@ use autoxide_kernel::unstable::tenancy::{
 };
 use serde::Serialize;
 
+mod backups;
+
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::compatibility::{self, MANUAL_STEPS, ManualStep};
 use crate::releases::{Installed, MigrationReleases};
@@ -79,6 +81,11 @@ pub struct Arguments {
         value_parser = clap::value_parser!(u64).range(1..=720)
     )]
     backup_max_age_hours: Option<u64>,
+    /// After a successful upgrade, delete the oldest `upgrade-…` backups in `backups/` (the default
+    /// place), keeping this many of the newest, this run's included. Only folders named `upgrade-…`
+    /// that hold a `backup.json` are ever removed. Without it nothing is deleted.
+    #[arg(long, value_name = "N", conflicts_with = "backup_dir", value_parser = clap::value_parser!(u16).range(1..))]
+    keep: Option<u16>,
     /// Tenant databases (placements) migrated at the same time (1 to 16, default 2). Always 1
     /// when the main database is SQLite.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=16))]
@@ -199,6 +206,9 @@ pub(crate) struct Report {
     pub(crate) doctor_failed: Vec<Check>,
     /// Cách quay về bản trước, từng bước.
     pub(crate) rollback: Vec<String>,
+    /// `--keep`: các bản sao lưu cũ đã xoá.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) pruned_backups: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -244,6 +254,7 @@ impl Report {
             databases: Vec::new(),
             doctor_failed: Vec::new(),
             rollback: Vec::new(),
+            pruned_backups: Vec::new(),
         }
     }
 
@@ -462,6 +473,16 @@ async fn locked(
             ),
         ));
     }
+    // Database trống mà thư mục sao lưu đã có bản của lần nâng cấp trước: thường là database sai (Postgres lên bản chính
+    // mới nên volume mới trống, volume chưa gắn, `DATABASE_URL` sai), không phải cài mới thật. Không chặn (cài mới thật
+    // sau khi xoá database là việc có thật), chỉ báo — cả khi `--dry-run`.
+    if installed == Installed::Fresh
+        && has_work
+        && let Some(warning) =
+            backups::fresh_install_warning(std::path::Path::new(backups::DIRECTORY))
+    {
+        add_message(&mut report, warning);
+    }
     if arguments.dry_run {
         return Ok(report);
     }
@@ -578,6 +599,15 @@ async fn locked(
                 ),
             );
         }
+    }
+    // Dọn bản cũ chỉ khi MỌI database đã nâng: placement còn hỏng thì chưa chắc đã không phải quay về bản sao lưu.
+    if let Some(keep) = arguments.keep
+        && report.outcome == Outcome::Done
+    {
+        let current = report.backup.as_deref().map(std::path::Path::new);
+        let removed =
+            backups::prune(std::path::Path::new(backups::DIRECTORY), usize::from(keep), current);
+        report.pruned_backups = removed.iter().map(|path| path.display().to_string()).collect();
     }
     report.rollback = rollback_plan(&report);
     Ok(report)
@@ -891,7 +921,12 @@ fn render(report: &Report) -> String {
         }
     }
     match report.outcome {
-        Outcome::Planned => out.push_str("Dry run: nothing was changed.\n"),
+        Outcome::Planned => {
+            if let Some(message) = &report.message {
+                out.push_str(&format!("Warning: {message}\n"));
+            }
+            out.push_str("Dry run: nothing was changed.\n");
+        }
         Outcome::Done => {
             out.push_str("Done.\n");
             // Cảnh báo (vd không ghim được bản sao lưu định kỳ) — không đổi kết quả.
@@ -914,6 +949,9 @@ fn render(report: &Report) -> String {
             report.message.as_deref().unwrap_or("")
         )),
         Outcome::UpToDate | Outcome::Refused => {}
+    }
+    for path in &report.pruned_backups {
+        out.push_str(&format!("Removed old backup: {path}\n"));
     }
     if !report.doctor_failed.is_empty() {
         out.push_str("Checks of `autoxide doctor` that fail after the upgrade:\n");

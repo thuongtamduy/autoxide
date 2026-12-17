@@ -225,7 +225,8 @@ impl FileService {
         if let Some(refusal) = refusal {
             return self.refuse(tenant, &store, id, refusal).await;
         }
-        let content_type = match sniffer.judge(&upload.content_type, self.limits()) {
+        let limits = self.limits_for(tenant).await?;
+        let content_type = match sniffer.judge(&upload.content_type, &limits) {
             Ok(content_type) => content_type,
             Err(refusal) => return self.refuse(tenant, &store, id, type_refused(refusal)).await,
         };

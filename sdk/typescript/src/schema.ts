@@ -1098,8 +1098,8 @@ export type CreateEndpointRequest = {
   /** What the endpoint is for, up to 200 characters. */
   description?: string;
   /**
-   * Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-   * event.
+   * Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+   * `auth.*`, including ones added later), or `["*"]` for every event.
    */
   events: string[];
   /**
@@ -2014,7 +2014,8 @@ export type Data_DeliveryResponse = {
     last_attempt_at?: string | null;
     /**
      * Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-     * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+     * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+     * `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
      */
     last_error?: string | null;
     /** HTTP status of the last answer; `null` when there was none. */
@@ -2142,7 +2143,7 @@ export type Data_EndpointResponse = {
     description: string;
     /** When it was turned off; `null` while it receives events. */
     disabled_at?: string | null;
-    /** Event names it receives; `*` means every event. */
+    /** Event names it receives; `<module>.*` means every event of that module, `*` every event. */
     events: string[];
     /**
      * Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -2161,7 +2162,8 @@ export type Data_EndpointResponse = {
      * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-     * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+     * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+     * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
      * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
      * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -3402,6 +3404,15 @@ export type Data_RequeuedJob = {
 };
 
 /** Envelope of a single result. */
+export type Data_RescanFilesResponse = {
+  /** The scan states whose files are being scanned again. */
+  data: {
+    /** The states taken on, sorted, without duplicates. */
+    scan_status: string[];
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_RoleResponse = {
   /** A role: a named set of permissions given to users. */
   data: {
@@ -4578,7 +4589,8 @@ export type DeliveryResponse = {
   last_attempt_at?: string | null;
   /**
    * Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-   * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+   * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+   * `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
    */
   last_error?: string | null;
   /** HTTP status of the last answer; `null` when there was none. */
@@ -4766,7 +4778,7 @@ export type EndpointResponse = {
   description: string;
   /** When it was turned off; `null` while it receives events. */
   disabled_at?: string | null;
-  /** Event names it receives; `*` means every event. */
+  /** Event names it receives; `<module>.*` means every event of that module, `*` every event. */
   events: string[];
   /**
    * Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -4785,7 +4797,8 @@ export type EndpointResponse = {
    * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
    * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
    * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-   * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+   * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+   * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
    * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
    * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
    * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -7322,7 +7335,8 @@ export type Page_DeliveryResponse = {
     last_attempt_at?: string | null;
     /**
      * Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-     * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+     * code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+     * `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
      */
     last_error?: string | null;
     /** HTTP status of the last answer; `null` when there was none. */
@@ -7408,7 +7422,7 @@ export type Page_EndpointResponse = {
     description: string;
     /** When it was turned off; `null` while it receives events. */
     disabled_at?: string | null;
-    /** Event names it receives; `*` means every event. */
+    /** Event names it receives; `<module>.*` means every event of that module, `*` every event. */
     events: string[];
     /**
      * Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -7427,7 +7441,8 @@ export type Page_EndpointResponse = {
      * send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-     * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+     * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+     * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
      * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
      * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -10075,6 +10090,21 @@ export type RequeuedJob = {
   id: string;
   kind: string;
   module: string;
+};
+
+/** Which files to scan again. */
+export type RescanFilesRequest = {
+  /**
+   * Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was
+   * set up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.
+   */
+  scan_status: string[];
+};
+
+/** The scan states whose files are being scanned again. */
+export type RescanFilesResponse = {
+  /** The states taken on, sorted, without duplicates. */
+  scan_status: string[];
 };
 
 /** A new password, with the token from the reset mail. */
@@ -14698,6 +14728,22 @@ export interface paths {
         200: Page_FileResponse;
         401: Problem;
         403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/scan": {
+    /** Scan every file in some virus scan states again. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: RescanFilesRequest;
+      responses: {
+        202: Data_RescanFilesResponse;
+        401: Problem;
+        403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
