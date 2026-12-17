@@ -25,36 +25,7 @@ pub(crate) async fn open_checked(
 ) -> Result<(Database, Vec<&'static str>, Inventory), String> {
     refuse_newer_backup(manifest, migrator)?;
     refuse_unknown_modules(manifest, migrator)?;
-    // Chính `files/` và `database.sqlite` cũng không được là symlink (không chỉ các mục bên trong): đi theo thì restore
-    // đọc thư mục / file nằm ngoài bản backup.
-    for entry in [FILES_DIR, DATABASE_FILE] {
-        let path = directory.join(entry);
-        if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink())
-        {
-            return Err(format!(
-                "{} is a symbolic link; a backup made by `autoxide backup` has none",
-                path.display()
-            ));
-        }
-    }
-    let inventory = count_files(&directory.join(FILES_DIR))?;
-    let files = u64::try_from(inventory.len()).unwrap_or(u64::MAX);
-    let bytes = inventory.values().fold(0u64, |sum, file| sum.saturating_add(file.len));
-    let expected = manifest["files"].as_u64().unwrap_or_default();
-    if files != expected {
-        return Err(format!(
-            "the backup lists {expected} files but {files} were found in its `{FILES_DIR}` directory"
-        ));
-    }
-    // Tổng số byte cũng phải khớp: bản chép dở (scp / rsync ngắt) để lại đúng số file nhưng file bị cắt.
-    if let Some(expected) = manifest["file_bytes"].as_u64()
-        && bytes != expected
-    {
-        return Err(format!(
-            "the backup lists {expected} bytes of files but its `{FILES_DIR}` directory holds {bytes}: it is \
-             incomplete or damaged"
-        ));
-    }
+    let inventory = verify(directory, manifest).await?.inventory;
     // Làm trên một bản sao của file backup: migration mới hơn (nếu có) được áp dụng lên bản sao, bản backup giữ
     // nguyên. Chỉ chép đúng `database.sqlite`, KHÔNG chép file `-wal` / `-shm` nằm cạnh (backup đóng database trước
     // khi xong nên không có): lỗ hổng RUSTSEC-2026-0459 của SQLite đóng gói chỉ khai thác được qua một file `-wal` do
@@ -89,6 +60,101 @@ pub(crate) async fn open_checked(
             Err(format!("the backup: {error}"))
         }
     }
+}
+
+/// Một bản backup đã qua [`verify`]: các file của `files/` (để restore đưa đúng các file đó vào kho) và số file có mã
+/// băm đã khớp.
+pub(crate) struct Verified {
+    pub(crate) inventory: Inventory,
+    /// Số file (cả `database.sqlite`) đã khớp SHA-256 ghi trong `backup.json`; 0: bản backup không ghi mã băm.
+    pub(crate) hashed: usize,
+}
+
+/// Kiểm một bản backup trong `directory` với `backup.json` của nó (`manifest`), không mở database nào: không symlink,
+/// chỉ file thường; số file và tổng byte của `files/` khớp; và SHA-256 của `database.sqlite` cùng từng file khớp mã ghi
+/// trong manifest (thiếu, thừa hay lệch đều là hỏng). Lệnh `autoxide backup verify` và mọi lần restore (database chính,
+/// placement) cùng gọi hàm này, trước khi chạm database đích.
+pub(crate) async fn verify(directory: &Path, manifest: &Value) -> Result<Verified, String> {
+    // Chính `files/` và `database.sqlite` cũng không được là symlink (không chỉ các mục bên trong): đi theo thì restore
+    // đọc thư mục / file nằm ngoài bản backup.
+    for entry in [FILES_DIR, DATABASE_FILE] {
+        let path = directory.join(entry);
+        if std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+        {
+            return Err(format!(
+                "{} is a symbolic link; a backup made by `autoxide backup` has none",
+                path.display()
+            ));
+        }
+    }
+    open_regular(&directory.join(DATABASE_FILE))
+        .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
+    let inventory = count_files(&directory.join(FILES_DIR))?;
+    let files = u64::try_from(inventory.len()).unwrap_or(u64::MAX);
+    let bytes = inventory.values().fold(0u64, |sum, file| sum.saturating_add(file.len));
+    let expected = manifest["files"].as_u64().unwrap_or_default();
+    if files != expected {
+        return Err(format!(
+            "the backup lists {expected} files but {files} were found in its `{FILES_DIR}` directory"
+        ));
+    }
+    // Tổng số byte cũng phải khớp: bản chép dở (scp / rsync ngắt) để lại đúng số file nhưng file bị cắt.
+    if let Some(expected) = manifest["file_bytes"].as_u64()
+        && bytes != expected
+    {
+        return Err(format!(
+            "the backup lists {expected} bytes of files but its `{FILES_DIR}` directory holds {bytes}: it is \
+             incomplete or damaged"
+        ));
+    }
+    let hashed = check_sha256(directory, manifest, &inventory).await?;
+    Ok(Verified { inventory, hashed })
+}
+
+/// SHA-256 của `database.sqlite` và mọi file của `inventory` so với `sha256` của manifest; trả số file đã kiểm. Bản
+/// backup không ghi mã băm (làm trước khi có) thì không có gì để so: 0.
+async fn check_sha256(
+    directory: &Path,
+    manifest: &Value,
+    inventory: &Inventory,
+) -> Result<usize, String> {
+    let Some(recorded) = manifest["sha256"].as_object().filter(|recorded| !recorded.is_empty())
+    else {
+        return Ok(0);
+    };
+    let mut present = vec![DATABASE_FILE.to_owned()];
+    present.extend(inventory.keys().map(|relative| {
+        let parts: Vec<String> = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        format!("{FILES_DIR}/{}", parts.join("/"))
+    }));
+    if let Some(missing) = recorded.keys().find(|listed| !present.contains(listed)) {
+        return Err(format!(
+            "`{missing}` is listed in backup.json but missing from the backup: it is incomplete or damaged"
+        ));
+    }
+    for relative in &present {
+        let Some(expected) = recorded.get(relative).and_then(Value::as_str) else {
+            return Err(format!(
+                "`{relative}` is in the backup but has no checksum in backup.json: the backup was changed after \
+                 it was made"
+            ));
+        };
+        let path = directory.join(relative);
+        let file = tokio::fs::File::from_std(open_regular(&path)?);
+        let found = autoxide_host::backup::sha256_of(file)
+            .await
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        if found != expected {
+            return Err(format!(
+                "`{relative}` does not match its SHA-256 in backup.json (expected {expected}, found {found}): the \
+                 backup is damaged; restore from another copy"
+            ));
+        }
+    }
+    Ok(present.len())
 }
 
 /// Bản backup do một bản Autoxide MỚI hơn làm (module chương trình này biết — bật hay tắt — mà có migration nó không

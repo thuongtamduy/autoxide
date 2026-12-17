@@ -29,12 +29,19 @@ use autoxide_host::migration::MigrationLock;
 pub(crate) use super::backup_format::read_manifest;
 use autoxide_host::backup::{self, FILES_DIR, MANIFEST, new_private_dir, private_dir};
 
-use super::backup_checks::{open_checked, placements_to_restore};
+use super::backup_checks::{listed, open_checked, placements_to_restore, verify};
+use autoxide_host::backup::DATABASE_FILE;
 
+// `args_conflicts_with_subcommands`: `autoxide backup <thư mục>` tạo bản backup, `autoxide backup verify <thư mục>` kiểm
+// một bản có sẵn; hai cách gọi không trộn tham số của nhau.
 #[derive(Debug, Clone, clap::Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct BackupArguments {
+    #[command(subcommand)]
+    action: Option<BackupAction>,
     /// Directory to write the backup into; created when missing, must be empty.
-    directory: PathBuf,
+    #[arg(required = true)]
+    directory: Option<PathBuf>,
     /// Also back up every tenant database (placement), and its own file storage, into
     /// `placements/<name>/` of the directory (multi-tenant mode).
     #[arg(long)]
@@ -44,6 +51,19 @@ pub struct BackupArguments {
     /// `backup.json`. Without it such tables stop the backup.
     #[arg(long)]
     leave_out_unowned: bool,
+}
+
+#[derive(Debug, Clone, clap::Subcommand)]
+enum BackupAction {
+    /// Check a backup without restoring it: every file is there, nothing else is, and each matches the SHA-256
+    /// recorded in its `backup.json` (with `--all`, the placements inside too).
+    ///
+    /// Needs no database and no configuration. Exits with status 1 and names the first damaged or missing file
+    /// when the backup is not intact. `autoxide restore` runs the same check before it touches the database.
+    Verify {
+        /// Directory made by `autoxide backup` (or one placement's `placements/<name>/` inside it).
+        directory: PathBuf,
+    },
 }
 
 #[derive(Debug, Clone, clap::Args)]
@@ -59,6 +79,13 @@ pub struct RestoreArguments {
 }
 
 pub fn backup(arguments: &BackupArguments) -> ExitCode {
+    if let Some(BackupAction::Verify { directory }) = &arguments.action {
+        // Không đọc cấu hình, không mở database: kiểm được bản backup trên một máy chỉ có binary.
+        return finish(verify_runtime(directory.clone()));
+    }
+    let Some(directory) = arguments.directory.clone() else {
+        return report_failure("give the directory to write the backup into");
+    };
     let settings = match settings::load() {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
@@ -72,7 +99,7 @@ pub fn backup(arguments: &BackupArguments) -> ExitCode {
     let settings = super::command_pools(settings);
     finish(run_with_observability(
         &config,
-        run_backup_of(settings, arguments.directory.clone(), arguments.all, None, unowned),
+        run_backup_of(settings, directory, arguments.all, None, unowned),
     ))
 }
 
@@ -100,6 +127,54 @@ fn finish(outcome: Result<String, String>) -> ExitCode {
         }
         Err(error) => report_failure(&error),
     }
+}
+
+fn verify_runtime(directory: PathBuf) -> Result<String, String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?
+        .block_on(run_verify(directory))
+}
+
+/// Kiểm bản backup trong `directory` (và mọi placement nó chứa, khi làm bằng `--all`) bằng đúng hàm restore dùng; trả
+/// nội dung in ra.
+pub(crate) async fn run_verify(directory: PathBuf) -> Result<String, String> {
+    let directory = absolute(&directory);
+    let mut text = String::new();
+    let mut pending = vec![(directory.clone(), "the backup".to_owned())];
+    while let Some((folder, what)) = pending.pop() {
+        let manifest = read_manifest(&folder).await?;
+        let verified = verify(&folder, &manifest)
+            .await
+            .map_err(|error| format!("{what} ({}): {error}", folder.display()))?;
+        for name in listed(&manifest, "placements") {
+            let inner = super::backup_placements::placement_directory(&folder, name)?;
+            pending.push((inner, format!("placement `{name}`")));
+        }
+        let files = manifest["files"].as_u64().unwrap_or_default();
+        text.push_str(&match verified.hashed {
+            0 => format!(
+                "{} ({}): {files} files found as listed. This backup records no checksums (made by Autoxide {}), \
+                 so their content was not checked.\n",
+                capitalized(&what),
+                folder.display(),
+                manifest["autoxide"].as_str().unwrap_or("(unknown version)"),
+            ),
+            hashed => format!(
+                "{} ({}) is intact: {hashed} files match their SHA-256 ({files} stored files and {DATABASE_FILE}).\n",
+                capitalized(&what),
+                folder.display(),
+            ),
+        });
+        text.push_str(&left_out_note(&manifest));
+    }
+    Ok(text)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 /// Tạo bản backup trong `directory`; trả nội dung in ra. Lõi nằm ở `autoxide_host::backup`, dùng

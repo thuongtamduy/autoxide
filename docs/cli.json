@@ -27,7 +27,20 @@
           "takes_value": true
         }
       ],
-      "path": "backup"
+      "path": "backup",
+      "subcommand_required": false
+    },
+    {
+      "arguments": [
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<directory>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "backup verify"
     },
     {
       "arguments": [],

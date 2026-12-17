@@ -276,8 +276,13 @@ other.
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
   <name>` (same name and id; its tenants get 503 meanwhile). No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
-- **Refusals.** `restore` checks the whole backup first (release, modules, files), so a refusal leaves the target
-  empty. A stop half-way (disk full) leaves part: drop and recreate the database, rerun. Do not add files to the
+- **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
+  verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
+  with status 1 naming the first missing, extra or damaged file. Run it after copying a backup off-site, and on the
+  copy you are about to restore. A backup made before checksums were recorded is checked for its file count and size
+  only, and the command says so.
+- **Refusals.** `restore` checks the whole backup first (release, modules, files and their checksums, with the same
+  check as `backup verify`), so a refusal leaves the target empty. A stop half-way (disk full) leaves part: drop and recreate the database, rerun. Do not add files to the
   directory (even `.DS_Store` under `files/` makes it refuse).
 - **Versions.** A backup keeps its source schema: back up before upgrading; the same or a newer release restores it,
   an older one refuses. A backup without a migration list in `backup.json` needs a build with every module the source
@@ -291,7 +296,8 @@ other.
 
 Every process running background work backs up each database it handles every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
 `0` = off) into the `files` storage under `kernel/backups/<database>/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
-good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`.
+good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`. Their
+`backup.json` records checksums like a manual backup's.
 
 - They share storage with the uploads: copy the bucket or directory elsewhere (bucket replication, nightly `rclone
   sync`).
@@ -310,7 +316,7 @@ CI practises this (`dien_tap_backup_restore_roi_khoi_dong`); practise it yoursel
 
 1. **Get the directory.** Scheduled: copy `kernel/backups/<database>/<id>/` out (S3: `aws s3 cp --recursive
    s3://<bucket>/kernel/backups/main/<id>/ ./restore/`), choosing the newest `succeeded` row of `kernel_backups`. Manual:
-   the directory as is. Only backups you made.
+   the directory as is. Only backups you made. `autoxide backup verify <dir>` tells a complete copy from a damaged one.
 2. **Empty target**: a new database (`createdb`, or a SQLite path that does not exist), empty file storage, the same
    `AUTOXIDE_SECRET_KEY` as at backup time.
 3. **Stop the servers** on the target; `autoxide restore <dir>` with the target's `DATABASE_URL` and storage settings.
@@ -328,8 +334,9 @@ age-keygen -o backup-key.txt            # once; keep backup-key.txt offline, apa
 age-keygen -y backup-key.txt            # prints the public key, age1…
 autoxide backup "backups/$(date +%F)"
 tar -C backups -c "$(date +%F)" | age -r age1… > "autoxide-$(date +%F).tar.age"
-# restore: decrypt, then "Restoring, step by step"
+# restore: decrypt, check, then "Restoring, step by step"
 age -d -i backup-key.txt autoxide-2026-11-21.tar.age | tar -x -C restore/
+autoxide backup verify restore/2026-11-21
 ```
 
 ### Point-in-time recovery on PostgreSQL

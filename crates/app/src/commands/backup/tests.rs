@@ -10,6 +10,7 @@ use serde_json::Value;
 mod files;
 mod selection;
 mod unowned;
+mod verify;
 
 /// `AUTOXIDE_MODULES` tắt một module (`webhooks`) có bảng: thử chế độ "nghỉ" — bảng của module tắt vẫn vào bản backup
 /// và được restore. Mọi module của binary đều chính thức, nên tắt bằng `-tên`.
@@ -39,6 +40,16 @@ fn settings(database_url: &str, files: &Path) -> Settings {
         ("AUTOXIDE_FILES_DIR", files.as_str()),
     ]);
     crate::settings::read(&source).unwrap()
+}
+
+/// Bỏ mã băm khỏi `backup.json` của bản backup trong `directory`, như bản làm trước khi có: bài test sửa
+/// `database.sqlite` để thử các lần kiểm SAU lần kiểm SHA-256 (số dòng, lúc chép vào đích).
+fn forget_checksums(directory: &Path) {
+    let path = directory.join(MANIFEST);
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("sha256");
+    std::fs::write(&path, manifest.to_string()).unwrap();
 }
 
 /// Chạy từng câu SQL trên database `url` (sửa một bản backup cho bài test).
@@ -179,6 +190,12 @@ async fn multi_backup_all_roi_restore_placement() {
         let manifest = read(&eu1);
         assert_eq!(manifest["placement"]["name"], "eu-1", "{manifest}");
         assert!(!manifest["migrations"].as_array().unwrap().is_empty(), "{manifest}");
+        // `backup verify` đi vào từng placement của bản `--all`.
+        let verified = run_verify(backup.clone()).await.unwrap();
+        for what in ["The backup (", "Placement `eu-1` (", "Placement `eu-2` ("] {
+            assert!(verified.contains(what), "{verified}");
+        }
+        assert_eq!(verified.matches(" is intact: ").count(), 3, "{verified}");
 
         // Database của eu-1 "mất": trống lại (mọi migration được gỡ), cùng URL.
         let id =
@@ -216,6 +233,7 @@ async fn multi_backup_all_roi_restore_placement() {
         for file in [MANIFEST, "database.sqlite"] {
             std::fs::copy(eu1.join(file), broken.join(file)).unwrap();
         }
+        forget_checksums(&broken);
         let manifest = read(&broken);
         let first = manifest["tables"][0]["table"].as_str().unwrap().to_owned();
         let broken_url = format!("sqlite://{}?mode=rw", broken.join("database.sqlite").display());
@@ -313,6 +331,7 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         // Bản backup đi sau chương trình mà bị bớt dòng: vẫn bắt được (đếm trên bản sao trước khi nâng schema).
         let short = scratch.0.join("short");
         copy_tree(&backup, &short);
+        forget_checksums(&short);
         let short_url = format!("sqlite://{}?mode=rw", short.join("database.sqlite").display());
         sql(&short_url, &["DELETE FROM auth_user"]).await;
         let other = format!("sqlite://{}?mode=rwc", scratch.0.join("other.sqlite").display());
@@ -582,6 +601,7 @@ async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
             serde_json::from_str(&std::fs::read_to_string(broken.join(MANIFEST)).unwrap()).unwrap();
         let first = manifest["tables"][0]["table"].as_str().unwrap().to_owned();
         manifest["tables"].as_array_mut().unwrap().remove(0);
+        manifest.as_object_mut().unwrap().remove("sha256");
         std::fs::write(broken.join(MANIFEST), manifest.to_string()).unwrap();
         let broken_url = format!("sqlite://{}?mode=rw", broken.join("database.sqlite").display());
         sql(&broken_url, &[format!("DROP TABLE {first}").as_str()]).await;
@@ -651,8 +671,10 @@ async fn ban_backup_hong_bi_tu_choi_khong_bao_restored() {
         assert!(refused.contains("bytes of files"), "{refused}");
         assert!(target_is_empty().await, "refused before touching the target");
 
-        // Database thiếu dòng: xoá một dòng của bảng có dữ liệu.
+        // Database thiếu dòng: xoá một dòng của bảng có dữ liệu. Bản backup ghi mã băm thì lệch SHA-256 báo trước (bài
+        // `verify`); ở đây bỏ mã băm như bản backup làm trước khi có, để thử lần kiểm số dòng.
         let short = copy_of("short");
+        forget_checksums(&short);
         let manifest: Value =
             serde_json::from_str(&std::fs::read_to_string(short.join(MANIFEST)).unwrap()).unwrap();
         let table = manifest["tables"]

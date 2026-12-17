@@ -1,0 +1,117 @@
+//! `autoxide backup verify` và lần kiểm SHA-256 của restore: bản backup ghi mã băm của `database.sqlite` và từng file;
+//! file lệch (cùng cỡ), thiếu, thừa đều bị báo, và restore từ chối trước khi chạm đích. Chạy trên SQLite và Postgres.
+use super::*;
+use serde_json::json;
+
+fn manifest_of(directory: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(directory.join(MANIFEST)).unwrap()).unwrap()
+}
+
+fn write_manifest(directory: &Path, manifest: &Value) {
+    std::fs::write(directory.join(MANIFEST), manifest.to_string()).unwrap();
+}
+
+/// Bản chép trọn của bản backup `backup`, tên `name` trong `scratch`.
+fn copy_backup(scratch: &Scratch, backup: &Path, name: &str) -> PathBuf {
+    let copy = scratch.0.join(name);
+    std::fs::create_dir_all(&copy).unwrap();
+    for file in [MANIFEST, "database.sqlite"] {
+        std::fs::copy(backup.join(file), copy.join(file)).unwrap();
+    }
+    copy_tree(&backup.join(FILES_DIR), &copy.join(FILES_DIR));
+    copy
+}
+
+#[tokio::test]
+async fn backup_ghi_ma_bam_va_verify_bat_file_hong() {
+    TestDatabase::run(async |test| {
+        let scratch = Scratch::new();
+        let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
+        seed(&source, &scratch.0.join("files-a")).await;
+        let backup = scratch.0.join("backup");
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
+            .await
+            .unwrap();
+
+        // Mã băm của mọi file trừ `backup.json`, đúng SHA-256 của nội dung.
+        let manifest = manifest_of(&backup);
+        let recorded = manifest["sha256"].as_object().unwrap();
+        let mut listed: Vec<&str> = recorded.keys().map(String::as_str).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, ["database.sqlite", "files/files/a", "files/files/b/c"]);
+        let file = tokio::fs::File::open(backup.join("files/files/a")).await.unwrap();
+        assert_eq!(
+            recorded["files/files/a"],
+            autoxide_host::backup::sha256_of(file).await.unwrap().as_str()
+        );
+        let report = run_verify(backup.clone()).await.unwrap();
+        assert!(report.contains("is intact: 3 files match their SHA-256"), "{report}");
+
+        let target_is_empty = async || {
+            let target = settings(test.url(), &scratch.0.join("files-t"));
+            let database = Database::connect(&target.config.database).await.unwrap();
+            let states = target.modules.migrator().unwrap().status(&database).await.unwrap();
+            database.close().await.unwrap();
+            states.iter().all(|state| !state.applied)
+        };
+
+        // Hỏng một byte, cùng cỡ: số file và tổng byte vẫn khớp, chỉ mã băm bắt được.
+        let flipped = copy_backup(&scratch, &backup, "flipped");
+        std::fs::write(flipped.join("files/files/a"), "First file").unwrap();
+        let refused = run_verify(flipped.clone()).await.unwrap_err();
+        assert!(refused.contains("`files/files/a` does not match its SHA-256"), "{refused}");
+        let refused = run_restore(settings(test.url(), &scratch.0.join("files-t")), flipped)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("does not match its SHA-256"), "{refused}");
+        assert!(target_is_empty().await, "refused before touching the target");
+
+        // `database.sqlite` hỏng cũng bị bắt.
+        let damaged = copy_backup(&scratch, &backup, "damaged");
+        let mut bytes = std::fs::read(damaged.join("database.sqlite")).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+        std::fs::write(damaged.join("database.sqlite"), bytes).unwrap();
+        let refused = run_verify(damaged).await.unwrap_err();
+        assert!(refused.contains("`database.sqlite` does not match its SHA-256"), "{refused}");
+
+        // Manifest nêu file không có, hay file có mà manifest không nêu.
+        let missing = copy_backup(&scratch, &backup, "missing");
+        let mut manifest = manifest_of(&missing);
+        manifest["sha256"]["files/files/z"] = json!("00");
+        write_manifest(&missing, &manifest);
+        let refused = run_verify(missing).await.unwrap_err();
+        assert!(
+            refused.contains("`files/files/z` is listed in backup.json but missing"),
+            "{refused}"
+        );
+        let unlisted = copy_backup(&scratch, &backup, "unlisted");
+        let mut manifest = manifest_of(&unlisted);
+        manifest["sha256"].as_object_mut().unwrap().remove("files/files/b/c");
+        write_manifest(&unlisted, &manifest);
+        let refused = run_verify(unlisted).await.unwrap_err();
+        assert!(
+            refused.contains("`files/files/b/c` is in the backup but has no checksum"),
+            "{refused}"
+        );
+
+        // Bản backup làm trước khi có mã băm: kiểm được số file, nói rõ nội dung chưa được kiểm.
+        let older = copy_backup(&scratch, &backup, "older");
+        let mut manifest = manifest_of(&older);
+        manifest.as_object_mut().unwrap().remove("sha256");
+        write_manifest(&older, &manifest);
+        let report = run_verify(older).await.unwrap();
+        assert!(report.contains("2 files found as listed"), "{report}");
+        assert!(report.contains("records no checksums"), "{report}");
+
+        // Thiếu `database.sqlite`, hay không phải bản backup.
+        let gone = copy_backup(&scratch, &backup, "gone");
+        std::fs::remove_file(gone.join("database.sqlite")).unwrap();
+        let refused = run_verify(gone).await.unwrap_err();
+        assert!(refused.contains("cannot read database.sqlite of the backup"), "{refused}");
+        let refused = run_verify(scratch.0.join("files-a")).await.unwrap_err();
+        assert!(refused.contains("is not a backup made by `autoxide backup`"), "{refused}");
+    })
+    .await
+    .unwrap();
+}
