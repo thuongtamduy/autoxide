@@ -182,8 +182,9 @@ fn remember(cache: &mut HashMap<TenantId, Cached>, tenant: TenantId, cached: Cac
 }
 
 fn sender_missing() -> Error {
+    // Mã viết thẳng (không qua hằng): `xtask check` đọc mã lỗi ở chỗ tạo lỗi để kiểm bản dịch.
     Error::unavailable(
-        SENDER_MISSING,
+        "mail.sender_missing",
         "This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set \
          `mail.connection.smtp.from` to an address that server may send from.",
     )

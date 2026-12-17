@@ -389,7 +389,7 @@ async fn gui_tenant_admins_khong_lo_so_quan_tri_vien() {
 /// Số dạng trong nước chỉ đọc được khi máy chủ đặt mã nước; số quốc tế luôn đọc được, cùng một dạng E.164.
 #[test]
 fn so_trong_nuoc_can_ma_nuoc_cau_hinh() {
-    use crate::service::parse_phone;
+    use crate::recipients::parse_phone;
     assert_eq!(parse_phone("0912 345 678", None), None);
     assert_eq!(parse_phone("912345678901", None), None);
     for raw in ["+84 912 345 678", "0084912345678"] {

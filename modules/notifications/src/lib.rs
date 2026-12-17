@@ -47,6 +47,7 @@ mod platform;
 mod privacy;
 mod provider;
 mod purge;
+mod recipients;
 mod registry;
 mod revoked_access;
 mod sandbox;

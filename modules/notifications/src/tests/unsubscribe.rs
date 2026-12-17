@@ -76,11 +76,11 @@ async fn mot_cham_tat_email_cua_dung_loai_tin() {
                 post(&fx.app, &format!("/api/v1/notifications/public/unsubscribe/{bad}")).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
         }
-        assert_eq!(email_enabled(&fx).await, true);
+        assert!(email_enabled(&fx).await);
         assert_eq!(post(&fx.app, &path).await, StatusCode::NO_CONTENT);
         // Gọi lại: không đổi gì thêm, vẫn thành công.
         assert_eq!(post(&fx.app, &path).await, StatusCode::NO_CONTENT);
-        assert_eq!(email_enabled(&fx).await, false);
+        assert!(!email_enabled(&fx).await);
         // Tin sau: email bỏ, hộp thư trong ứng dụng vẫn nhận.
         let sent = fx.mails.sent().len();
         let outcome = fx.notifier.notify(DEFAULT_TENANT, to_alice(&SHIPPED, "u-2")).await.unwrap();

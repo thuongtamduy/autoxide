@@ -285,7 +285,7 @@ impl NotificationsService {
         self.trim_push_subscriptions(
             &transaction,
             tenant,
-            &Actor::from(principal),
+            Actor::from(principal),
             principal.user_id(),
             id,
         )
@@ -458,7 +458,7 @@ impl NotificationsService {
         self.trim_device_tokens(
             &transaction,
             tenant,
-            &Actor::from(principal),
+            Actor::from(principal),
             principal.user_id(),
             id,
         )

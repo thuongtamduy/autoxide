@@ -163,7 +163,7 @@ impl NotificationsService {
                     error_code: None,
                     // ID mới mỗi lượt: không trùng khoá chống trùng do người gửi chọn.
                     dedupe_key: format!("digest:{id}"),
-                    recipient_key: crate::service::user_key(user),
+                    recipient_key: crate::recipients::user_key(user),
                     created_at: at,
                     sent_at: None,
                     deliver_after: None,

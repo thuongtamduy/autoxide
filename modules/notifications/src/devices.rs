@@ -40,7 +40,7 @@ impl NotificationsService {
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
-        actor: &Actor,
+        actor: Actor,
         user: Uuid,
         keep: Uuid,
     ) -> Result<(), Error> {
@@ -63,7 +63,7 @@ impl NotificationsService {
                 reason: REPLACED.to_owned(),
             };
             let subject = Some(format!("notifications.push_subscription:{id}"));
-            self.outbox.record(transaction, tenant, actor.clone(), subject, &event).await?;
+            self.outbox.record(transaction, tenant, actor, subject, &event).await?;
         }
         Ok(())
     }
@@ -73,7 +73,7 @@ impl NotificationsService {
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
-        actor: &Actor,
+        actor: Actor,
         user: Uuid,
         keep: Uuid,
     ) -> Result<(), Error> {
@@ -89,7 +89,7 @@ impl NotificationsService {
                 reason: REPLACED.to_owned(),
             };
             let subject = Some(format!("notifications.device_token:{id}"));
-            self.outbox.record(transaction, tenant, actor.clone(), subject, &event).await?;
+            self.outbox.record(transaction, tenant, actor, subject, &event).await?;
         }
         Ok(())
     }

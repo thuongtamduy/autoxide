@@ -248,7 +248,7 @@ impl NotificationsService {
         };
         // Địa chỉ đã lưu ở dạng E.164 (chuẩn hoá lúc nhận tin).
         let Some(phone) =
-            row.address.as_deref().and_then(|raw| crate::service::parse_phone(raw, None))
+            row.address.as_deref().and_then(|raw| crate::recipients::parse_phone(raw, None))
         else {
             return Ok(Sent::Skipped(SkipReason::NoAddress));
         };
