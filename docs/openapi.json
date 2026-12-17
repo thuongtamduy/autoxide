@@ -43556,7 +43556,7 @@
                 }
               }
             },
-            "description": "The number is not a phone number; `errors` names the field `phone`."
+            "description": "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`."
           },
           "429": {
             "content": {
