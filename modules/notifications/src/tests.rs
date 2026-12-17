@@ -51,6 +51,7 @@ mod schedule;
 mod support_requests;
 mod templates;
 mod tools;
+mod unsubscribe;
 mod unverified;
 mod web_push;
 
@@ -348,7 +349,9 @@ async fn email_va_hop_thu_khong_gui_trung() {
         // Thư gắn tài khoản người nhận: module `mail` xuất và xoá nó theo tài khoản.
         assert_eq!(mails[0].to_user, Some(Uuid::from_u128(2)));
         assert_eq!(mails[0].subject, "Order DH001 shipped");
-        assert!(mails[0].headers.is_empty(), "tin giao dịch không có List-Unsubscribe");
+        // Tin giao dịch tắt được: link huỷ nhận một chạm (RFC 8058), test ở `tests/unsubscribe.rs`.
+        let names: Vec<&str> = mails[0].headers.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["List-Unsubscribe", "List-Unsubscribe-Post"]);
 
         let (status, inbox) = call(&fx.app, "GET", "/me/inbox", "alice", None).await;
         assert_eq!(status, StatusCode::OK, "{inbox}");

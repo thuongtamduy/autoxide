@@ -58,6 +58,7 @@ mod tools_admin;
 mod tools_group;
 mod tools_inbox;
 mod tools_me;
+mod unsubscribe;
 
 #[cfg(test)]
 mod tests;
@@ -188,6 +189,7 @@ impl Module for NotificationsModule {
                     .unwrap_or_default(),
                 &self.config.link_hosts,
             ),
+            entitlements: context.kernel()?,
             test_throttle: Throttle::new(
                 "notifications",
                 TEST_SENDS_PER_HOUR,
@@ -207,7 +209,8 @@ impl Module for NotificationsModule {
                 .merge(http_schedule::routes(service.clone()))
                 .merge(http_templates::routes(service.clone()))
                 .merge(http_admin::routes(service.clone()))
-                .merge(http_group::routes(service.clone())),
+                .merge(http_group::routes(service.clone()))
+                .merge(unsubscribe::routes(service.clone())),
         )?;
         context.tools(tools::all(&service))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.

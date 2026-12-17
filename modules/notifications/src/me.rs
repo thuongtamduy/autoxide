@@ -134,13 +134,29 @@ impl NotificationsService {
         if locked {
             return Err(preference_locked());
         }
+        self.store_preferences(tenant, principal.user_id(), Actor::from(principal), &changes)
+            .await?;
+        // Trả số lựa chọn đã lưu, không đọc lại danh sách: bản đọc có thể trễ, và danh sách đầy đủ có trang riêng
+        // (`GET /me/preferences`).
+        Ok(changes.len())
+    }
+
+    /// Lưu tuỳ chọn đã kiểm của `user` cùng event `preferences_updated`, một transaction. Dùng chung cho
+    /// `PUT /me/preferences` và link huỷ nhận một chạm trong email (`crate::unsubscribe`).
+    pub(crate) async fn store_preferences(
+        &self,
+        tenant: &TenantContext,
+        user: Uuid,
+        actor: Actor,
+        changes: &[PreferenceChange],
+    ) -> Result<(), Error> {
         let transaction = tenant.db().begin_write().await?;
         let at = now();
-        for change in &changes {
+        for change in changes {
             transaction
                 .insert(Preference {
                     tenant_id: TenantKey::new(tenant.id()),
-                    user_id: principal.user_id(),
+                    user_id: user,
                     target: change.target.clone(),
                     channel: change.channel.clone(),
                     enabled: change.enabled,
@@ -158,21 +174,18 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
-        let event =
-            events::PreferencesUpdated { user_id: principal.user_id(), changes: changes.len() };
+        let event = events::PreferencesUpdated { user_id: user, changes: changes.len() };
         self.outbox
             .record(
                 &transaction,
                 tenant,
-                Actor::from(principal),
-                Some(format!("notifications.preferences:{}", principal.user_id())),
+                actor,
+                Some(format!("notifications.preferences:{user}")),
                 &event,
             )
             .await?;
         transaction.commit().await?;
-        // Trả số lựa chọn đã lưu, không đọc lại danh sách: bản đọc có thể trễ, và danh sách đầy đủ có trang riêng
-        // (`GET /me/preferences`).
-        Ok(changes.len())
+        Ok(())
     }
 
     // ---- Web push --------------------------------------------------------------------------------

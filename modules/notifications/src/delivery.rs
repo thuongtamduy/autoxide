@@ -140,7 +140,7 @@ impl NotificationsService {
                 self.mark_fallback(tenant, row.id).await?;
             }
             match channel {
-                Channel::Email => self.send_email(tenant, &row, &rendered).await,
+                Channel::Email => self.send_email(tenant, &kind, &row, &rendered).await,
                 Channel::Sms => self.send_sms(&row, &rendered, tenant).await,
                 Channel::WebPush => self.send_web_push(tenant, &row, &rendered).await,
                 Channel::MobilePush => self.send_mobile_push(tenant, &row, &rendered).await,
@@ -217,6 +217,7 @@ impl NotificationsService {
     async fn send_email(
         &self,
         tenant: &TenantContext,
+        kind: &NotificationKind,
         row: &Message,
         rendered: &Rendered,
     ) -> Result<Sent, Error> {
@@ -230,6 +231,8 @@ impl NotificationsService {
         let mail = Mail::new(address.clone(), content.subject, content.text)
             .html(content.html)
             .dedupe_key(format!("notifications:{}", row.id));
+        // Loại tin tắt được: link huỷ nhận một chạm (`crate::unsubscribe`), chỉ cho tin tới tài khoản.
+        let mail = self.with_unsubscribe(tenant, kind, row.user_id, mail).await?;
         mailer.send(tenant, recipient_account(mail, row)).await?;
         Ok(Sent::Done(None))
     }

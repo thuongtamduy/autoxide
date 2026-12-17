@@ -123,6 +123,8 @@ pub(crate) struct NotificationsService {
     pub test_throttle: Throttle,
     /// Kiểm link người gọi đưa vào; đổi link tương đối thành link đầy đủ cho kênh ngoài.
     pub links: crate::link::Links,
+    /// Gói của khách: link huỷ nhận (khách lấy từ token) không ghi vào khách chỉ đọc.
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 // ---- Lỗi -----------------------------------------------------------------------------------------
