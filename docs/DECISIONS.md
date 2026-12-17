@@ -2111,9 +2111,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhật ký gửi của `notifications` (cột địa chỉ của tin tới địa chỉ thô) bị xoá sau 2 ngày thay vì 90 ngày của nhật ký,
   và không bao giờ ra API đọc nhật ký gửi (REST, MCP: `address` luôn `null` với tin kết quả không gắn tài khoản).
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
-  nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Với người giám
-  hộ, hay nhân sự ghi thay (nhân sự được tin), địa chỉ không được xác minh (double opt-in là việc sau): thư chỉ mang ID
-  yêu cầu và ngày, hạn mức là số yêu cầu mở mỗi chủ thể qua link (5) và việc chỉ có nhân sự mới gia hạn / đóng.
+  nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Mọi địa chỉ khác
+  (người giám hộ, nhân sự ghi thay, người dùng gửi thay trẻ; trừ địa chỉ khớp chính chủ thể trong sổ khi không có người
+  giám hộ) phải được chủ nhân xác nhận (double opt-in, `privacy/src/request_contact.rs`): yêu cầu mang hạn
+  `contact_confirm_by` (7 ngày) và event `privacy.request_contact_added` (chỉ ID); `notifications` hỏi trait
+  `ContactConfirmations` lúc gửi (token ký HMAC sinh lúc đó, gắn địa chỉ + hạn) và gửi một thư xác nhận (khoá theo ID yêu
+  cầu; yêu cầu qua link hay `me/requests` tối đa 3 thư mỗi địa chỉ mỗi ngày, quá thì im lặng bỏ — yêu cầu nhân sự ghi
+  không bị đếm, để người ngoài không đốt được hạn mức của địa chỉ thật); người nhận gửi token tới
+  `POST /privacy/request-contacts/confirm` (công khai). Chưa xác nhận thì `OutcomeRecipients` trả `None`; quá hạn thì job
+  dọn xoá địa chỉ (yêu cầu đóng không xoá địa chỉ đang chờ xác nhận); xác nhận khi yêu cầu đã gia hạn / đóng thì ghi
+  lại event kết quả mới nhất (bên gửi chống trùng theo người nhận) và giữ địa chỉ thêm 24 giờ từ lúc xác nhận
+  (`contact_confirmed_at`). Trang nhận token: cấu hình khách `privacy.link.contact_confirmation`, không đặt thì thư mang mã.
+  Vì: gửi kết quả tới địa chỉ chưa ai chứng minh là của mình có thể báo cho người lạ rằng một đứa trẻ / một người vừa gửi
+  yêu cầu về dữ liệu. Thư xác nhận chỉ nêu ID yêu cầu, không nội dung, không tên chủ thể.
+  Giới hạn: nhân sự không đánh dấu tay "đã xác nhận" được (người giám hộ đến tận nơi vẫn phải bấm link); nhân sự không
+  thấy qua API địa chỉ đã được xác nhận hay chưa.
 - **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
   `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai

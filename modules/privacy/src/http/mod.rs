@@ -92,7 +92,8 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         subject_requests::get_subject_request_token,
         subject_requests::submit_subject_request,
         subject_requests::get_subject_request_status,
-        subject_requests::request_subject_request_link
+        subject_requests::request_subject_request_link,
+        subject_requests::confirm_request_contact
     ]
     .with_state(service)
 }

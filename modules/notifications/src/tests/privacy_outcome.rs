@@ -316,3 +316,96 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
     .await
     .unwrap();
 }
+
+/// `privacy` giả: thư xác nhận địa chỉ theo ID yêu cầu (`None`: không còn gì để gửi).
+struct FakeConfirmations(HashMap<Uuid, autoxide_privacy::api::ContactConfirmationMail>);
+
+#[autoxide_kernel::async_trait]
+impl autoxide_privacy::api::ContactConfirmations for FakeConfirmations {
+    async fn contact_confirmation(
+        &self,
+        _tenant: &TenantContext,
+        request_id: Uuid,
+    ) -> Result<Option<autoxide_privacy::api::ContactConfirmationMail>, Error> {
+        Ok(self.0.get(&request_id).cloned())
+    }
+}
+
+/// Địa chỉ chưa xác nhận: thư xin xác nhận tới đúng địa chỉ (đúng ngôn ngữ, link hay mã, có ID yêu cầu), một lần dù
+/// giao lại; `privacy` trả `None` hay không chạy thì thôi; người đọc nhật ký gửi không thấy địa chỉ.
+#[tokio::test]
+async fn thu_xac_nhan_dia_chi_cua_yeu_cau() {
+    use autoxide_kernel::event::EventHandler;
+    use autoxide_privacy::api::ContactConfirmationMail;
+    TestDatabase::run(async |test| {
+        let Setup { app, mails, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let (linked, coded, gone) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let expires = Timestamp::from_unix_seconds(1_798_000_000).unwrap();
+        let fake: Arc<dyn autoxide_privacy::api::ContactConfirmations> =
+            Arc::new(FakeConfirmations(HashMap::from([
+                (
+                    linked,
+                    ContactConfirmationMail::new(
+                        "parent@example.com",
+                        Some("vi".to_owned()),
+                        linked,
+                        "c1.secret-token",
+                        expires,
+                        Some("https://app.example/confirm?token=c1.secret-token".to_owned()),
+                    ),
+                ),
+                (
+                    coded,
+                    ContactConfirmationMail::new(
+                        "carer@example.com",
+                        None,
+                        coded,
+                        "c1.other-token",
+                        expires,
+                        None,
+                    ),
+                ),
+            ])));
+        let handler = |confirmations| listeners::PrivacyContactListener {
+            service: app.api::<NotificationsService>().unwrap(),
+            confirmations: autoxide_kernel::module::Later::ready(confirmations),
+        };
+        let event = |request: Uuid| {
+            Delivered::new(
+                tenant.clone(),
+                "privacy",
+                "privacy.request_contact_added",
+                json!({"request_id": request}),
+            )
+        };
+        let with = handler(Some(fake));
+        with.handle(&event(linked)).await.unwrap();
+        with.handle(&event(linked)).await.unwrap();
+        with.handle(&event(coded)).await.unwrap();
+        with.handle(&event(gone)).await.unwrap();
+        handler(None).handle(&event(Uuid::now_v7())).await.unwrap();
+        deliver(&app).await;
+
+        let parent = mails_to(&mails, "parent@example.com");
+        assert_eq!(parent.len(), 1, "{parent:?}");
+        assert!(parent[0].subject.contains("Xác nhận địa chỉ"), "{}", parent[0].subject);
+        assert!(parent[0].text.contains("https://app.example/confirm?token=c1.secret-token"));
+        assert!(parent[0].text.contains(&linked.to_string()), "{}", parent[0].text);
+        let carer = mails_to(&mails, "carer@example.com");
+        assert_eq!(carer.len(), 1);
+        assert!(carer[0].text.contains("c1.other-token"), "{}", carer[0].text);
+        assert!(carer[0].subject.contains("Confirm your address"), "{}", carer[0].subject);
+        assert_eq!(mails.sent().len(), 2);
+
+        let (status, page) = call(&app, "GET", "/messages?limit=50", "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let text = page.to_string();
+        assert_eq!(page["data"].as_array().unwrap().len(), 2, "{page}");
+        for hidden in ["parent@example.com", "carer@example.com", "secret-token", "other-token"] {
+            assert!(!text.contains(hidden), "{hidden}: {text}");
+        }
+    })
+    .await
+    .unwrap();
+}

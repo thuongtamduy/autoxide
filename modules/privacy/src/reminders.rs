@@ -33,8 +33,8 @@ pub(crate) const REMIND_REASON: CrossTenant = CrossTenant::new(
     "The deadline reminder (one job per database) finds the data subject requests, breach notifications and dossier \
      updates of every tenant that are near or past their legal deadline, then records the reminder in the tenant each \
      belongs to; it also deletes, across tenants, the email addresses kept for request-link mails once they are a day \
-     old, the addresses kept to tell a person how a request stands once it closed a day ago, and the breach \
-     records closed longer ago than the keeping period.",
+     old, the addresses kept to tell a person how a request stands once it closed a day ago or once they were not \
+     confirmed in time, and the breach records closed longer ago than the keeping period.",
 );
 
 /// Số dòng mỗi loại mỗi lượt; còn thì lượt sau.

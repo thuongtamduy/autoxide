@@ -291,6 +291,17 @@ impl Module for NotificationsModule {
                 Arc::new(listeners::PrivacyRequestLinkListener { service: service.clone(), links }),
             ))?;
         }
+        // Địa chỉ để lại cùng yêu cầu chưa xác nhận (module `privacy`): thư xin xác nhận tới địa chỉ đó.
+        if context.events().contains(listeners::REQUEST_CONTACT_ADDED) {
+            let confirmations = context.later::<dyn autoxide_privacy::api::ContactConfirmations>();
+            context.subscribe(Subscription::new(
+                listeners::REQUEST_CONTACT_ADDED,
+                Arc::new(listeners::PrivacyContactListener {
+                    service: service.clone(),
+                    confirmations,
+                }),
+            ))?;
+        }
         // Sự cố webhook / file / mail: báo mọi quản trị viên của khách (`crate::incidents`).
         for name in incidents::ALL {
             if context.events().contains(name) {

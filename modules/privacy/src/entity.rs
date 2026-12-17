@@ -175,6 +175,11 @@ pub(crate) struct Request {
     pub contact_email: Option<String>,
     /// Ngôn ngữ thư báo (`vi` / `en`); `None`: mặc định của bên gửi.
     pub contact_locale: Option<String>,
+    /// Có giá trị: `contact_email` chưa được người nhận xác nhận — chỉ được gửi thư xác nhận, tới lúc này; quá hạn thì
+    /// job dọn xoá địa chỉ. `None` (có `contact_email`): đã xác nhận, hay là địa chỉ của chính chủ thể trong sổ.
+    pub contact_confirm_by: Option<Timestamp>,
+    /// Lúc chủ nhân xác nhận `contact_email` (qua thư xác nhận); `None`: không cần hay chưa xác nhận.
+    pub contact_confirmed_at: Option<Timestamp>,
 }
 
 /// Một sự cố vi phạm / lộ lọt dữ liệu cá nhân (Luật 91/2025 Điều 23, Nghị định 356/2025 Điều 28, 29).

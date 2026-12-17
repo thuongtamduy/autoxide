@@ -101,7 +101,7 @@ impl Module for PrivacyModule {
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         .schedules([reminders::schedule()])
-        .tenant_settings([request_links::REQUEST_LINK_PAGE])
+        .tenant_settings([request_links::REQUEST_LINK_PAGE, request_contact::CONTACT_CONFIRM_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])
         // Sổ sự cố có dữ liệu vị trí / sinh trắc học phải giữ tối thiểu 5 năm sau khi khắc phục xong (Nghị định
         // 356/2025 Điều 29 khoản 1 điểm c): giữ cả khi khách bị xoá hẳn; job nhắc xoá hồ sơ đã đóng quá hạn đó
@@ -223,6 +223,7 @@ impl Module for PrivacyModule {
         context.provide::<dyn api::SubjectConsents>(service.clone())?;
         context.provide::<dyn api::RequestLinks>(service.clone())?;
         context.provide::<dyn api::OutcomeRecipients>(service.clone())?;
+        context.provide::<dyn api::ContactConfirmations>(service.clone())?;
         context.provide::<dyn api::Consents>(service)
     }
 

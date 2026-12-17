@@ -144,6 +144,9 @@ async fn chi_giu_dia_chi_khi_co_nguoi_can_no_va_xoa_khi_chu_the_bi_xoa() {
         assert_eq!(status, StatusCode::CREATED, "{recorded}");
         let request: Uuid = recorded["data"]["id"].as_str().unwrap().parse().unwrap();
         assert!(!recorded.to_string().contains(ADDRESS));
+        // Địa chỉ người giám hộ chưa xác nhận: chưa dùng được để báo kết quả.
+        assert!(recipients.outcome_recipient(&tenant, request).await.unwrap().is_none());
+        super::contact_confirm::confirm(&app, request).await;
         let recipient = recipients.outcome_recipient(&tenant, request).await.unwrap().unwrap();
         assert_eq!(recipient.email, ADDRESS);
 
@@ -190,6 +193,8 @@ async fn chi_giu_dia_chi_khi_co_nguoi_can_no_va_xoa_khi_chu_the_bi_xoa() {
         assert_eq!(status, StatusCode::CREATED, "{made}");
         let kid: Uuid = made["data"]["id"].as_str().unwrap().parse().unwrap();
         assert_eq!(stored(kid).await.as_deref(), Some(ADDRESS));
+        // Người dùng gửi thay trẻ: địa chỉ cũng phải xác nhận.
+        assert!(recipients.outcome_recipient(&tenant, kid).await.unwrap().is_none());
         crate::forget::forget_user(None, &tenant, ada, Uuid::now_v7()).await.unwrap();
         assert_eq!(stored(kid).await, None);
     })
@@ -222,6 +227,9 @@ async fn event_that_doc_duoc_va_tool_mcp_nhan_dia_chi() {
             .unwrap();
         assert_ne!(recorded.is_error, Some(true), "{recorded:?}");
         let request = recorded.structured_content.unwrap()["data"]["id"].as_str().unwrap().to_owned();
+        // Ghi qua MCP: địa chỉ chưa xác nhận, chưa có người nhận kết quả.
+        let recipients = app.api::<dyn OutcomeRecipients>().unwrap();
+        assert!(recipients.outcome_recipient(&tenant, request.parse().unwrap()).await.unwrap().is_none());
         let extend = json!({"days": 5, "reason": "Needs the processor."});
         let (status, _) = rest(&app, "POST", &format!("/requests/{request}/extend"), "dpo", Some(extend)).await;
         assert_eq!(status, StatusCode::OK);

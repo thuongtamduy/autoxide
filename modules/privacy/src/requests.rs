@@ -181,6 +181,20 @@ impl PrivacyService {
             email.map(|email| (email, contact.locale.clone()))
         });
         invalid(problems)?;
+        // Địa chỉ trùng địa chỉ của chính chủ thể trong sổ (khớp mã băm) và không ai gửi thay: không cần xác nhận —
+        // bên kiểm soát đã biết người đó theo địa chỉ này. Mọi địa chỉ khác chỉ nhận thư xác nhận tới khi được xác nhận.
+        let own_address = match (&contact, &input.guardian) {
+            (Some((email, _)), None) => {
+                match crate::subjects::Identifier::parse(crate::subjects::EMAIL, email) {
+                    Ok(identifier) => self
+                        .find_subject(tenant, &identifier)
+                        .await?
+                        .is_some_and(|found| found.subject_id == user_id),
+                    Err(_) => false,
+                }
+            }
+            _ => false,
+        };
         let rules = self.rules.at(received_at);
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng chủ thể: lệnh xoá chủ thể chạy cùng lúc chờ lần ghi này xong rồi đóng luôn yêu cầu mới. Có trần số
@@ -259,6 +273,8 @@ impl PrivacyService {
             refusal_basis: None,
             contact_email: None,
             contact_locale: None,
+            contact_confirm_by: None,
+            contact_confirmed_at: None,
         };
         // Địa chỉ chỉ giữ khi có ai cần nó: người gửi thay, hay chủ thể không có tài khoản (người dùng được báo qua tài
         // khoản). Thu thập ít nhất có thể.
@@ -267,6 +283,9 @@ impl PrivacyService {
         if let (Some((email, locale)), true) = (contact, needs_contact) {
             request.contact_email = Some(email);
             request.contact_locale = locale;
+            if !own_address {
+                request.contact_confirm_by = Some(crate::request_contact::confirm_by(now())?);
+            }
         }
         plan(&mut request, rules, now())?;
         let lead = Duration::from_hours(rules.reminders.request_hours_before);
@@ -279,6 +298,16 @@ impl PrivacyService {
         // Hạn chế / phản đối có hiệu lực ngay: báo module đang xử lý định kỳ dừng lại.
         crate::restrictions::record_restricted(&self.outbox, &transaction, tenant, actor, &request)
             .await?;
+        if request.contact_confirm_by.is_some() {
+            crate::request_contact::record_contact_added(
+                self,
+                &transaction,
+                tenant,
+                actor,
+                &request,
+            )
+            .await?;
+        }
         transaction.commit().await?;
         tracing::info!(request_id = %request.id, kind = %request.kind, "data subject request received");
         Ok(request)
@@ -556,6 +585,21 @@ impl PrivacyService {
             None
         };
         let Some(outcome) = outcome else { return Ok(()) };
+        self.record_outcome(transaction, tenant, actor, after, outcome).await
+    }
+
+    /// Ghi event `privacy.request_outcome` (`outcome`: `extended`, `completed`, `rejected`) cho `request`, trong
+    /// `transaction`. Bên gửi tin chống trùng theo yêu cầu + kết quả + người nhận, nên ghi lại (khi địa chỉ vừa được xác
+    /// nhận) chỉ tới người chưa nhận.
+    pub(crate) async fn record_outcome(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        after: &Request,
+        outcome: &str,
+    ) -> Result<(), Error> {
+        let subject = events::request_subject(after.id);
         // Người không có tài khoản có dòng chủ thể loại khác `user`; người dùng có thể không có dòng nào.
         let kind = transaction
             .find::<crate::entity::Subject>()
