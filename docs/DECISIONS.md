@@ -2481,8 +2481,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 
 ### CI (GitHub Actions)
 - **Ba mức** (chủ dự án, 10/12/2026): nội dung từng mức ở skill `ship`. Thêm: mức 1 bỏ cả test nâng cấp, MCP OAuth,
-  `stable-signatures`, MSRV; mức 2 thêm DCO và semver khi đổi API công khai hay PR phát hành; mức 3 có MSRV, MCP OAuth,
-  test nâng cấp, và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
+  `stable-signatures`, MSRV; mức 2 thêm DCO, semver khi đổi API công khai hay PR phát hành, và test nâng cấp khi PR
+  chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; mẫu `pr_touches` / `declares_records` của job `plan`); mức 3 có MSRV,
+  MCP OAuth, test nâng cấp (luôn chạy), và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
   Vì: các job bỏ ở bản nhanh chỉ cần trước phát hành (`scripts/ci-full-run.sh`); chỉ dời lúc kiểm Postgres, không bỏ
   yêu cầu chạy trên cả hai database.
 - **Không nhãn `full-ci`:** PR luôn mức 2; kiểm đủ một nhánh thì chạy tay `databases` = `all`.
@@ -2503,6 +2504,19 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   `scripts/codeql-drop-test-results.py`, không chắc thì giữ). PR không chạm Rust tải SARIF rỗng cho Rust (chủ dự án).
 - **Workflow theo lịch** (`property.yml`, `audit.yml`, `fuzz.yml`, lần chạy đêm của `ci.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
 - **Cache** `rust-cache` chỉ `main` ghi; `cancel-in-progress` cho PR và `develop`.
+- **Một job đỏ thì huỷ cả lần chạy** (chủ dự án, 17/12/2026; `ci.yml`): job rời không tự kéo nhau, nên có MỘT job canh
+  `cancel-on-failure` (không checkout, không chạy code repo) hỏi API jobs của chính lần chạy mỗi 30 giây, thấy job nào
+  `failure` thì `gh run cancel`; dừng khi `ci-ok` xong. Nó là job DUY NHẤT có `actions: write`: bước huỷ gắn vào từng job
+  (chạy build script / test của PR) bị loại vì token đó gọi được workflow_dispatch, re-run, xoá run và artifact. Thấy cả job
+  con của `gate.yml` (`gate / …`) và từng phần tử ma trận, nên không đụng `gate.yml` / `release.yml`, và job mới tự được
+  canh. Bỏ qua job tổng hợp (`gate (…)`, `ci-ok`, semver, `nightly-report`). Ma trận bỏ `fail-fast: false`.
+  Vì: bản đủ trên `main` rất lâu, chờ hết mới thấy lỗi thì phí máy và thời gian. Run tự huỷ vẫn ĐỎ: job canh không nằm
+  trong `needs` của `ci-ok`; `superseded()` của `gate`, `semver`, `ci-ok` chỉ cho xanh khi đầu PR / `develop` đã là commit
+  khác, nên huỷ mà đầu nhánh vẫn là commit này thì đỏ, và push `main` không bao giờ được coi là bị thay. Run bị huỷ có kết
+  luận `cancelled`, không `success`, nên `plan` (lần xanh gần nhất), `auto-release` và `release.yml` không dùng nó.
+  Hệ quả: chỉ thấy lỗi đầu tiên (trong 30 giây có thể thấy vài job); "re-run failed jobs" chạy lại cả job bị huỷ và job
+  canh (nó thoát đỏ sau khi huỷ); chiếm một runner suốt lần chạy (chỉ ngủ giữa các lần hỏi); PR từ fork có token chỉ đọc
+  nên không huỷ được (cảnh báo, run chạy hết như trước).
 - **Cache của đo tải** (`load.yml`): `rust-cache` ghi ở lần chạy theo lịch và chạy tay (workflow không phát hành gì, chỉ
   tải `results.jsonl`); lấy lại `~/.cargo/bin` nên `oha` không cài lại. Đo run 49276600851 (lạnh) → 49280843455 (ấm): job
   sqlite 1472 → 1203 s, postgres 1363 → 1131 s (build bản phát hành −120–150 s, `cargo install oha` ~120 s → 0).
@@ -2539,7 +2553,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Giấy phép bên thứ ba:** `THIRD-PARTY-LICENSES.html` (`cargo-about`, cùng danh sách với `deny.toml`) trong tarball,
   image và Release; SDK npm không có `dependencies`.
 - **Test nâng cấp** từ bản trước (`cargo xtask upgrade-test`, image của tag cũ; `previous` / `oldest` × hai database) chạy
-  ở CI bản đủ và trước phát hành, ngoài gate. `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
+  ở CI bản đủ, ở PR vào `main` khi PR chạm dạng dữ liệu đã lưu (chủ dự án, 17/12/2026; cả `previous` / `oldest` trên hai
+  database, như mức 3; push `develop` không chạy) và trước phát hành, ngoài gate. Job `gate`/`ci-ok` coi `upgrade` bị bỏ
+  qua là đạt, đỏ thì ci-ok đỏ (`upgrade` nằm trong `needs` của `ci-ok`). `publish-check` (`cargo package`) xanh rồi mới merge PR phát hành.
 - **Website tài liệu:** mdBook từ Markdown có sẵn (tiếng Anh), mỗi tag một thư mục + `/latest/`, nhánh `gh-pages`; bật
   Pages là việc của chủ dự án.
 - **Đăng gói** (npm, PyPI, crates.io) chỉ khi `PUBLISH_PACKAGES` = `true` (đang tắt, xem "Chỉ phát hành trên GitHub"). Khi

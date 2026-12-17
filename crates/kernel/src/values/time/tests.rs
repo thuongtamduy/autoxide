@@ -314,7 +314,8 @@ fn cat_theo_don_vi_cua_kernel() {
         "2026-11-16T18:30:05.123456Z"
     );
     assert_eq!(at.truncate_to(TimeUnit::Hour).to_json_string(), "2026-11-16T18:00:00Z");
-    // Trước 1970: cùng kết quả với đường cũ (`jiff`), cắt về phía 1970 (về 0), không về phía quá khứ.
+    // Trước 1970: cắt về phía quá khứ (floor), như `date_trunc` của Postgres: 23:59:59.999999999 nằm trong micro giây
+    // 23:59:59.999999. `jiff` ≥ 1.1.1 làm vậy; bản 1.1.0 cắt về 0 (ra 1970-01-01).
     let early: Timestamp = "1969-12-31T23:59:59.999999999Z".parse().unwrap();
     for (unit, old) in
         [(TimeUnit::Microsecond, Unit::Microsecond), (TimeUnit::Second, Unit::Second)]
@@ -322,10 +323,17 @@ fn cat_theo_don_vi_cua_kernel() {
         assert_eq!(early.truncate_to(unit), early.truncate(old), "{unit:?}");
     }
     for unit in [TimeUnit::Microsecond, TimeUnit::Second] {
-        assert_eq!(early.truncate_to(unit).to_json_string(), "1970-01-01T00:00:00Z", "{unit:?}");
+        assert_eq!(
+            early.truncate_to(unit).to_json_string(),
+            match unit {
+                TimeUnit::Microsecond => "1969-12-31T23:59:59.999999Z",
+                _ => "1969-12-31T23:59:59Z",
+            },
+            "{unit:?}"
+        );
     }
     let before: Timestamp = "1969-12-31T23:59:58.5Z".parse().unwrap();
-    assert_eq!(before.truncate_to(TimeUnit::Second).to_json_string(), "1969-12-31T23:59:59Z");
+    assert_eq!(before.truncate_to(TimeUnit::Second).to_json_string(), "1969-12-31T23:59:58Z");
 }
 
 // Đầu vào giữ nano giây thì cắt về micro giây (Postgres làm tròn phần còn lại, SQLite giữ: hai database lệch nhau); năm

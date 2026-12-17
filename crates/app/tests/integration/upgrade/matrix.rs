@@ -85,7 +85,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let directory = WorkDir::new();
         let database_url = database_url(test);
         let old_port = free_port();
-        let (old_environment, new_environment, _) =
+        let (old_environment, new_environment, old_version) =
             environments(&image, directory.path(), &database_url, old_port, &[]);
         let old_api = Api::new(old_port);
 
@@ -109,6 +109,10 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         let logs = || text(&Command::new("docker").args(["logs", &container.0]).output().unwrap());
         old_api.wait_ready(logs).await;
         let (access, _) = old_api.login().await;
+        let old_requires_mfa = old_requires_admin_mfa(old_version);
+        if old_requires_mfa {
+            old_api.turn_on_totp(&access).await;
+        }
         let paths = write_sample(&old_api, &access).await.paths;
         let mut before = Vec::new();
         for path in &paths {
@@ -120,28 +124,11 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         // Nâng trong lúc bản cũ đang phục vụ (như bước đầu của một lần cập nhật cuốn chiếu).
         upgrade(directory.path(), &new_environment, &["--backup-dir", "data/upgrade-backup"]);
 
-        // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
-        let mut problems = Vec::new();
-        for (path, old) in paths.iter().zip(&before) {
-            let answer = old_api.get(path, &access).await;
-            if answer.status == 200 {
-                contained(old, &answer.body, path, &mut problems);
-            } else {
-                problems.push(format!(
-                    "{path}: the old release answered {}: {}",
-                    answer.status, answer.body
-                ));
-            }
+        // Bản cũ chưa có quy định "role `admin` đòi MFA" (`auth/m0011`) nhưng đã tôn trọng `requires_mfa` của role: ngay
+        // sau khi nâng, bản cũ cũng từ chối quản trị viên chưa bật MFA (chặt hơn, đúng ý).
+        if !old_requires_mfa {
+            assert_mfa_enrollment_required(&old_api, &access).await;
         }
-        assert!(problems.is_empty(), "old release after the upgrade:\n{}", problems.join("\n"));
-        let from_old = old_api
-            .post(
-                "/api/v1/auth/roles",
-                Some(&access),
-                json!({"name": "from-old", "permissions": ["auth.users.read"]}),
-            )
-            .await;
-        assert_eq!(from_old.status, 201, "old release writes after the upgrade: {}", from_old.body);
 
         // Bản mới chạy cùng lúc, trên port khác.
         let new_port = free_port();
@@ -161,9 +148,37 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
-        // Bản mới nhận access token bản cũ cấp; bản cũ vẫn dùng nó.
+        // Bản mới nhận access token bản cũ cấp; quản trị viên chưa bật TOTP thì bật qua bản mới (như người thật sau khi
+        // nâng), rồi cả hai bản cùng nhận token đó.
         let old_access = access;
         let access = super::access_after_upgrade(&new_api, &old_access).await;
+        if !old_requires_mfa {
+            new_api.turn_on_totp(&access).await;
+        }
+
+        // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
+        let mut problems = Vec::new();
+        for (path, old) in paths.iter().zip(&before) {
+            let answer = old_api.get(path, &old_access).await;
+            if answer.status == 200 {
+                contained(old, &answer.body, path, &mut problems);
+            } else {
+                problems.push(format!(
+                    "{path}: the old release answered {}: {}",
+                    answer.status, answer.body
+                ));
+            }
+        }
+        assert!(problems.is_empty(), "old release after the upgrade:\n{}", problems.join("\n"));
+        let from_old = old_api
+            .post(
+                "/api/v1/auth/roles",
+                Some(&old_access),
+                json!({"name": "from-old", "permissions": ["auth.users.read"]}),
+            )
+            .await;
+        assert_eq!(from_old.status, 201, "old release writes after the upgrade: {}", from_old.body);
+
         let mut problems = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = new_api.get(path, &access).await;
