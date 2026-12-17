@@ -16965,6 +16965,19 @@ export interface paths {
       };
     };
   };
+  "/api/v1/notifications/public/unsubscribe/{token}": {
+    /** Turn off one kind of notification email from the mail itself. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string }; path: { token: string }; };
+      responses: {
+        204: void;
+        400: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/notifications/public/web-push-key": {
     /** Get the web push public key. */
     get: {

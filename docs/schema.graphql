@@ -8185,6 +8185,28 @@ type Mutation {
 		approval: ID
 	): Boolean
 	"""
+	Turn off one kind of notification email from the mail itself.
+	
+	The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry
+	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
+	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
+	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Only POST: a link
+	scanner that GETs the address unsubscribes nobody.
+	
+	REST: `POST /api/v1/notifications/public/unsubscribe/{token}`.
+	"""
+	notifications_unsubscribe_from_email(
+		"""
+		The token from the mail's `List-Unsubscribe` header.
+		"""
+		token: String!,
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Mark one of your notifications done, saved, read or unread.
 	
 	Any signed-in user, for their own notifications. Sending the same state again changes nothing.

@@ -484,6 +484,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |
 | <a id="mail.message_not_found"></a>`mail.message_not_found` | [404](#status-404) | There is no mail `{id}` in the log. |
+| <a id="mail.sender_missing"></a>`mail.sender_missing` | [503](#status-503) | This tenant sends mail through its own SMTP server (`mail.connection.smtp.url`) but has no sender: set `mail.connection.smtp.from` to an address that server may send from. |
 | <a id="mail.smtp_unreachable"></a>`mail.smtp_unreachable` | [503](#status-503) | Cannot use the SMTP server: {reason}. |
 | <a id="mail.test_throttled"></a>`mail.test_throttled` | [429](#status-429) | Too many test mails; try again in {seconds} seconds. |
 
@@ -518,6 +519,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.test_address_unverified"></a>`notifications.test_address_unverified` | [422](#status-422) | Your email is not verified; a test email only goes to your own verified address. |
 | <a id="notifications.test_send_throttled"></a>`notifications.test_send_throttled` | [429](#status-429) | Too many test sends in the last hour; try again later. |
 | <a id="notifications.test_send_unsupported"></a>`notifications.test_send_unsupported` | [422](#status-422) | A test can only be sent on the `email` channel (to your verified email) or the `in_app` channel (to your inbox). |
+| <a id="notifications.unsubscribe_invalid"></a>`notifications.unsubscribe_invalid` | [400](#status-400) | This unsubscribe link is not valid. Turn notification emails off in your notification settings instead. |
 
 ## Module `organizations`
 
