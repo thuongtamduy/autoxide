@@ -1353,8 +1353,8 @@ class CreateEndpointRequest(TypedDict):
     #: What the endpoint is for, up to 200 characters.
     description: NotRequired[str]
 
-    #: Event names to receive (see `GET /api/v1/webhooks/events`), or `["*"]` for every
-    #: event.
+    #: Event names to receive (see `GET /api/v1/webhooks/events`), `<module>.*` for every event of a module (e.g.
+    #: `auth.*`, including ones added later), or `["*"]` for every event.
     events: list[str]
 
     #: Extra headers sent with each request, e.g. a token the receiver checks: at most 10, names as in HTTP (any
@@ -1579,7 +1579,7 @@ class CreatedEndpointResponse(TypedDict):
     #: When it was turned off; `null` while it receives events.
     disabled_at: NotRequired[str | None]
 
-    #: Event names it receives; `*` means every event.
+    #: Event names it receives; `<module>.*` means every event of that module, `*` every event.
     events: list[str]
 
     #: Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -1598,7 +1598,8 @@ class CreatedEndpointResponse(TypedDict):
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -2396,6 +2397,13 @@ class Data_RequeuedJob(TypedDict):
     data: RequeuedJob
 
 
+class Data_RescanFilesResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The scan states whose files are being scanned again.
+    data: RescanFilesResponse
+
+
 class Data_RoleResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2859,7 +2867,8 @@ class DeliveryDetailResponse(TypedDict):
     last_attempt_at: NotRequired[str | None]
 
     #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+    #: `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -2901,7 +2910,8 @@ class DeliveryResponse(TypedDict):
     last_attempt_at: NotRequired[str | None]
 
     #: Why the last attempt failed, in English. A reason the server decided without sending starts with a stable
-    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off).
+    #: code and `: ` — `insecure_url:` (the address is `http://` and `AUTOXIDE_WEBHOOKS_ALLOW_HTTP` is off) or
+    #: `endpoint_gone:` (the receiver answered 410 Gone; the endpoint was turned off).
     last_error: NotRequired[str | None]
 
     #: HTTP status of the last answer; `null` when there was none.
@@ -3145,7 +3155,7 @@ class EndpointResponse(TypedDict):
     #: When it was turned off; `null` while it receives events.
     disabled_at: NotRequired[str | None]
 
-    #: Event names it receives; `*` means every event.
+    #: Event names it receives; `<module>.*` means every event of that module, `*` every event.
     events: list[str]
 
     #: Names of the extra headers sent with each request (lowercase). Their values are never shown: set them again
@@ -3164,7 +3174,8 @@ class EndpointResponse(TypedDict):
     #: send what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
-    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`) or `credential_revoked`
+    #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
@@ -7036,6 +7047,21 @@ class RequeuedJob(TypedDict):
     kind: str
 
     module: str
+
+
+class RescanFilesRequest(TypedDict):
+    """Which files to scan again."""
+
+    #: Every file with one of these virus scan states is scanned again: `unscanned` (uploaded before a scanner was
+    #: set up), `scan_failed`, `clean` (to check with newer virus signatures) or `infected`.
+    scan_status: list[str]
+
+
+class RescanFilesResponse(TypedDict):
+    """The scan states whose files are being scanned again."""
+
+    #: The states taken on, sorted, without duplicates.
+    scan_status: list[str]
 
 
 class ResetConfirmation(TypedDict):
