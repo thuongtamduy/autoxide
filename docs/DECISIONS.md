@@ -1535,7 +1535,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Lớp chính, cả hai database: `TenantDb` + chốt lúc chạy.** Record cấp khách chỉ qua `TenantDb` (`tenant_id` mà
   `scope = global` là lỗi biên dịch); mọi câu qua handle khách phải có vế `<alias>.tenant_id = <tham số đúng khách>` cho
   mỗi bảng cấp khách, `INSERT` đúng khách, câu không tham số bị từ chối → `internal_error`; SQL tay có `tenant_id = :tenant`.
-  Giới hạn: bắt câu quên lọc, không chống code cố tình phá.
+  Chốt đọc chữ câu (`data/db/guard.rs`, không phải bộ phân tích SQL): vế lọc chỉ tính trong `WHERE` / `ON` của đúng
+  khối (subquery, CTE, vế UNION là khối riêng), đứng một mình, không cạnh `OR` ngoài ngoặc, không dưới `NOT`; `ON` của
+  LEFT JOIN chỉ lọc bảng nối; chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT / FULL JOIN, nối lồng
+  không ngoặc, `schema.bảng`, chuỗi ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại
+  cho rõ. Qua năm lượt kiểm độc lập (17/12/2026).
+  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá.
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
 - **Control plane cấp khách**: bảng có `tenant_id` là record `scope = tenant`, đi qua `ControlPlane::tenant(id)`. Ghi
