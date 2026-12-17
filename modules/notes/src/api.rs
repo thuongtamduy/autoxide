@@ -29,5 +29,10 @@ pub struct NoteSummary {
 #[autoxide_kernel::async_trait]
 pub trait Notes: Send + Sync {
     /// The note with ID `id` of tenant `tenant`, or `None` if there is none.
+    ///
+    /// No permission check and no masking: it takes no caller, so `title` is returned in clear even for a note whose
+    /// title the REST API masks (`notes.read_personal`). Use it only to check that a note exists or to link to it;
+    /// before showing the title to a person, check their access yourself (`Principal::access_on`) or read the note
+    /// through the REST API / MCP tools, which mask.
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<NoteSummary>, Error>;
 }
