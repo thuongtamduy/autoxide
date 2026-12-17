@@ -1,5 +1,5 @@
 {
-  "access_revoked": "Người mà việc này chạy thay không còn hành động được nữa: tài khoản đã bị xoá hay khoá, người đó vào từ khách khác, hoặc module tài khoản của máy chủ không kiểm lại được. Hãy bắt đầu lại bằng người còn quyền.",
+  "actor_revoked": "Người mà việc này chạy thay không còn hành động được nữa: tài khoản đã bị xoá hay khoá, phiên đăng nhập bắt đầu việc này đã kết thúc, người đó vào từ khách khác, hoặc module tài khoản của máy chủ không kiểm lại được. Hãy bắt đầu lại bằng người còn quyền.",
   "antispam.challenge_failed": "Lời giải đề chống bot sai hoặc đã hết hạn. Hãy tải lại form rồi thử lại.",
   "antispam.challenge_required": "Form này cần lời giải của đề chống bot. Hãy tải lại form.",
   "antispam.rate_limited": "Gửi quá nhiều lần. Hãy chờ {seconds} giây rồi thử lại.",

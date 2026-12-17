@@ -37,9 +37,9 @@ image, and the examples need a source build. To try them, build from source
   `…/errors/download` as CSV; cells a spreadsheet would run as a formula get a leading `'`.
 - **Visibility:** your own imports; all of the tenant's with `kernel.imports.manage`.
 - **The starter is checked again** before each batch: a revoked API key or OAuth grant (`credential_revoked`), an
-  account deleted or locked (`access_revoked`), or a lost importer permission (`permission_revoked`) stops the run
+  account deleted or locked (`actor_revoked`), or a lost importer permission (`permission_revoked`) stops the run
   before the next batch; written rows stay. Callers who entered from another tenant (delegation, support, platform staff) cannot start one
-  (`403 access_revoked`).
+  (`403 actor_revoked`).
 - **Cancel:** `POST …/imports/{id}/cancel` stops before the next batch; written rows stay. An ended import answers
   `409 import_not_cancellable`.
 - **Events:** `kernel.import_created`, `kernel.import_finished`, `kernel.import_cancelled` (kept by the audit log).

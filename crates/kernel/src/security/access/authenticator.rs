@@ -100,6 +100,23 @@ pub trait Authenticator: Send + Sync {
         Ok(true)
     }
 
+    /// Whether the sign-in session `session` of user `user_id` in tenant `tenant` is still live: not ended by signing out or by a
+    /// revocation (revoke-all, password change, lock). A session that merely expired still counts as live, as for
+    /// credentials: work keeps running while the person does nothing. Work that writes as the person now, started from a
+    /// request that carried that session ([`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck) with
+    /// `Rights::Acting`), asks before it starts and between its batches, and stops on `false`. Work
+    /// started with an API key or an OAuth grant carries no session and asks [`credential_active`](Self::credential_active)
+    /// instead. Default: `true` (the authenticator keeps no sessions).
+    async fn session_active(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        session: Uuid,
+    ) -> Result<bool, Error> {
+        let _ = (tenant, user_id, session);
+        Ok(true)
+    }
+
     /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before
     /// something names a role to grant access with, such as a new sandbox's `role_id`, so a wrong id is refused
     /// with a clear error instead of granting nothing in silence. `None`: the authenticator does not keep roles,

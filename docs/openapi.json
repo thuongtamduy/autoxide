@@ -61886,7 +61886,7 @@
                 }
               }
             },
-            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`access_revoked`: you entered from another tenant, or the server has no account module)."
+            "description": "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."
           },
           "404": {
             "content": {
