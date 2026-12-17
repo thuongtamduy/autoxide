@@ -716,6 +716,7 @@ mod labels;
 mod moves;
 mod pages;
 mod quota;
+mod renamed_settings;
 mod retype;
 mod scope_errors;
 mod settings;
