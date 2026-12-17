@@ -243,6 +243,25 @@ async fn nguon_quyen_doc_pham_vi_hay_chia_se() {
                 );
             }
         }
+        // Id trùng, rỗng, và rào nhánh: người được chia sẻ mà bị rào ở nhánh B không tới bản ghi ở nhánh A qua chia sẻ.
+        let twice = [(ITEM, target), (ITEM, target)];
+        let many = at_b.access_on_many(&read, &READ, &ITEMS, &twice).await.unwrap();
+        assert_eq!(many, [Some(RecordAccess::Share), Some(RecordAccess::Share)]);
+        assert!(at_b.access_on_many(&read, &READ, &ITEMS, &[]).await.unwrap().is_empty());
+        let fenced = at_b.clone().with_fence(b);
+        let many = fenced.access_on_many(&read, &READ, &ITEMS, &page).await.unwrap();
+        for ((id, at), answer) in page.iter().zip(&many) {
+            assert_eq!(fenced.access_on(&read, &READ, &ITEMS, *id, *at).await.unwrap(), *answer);
+        }
+        assert_eq!(many[0], None, "fenced to B: the share of a record in A does not reach it");
+        // Nhiều bản ghi hơn một khúc truy vấn (500): vẫn đúng.
+        let large: Vec<(Uuid, OrgTarget)> = (0..1200u128)
+            .map(|n| (Uuid::from_u128(0x10_000 + n), target))
+            .chain([(ITEM, target)])
+            .collect();
+        let many = at_b.access_on_many(&read, &READ, &ITEMS, &large).await.unwrap();
+        assert_eq!(many.iter().filter(|answer| answer.is_some()).count(), 1);
+        assert_eq!(many[1200], Some(RecordAccess::Share));
         let none = Principal::new(reader, Vec::<String>::new());
         assert_eq!(
             none.access_on_many(&read, &READ, &ITEMS, &page).await.unwrap(),

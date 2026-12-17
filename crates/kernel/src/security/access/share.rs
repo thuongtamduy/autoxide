@@ -388,8 +388,9 @@ impl Principal {
     }
 
     /// [`access_on`](Self::access_on) for a page of records of one kind at once, each given as `(id, target)`: the
-    /// answer for each record, in the same order, with one query for the shares of all of them (not one per record).
-    /// The same decision as calling `access_on` for each.
+    /// answer for each record, in the same order, with at most two queries for the shares of all of them (a second one
+    /// only for an API key for selected records), not one per record. The same decision as calling `access_on` for
+    /// each.
     #[autoxide_macros::unstable_pub]
     pub async fn access_on_many<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
@@ -398,6 +399,9 @@ impl Principal {
         kind: &ShareKind,
         records: &[(Uuid, OrgTarget)],
     ) -> Result<Vec<Option<RecordAccess>>, Error> {
+        if records.is_empty() {
+            return Ok(Vec::new());
+        }
         let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
         let Some(reach) = self.reach(permission) else { return Ok(vec![None; records.len()]) };
@@ -717,20 +721,24 @@ async fn shared_object_ids(
     if subjects.is_empty() || ids.is_empty() {
         return Ok(std::collections::HashSet::new());
     }
-    // Như `is_shared`, với `object_id IN (…)`: trang có tối đa 200 dòng nên danh sách id nhỏ, chạy được trên cả SQLite
-    // và Postgres.
-    let statement = Query::select()
-        .column((Alias::new(TABLE), Alias::new("object_id")))
-        .from(Alias::new(TABLE))
-        .and_where(Expr::col((Alias::new(TABLE), Alias::new("tenant_id"))).eq(tenant.as_uuid()))
-        .and_where(
-            Expr::col((Alias::new(TABLE), Alias::new("object_id"))).is_in(ids.iter().copied()),
-        )
-        .cond_where(live_share(kind, relations, subjects, Timestamp::now()))
-        .to_owned();
+    // Như `is_shared`, với `object_id IN (…)`, từng khúc 500 id: dưới trần tham số của SQLite và Postgres dù người gọi
+    // đưa bao nhiêu bản ghi (một trang 200 dòng vẫn là một câu).
+    let now = Timestamp::now();
     let mut found = std::collections::HashSet::new();
-    for row in db.query_all(&statement).await? {
-        found.insert(row.try_get_by_index::<Uuid>(0)?);
+    for chunk in ids.chunks(500) {
+        let statement = Query::select()
+            .column((Alias::new(TABLE), Alias::new("object_id")))
+            .from(Alias::new(TABLE))
+            .and_where(Expr::col((Alias::new(TABLE), Alias::new("tenant_id"))).eq(tenant.as_uuid()))
+            .and_where(
+                Expr::col((Alias::new(TABLE), Alias::new("object_id")))
+                    .is_in(chunk.iter().copied()),
+            )
+            .cond_where(live_share(kind, relations, subjects, now))
+            .to_owned();
+        for row in db.query_all(&statement).await? {
+            found.insert(row.try_get_by_index::<Uuid>(0)?);
+        }
     }
     Ok(found)
 }
