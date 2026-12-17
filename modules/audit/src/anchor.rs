@@ -331,14 +331,17 @@ where
         return Ok(false);
     };
     let known = chain::keys_of(keys).await?;
-    if !matches!(chain::head_state(&head, tenant, &known), chain::HeadState::Signed(_)) {
-        return Err(Error::internal("the audit chain head is not validly signed; no checkpoint"));
+    let state = chain::head_state(&head, tenant, &known);
+    if !matches!(state, chain::HeadState::Signed(_)) {
+        return Err(chain_broken(format!(
+            "the audit chain head is not validly signed ({state:?})"
+        )));
     }
-    if let Some(latest) = anchor.latest(id).await? {
+    if let Some(latest) = anchor.latest(id).await.map_err(|error| unavailable(anchor, error))? {
         let sign_keys = sign_keys(keys).await?;
         if let Some(reason) = check(handle, tenant, &latest, &sign_keys).await? {
-            return Err(Error::internal(format!(
-                "the audit chain does not match checkpoint #{}: {reason}; no new checkpoint",
+            return Err(chain_broken(format!(
+                "the audit chain does not match checkpoint #{}: {reason}",
                 latest.sequence
             )));
         }
@@ -348,8 +351,40 @@ where
     }
     let key = keys.active(SIGN_PURPOSE, KeyKind::Sign).await?;
     let checkpoint = Checkpoint::sign(id, head.sequence, &head.hash, Timestamp::now(), &key)?;
-    anchor.publish(&checkpoint).await?;
+    anchor.publish(&checkpoint).await.map_err(|error| unavailable(anchor, error))?;
     Ok(true)
+}
+
+/// Chuỗi audit của khách không kiểm được (đầu chuỗi ký sai, chuỗi không khớp checkpoint ngoài): không ký checkpoint
+/// mới — ký lên chuỗi đã bị sửa là "rửa" nó. Lỗi trạng thái (409, mã ổn định), không phải lỗi máy chủ: người vận hành
+/// phải tìm nguyên nhân; xoá hẳn khách dừng ở đây (`erase_seal.rs`) cho tới khi chuỗi kiểm lại được. `detail` chỉ vào
+/// log.
+pub(crate) fn chain_broken(detail: String) -> Error {
+    Error::conflict(
+        "audit.chain_broken",
+        "The tenant's audit log does not verify against its signed chain head or its last outside checkpoint, so \
+         no new checkpoint is signed (and the tenant cannot be erased: nothing was deleted). Run the audit \
+         verification (`POST /api/v1/audit/verification` as the tenant, or `autoxide doctor`) to find the first \
+         broken entry; if a rollback was left half done, run it again, then `autoxide migrate up`; if the checkpoint \
+         store was changed, restore it. A log that was tampered with is evidence: keep it and investigate before \
+         trying again.",
+    )
+    .with_source(detail)
+}
+
+/// Nơi lưu checkpoint trả lỗi máy chủ (thư mục không ghi / đọc được, dịch vụ ngoài lỗi): 503 có mã ổn định để người gọi
+/// (lượt xoá khách) biết thử lại sau khi sửa nơi lưu. Lỗi đã có mã riêng của module bộ nối thì giữ nguyên.
+fn unavailable(anchor: &dyn AuditAnchor, error: Error) -> Error {
+    if error.kind() != autoxide_kernel::error::ErrorKind::Internal {
+        return error;
+    }
+    Error::unavailable(
+        "audit.anchor_unavailable",
+        "The audit checkpoint store `{store}` cannot be read or written; nothing was deleted. Fix the store \
+         (`AUTOXIDE_AUDIT_ANCHOR_DIR` or the connector module that provides it), then try again.",
+    )
+    .with_param("store", anchor.name())
+    .with_source(error)
 }
 
 /// Mọi khoá ký checkpoint của khách mà `keys` gắn với (kể cả khoá đã nghỉ).
