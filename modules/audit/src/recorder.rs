@@ -268,17 +268,6 @@ pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
 /// Tiền tố `subject` của event về một tài khoản (`auth.user:<id>`), cũng là subject của event xoá tài khoản.
 const USER_SUBJECT: &str = "auth.user:";
 
-/// Tạm thời, tới khi `auth` khai `EventInfo::hashed` cho hai event lời mời (khi đó gỡ hằng này): event mang địa chỉ
-/// email của người không gắn với tài khoản nào (nên không xoá được theo `subject` khi tài khoản bị
-/// xoá): audit chỉ giữ bản băm của địa chỉ. Bên nhận khác (webhook) vẫn nhận địa chỉ đầy đủ. Mỗi mục: tên event, đường
-/// tới trường trong payload. Lời mời: người được mời có thể không bao giờ có tài khoản, và dòng lời mời bị dọn sau thời
-/// hạn — audit không giữ email của họ mãi.
-const EMAIL_FIELDS: [(&str, &[&str]); 3] = [
-    ("auth.invitation_created", &["after", "email"]),
-    ("auth.invitation_revoked", &["before", "email"]),
-    ("auth.invitation_revoked", &["after", "email"]),
-];
-
 /// Giá trị thay cho một trường mang bí mật (xem [`is_secret_field`]).
 pub(crate) const REDACTED: &str = "[redacted]";
 
@@ -377,21 +366,13 @@ fn redact_secrets(value: &mut Value) {
     }
 }
 
-/// Payload sẽ lưu: trường mang bí mật thay bằng [`REDACTED`]; các trường email ở [`EMAIL_FIELDS`] thay bằng
-/// `sha256:<hex>` của địa chỉ đã chuẩn hoá (chữ thường, bỏ khoảng trắng hai đầu).
+/// Payload sẽ lưu: trường mang bí mật thay bằng [`REDACTED`]; trường event khai `EventInfo::hashed` (`hashed`: đường chấm
+/// trong payload, vd email của người được mời — người không có tài khoản, không xoá được theo `subject`) thay bằng
+/// `sha256:<hex>`. Bên nhận khác (webhook) vẫn nhận giá trị đầy đủ.
 fn redacted(event: &Delivered, hashed: &[&str]) -> Value {
     let mut payload = event.payload.clone();
     redact_secrets(&mut payload);
-    // Trường event khai `hashed`; event chưa khai gì thì dùng danh sách cũ (`EMAIL_FIELDS`) tới khi module của nó khai.
-    let paths: Vec<Vec<&str>> = if hashed.is_empty() {
-        EMAIL_FIELDS
-            .iter()
-            .filter(|(name, _)| event.name == *name)
-            .map(|(_, path)| path.to_vec())
-            .collect()
-    } else {
-        hashed.iter().map(|path| path.split('.').collect()).collect()
-    };
+    let paths = hashed.iter().map(|path| path.split('.').collect::<Vec<_>>());
     for path in paths {
         let Some(value) = path.iter().try_fold(&mut payload, |value, field| value.get_mut(*field))
         else {
@@ -568,12 +549,21 @@ mod database_tests {
             let expected =
                 format!("sha256:{}", autoxide_kernel::secret::sha256("guest@example.com"));
             let invited = json!({"email": "Guest@Example.com", "status": "pending"});
-            for (name, payload) in [
-                ("auth.invitation_created", json!({"before": null, "after": invited})),
-                ("auth.invitation_revoked", json!({"before": invited, "after": invited})),
+            // Đường `auth` khai bằng `EventInfo::hashed` cho hai event lời mời.
+            for (name, payload, hashed) in [
+                (
+                    "auth.invitation_created",
+                    json!({"before": null, "after": invited}),
+                    &["after.email"][..],
+                ),
+                (
+                    "auth.invitation_revoked",
+                    json!({"before": invited, "after": invited}),
+                    &["before.email", "after.email"][..],
+                ),
             ] {
                 let event = Delivered::new(tenant.clone(), "auth", name.to_owned(), payload);
-                let stored = redacted(&event, &[]);
+                let stored = redacted(&event, hashed);
                 for side in ["before", "after"] {
                     if !stored[side].is_null() {
                         assert_eq!(stored[side]["email"], expected.as_str(), "{name} {side}");

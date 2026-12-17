@@ -439,8 +439,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
 - **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
   `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
-  audit. Hai event lời mời của `auth` chưa khai thì
-  tạm dùng danh sách cũ trong `recorder.rs` (chỉ cho event không khai gì), gỡ khi `auth` khai.
+  audit (`auth` khai cho hai event lời mời).
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,
