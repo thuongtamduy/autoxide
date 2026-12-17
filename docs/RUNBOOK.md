@@ -150,8 +150,22 @@ that is down is its owner's to fix.
 
 ## Mail bouncing
 
-Check the sender domain (SPF, DKIM, DMARC) and the SMTP account. Bounces and suppression per address:
-[guides/mail.md](guides/mail.md).
+Check the SMTP account, then the sender domain. `autoxide doctor` (`smtp`) warns about a `localhost` sender and an
+unencrypted SMTP server. Bounces and suppression per address: [guides/mail.md](guides/mail.md).
+
+Receiving servers check three DNS records of the domain in `From` (and of the envelope sender,
+`AUTOXIDE_MAIL_RETURN_PATH`); without them mail is refused or lands in spam:
+
+1. **SPF** (TXT on the envelope sender's domain) lists who may send for it, e.g.
+   `v=spf1 include:<your provider's SPF domain> -all`; your provider documents the `include`. One SPF record per domain.
+2. **DKIM**: the relay signs each mail. Autoxide does not sign; turn signing on at your SMTP provider for the domain in
+   `From` and publish the public key it gives you (TXT at `<selector>._domainkey.<domain>`).
+3. **DMARC** (TXT at `_dmarc.<domain>`), e.g. `v=DMARC1; p=quarantine; rua=mailto:dmarc@<domain>`. It passes when the
+   `From` domain matches the DKIM signing domain or the SPF domain, so keep `AUTOXIDE_MAIL_FROM` (and
+   `AUTOXIDE_MAIL_RETURN_PATH`) on the domain your provider signs for. Start with `p=none` and read the reports.
+
+A tenant with its own SMTP server (`mail.connection.smtp.url`) sends as `mail.connection.smtp.from`: the same three
+records are that tenant's to set on its own domain. Check a domain with a mail tester or your provider's DNS check.
 
 ## The last administrator is gone
 
