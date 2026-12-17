@@ -62,7 +62,7 @@ fn storage_error(message: impl std::fmt::Display) -> Error {
 impl S3Store {
     pub(super) fn open(config: &S3Config) -> Result<Self, Error> {
         // HTTP client của S3 dùng rustls với provider chung của chương trình.
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let endpoint = match &config.endpoint {
             Some(endpoint) => endpoint.clone(),
             None => format!("https://s3.{}.amazonaws.com", config.region),
@@ -428,20 +428,21 @@ impl Inner {
                 request = request.body(body.clone());
             }
             // `traceparent` không nằm trong phần ký SigV4 (chỉ header khai trong `SignedHeaders` được ký).
-            let transient = match autoxide_kernel::telemetry::propagate(request).send().await {
-                Ok(response)
-                    if response.status().is_server_error()
-                        || response.status() == StatusCode::TOO_MANY_REQUESTS =>
-                {
-                    if attempt >= ATTEMPTS {
-                        return Ok(response);
+            let transient =
+                match autoxide_kernel::unstable::telemetry::propagate(request).send().await {
+                    Ok(response)
+                        if response.status().is_server_error()
+                            || response.status() == StatusCode::TOO_MANY_REQUESTS =>
+                    {
+                        if attempt >= ATTEMPTS {
+                            return Ok(response);
+                        }
+                        format!("HTTP {}", response.status())
                     }
-                    format!("HTTP {}", response.status())
-                }
-                Ok(response) => return Ok(response),
-                Err(error) if attempt >= ATTEMPTS => return Err(storage_error(error)),
-                Err(error) => error.to_string(),
-            };
+                    Ok(response) => return Ok(response),
+                    Err(error) if attempt >= ATTEMPTS => return Err(storage_error(error)),
+                    Err(error) => error.to_string(),
+                };
             tracing::warn!(attempt, error = %transient, "S3 request failed, retrying");
             tokio::time::sleep(Duration::from_millis(100 << attempt)).await;
         }
@@ -741,7 +742,7 @@ mod tests {
             r#"{{"Code":"Success","AccessKeyId":"AKIA","SecretAccessKey":"secret","Token":"tok","Expiration":"{expiration}"}}"#
         );
         server.reply_raw("GET", &format!("{base}app-role"), 200, "application/json", credentials);
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let http = reqwest::Client::new();
         let instance = InstanceCredentials::new(server.url());
         let first = instance.get(&http).await.unwrap();

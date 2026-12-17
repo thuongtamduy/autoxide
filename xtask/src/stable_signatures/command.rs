@@ -36,26 +36,17 @@ pub fn needed_since(base: &str) -> ExitCode {
     }
 }
 
-/// `stable-signatures [--update-baseline]`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit và
-/// `autoxide` với feature mặc định. `update_baseline`: hạ số ở `stable-surface-baseline.txt` theo hiện trạng (chỉ
-/// giảm).
-pub fn run(update_baseline: bool) -> ExitCode {
+/// `stable-signatures`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit và `autoxide` với feature
+/// mặc định.
+pub fn run() -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
         let found = super::run(&workspace)?;
-        if update_baseline {
-            let path = workspace.root.join(stable_surface::BASELINE);
-            let existing = std::fs::read_to_string(&path).unwrap_or_default();
-            std::fs::write(&path, stable_surface::render_baseline(&found, &existing)?)
-                .map_err(|error| format!("{}: {error}", stable_surface::BASELINE))?;
-            println!("xtask stable-signatures: {} updated", stable_surface::BASELINE);
-        }
-        // Hai chỗ cũ riêng: chữ ký (kiểu thư viện / thử nghiệm) và phạm vi (mục `pub` ngoài danh sách).
+        // Chỉ chữ ký (kiểu thư viện / thử nghiệm) có chỗ cũ; phạm vi (mục `pub` ngoài danh sách) không có: mọi mục
+        // `pub` của bản dựng mặc định đã được xếp hạng, mục mới thì xếp ngay.
         let (surface, signatures): (Vec<_>, Vec<_>) =
             found.into_iter().partition(|violation| violation.rule == "stable-surface");
         let mut filtered = baseline::apply_file(&workspace.root, super::BASELINE, signatures)?;
-        let scope = baseline::apply_file(&workspace.root, stable_surface::BASELINE, surface)?;
-        filtered.violations.extend(scope.violations);
-        filtered.warnings.extend(scope.warnings);
+        filtered.violations.extend(surface);
         Ok(filtered)
     });
     match result {
@@ -66,9 +57,8 @@ pub fn run(update_baseline: bool) -> ExitCode {
             if filtered.violations.is_empty() {
                 println!(
                     "xtask stable-signatures: the stable Rust surface ({}) has no wrapped library or unstable type in its signatures, \
-                     and no public item outside it beyond {}",
-                    stable_surface::LIST,
-                    stable_surface::BASELINE
+                     and no public item outside it",
+                    stable_surface::LIST
                 );
                 return ExitCode::SUCCESS;
             }

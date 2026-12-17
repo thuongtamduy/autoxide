@@ -91,6 +91,7 @@ pub(crate) fn tool(name: &str) {
 /// stream, a WebSocket over a real port), like `TestRequest::send` does: `path` is the concrete path (no
 /// query); it counts when `status` is below 400 and `path` matches an operation of `openapi`. Does nothing
 /// unless [`TEST_API_COVERAGE`] is set.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub fn record_response(
     openapi: &autoxide_kernel::http::OpenApiDocument,
     method: &str,

@@ -147,9 +147,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide_kernel::unstable::…` sau feature `unstable`, đổi ở minor; nội bộ = `autoxide-host`, `host::…`. Lên hạng ổn
   định là quyết định mới.
 - **`xtask/stable-surface.txt` là nguồn duy nhất** của đường ổn định; gate `stable-signatures` chặn mục `pub` mới ngoài
-  danh sách (thêm vào là hứa SemVer, ghi ở đây); mục cũ ở `xtask/stable-surface-baseline.txt`, chỉ giảm.
-- **Mục nào vào tập ổn định:** chỉ kiểu mà chữ ký một mục ổn định cần hay `examples/external-module` dùng (do AI chọn,
-  06/12); phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
+  danh sách (thêm vào là hứa SemVer, ghi ở đây); không có baseline: mọi mục `pub` của bản dựng mặc định đã xếp hạng.
+- **Mục nào vào tập ổn định:** kiểu mà chữ ký một mục ổn định cần, thứ `examples/external-module` dùng, và thứ module
+  nghiệp vụ thường cần khi thiết kế đã dùng thật, chữ ký không lộ thư viện bọc (do AI chọn, 06/12, nới 17/12); phần khác của `db`, `http`, `access`, `mcp`, `tenancy`, `module`, `config` ở `unstable::…` hay `host::…`.
+- **Xếp hạng mục `pub` cũ (17/12/2026, do AI chọn)** theo tiêu chí mục trên. Lên ổn định: kernel `privacy::{DataCategory, Keep,
+  RetentionPolicy, MASK, mask_*, SensitiveReads}`, `pagination::{PageRequest, Pagination, Order, MAX_LIMIT, page_of}`, `response::{Accepted, AcceptedAt}`, `version::Masked`, `time::{TimeOfDay, Precision, TimeUnit,
+  ParseError}`, `secret::{Sealer, is_sealed}`, `database::Database` (chỉ `backend()`; hàm khác sau feature `host`),
+  `graphql::Relation`; testkit client MCP (`mcp::McpClient` và kiểu vào / ra), `FakeTenantSettings`, `leak_check` /
+  `branch_` / `cursor_`, `schema_snapshot*` + kiểu, `schema_*_violations`, `module_openapi`, `check_openapi_snapshot`,
+  `TEST_DATABASE_URL`. Còn lại sang `unstable::{privacy, telemetry, tls, graphql, response, db::is_transient}`,
+  `host::{database, telemetry}`, feature `unstable` của testkit (fake hợp đồng thử nghiệm, công cụ của repo) hay
+  `pub(crate)`. `notes` giữ `unstable` cho tính năng nâng cao cố ý làm mẫu (bảng ở `docs/MODULE_GUIDE.md`).
+  Vì: bề mặt ổn định nhỏ; không đưa lên ổn định chỉ để `notes` sạch (`text_key_cursor` / `text_key_after` ở thử nghiệm).
+  Giới hạn: `Sealer::open` trả `zeroize::Zeroizing<Vec<u8>>` (xoá bản rõ khỏi bộ nhớ) — `zeroize` 1 thành thư viện
+  từ vựng của riêng hàm này; module chỉ dùng qua `Deref`, không cần khai.
 - **`#[autoxide_macros::unstable_pub]`** trên phương thức của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm, vì Rust không
   có `pub` theo điều kiện và chép đôi thân hàm thì dễ lệch.
 - **`api` Rust của module** (kể cả core / official) không thuộc SemVer: người ngoài dùng REST / MCP / event; hạng module
@@ -2414,6 +2425,26 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
 - **Nhật ký request theo khách** (`kernel_request_log`): không thân / header xác thực / query. Mặc định bỏ lần đọc thành
   công khi database của khách là SQLite (`AUTOXIDE_REQUEST_LOG_READS=auto`), vì trên SQLite mỗi dòng nhật ký xếp hàng
   chung một bên ghi với lệnh ghi thật.
+- **Phạm vi nhật ký hệ thống (luật):** `kernel_request_log` là nhật ký chẩn đoán API (14 ngày mặc định, tối đa 365), không
+  phải "nhật ký hệ thống" theo luật. Thứ luật đòi giữ ≥ 12 tháng là bản ghi đăng nhập / đăng xuất (tài khoản, thời gian,
+  IP, cổng nguồn) và nhật ký xử lý thông tin đăng tải: audit giữ phần đó (≥ 12 tháng); cổng nguồn chỉ proxy biết, nên
+  `docs/OPERATIONS.md` ("Keeping logs") bảo người vận hành giữ log truy cập của reverse proxy và log stderr ≥ 12 tháng.
+  Căn cứ: NĐ 333/2026/NĐ-CP (Công báo số 499 ngày 04/09/2026; hiệu lực 19/08/2026) Điều 16 khoản 6 điểm b, c; Điều 20
+  khoản 3. Do AI rà 17/12/2026: đọc toàn văn bản Công báo ký số (congbaocdn.chinhphu.vn, số 499/2026); chưa thấy văn bản
+  sửa đổi / thay thế.
+- **Định danh tiến trình trong OTLP:** `service.instance.id` là UUIDv7 mới mỗi lần chạy (sinh ở `crates/app`, đưa vào
+  `OtlpExport::start`), vì nhiều pod gửi số đo cộng dồn cùng resource sẽ đè nhau. JSON log tự thêm `trace_id` / `span_id`
+  khi nằm trong span OpenTelemetry (đọc context OpenTelemetry của thread, không dùng `Span::current()`: trong lúc `tracing`
+  gọi lớp ghi log nó trả về rỗng).
+- **Số đo tiến trình** (`process_*`, `autoxide_build_info`) tự đọc `/proc/self` trên Linux (không thêm thư viện), làm mới
+  mỗi 5 giây; `process_cpu_seconds_total` là gauge (bộ đếm của `metrics` chỉ nhận số nguyên, làm tròn giây thì `rate()`
+  nhảy bậc).
+- **Dọn bản sao lưu của `upgrade`:** chỉ khi người vận hành đặt `--keep N`; chỉ xoá thư mục `upgrade-…` có `backup.json` trong
+  `backups/`, chỉ sau khi mọi database đã nâng, không đi với `--backup-dir`. `compose.yml` mẫu dùng `--keep 3`.
+- **`cargo autoxide new`** tải `Cargo.lock` của đúng tag từ GitHub raw (lệnh `curl`, không thêm thư viện HTTP; `--core-path`
+  chép lock của bản checkout) rồi chạy `cargo update --workspace`: repo mới bắt đầu từ bộ phiên bản thư viện mà bản phát
+  hành đã được test. Không tải lock vào `template.bundle`: mỗi lần đổi lock (Dependabot) sẽ buộc regen. Không tải được
+  thì cảnh báo và để cargo tự giải.
 
 ### Giám sát
 - **Số liệu tồn đọng xuyên khách** (`/kernel/ops/backlog`) chỉ cho nhân sự khách nền tảng, vì gồm mọi khách trên database.
@@ -2651,7 +2682,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **`semver`** (`cargo-semver-checks`) chỉ cho kernel, testkit, `autoxide`; `0.x` cảnh báo, `1.x` chặn.
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
-  (`xtask/stable-surface-baseline.txt`, chỉ giảm).
+  (không baseline).
 - **Baseline bảo mật:** chỗ cũ vi phạm `tenant-scope` / `mcp-principal` ở `xtask/security-baseline.txt`, chỉ giảm.
 - **`toolchain`:** `rust-toolchain.toml` gốc, của `examples/external-module` và `RUST_VERSION` của Dockerfile phải khớp.
 - **SDK TypeScript:** `cargo xtask sdk` (bộ sinh Rust) sinh `schema.ts`, `client.ts` viết tay không phụ thuộc; gate

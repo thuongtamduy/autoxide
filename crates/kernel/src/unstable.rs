@@ -21,11 +21,45 @@ pub use crate::contracts::{provider, push, sms};
 pub use crate::contracts::{accounts, mail, resource, storage};
 pub use crate::data::search;
 pub use crate::ops::{doctor, task};
-pub use crate::security::{antispam, entitlement, idempotency, ip_hash, net, throttle, tokens};
+pub use crate::security::{
+    antispam, entitlement, idempotency, ip_hash, net, throttle, tls, tokens,
+};
 pub use crate::values::{email, phone, public_url, template};
 // Tính năng chưa chín.
 pub use crate::data::sync;
 pub use crate::ops::{connections, find, work};
+
+/// The registries of personal data the kernel fills at start: every module's export part
+/// ([`privacy::PersonalDataExport`], gathered by the account-management module) and every module's retention periods
+/// ([`privacy::RetentionCatalog`], read by the privacy module). Modules declare their part through the stable
+/// `crate::privacy` (`PersonalData`, `RetentionPolicy`).
+pub mod privacy {
+    pub use crate::contracts::privacy::registries::{PersonalDataExport, RetentionCatalog};
+}
+
+/// Trace context on outgoing calls: [`telemetry::propagate`] adds the current span's `traceparent` to a `reqwest`
+/// request (a connector calling another service).
+pub mod telemetry {
+    pub use crate::ops::telemetry::propagate;
+}
+
+/// What the GraphQL endpoint is built from ([`graphql::GraphqlSetup`]): the binary passes it from the module registry
+/// to the HTTP app. Declaring relations stays in [`crate::graphql`].
+pub mod graphql {
+    pub use crate::graphql::setup::GraphqlSetup;
+}
+
+/// Answers whose status is chosen at run time ([`response::WithStatus`]), and the `type` URI of an error code
+/// ([`response::problem_type`]). The fixed-status answers stay in [`crate::response`].
+pub mod response {
+    pub use crate::response::with_status::WithStatus;
+
+    /// The `type` URI of a problem with `code`: the row of the code in the error catalog
+    /// (`…/docs/error-codes.md#<code>`).
+    pub fn problem_type(code: &str) -> String {
+        crate::response::problem_type(code)
+    }
+}
 
 /// Feature flags: a module declares a [`flags::Flag`] in `Manifest::flags` and asks [`flags::FeatureFlags`] (from
 /// `context.kernel()` in `start`) whether it is on for a caller — a tenant override, then a percentage rollout by user,
@@ -54,6 +88,14 @@ pub mod pagination {
     pub fn id_cursor(id: uuid::Uuid, order: crate::pagination::Order) -> String {
         crate::pagination::id_cursor(id, order)
     }
+
+    /// Cursor of a list ordered by something that is not one column (an aggregate of a `GROUP BY`): the module builds
+    /// a text `key` from the last item, ordered like the list; the next page starts after it
+    /// (`PageRequest::text_key_after`, also experimental). `column` names the ordering: a cursor of another name is
+    /// refused.
+    pub fn text_key_cursor(column: &str, key: &str, order: crate::pagination::Order) -> String {
+        crate::pagination::text_key_cursor(column, key, order)
+    }
 }
 
 pub mod approvals {
@@ -61,12 +103,19 @@ pub mod approvals {
 }
 
 /// The experimental part of the database layer: hand-written SQL ([`db::SqlQueries::sql`]) for the few queries the
-/// builder cannot express, the rows it reads, and the error code of a read stopped at its time limit. The query
-/// builder itself stays in [`crate::db`].
+/// builder cannot express, the rows it reads, the error code of a read stopped at its time limit, and whether an
+/// error is a transient conflict. The query builder itself stays in [`crate::db`].
 pub mod db {
     pub use crate::data::db::bounded::{QUERY_TIMEOUT, is_query_timeout};
+
     pub use crate::data::db::sql::{Sql, SqlQueries};
     pub use crate::data::db::value::FromRow;
+
+    /// Whether `error` is a transient conflict where rerunning the transaction may succeed (Postgres serialization
+    /// failure or deadlock, SQLite busy). Walks the cause chain looking for the database's error.
+    pub fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
+        crate::database::is_transient(error)
+    }
 }
 
 /// The experimental part of migrations: running every module's migrations ([`migration::Migrator`], used by module

@@ -90,6 +90,9 @@ impl OtlpExport {
     /// shut it down. With metrics on, [`otlp_meter`] then returns the meter; a second start with metrics on
     /// is an error.
     ///
+    /// `instance_id` becomes `service.instance.id` of the traces, metrics and logs: unique per process (a UUIDv7
+    /// made at start), so several pods or restarts of one service never write over each other's series.
+    ///
     /// **Must be called OUTSIDE the tokio runtime** (before `block_on`), and so must [`shutdown`]: the senders
     /// use a synchronous-style HTTP client on threads of their own, which must not be created or dropped
     /// inside async code.
@@ -97,17 +100,23 @@ impl OtlpExport {
     /// [`shutdown`]: Self::shutdown
     pub fn start(
         config: &TraceConfig,
+        instance_id: &str,
     ) -> Result<Option<(Vec<BoxedLayer>, OtlpExport)>, TelemetryError> {
         let Some(endpoint) = &config.otlp_endpoint else {
             return Ok(None);
         };
-        autoxide_kernel::tls::install_crypto_provider();
+        autoxide_kernel::unstable::tls::install_crypto_provider();
         let resource = Resource::builder()
             .with_service_name(config.service_name.clone())
             // `service.version` (semantic conventions): phiên bản của binary đang chạy.
             .with_attribute(opentelemetry::KeyValue::new(
                 "service.version",
                 env!("CARGO_PKG_VERSION"),
+            ))
+            // `service.instance.id`: mỗi tiến trình một giá trị, để nhiều pod gửi số đo cộng dồn không đè nhau.
+            .with_attribute(opentelemetry::KeyValue::new(
+                "service.instance.id",
+                instance_id.to_owned(),
             ))
             .build();
         // Địa chỉ đưa vào bằng code được dùng nguyên văn, nên tự nối đường dẫn chuẩn
@@ -127,7 +136,7 @@ impl OtlpExport {
         // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context; chỉ nhận làm cha span khi người vận hành tin
         // bên gọi (`AUTOXIDE_OTEL_TRUST_TRACEPARENT`), không thì chỉ gắn link.
         opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
-        autoxide_kernel::telemetry::trust_caller_trace(config.trust_traceparent);
+        autoxide_kernel::host::telemetry::trust_caller_trace(config.trust_traceparent);
         let mut layers: Vec<BoxedLayer> =
             vec![Box::new(tracing_opentelemetry::layer().with_tracer(traces.tracer(SCOPE)))];
 

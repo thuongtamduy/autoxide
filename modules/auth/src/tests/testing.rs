@@ -77,7 +77,7 @@ pub struct Services {
     pub database: Database,
     /// Khách mặc định trên database của test.
     pub tenant: TenantContext,
-    pub personal_data: autoxide_kernel::privacy::PersonalDataExport,
+    pub personal_data: autoxide_kernel::unstable::privacy::PersonalDataExport,
 }
 
 pub async fn services(test: &TestDatabase) -> Services {
@@ -177,7 +177,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         tenants: tenants.clone(),
         forms: Default::default(),
     });
-    let personal_data = autoxide_kernel::privacy::PersonalDataExport::default();
+    let personal_data = autoxide_kernel::unstable::privacy::PersonalDataExport::default();
     personal_data
         .register(
             "auth",

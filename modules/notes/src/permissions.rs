@@ -2,6 +2,7 @@
 //! `principal.may_attempt(&…)` (chốt sớm; service kiểm nút của ghi chú); tool MCP khai `.requires(…)`.
 
 use autoxide_kernel::access::{Permission, ScopedPermission};
+// Nâng cao, hạng thử nghiệm (feature `unstable`): chia sẻ ghi chú cho người / nhóm khác (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
 use autoxide_kernel::unstable::access::{ShareKind, ShareRelation};
 
 // Theo nút: độ sâu `own` = chỉ ghi chú của mình; `unit` / `subtree` = ghi chú của nút /

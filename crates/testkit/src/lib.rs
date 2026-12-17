@@ -45,8 +45,10 @@ mod dns;
 mod holders;
 mod host_bridge;
 pub mod http;
+#[cfg(feature = "unstable")]
 mod idempotency;
 mod leak;
+#[cfg(feature = "unstable")]
 mod mail;
 pub mod mcp;
 #[cfg(feature = "unstable")]
@@ -54,10 +56,12 @@ mod migration;
 mod openapi_snapshot;
 mod ownership;
 mod postgres;
+#[cfg(feature = "unstable")]
 mod provider;
 #[cfg(feature = "unstable")]
 mod push;
 mod replica;
+#[cfg(feature = "unstable")]
 mod s3;
 mod schema;
 #[cfg(feature = "unstable")]
@@ -65,7 +69,9 @@ mod sms;
 mod sqlite;
 mod stale;
 mod statements;
+#[cfg(feature = "unstable")]
 mod storage;
+#[cfg(feature = "unstable")]
 mod subscriber;
 mod template;
 mod tenancy;
@@ -74,22 +80,33 @@ pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, 
 // Người dùng giả đổi được giữa chừng: hạng thử nghiệm như `TestApp::modules`.
 #[cfg(feature = "unstable")]
 pub use app::FakeUsers;
+// Hạng thử nghiệm của testkit (feature `unstable`): đồ giả của hợp đồng thử nghiệm của kernel (DNS, idempotency, mail,
+// lưu file, nhà cung cấp, S3) và công cụ của chính repo này (đo độ phủ API, database mẫu, ghi log theo thread, chụp văn
+// bản). Hợp đồng ổn định của testkit chỉ là các mục trong `xtask/stable-surface.txt`.
+#[cfg(feature = "unstable")]
 pub use coverage::{TEST_API_COVERAGE, record_response};
+#[cfg(feature = "unstable")]
 pub use dns::{DnsHold, FakeDns};
 // Đồ giả của hợp đồng thử nghiệm `unstable::access::PermissionHolders` của kernel.
 #[cfg(feature = "unstable")]
 pub use holders::FakeHolders;
+#[cfg(feature = "unstable")]
 pub use idempotency::MemoryIdempotencyStore;
 pub use leak::{branch_leak_check, cursor_leak_check, leak_check};
+#[cfg(feature = "unstable")]
 pub use mail::FakeMailer;
 // Migration dựng từ hai hàm (bảng phụ của kernel trong test): hạng thử nghiệm, như `FakeUsers`.
 #[cfg(feature = "unstable")]
 pub use migration::migration;
-pub use openapi_snapshot::{check_openapi_snapshot, check_text_snapshot, module_openapi};
+#[cfg(feature = "unstable")]
+pub use openapi_snapshot::check_text_snapshot;
+pub use openapi_snapshot::{check_openapi_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
+#[cfg(feature = "unstable")]
 pub use provider::{FakeProviderServer, ProviderRequest, Reply};
 #[cfg(feature = "unstable")]
 pub use push::{FakeMobilePushSender, FakeWebPushSender};
+#[cfg(feature = "unstable")]
 pub use s3::{
     TEST_S3_ACCESS_KEY_ID, TEST_S3_BUCKET, TEST_S3_ENDPOINT, TEST_S3_SECRET_ACCESS_KEY, s3_settings,
 };
@@ -99,15 +116,19 @@ pub use schema::{
 };
 #[cfg(feature = "unstable")]
 pub use sms::FakeSmsSender;
+#[cfg(feature = "unstable")]
 pub use storage::{MemoryStorage, MemoryStorageOpener};
+#[cfg(feature = "unstable")]
 pub use subscriber::thread_subscriber;
+#[cfg(feature = "unstable")]
 pub use template::{
     TEST_DATABASE_TEMPLATE, enabled as template_enabled, prepare as prepare_from_template,
 };
 pub use tenancy::{FakeTenantSettings, schema_tenancy_violations};
 
 /// Handles across every tenant of `database`, for a test that reads or writes tables directly (look at rows
-/// a service wrote, put an old-format row back before a migration): `all_tenants(&db).read().sql(…)`.
+/// a service wrote, put an old-format row back before a migration): `all_tenants(&db).read().find::<Note>()…`
+/// (hand-written SQL through `sql(…)` needs the kernel feature `unstable`).
 /// Tests only — services go through `tenant.db()`.
 pub fn all_tenants(
     database: &autoxide_kernel::database::Database,

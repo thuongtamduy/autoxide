@@ -870,7 +870,7 @@ async fn trang_theo_cot_tu_nhien() {
             .unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         // Đúng tên cột nhưng giá trị là chữ (con trỏ bị sửa): 422, không tới database.
-        let tampered = autoxide_kernel::pagination::text_key_cursor(
+        let tampered = autoxide_kernel::unstable::pagination::text_key_cursor(
             "on_hand",
             "x",
             autoxide_kernel::pagination::Order::Asc,

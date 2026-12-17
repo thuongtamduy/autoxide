@@ -377,8 +377,7 @@ impl TestApp {
     /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
     /// reach the endpoint (wrong token, locked tenant…) fails right here.
     pub async fn mcp_at(&self, token: &str, path: &str) -> Result<McpClient, TestAppError> {
-        let router = autoxide_kernel::unstable::http::AppRouter::from_axum(self.router.clone());
-        let client = McpClient::new(router, path, Some(token));
+        let client = McpClient::attached(self.router.clone(), path, Some(token));
         client.discover().await.map_err(|e| fail("mcp", e))?;
         Ok(client)
     }
