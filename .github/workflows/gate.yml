@@ -72,7 +72,7 @@ jobs:
         with:
           shared-key: lint
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
           tool: cargo-deny@0.22.0
       - run: ./gate.sh ${{ github.event_name == 'pull_request' && '--pr' || '' }} --only lint
@@ -214,7 +214,7 @@ jobs:
         with:
           shared-key: test
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         if: steps.changed.outputs.run == 'true'
         with:
           tool: cargo-nextest@0.9.152
@@ -309,7 +309,7 @@ jobs:
       # chạy `cargo` thật. Cài sẵn toolchain ghim ở đây: không thì rustup tự cài giữa lúc các test chạy song song, nhiều
       # tiến trình cùng tải một thành phần thì giẫm lên nhau và test đỏ.
       - run: rustup toolchain install
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
           tool: cargo-nextest@0.9.152
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
