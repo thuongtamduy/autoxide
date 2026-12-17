@@ -632,6 +632,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ thời hạn: Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 (hiệu lực 01/01/2026), nguyên tắc chỉ lưu trong thời gian
   cần cho mục đích xử lý; do AI rà 10/12/2026, chưa đối chiếu điều khoản cụ thể.
 - **Tách / gộp khách:** ba bảng nhập là `ephemeral`; lượt đang chạy khi gộp thì dừng, phần thiếu nhập lại ở khách nhận.
+- **Người vào từ khách khác không nhập được** (nhân sự nền tảng `Autoxide-Tenant`, cấp hỗ trợ, uỷ quyền): 403
+  `access_revoked` ngay lúc tạo, trước khi nhận file, cả REST lẫn MCP; ghi đồng bộ qua REST thì vẫn làm được.
+  Vì: lượt nhập ghi ở job nền, `PrincipalSnapshot::recheck` kiểm lại người nhập trước mỗi lô, mà lối vào chéo khách
+  chỉ kiểm được trong request (lần cấp có hạn, bị thu hồi giữa chừng) — tin bản chụp thì ghi tiếp sau khi hết quyền.
+  Cần nhập hộ thì người của chính khách đó nhập.
 
 ### GraphQL
 - **GraphQL là lớp thứ hai gọi cùng service như MCP; REST + OpenAPI vẫn là hợp đồng chính và nguồn sinh SDK**

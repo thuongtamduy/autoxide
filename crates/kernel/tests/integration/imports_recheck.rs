@@ -280,3 +280,65 @@ async fn khong_co_bo_xac_thuc_thi_tu_choi_luc_tao() {
     .await
     .unwrap();
 }
+
+/// Người vào từ khách khác (nhân sự nền tảng mang `Autoxide-Tenant`) không chạy lượt nhập: lượt nhập ghi về sau ở job
+/// nền, và job không có request để kiểm lại lối vào đó (`PrincipalSnapshot::recheck`). Từ chối ngay lúc tạo, rõ lý do
+/// và không ghi gì — không nhận file rồi mới hỏng giữa chừng. Cùng người, cùng permission, ở khách của chính mình thì
+/// nhập được. Cả REST lẫn MCP.
+#[tokio::test]
+async fn nguoi_vao_tu_khach_khac_bi_tu_choi_luc_tao_ro_ly_do() {
+    TestDatabase::run(async |test| {
+        let staff = Principal::new(Uuid::from_u128(ADA), ["lab.write".to_owned()])
+            .operating(autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .module(Lab(Arc::default()))
+            .tenant("acme")
+            .user_in("acme", "ada", ADA, &["lab.write"])
+            .principal_in("acme", "staff", staff)
+            .publish_users()
+            .build()
+            .await
+            .unwrap();
+        autoxide_testkit::register_tenant_tables(&["kernel_t_recheck_items"]);
+        let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        all.sql(
+            "CREATE TABLE kernel_t_recheck_items (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, name \
+             varchar(100) NOT NULL)",
+        )
+        .execute()
+        .await
+        .unwrap();
+        all.commit().await.unwrap();
+
+        let answer = app
+            .request(Method::POST, &format!("{BASE}?importer=lab.items"))
+            .token("staff")
+            .header("content-type", "text/csv")
+            .bytes("name\nx\n")
+            .unchecked()
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "access_revoked");
+        assert!(answer.json()["detail"].as_str().unwrap().contains("entered from another tenant"));
+        let mcp = app.mcp("staff").await.unwrap();
+        let arguments = serde_json::json!({"importer": "lab.items", "content": "name\nx\n"});
+        let refused = mcp
+            .call_tool(autoxide_testkit::tool("kernel.create_import", arguments))
+            .await
+            .unwrap();
+        assert_eq!(refused.is_error, Some(true), "{refused:?}");
+        assert_eq!(refused.structured_content.unwrap()["code"], "access_revoked");
+        drain(&app).await;
+        assert_eq!(count(&app).await, 0, "nothing written");
+
+        // Cùng người, ở khách của chính mình: nhập được.
+        let id = start(&app, "ada", 3).await;
+        drain(&app).await;
+        assert_eq!(import(&app, &id).await["status"], "succeeded");
+        assert_eq!(count(&app).await, 3);
+    })
+    .await
+    .unwrap();
+}
