@@ -393,13 +393,19 @@ fn redacted(event: &Delivered, hashed: &[&str]) -> Value {
         hashed.iter().map(|path| path.split('.').collect()).collect()
     };
     for path in paths {
-        if let Some(value) =
-            path.iter().try_fold(&mut payload, |value, field| value.get_mut(*field))
-            && let Some(email) = value.as_str()
-        {
-            let hash = autoxide_kernel::secret::sha256(&email.trim().to_lowercase());
-            *value = Value::String(format!("sha256:{hash}"));
-        }
+        let Some(value) = path.iter().try_fold(&mut payload, |value, field| value.get_mut(*field))
+        else {
+            continue;
+        };
+        // Chuỗi (email, số điện thoại…): băm bản đã chuẩn hoá; giá trị khác (số, đối tượng): băm văn bản JSON của nó —
+        // không bao giờ để nguyên trường đã khai cần băm.
+        let text = match &*value {
+            Value::Null => continue,
+            Value::String(text) => text.trim().to_lowercase(),
+            other => other.to_string(),
+        };
+        let hash = autoxide_kernel::secret::sha256(&text);
+        *value = Value::String(format!("sha256:{hash}"));
     }
     payload
 }
@@ -592,7 +598,7 @@ mod database_tests {
                 "shop.receipt_sent",
                 "A receipt was mailed.",
             )
-            .hashed(&["after.to", "copy"]);
+            .hashed(&["after.to", "after.phone", "copy"]);
             let catalog =
                 autoxide_kernel::unstable::event::EventCatalog::new(vec![("shop", vec![SENT])])
                     .unwrap();
@@ -602,7 +608,7 @@ mod database_tests {
                 tenant.clone(),
                 "shop",
                 "shop.receipt_sent".to_owned(),
-                json!({"after": {"to": " Bo@Example.com ", "total": 5}, "copy": "cc@example.com"}),
+                json!({"after": {"to": " Bo@Example.com ", "total": 5, "phone": 84901234567_i64}, "copy": "cc@example.com"}),
             );
             recorder.handle(&event).await.unwrap();
             let row = tenant
@@ -621,6 +627,7 @@ mod database_tests {
             let hash = |text: &str| format!("sha256:{}", autoxide_kernel::secret::sha256(text));
             assert_eq!(after["to"], hash("bo@example.com"));
             assert_eq!(after["total"], 5);
+            assert_eq!(after["phone"], hash("84901234567"), "giá trị không phải chuỗi cũng băm");
             assert_eq!(details["copy"], hash("cc@example.com"));
         })
         .await

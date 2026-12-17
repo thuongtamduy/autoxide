@@ -130,6 +130,22 @@ async fn nguon_request_luu_che_loc_va_khong_sua_duoc() {
         assert_eq!(broken["data"]["status"], "broken", "{broken}");
         assert_eq!(broken["data"]["broken_entry_id"], json!(signed_in.id));
         assert_eq!(broken["data"]["reason"], "its request origin was changed");
+
+        // Xoá hẳn nguồn (cả bốn cột, kể cả chữ ký): chữ ký nguồn nằm trong mã băm chuỗi, nên vẫn bị phát hiện.
+        let tx = tenant.db().begin_write().await.unwrap();
+        tx.update::<AuditEntry>()
+            .set(AuditEntry::REQUEST_ID, None)
+            .set(AuditEntry::CLIENT_IP, None)
+            .set(AuditEntry::CLIENT_PORT, None)
+            .set(AuditEntry::ORIGIN_MAC, None)
+            .filter(AuditEntry::ID.eq(signed_in.id))
+            .exec()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let stripped = crate::query_tests::verified(&app, "auditor").await;
+        assert_eq!(stripped["data"]["status"], "broken", "{stripped}");
+        assert_eq!(stripped["data"]["broken_entry_id"], json!(signed_in.id));
     })
     .await
     .unwrap();

@@ -417,14 +417,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Nguồn request trên dòng audit** (NĐ 333/2026 Điều 16 khoản 6 điểm b: nhật ký hệ thống có tối thiểu tài khoản, giờ
   đăng nhập / đăng xuất, IP, cổng nguồn khi đăng nhập / đăng xuất, nhật ký xử lý thông tin đăng tải; điểm c: truy xuất
   được 12 tháng): bộ ghi lưu `Delivered::origin` (request id, IP, cổng nguồn; trống với job / lệnh) vào cột riêng của
-  `audit_entry` (`m0005_request_origin`), cả `auth.signed_in` / `signed_out` / `session_expired`. Nằm NGOÀI chuỗi băm,
-  ký HMAC riêng (`origin_mac`, khoá đã ký dòng) và kiểm cùng lúc kiểm chuỗi; bỏ dữ liệu khi xoá tài khoản / khách không
-  đụng tới — mất cùng dòng khi hết hạn lưu (sàn 12 tháng). IP và cổng chỉ hiện với `audit.read_origin` ở nút gốc; lọc
+  `audit_entry` (`m0005_request_origin`), cả `auth.signed_in` / `signed_out` / `session_expired`. Ký HMAC riêng
+  (`origin_mac`, khoá đã ký dòng; dòng mới nào cũng có, kể cả khi không có nguồn) và `origin_mac` nằm trong mã băm `v2`
+  của dòng, nên sửa hay xoá nguồn đều bị kiểm chuỗi phát hiện, mà bỏ dữ liệu khi xoá tài khoản / khách (chỉ
+  `before` / `after` / `details`) không đụng tới — nguồn mất cùng dòng khi hết hạn lưu (sàn 12 tháng). Bản xuất dữ liệu
+  cá nhân kèm nguồn của chính thao tác của người đó. IP và cổng chỉ hiện với `audit.read_origin` ở nút gốc; lọc
   `request_id`. Khai `RetentionPolicy` `audit.request_origin` (`security`).
   Vì: nguồn trong `details` sẽ mất khi bỏ dữ liệu tài khoản (chuỗi đòi `details` trống), mà luật bắt giữ nó.
   Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
 - **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
-  `EventInfo::hashed`, đọc từ danh mục event — thêm module không sửa audit. Hai event lời mời của `auth` chưa khai thì
+  `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
+  audit. Hai event lời mời của `auth` chưa khai thì
   tạm dùng danh sách cũ trong `recorder.rs` (chỉ cho event không khai gì), gỡ khi `auth` khai.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố

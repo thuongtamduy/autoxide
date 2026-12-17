@@ -94,6 +94,9 @@ pub(crate) struct Link<'a> {
     pub occurred_at: Timestamp,
     pub recorded_at: Timestamp,
     pub payload_hash: &'a str,
+    /// Chữ ký nguồn request của dòng (`AuditEntry::origin_mac`), có ở mọi dòng ghi từ khi có cột đó: nằm trong mã băm
+    /// chuỗi nên xoá nguồn (cả bốn cột) làm mã băm không khớp. Dòng cũ không có: không thêm phần nào.
+    pub origin_mac: Option<&'a str>,
 }
 
 // Hai Record của cùng bảng có cùng tên trường: một khuôn cho cả hai, khỏi chép tay.
@@ -111,17 +114,24 @@ macro_rules! link_of {
             occurred_at: $row.occurred_at,
             recorded_at: $row.recorded_at,
             payload_hash: $payload_hash,
+            origin_mac: None,
         }
     };
 }
 
 impl<'a> Link<'a> {
     pub(crate) fn of(row: &'a AuditEntry, sequence: i64, payload_hash: &'a str) -> Self {
-        link_of!(row, sequence, payload_hash)
+        Link { origin_mac: row.origin_mac.as_deref(), ..link_of!(row, sequence, payload_hash) }
     }
 
-    pub(crate) fn of_chained(row: &'a ChainedEntry, sequence: i64, payload_hash: &'a str) -> Self {
-        link_of!(row, sequence, payload_hash)
+    /// `origin_mac`: cột cùng tên của dòng (đọc riêng — `ChainedEntry` giữ đúng schema của `m0001_create_audit`).
+    pub(crate) fn of_chained(
+        row: &'a ChainedEntry,
+        sequence: i64,
+        payload_hash: &'a str,
+        origin_mac: Option<&'a str>,
+    ) -> Self {
+        Link { origin_mac, ..link_of!(row, sequence, payload_hash) }
     }
 }
 
@@ -232,6 +242,10 @@ fn link_text(mut text: String, previous: &str, link: &Link<'_>) -> String {
     ] {
         push(&mut text, part);
     }
+    if let Some(mac) = link.origin_mac {
+        push(&mut text, Some("origin"));
+        push(&mut text, Some(mac));
+    }
     text
 }
 
@@ -244,19 +258,20 @@ pub(crate) fn link(
 ) -> AuditEntry {
     let sequence = head.sequence + 1;
     let payload = row.payload_hash.as_deref().unwrap_or_default();
-    let hash = chain_hash_v2(key, tenant, &head.hash, &Link::of(row, sequence, payload));
     let origin = Origin {
         id: row.id,
         request_id: row.request_id.as_deref(),
         client_ip: row.client_ip.as_deref(),
         client_port: row.client_port,
     };
+    // Ký cả khi không có nguồn (event của job): dòng mới nào cũng có chữ ký nguồn, và chữ ký nằm trong mã băm chuỗi.
+    let signed = AuditEntry { origin_mac: Some(origin_mac(key, tenant, &origin)), ..row.clone() };
+    let hash = chain_hash_v2(key, tenant, &head.hash, &Link::of(&signed, sequence, payload));
     AuditEntry {
         sequence: Some(sequence),
         chain_hash: Some(hash),
         chain_key_id: Some(key.id()),
-        origin_mac: origin.present().then(|| origin_mac(key, tenant, &origin)),
-        ..row.clone()
+        ..signed
     }
 }
 
@@ -605,7 +620,12 @@ impl<'a> Walker<'a> {
     }
 
     /// Kiểm `row` là dòng kế tiếp; khớp thì tiến một bước, không thì trả lý do hỏng (không tiến).
-    pub(crate) fn step(&mut self, row: &ChainedEntry) -> Result<(), Verdict> {
+    /// `origin_mac`: cột cùng tên của dòng ([`origin_macs`]).
+    pub(crate) fn step(
+        &mut self,
+        row: &ChainedEntry,
+        origin_mac: Option<&str>,
+    ) -> Result<(), Verdict> {
         let expected = self.expected;
         let broken = |reason| Verdict::Broken { sequence: expected, id: Some(row.id), reason };
         let (Some(sequence), Some(stored_payload), Some(stored_chain)) =
@@ -631,7 +651,9 @@ impl<'a> Walker<'a> {
         } else if payload_hash(data.0, data.1, data.2) != stored_payload {
             return Err(broken("its data was changed"));
         }
-        let link = Link::of_chained(row, sequence, stored_payload);
+        // Chữ ký nguồn chỉ nằm trong mã băm `v2` (bộ ghi luôn ký `v2`); dòng `v1` băm như trước.
+        let origin_mac = if sequence >= self.v2_from { origin_mac } else { None };
+        let link = Link::of_chained(row, sequence, stored_payload, origin_mac);
         let hash = if sequence >= self.v2_from {
             let Some(key) = row.chain_key_id.and_then(|id| self.keys.get(&id)) else {
                 return Err(broken("the entry is not signed with a known audit chain key"));
@@ -713,8 +735,9 @@ where
             .all()
             .await?;
         let count = rows.len();
+        let origins = origin_macs(handle, tenant, &rows).await?;
         for row in &rows {
-            if let Err(broken) = walker.step(row) {
+            if let Err(broken) = walker.step(row, origins.get(&row.id).map(String::as_str)) {
                 return Ok(broken);
             }
         }
@@ -723,7 +746,8 @@ where
         }
     }
     let expected = walker.expected;
-    if let Some(broken) = verify_origins(handle, tenant, keys, first).await? {
+    // Chữ ký nguồn chỉ có nghĩa ở đoạn `v2` (dòng `v1` không có khoá: chuỗi cũ hay lượt lùi của `u0001`).
+    if let Some(broken) = verify_origins(handle, tenant, keys, first.max(v2_from)).await? {
         return Ok(broken);
     }
     let unchained = handle
@@ -762,6 +786,32 @@ where
         HeadState::Forged => return Ok(head_broken("the head of the chain was changed")),
     }
     Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
+}
+
+/// Chữ ký nguồn request (`origin_mac`) của các dòng `rows` (một lô liền nhau theo `sequence`), theo id dòng: một câu
+/// có index `(tenant_id, sequence)`. `ChainedEntry` không có cột đó (giữ đúng schema của `m0001_create_audit`).
+pub(crate) async fn origin_macs<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
+    rows: &[ChainedEntry],
+) -> Result<HashMap<Uuid, String>, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    use crate::entity::OriginEntry;
+    let sequences: Vec<i64> = rows.iter().filter_map(|row| row.sequence).collect();
+    let (Some(low), Some(high)) = (sequences.iter().min(), sequences.iter().max()) else {
+        return Ok(HashMap::new());
+    };
+    let found: Vec<(Uuid, Option<String>)> = handle
+        .find::<OriginEntry>()
+        .filter(OriginEntry::TENANT_ID.eq(tenant))
+        .filter(OriginEntry::SEQUENCE.gte(Some(*low)))
+        .filter(OriginEntry::SEQUENCE.lte(Some(*high)))
+        .select((OriginEntry::ID, OriginEntry::ORIGIN_MAC))
+        .all()
+        .await?;
+    Ok(found.into_iter().filter_map(|(id, mac)| Some((id, mac?))).collect())
 }
 
 /// Nguồn request của mọi dòng từ `first` (dòng đầu còn giữ) có nguồn hay chữ ký nguồn: chữ ký phải khớp, dưới khoá
