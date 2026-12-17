@@ -460,3 +460,113 @@ fn gan_tenant_id_sang_khach_khac_bi_chan() {
     let fake = "UPDATE notes_note SET tenant_id = excluded.tenant_id FROM excluded WHERE notes_note.tenant_id = ?";
     assert!(sqlite(fake, &[t()]).is_some());
 }
+
+// SQL tay hợp lệ mà trước đây bị từ chối: RIGHT JOIN (vế trái một bảng, ON lọc bảng đó), FULL JOIN (lọc cả hai bên ở
+// WHERE), `HAVING x.tenant_id = ?` khi nhóm theo đúng `x.tenant_id`, upsert lọc dòng đang có bằng `= excluded.tenant_id`.
+// Cùng các biến thể vẫn phải chặn.
+#[test]
+fn sql_tay_hop_le_it_gap_duoc_nhan_an_toan() {
+    let t = || uuid(TENANT);
+    let id = || uuid(Uuid::from_u128(99));
+    let allowed: [(&str, Vec<Value>); 7] = [
+        (
+            "SELECT n.id FROM notes_note n RIGHT JOIN notes_tag g ON g.note_id = n.id AND n.tenant_id = $1 WHERE g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT g.id FROM (SELECT id FROM notes_note WHERE tenant_id = $1) x RIGHT OUTER JOIN notes_tag g ON g.note_id = x.id WHERE g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.id FROM notes_note n FULL JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = $1 AND g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.tenant_id, count(*) FROM notes_note n GROUP BY n.tenant_id HAVING n.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.title, count(*) FROM notes_note n GROUP BY n.title, n.tenant_id HAVING count(*) > 1 AND n.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t(), "x".into()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2), ($3, $2) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id RETURNING id",
+            vec![id(), t(), id()],
+        ),
+    ];
+    for (sql, values) in &allowed {
+        assert_eq!(postgres(sql, values), None, "refused: {sql}");
+    }
+    let sqlite_upsert = "INSERT INTO notes_note (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id";
+    assert_eq!(sqlite(sqlite_upsert, &[id(), t()]), None);
+    let leaks: [(&str, Vec<Value>); 14] = [
+        // RIGHT JOIN: bảng bên phải giữ mọi dòng, vế lọc của nó trong ON không lọc gì.
+        (
+            "SELECT 1 FROM notes_note n RIGHT JOIN notes_tag g ON n.tenant_id = $1 AND g.tenant_id = $1",
+            vec![t()],
+        ),
+        // Vế trái là một phép nối khác: không đọc chắc được.
+        (
+            "SELECT 1 FROM notes_note n JOIN notes_tag g ON g.note_id = n.id RIGHT JOIN notes_tag h ON h.note_id = g.note_id AND g.tenant_id = $1 WHERE n.tenant_id = $1 AND h.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT 1 FROM notes_note n, notes_tag g RIGHT JOIN notes_tag h ON h.tenant_id = $1 AND g.tenant_id = $1 WHERE n.tenant_id = $1 AND h.tenant_id = $1",
+            vec![t()],
+        ),
+        // FULL JOIN: vế lọc trong ON không lọc bên nào.
+        (
+            "SELECT 1 FROM notes_note n FULL JOIN notes_tag g ON g.note_id = n.id AND n.tenant_id = $1 AND g.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT 1 FROM notes_note n FULL JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = $1",
+            vec![t()],
+        ),
+        // HAVING: không nhóm theo đúng cột, không ghi tên gắn (có thể là alias của cột chọn), cạnh OR, khối khác.
+        (
+            "SELECT n.title, count(*) FROM notes_note n GROUP BY n.title HAVING n.tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT title AS tenant_id, count(*) FROM notes_note GROUP BY tenant_id HAVING tenant_id = $1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.tenant_id FROM notes_note n GROUP BY n.tenant_id HAVING n.tenant_id = $1 OR count(*) > 1",
+            vec![t()],
+        ),
+        (
+            "SELECT n.id FROM notes_note n WHERE n.id IN (SELECT m.id FROM notes_note m WHERE m.tenant_id = $1 GROUP BY m.tenant_id) HAVING n.tenant_id = $1",
+            vec![t()],
+        ),
+        // `excluded.tenant_id`: phần INSERT ghi khách khác, không ghi tên gắn, nằm ở WHERE chọn index, ngoài upsert.
+        (
+            "INSERT INTO notes_note AS t (id, tenant_id) VALUES ($1, $2), ($2, $1) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE t.tenant_id = excluded.tenant_id",
+            vec![id(), t()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE tenant_id = excluded.tenant_id",
+            vec![id(), t()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2) ON CONFLICT (id) WHERE notes_note.tenant_id = excluded.tenant_id DO UPDATE SET title = excluded.title",
+            vec![id(), t()],
+        ),
+        (
+            "UPDATE notes_note SET title = $2 FROM excluded WHERE notes_note.tenant_id = excluded.tenant_id",
+            vec![t(), "x".into()],
+        ),
+        (
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = excluded.tenant_id OR notes_note.id = $1",
+            vec![id(), t()],
+        ),
+    ];
+    for (sql, values) in &leaks {
+        assert!(postgres(sql, values).is_some(), "let through: {sql}");
+    }
+}
