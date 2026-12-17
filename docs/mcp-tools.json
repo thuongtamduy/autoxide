@@ -26059,6 +26059,13 @@
         "description": "Nothing to send (MCP).",
         "maxProperties": 1000,
         "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "cursor": {
             "description": "The `next_cursor` of the previous page.",
             "type": [

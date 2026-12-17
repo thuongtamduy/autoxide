@@ -17,7 +17,6 @@ crates/kernel/src/http/output.rs NoStore # single-field wrapper or extractor: th
 crates/kernel/src/response.rs Accepted # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/testkit/src/mcp.rs Meta # single-field wrapper or extractor: the field is the value (pattern `Name(x)`), closed by nature
 crates/kernel/src/config/database.rs DatabaseBackend # closed by nature: exactly the two supported databases (SQLite and Postgres, CLAUDE.md rule one)
-crates/kernel/src/config/log.rs LogLevel # closed by nature: the five standard log levels of tracing
 crates/kernel/src/security/antispam/nonce.rs Claim # closed by nature: the outcome of an idempotency claim is either a first time or a replay
 crates/kernel/src/data/tenancy/relocate.rs RelocationKind # closed by nature: a merge or a split, each handled by every relocation handler
 crates/kernel/src/security/access/types.rs Realm # closed by nature: the two sign-in realms, matched exhaustively by permission checks
