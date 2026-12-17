@@ -161,10 +161,13 @@ export type Address = {
 
 /** An address to check: codes only; names are filled in. */
 export type AddressInput = {
+  /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
   commune_code: string;
+  /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
   country: string;
   /** House number, street, village… (1 to 300 characters). */
   line: string;
+  /** Code of the province (2 digits for Vietnam). */
   province_code: string;
 };
 
@@ -1216,10 +1219,13 @@ export type CreateUnitRequest = {
    * (`organizations.address_unsupported` otherwise).
    */
   address?: {
+    /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
     commune_code: string;
+    /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
     country: string;
     /** House number, street, village… (1 to 300 characters). */
     line: string;
+    /** Code of the province (2 digits for Vietnam). */
     province_code: string;
   } | null;
   /** Internal code, 1 to 64 characters, unique in the tenant. */
@@ -11705,10 +11711,13 @@ export type UpdateServiceAccountRequest = {
 export type UpdateUnitRequest = {
   /** New postal address (checked as on create). */
   address?: {
+    /** Code of the commune, ward or special zone in that province (5 digits for Vietnam). */
     commune_code: string;
+    /** ISO 3166-1 alpha-2 country code; `VN` is the only list shipped. */
     country: string;
     /** House number, street, village… (1 to 300 characters). */
     line: string;
+    /** Code of the province (2 digits for Vietnam). */
     province_code: string;
   } | null;
   /** New internal code, 1 to 64 characters; an empty string removes the code. */

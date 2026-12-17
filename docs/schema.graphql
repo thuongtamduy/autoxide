@@ -321,12 +321,21 @@ type Address {
 An address to check: codes only; names are filled in.
 """
 input AddressInputInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
 	commune_code: String!
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
 	country: String!
 	"""
 	House number, street, village… (1 to 300 characters).
 	"""
 	line: String!
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
 	province_code: String!
 }
 
@@ -2033,12 +2042,21 @@ Postal address; the commune must be in force today and in the province. Needs th
 (`organizations.address_unsupported` otherwise).
 """
 input CreateUnitRequestAddressInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
 	commune_code: String
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
 	country: String
 	"""
 	House number, street, village… (1 to 300 characters).
 	"""
 	line: String
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
 	province_code: String
 }
 
@@ -19339,12 +19357,21 @@ input UpdateServiceAccountRequestInput {
 New postal address (checked as on create).
 """
 input UpdateUnitRequestAddressInput {
+	"""
+	Code of the commune, ward or special zone in that province (5 digits for Vietnam).
+	"""
 	commune_code: String
+	"""
+	ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
+	"""
 	country: String
 	"""
 	House number, street, village… (1 to 300 characters).
 	"""
 	line: String
+	"""
+	Code of the province (2 digits for Vietnam).
+	"""
 	province_code: String
 }
 

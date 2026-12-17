@@ -533,11 +533,13 @@
         "description": "An address to check: codes only; names are filled in.",
         "properties": {
           "commune_code": {
+            "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
             "example": "00004",
             "type": "string",
             "x-autoxide-untrusted": true
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
             "example": "VN",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -548,6 +550,7 @@
             "x-autoxide-untrusted": true
           },
           "province_code": {
+            "description": "Code of the province (2 digits for Vietnam).",
             "example": "01",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -3187,11 +3190,13 @@
                 "description": "An address to check: codes only; names are filled in.",
                 "properties": {
                   "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
                     "example": "00004",
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
                   "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
                     "example": "VN",
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -3202,6 +3207,7 @@
                     "x-autoxide-untrusted": true
                   },
                   "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
                     "example": "01",
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -32945,11 +32951,13 @@
                 "description": "An address to check: codes only; names are filled in.",
                 "properties": {
                   "commune_code": {
+                    "description": "Code of the commune, ward or special zone in that province (5 digits for Vietnam).",
                     "example": "00004",
                     "type": "string",
                     "x-autoxide-untrusted": true
                   },
                   "country": {
+                    "description": "ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.",
                     "example": "VN",
                     "type": "string",
                     "x-autoxide-untrusted": true
@@ -32960,6 +32968,7 @@
                     "x-autoxide-untrusted": true
                   },
                   "province_code": {
+                    "description": "Code of the province (2 digits for Vietnam).",
                     "example": "01",
                     "type": "string",
                     "x-autoxide-untrusted": true

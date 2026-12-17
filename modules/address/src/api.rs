@@ -37,10 +37,13 @@ pub struct Address {
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 pub struct AddressInput {
+    /// ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
     #[schema(example = "VN")]
     pub country: String,
+    /// Code of the province (2 digits for Vietnam).
     #[schema(example = "01")]
     pub province_code: String,
+    /// Code of the commune, ward or special zone in that province (5 digits for Vietnam).
     #[schema(example = "00004")]
     pub commune_code: String,
     /// House number, street, village… (1 to 300 characters).

@@ -226,13 +226,16 @@ class Address(TypedDict):
 class AddressInput(TypedDict):
     """An address to check: codes only; names are filled in."""
 
+    #: Code of the commune, ward or special zone in that province (5 digits for Vietnam).
     commune_code: str
 
+    #: ISO 3166-1 alpha-2 country code; `VN` is the only list shipped.
     country: str
 
     #: House number, street, village… (1 to 300 characters).
     line: str
 
+    #: Code of the province (2 digits for Vietnam).
     province_code: str
 
 
