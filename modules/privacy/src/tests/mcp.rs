@@ -412,3 +412,35 @@ async fn xuat_du_lieu_khong_cho_luu_ban_tra_loi() {
     .await
     .unwrap();
 }
+
+/// Một phiên bản thông báo của mục đích, và người dùng tự khai ngày sinh của mình (cùng service như REST).
+#[tokio::test]
+async fn tool_mcp_thong_bao_theo_phien_ban_va_ngay_sinh_cua_minh() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let dpo = app.mcp("dpo").await.unwrap();
+        let ada = app.mcp("ada").await.unwrap();
+        let made = call(
+            &dpo,
+            "create_purpose",
+            json!({"key": "offers", "name": "Offers", "notice": "We send offers. Controller: Example Co."}),
+        )
+        .await;
+        let id = made["data"]["id"].as_str().unwrap().to_owned();
+        let notice = call(&ada, "get_purpose_notice", json!({"id": id, "version": 1})).await;
+        assert_eq!(notice["data"]["version"], 1, "{notice}");
+        assert!(notice["data"]["text"].as_str().unwrap().contains("We send offers"), "{notice}");
+        let missing = call(&ada, "get_purpose_notice", json!({"id": id, "version": 9})).await;
+        assert!(missing["code"].is_string(), "{missing}");
+
+        let set = call(&ada, "set_own_birth_date", json!({"birth_date": "1990-01-01"})).await;
+        assert_eq!(set["data"]["birth_date"], "1990-01-01", "{set}");
+        // Cùng ngày: không đổi gì; ngày khác: từ chối.
+        let again = call(&ada, "set_own_birth_date", json!({"birth_date": "1990-01-01"})).await;
+        assert_eq!(again["data"]["birth_date"], "1990-01-01", "{again}");
+        let other = call(&ada, "set_own_birth_date", json!({"birth_date": "1991-02-02"})).await;
+        assert!(other["code"].is_string(), "{other}");
+    })
+    .await
+    .unwrap();
+}

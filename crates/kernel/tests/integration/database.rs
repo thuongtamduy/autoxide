@@ -453,3 +453,40 @@ async fn mo_lai_thi_co_thong_ke_cho_bo_lap_ke_hoach() {
     .await
     .unwrap();
 }
+
+// Trần thời gian câu phía server (`AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS`): trên Postgres server dừng câu chạy
+// quá trần ở pool ghi và pool đọc, và đóng transaction bỏ dở quá trần (giữ lock); snapshot (việc đọc dài của kernel)
+// bỏ trần. SQLite không có server: cấu hình không áp, câu chạy như thường.
+#[tokio::test]
+async fn tran_thoi_gian_cau_phia_server_postgres() {
+    TestDatabase::run(async |test| {
+        let config =
+            config_for(test.url(), &[("AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS", "1")]);
+        assert_eq!(config.statement_timeout, Some(Duration::from_secs(1)));
+        let database = Database::connect(&config).await.unwrap();
+        if database.backend() == DatabaseBackend::Sqlite {
+            create_note_table(database.write()).await;
+            insert_note(database.write(), 1).await.unwrap();
+            assert_eq!(count_notes(database.read()).await, 1);
+            database.close().await.unwrap();
+            return;
+        }
+        let sleep = "SELECT pg_sleep(2)";
+        for connection in [database.write(), database.read()] {
+            let error = connection.execute_unprepared(sleep).await.unwrap_err();
+            assert!(error.to_string().contains("statement timeout"), "{error}");
+        }
+        let snapshot = database.begin_snapshot().await.unwrap();
+        snapshot.execute_unprepared(sleep).await.unwrap();
+        snapshot.commit().await.unwrap();
+        // Transaction mở rồi bỏ dở quá trần: server đóng phiên, lock được nhả.
+        let transaction = sea_orm::TransactionTrait::begin(database.write()).await.unwrap();
+        transaction.execute_unprepared("SELECT 1").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        assert!(transaction.execute_unprepared("SELECT 1").await.is_err());
+        drop(transaction);
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

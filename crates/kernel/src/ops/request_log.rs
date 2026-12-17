@@ -400,7 +400,9 @@ pub(crate) async fn prune(
     // tenant-scope: hạn lưu như nhau cho mọi khách; dọn mọi khách trên database này, theo lô tự commit (lần dọn đầu
     // sau khi máy nghỉ lâu không giữ người ghi duy nhất của SQLite trong một câu khổng lồ).
     let expired = match before {
-        Some(before) => Condition::all().add(Expr::col(Alias::new("expires_at")).lt(before)),
+        Some(before) => {
+            Condition::all().add(Expr::col(Alias::new(LogRow::EXPIRES_AT.name())).lt(before))
+        }
         None => Condition::all(),
     };
     crate::db::delete_in_batches(database.write(), LogRow::TABLE, &["id"], expired).await

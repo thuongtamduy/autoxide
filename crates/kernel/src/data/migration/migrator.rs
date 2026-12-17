@@ -426,6 +426,8 @@ impl Entry {
         match self {
             Entry::Schema(_) | Entry::Helper(_) => {
                 let transaction = database.begin_write().await?;
+                // Migration schema (thêm index trên bảng lớn…) không theo trần thời gian câu của Postgres.
+                crate::database::unbounded(&transaction).await?;
                 let mut plan = Plan::new(database.backend());
                 self.plan(&mut plan, set.module, direction);
                 plan.run(&transaction).await?;

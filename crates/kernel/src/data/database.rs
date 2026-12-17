@@ -313,7 +313,10 @@ impl Database {
     /// snapshot from its first read.
     #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn begin_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
-        begin_read_only(self.read(), Some(IsolationLevel::RepeatableRead)).await
+        let snapshot = begin_read_only(self.read(), Some(IsolationLevel::RepeatableRead)).await?;
+        // Snapshot dành cho việc đọc dài (báo cáo, kiểm chuỗi băm, backup): không theo trần thời gian câu.
+        unbounded(&snapshot).await?;
+        Ok(snapshot)
     }
 
     // Kết nối luôn thấy mọi thay đổi đã commit, chỉ đọc (database từ chối câu ghi), không bao giờ lấy từ pool ghi:
@@ -327,7 +330,10 @@ impl Database {
     // Như `begin_snapshot`, trên `fresh_connection`: thấy mọi thay đổi đã commit, chỉ đọc (Postgres `REPEATABLE READ
     // READ ONLY`), mở được trong lúc một transaction ghi của cùng database đang mở.
     pub(crate) async fn begin_fresh_snapshot(&self) -> Result<DatabaseTransaction, DbErr> {
-        begin_read_only(self.fresh_connection(), Some(IsolationLevel::RepeatableRead)).await
+        let snapshot =
+            begin_read_only(self.fresh_connection(), Some(IsolationLevel::RepeatableRead)).await?;
+        unbounded(&snapshot).await?;
+        Ok(snapshot)
     }
 
     /// Whether the database in use is SQLite or Postgres.
@@ -441,6 +447,17 @@ pub(crate) async fn begin_read_only(
         }
         _ => connection.begin().await,
     }
+}
+
+/// Lifts the server-side limits of `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS` for the rest of `transaction`
+/// (Postgres `SET LOCAL`; SQLite has none): for kernel work meant to run long — migrations, snapshots, copying or
+/// exporting a tenant's rows. Pass a transaction: outside one, `SET LOCAL` has no effect (Postgres only warns).
+pub(crate) async fn unbounded<C: ConnectionTrait>(transaction: &C) -> Result<(), DbErr> {
+    if transaction.get_database_backend() == sea_orm::DbBackend::Postgres {
+        transaction.execute_unprepared("SET LOCAL statement_timeout = 0").await?;
+        transaction.execute_unprepared("SET LOCAL idle_in_transaction_session_timeout = 0").await?;
+    }
+    Ok(())
 }
 
 /// Whether `error` is a transient conflict where rerunning the transaction may succeed (see

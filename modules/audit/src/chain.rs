@@ -690,6 +690,32 @@ pub(crate) async fn verify<H: Handle>(
 where
     Tenant: AcceptedBy<H::Access>,
 {
+    verify_with(handle, tenant, keys, true).await
+}
+
+/// [`verify`] ở schema của `m0001_create_audit` (chưa có cột nguồn request): cho data upgrade `u0001_sign_chain_heads`,
+/// chạy (cả `down`) ở đúng schema đó — đọc cột nguồn ở đó là lỗi "không có cột". Chuỗi lúc đó không có dòng nào mang
+/// chữ ký nguồn.
+pub(crate) async fn verify_without_origins<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
+    keys: &ChainKeys,
+) -> Result<Verdict, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
+    verify_with(handle, tenant, keys, false).await
+}
+
+async fn verify_with<H: Handle>(
+    handle: &H,
+    tenant: TenantKey,
+    keys: &ChainKeys,
+    origins: bool,
+) -> Result<Verdict, Error>
+where
+    Tenant: AcceptedBy<H::Access>,
+{
     let head = handle
         .find::<ChainHead>()
         .filter(ChainHead::TENANT_ID.eq(tenant))
@@ -735,9 +761,9 @@ where
             .all()
             .await?;
         let count = rows.len();
-        let origins = origin_macs(handle, tenant, &rows).await?;
+        let macs = if origins { origin_macs(handle, tenant, &rows).await? } else { HashMap::new() };
         for row in &rows {
-            if let Err(broken) = walker.step(row, origins.get(&row.id).map(String::as_str)) {
+            if let Err(broken) = walker.step(row, macs.get(&row.id).map(String::as_str)) {
                 return Ok(broken);
             }
         }
@@ -747,7 +773,9 @@ where
     }
     let expected = walker.expected;
     // Chữ ký nguồn chỉ có nghĩa ở đoạn `v2` (dòng `v1` không có khoá: chuỗi cũ hay lượt lùi của `u0001`).
-    if let Some(broken) = verify_origins(handle, tenant, keys, first.max(v2_from)).await? {
+    if origins
+        && let Some(broken) = verify_origins(handle, tenant, keys, first.max(v2_from)).await?
+    {
         return Ok(broken);
     }
     let unchained = handle

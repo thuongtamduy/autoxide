@@ -44,6 +44,10 @@ pub struct PrincipalSnapshot {
     concealed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     viewer: Option<Uuid>,
+    /// The sign-in session the request came with: work started from it stops when it ends
+    /// ([`Authenticator::session_active`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session: Option<Uuid>,
 }
 
 impl PrincipalSnapshot {
@@ -107,6 +111,12 @@ impl PrincipalSnapshot {
     pub fn user_id(&self) -> Uuid {
         self.user_id
     }
+
+    /// The sign-in session the request came with, if any ([`Principal::session_id`]).
+    #[autoxide_macros::unstable_pub]
+    pub fn session_id(&self) -> Option<Uuid> {
+        self.session
+    }
 }
 
 impl Principal {
@@ -155,6 +165,7 @@ impl Principal {
             read_only: self.read_only,
             concealed: self.concealed,
             viewer: self.viewer,
+            session: self.session,
         }
     }
 }
