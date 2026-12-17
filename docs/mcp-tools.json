@@ -1027,6 +1027,36 @@
       },
       "name": "audit.get_entry",
       "output_schema": {
+        "$defs": {
+          "RequestOriginResponse": {
+            "description": "The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).",
+            "properties": {
+              "client_ip": {
+                "description": "The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "client_port": {
+                "description": "The client's source port; `null` when unknown or without `audit.read_origin`.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "request_id": {
+                "description": "The request id (`x-request-id`), as in the server's request log.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
         "properties": {
           "data": {
             "description": "One change, as recorded in the audit log.",
@@ -1092,6 +1122,17 @@
                 "description": "Unit of the organization tree the record belonged to when it changed (the tenant's root unit\nfor records that belong to no unit). `audit.read` granted at a unit shows the entries of that\nunit and the units below it.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "origin": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RequestOriginResponse",
+                    "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
@@ -1500,6 +1541,13 @@
               "null"
             ]
           },
+          "request_id": {
+            "description": "Only changes made by this request (its `x-request-id`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "subject": {
             "description": "Only changes to this record, e.g. `auth.user:<id>`.",
             "type": [
@@ -1586,6 +1634,17 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "origin": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/RequestOriginResponse",
+                    "description": "The request that made the change, when it came through the API (`null` for background jobs and commands)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "recorded_at": {
                 "description": "When the audit log recorded it (shortly after).",
                 "format": "date-time",
@@ -1642,6 +1701,34 @@
             "required": [
               "limit"
             ],
+            "type": "object"
+          },
+          "RequestOriginResponse": {
+            "description": "The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).",
+            "properties": {
+              "client_ip": {
+                "description": "The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "client_port": {
+                "description": "The client's source port; `null` when unknown or without `audit.read_origin`.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "request_id": {
+                "description": "The request id (`x-request-id`), as in the server's request log.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
             "type": "object"
           }
         },
@@ -4856,6 +4943,392 @@
       ],
       "stability": "official",
       "title": "Get user"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the organization units one user works in, with the roles there (one entry per unit, by unit id).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Whose memberships to list, and which page.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (by unit id, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "Id of the user.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.get_user_memberships",
+      "output_schema": {
+        "$defs": {
+          "Conditions": {
+            "additionalProperties": false,
+            "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+            "properties": {
+              "allowed_ips": {
+                "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+                "example": [
+                  "203.0.113.0/24"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "hours": {
+                "description": "Only during these working hours.",
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                    "properties": {
+                      "days": {
+                        "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                        "example": [
+                          1,
+                          2,
+                          3,
+                          4,
+                          5
+                        ],
+                        "items": {
+                          "format": "int32",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "from": {
+                        "description": "Start, `HH:MM`, inclusive.",
+                        "example": "08:00",
+                        "type": "string"
+                      },
+                      "time_zone": {
+                        "description": "IANA time zone the hours are in.",
+                        "example": "Asia/Ho_Chi_Minh",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                        "example": "18:00",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "days",
+                      "from",
+                      "to",
+                      "time_zone"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "ConflictResponse": {
+            "description": "Two permissions one person should not hold together.",
+            "properties": {
+              "first": {
+                "example": "auth.api_keys.manage",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
+                "type": "string"
+              },
+              "second": {
+                "example": "auth.api_keys.approve",
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "second",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "MembershipResponse": {
+            "description": "The roles a user has in one organization unit.",
+            "properties": {
+              "conditions": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Conditions",
+                    "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "eligible_role_ids": {
+                "description": "Roles here the user is only eligible for: in effect only while activated.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "org_id": {
+                "description": "The unit; the root unit has the id of the tenant.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "org_name": {
+                "description": "Name of the unit, so a user who cannot read the organization tree still sees where they\nwork; `null` when the unit no longer exists (or no organization module is installed).",
+                "example": "Store 1",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "org_unit_type": {
+                "description": "Type of the unit (see `GET /api/v1/organizations/unit-types`); `tenant` for the root, `null`\nlike `org_name`.",
+                "example": "store",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "roles": {
+                "description": "The roles there, sorted by name. A role grants each permission at its scope from this\nunit (`unit`: this unit, `subtree`: this unit and the units below it).",
+                "items": {
+                  "$ref": "#/$defs/RoleResponse"
+                },
+                "type": "array"
+              },
+              "tenant_wide_permissions": {
+                "description": "A warning, sorted by name: permissions these roles grant at scope `tenant` (every permission that is not\nunit-scoped, see `scoped` in `GET /api/v1/auth/permissions`). Given at a unit other than the root, they still\napply across the whole tenant. Always empty at the root.",
+                "example": [
+                  "auth.users.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "org_id",
+              "roles",
+              "eligible_role_ids",
+              "tenant_wide_permissions"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          },
+          "RoleGrant": {
+            "additionalProperties": false,
+            "description": "A permission a role grants, with how far it reaches in the organization tree.",
+            "properties": {
+              "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
+                "example": "notes.read",
+                "type": "string"
+              },
+              "scope": {
+                "description": "How far a permission reaches in the organization tree, from the unit of the membership:\n`own` (records the person owns), `unit` (that unit), `subtree` (that unit and every unit below\nit), `tenant` (the whole tenant).",
+                "enum": [
+                  "own",
+                  "unit",
+                  "subtree",
+                  "tenant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "permission",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "RoleResponse": {
+            "description": "A role: a named set of permissions given to users.",
+            "properties": {
+              "all_permissions": {
+                "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
+                "type": "boolean"
+              },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/$defs/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "denies": {
+                "description": "Permissions the role denies, sorted by name; they win over every grant of the user's\nother roles.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "description": {
+                "type": "string"
+              },
+              "grants": {
+                "description": "The same permissions with their scope in the organization tree. Empty when\n`all_permissions`.",
+                "items": {
+                  "$ref": "#/$defs/RoleGrant"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "example": "editor",
+                "type": "string"
+              },
+              "permissions": {
+                "description": "Permissions the role grants, sorted by name. Empty when `all_permissions`.",
+                "example": [
+                  "auth.roles.read"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "requires_mfa": {
+                "description": "`true`: the role's permissions work only for accounts with two-step sign-in.",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description",
+              "all_permissions",
+              "requires_mfa",
+              "permissions",
+              "grants",
+              "denies",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/MembershipResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.read"
+      ],
+      "stability": "official",
+      "title": "Get user memberships"
     },
     {
       "annotations": {
@@ -8622,6 +9095,16 @@
           "ScimTokenResponse": {
             "description": "A SCIM token of the tenant, without its secret.",
             "properties": {
+              "allowed_ips": {
+                "description": "Addresses or ranges the identity provider may call from; empty: any.",
+                "example": [
+                  "203.0.113.0/24"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -8634,6 +9117,14 @@
               "creator_status": {
                 "$ref": "#/$defs/ScimTokenCreatorStatus",
                 "description": "State of the token's creator. A SCIM token can do only what its creator can do now. In every\ncase other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost\n`auth.scim.manage`), every request with the token is refused with 403, reads included: create a\nnew token from an account with the needed roles and revoke this one. `active` does not mean the\ncreator still holds every role your group mappings give."
+              },
+              "expires_at": {
+                "description": "When the token stops working; the identity provider then gets 401 until it holds a new\ntoken.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "id": {
                 "format": "uuid",
@@ -8664,6 +9155,7 @@
               "prefix",
               "created_by",
               "created_at",
+              "allowed_ips",
               "creator_status"
             ],
             "type": "object"
@@ -12453,7 +12945,7 @@
                 ]
               },
               "mfa_required": {
-                "description": "`true` when a role of yours needs two-step sign-in and it is off: that role's permissions\nare left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.",
+                "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the\ndelegated roles and the `auth.require_mfa` setting of your own tenant or of this one.",
                 "type": "boolean"
               },
               "name": {

@@ -188,40 +188,48 @@ impl TenantTables {
         skip_existing: bool,
     ) -> Result<u64, TransferError> {
         let plan = self.plan_of(table)?;
-        let connection = fresh(source);
+        crate::database::unbounded(target).await?;
+        // Đọc nguồn trong snapshot không trần thời gian câu (bảng lớn chép lâu).
+        let snapshot = source.begin_fresh_snapshot().await?;
+        let connection = &snapshot;
         let mut select = Query::select();
         select.from(Alias::new(table)).cond_where(condition);
         for column in &plan.from {
             select.column(Alias::new(&column.name));
         }
         let backend = ConnectionTrait::get_database_backend(connection);
-        let rows = connection.stream_raw(backend.build(&select)).await?;
-        // `pin!`: luồng của database có thể tự trỏ vào mình; ghim nó tại chỗ để đọc dần.
-        let mut rows = std::pin::pin!(rows);
-        let mut batch = Vec::with_capacity(BATCH_ROWS);
-        let mut written = 0;
-        while let Some(found) = rows.try_next().await? {
-            let mut values = Vec::with_capacity(plan.from.len());
-            for column in &plan.from {
-                values.push((column.name.clone(), read(&found, column)?));
+        // Khối riêng: luồng (mượn snapshot) hết trước khi commit snapshot.
+        let written = {
+            let rows = connection.stream_raw(backend.build(&select)).await?;
+            // `pin!`: luồng của database có thể tự trỏ vào mình; ghim nó tại chỗ để đọc dần.
+            let mut rows = std::pin::pin!(rows);
+            let mut batch = Vec::with_capacity(BATCH_ROWS);
+            let mut written = 0;
+            while let Some(found) = rows.try_next().await? {
+                let mut values = Vec::with_capacity(plan.from.len());
+                for column in &plan.from {
+                    values.push((column.name.clone(), read(&found, column)?));
+                }
+                let mut row = Row(values);
+                rewrite(&mut row)?;
+                batch.push(target_values(plan, row, table)?);
+                if batch.len() == BATCH_ROWS {
+                    written += insert_batch(
+                        target,
+                        table,
+                        &plan.from,
+                        std::mem::take(&mut batch),
+                        skip_existing,
+                    )
+                    .await?;
+                }
             }
-            let mut row = Row(values);
-            rewrite(&mut row)?;
-            batch.push(target_values(plan, row, table)?);
-            if batch.len() == BATCH_ROWS {
-                written += insert_batch(
-                    target,
-                    table,
-                    &plan.from,
-                    std::mem::take(&mut batch),
-                    skip_existing,
-                )
-                .await?;
+            if !batch.is_empty() {
+                written += insert_batch(target, table, &plan.from, batch, skip_existing).await?;
             }
-        }
-        if !batch.is_empty() {
-            written += insert_batch(target, table, &plan.from, batch, skip_existing).await?;
-        }
+            written
+        };
+        snapshot.commit().await?;
         Ok(written)
     }
 }

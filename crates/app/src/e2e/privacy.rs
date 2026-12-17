@@ -75,7 +75,7 @@ async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
         let dir = std::env::temp_dir().join(format!("autoxide-privacy-{}", Uuid::now_v7()));
         let app = app(test, &dir).await;
         let platform = app.default_tenant();
-        let password = "a long enough password for leaving";
+        let password = "a long enough password for departure";
         let account = NewAccount::new("leaving@example.com".to_owned(), "Leaving".to_owned())
             .password(Some(password.to_owned()))
             .admin(true);

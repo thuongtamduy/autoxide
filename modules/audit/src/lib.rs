@@ -27,6 +27,8 @@ mod http_tests;
 #[cfg(test)]
 mod list_plan_tests;
 mod migration;
+#[cfg(test)]
+mod origin_tests;
 mod personal;
 #[cfg(test)]
 mod personal_tests;
@@ -100,6 +102,7 @@ impl Module for AuditModule {
         .records([
             RecordInfo::of::<entity::AuditEntry>(),
             RecordInfo::of::<entity::ChainedEntry>(),
+            RecordInfo::of::<entity::OriginEntry>(),
             RecordInfo::of::<entity::ChainHead>(),
             RecordInfo::of::<entity::ForgottenSubject>(),
             RecordInfo::of::<entity::Verification>(),
@@ -111,7 +114,7 @@ impl Module for AuditModule {
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
         // lưu mỗi ngày.
         .schedules([anchor::schedule(), retention::schedule()])
-        .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY])
+        .permissions([http::AUDIT_READ.permission(), http::AUDIT_VERIFY, http::AUDIT_READ_ORIGIN])
         // Mỗi lần xuất audit log để lại dấu vết (`events.rs`).
         .events(events::all())
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
@@ -133,6 +136,18 @@ impl Module for AuditModule {
              is removed once it is older than the retention period (at least 12 months), also after \
              its tenant was deleted. The id of a deleted account is kept (with no other data) as proof \
              that its entries were erased on purpose.",
+            DataCategory::Security,
+            Keep::Days(retention::days(self.retention_months)),
+        )
+        .setting(retention::RETENTION_MONTHS.name),
+        // IP và cổng nguồn của request đằng sau mỗi dòng (NĐ 333/2026 Điều 16 khoản 6 điểm b, c): giữ cùng dòng, không bỏ
+        // khi xoá tài khoản hay khách — là nhật ký hệ thống luật bắt giữ ít nhất 12 tháng.
+        RetentionPolicy::new(
+            "audit.request_origin",
+            "The request id, client IP address and source port of the request behind each entry (the log of \
+             sign-ins, sign-outs and changes the law requires). Kept with the entry for the retention period (at \
+             least 12 months), also after the account or the tenant is deleted, then removed with it. Shown only \
+             with `audit.read_origin`.",
             DataCategory::Security,
             Keep::Days(retention::days(self.retention_months)),
         )
@@ -244,7 +259,10 @@ impl Module for AuditModule {
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
         context.subscribe(erased::subscription(context.kernel()?))?;
-        context.subscribe(Subscription::new(Subscription::ALL, Arc::new(Recorder { keys })))?;
+        context.subscribe(Subscription::new(
+            Subscription::ALL,
+            Arc::new(Recorder::new(keys).with_catalog(context.events())),
+        ))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))
     }

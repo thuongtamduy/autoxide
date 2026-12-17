@@ -1,6 +1,6 @@
 //! Lượt nhập chạy nền thay người dùng kiểm lại người đó trước mỗi lô (`PrincipalSnapshot::recheck`): thu hồi API key,
 //! gỡ permission của importer hay xoá tài khoản giữa chừng thì lượt dừng trước lô kế tiếp (`failed` với
-//! `credential_revoked` / `permission_revoked` / `access_revoked`), không ghi tiếp tới hết file. Không có bộ xác thực
+//! `credential_revoked` / `permission_revoked` / `actor_revoked`), không ghi tiếp tới hết file. Không có bộ xác thực
 //! thì từ chối ngay lúc tạo. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -217,7 +217,7 @@ async fn go_permission_sau_lo_dau_thi_luot_nhap_dung() {
     .unwrap();
 }
 
-/// Tài khoản bị xoá (hay khoá) sau lô đầu: dừng với `access_revoked`.
+/// Tài khoản bị xoá (hay khoá) sau lô đầu: dừng với `actor_revoked`.
 #[tokio::test]
 async fn xoa_tai_khoan_sau_lo_dau_thi_luot_nhap_dung() {
     TestDatabase::run(async |test| {
@@ -231,7 +231,7 @@ async fn xoa_tai_khoan_sau_lo_dau_thi_luot_nhap_dung() {
         drain(&app).await;
         let run = import(&app, &id).await;
         assert_eq!(run["status"], "failed", "{run}");
-        assert_eq!(run["error_code"], "access_revoked", "{run}");
+        assert_eq!(run["error_code"], "actor_revoked", "{run}");
         assert_eq!(run["rows_written"], 500, "{run}");
         assert_eq!(count(&app).await, 500);
     })
@@ -275,7 +275,7 @@ async fn khong_co_bo_xac_thuc_thi_tu_choi_luc_tao() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.text());
-        assert_eq!(answer.json()["code"], "access_revoked");
+        assert_eq!(answer.json()["code"], "actor_revoked");
     })
     .await
     .unwrap();

@@ -342,6 +342,10 @@ impl Generator {
             payload_hash: Some(payload_hash),
             chain_hash: None,
             chain_key_id: None,
+            request_id: None,
+            client_ip: None,
+            client_port: None,
+            origin_mac: None,
         };
         let linked = chain::link(&self.key, self.tenant, &self.head, &row);
         self.head.sequence = linked.sequence.unwrap_or(self.head.sequence + 1);
@@ -487,7 +491,7 @@ mod tests {
             assert_eq!(verified["data"]["entries"], 1500);
 
             // Event thật ghi sau đó nối tiếp được, chuỗi vẫn nguyên.
-            let recorder = crate::recorder::Recorder { keys };
+            let recorder = crate::recorder::Recorder::new(keys);
             let event = autoxide_kernel::event::Delivered::new(
                 tenant.clone(),
                 "notes",

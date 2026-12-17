@@ -15,7 +15,7 @@ use crate::recorder::Recorder;
 
 fn recorder(app: &TestApp) -> Recorder {
     let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-    Recorder { keys: (*keys).clone() }
+    Recorder::new((*keys).clone())
 }
 
 async fn get(app: &TestApp, uri: &str, who: &str) -> (StatusCode, Value) {

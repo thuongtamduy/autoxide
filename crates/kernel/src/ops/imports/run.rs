@@ -378,7 +378,7 @@ impl<'a> Run<'a> {
 
     /// The person who started the run may still import (their account, the API key or OAuth grant it was started
     /// with, the importer's permission): the run then goes on with what they may do now; otherwise it fails with
-    /// `access_revoked` / `credential_revoked` / `permission_revoked` before writing anything more.
+    /// `actor_revoked` / `credential_revoked` / `permission_revoked` before writing anything more.
     async fn recheck(&mut self) -> Result<(), Stop> {
         match self.service.recheck(&self.tenant, &self.snapshot, &self.found).await {
             Ok(principal) => {
@@ -388,7 +388,7 @@ impl<'a> Run<'a> {
             Err(error)
                 if matches!(
                     error.code(),
-                    crate::access::recheck::ACCESS_REVOKED
+                    crate::access::recheck::ACTOR_REVOKED
                         | crate::access::recheck::CREDENTIAL_REVOKED
                         | crate::access::recheck::PERMISSION_REVOKED
                 ) =>

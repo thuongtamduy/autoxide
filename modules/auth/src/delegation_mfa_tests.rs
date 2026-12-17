@@ -34,12 +34,33 @@ async fn khach_con_bat_mfa_cho_moi_nhan_su_ap_ca_nguoi_vao_bang_uy_quyen() {
         let (status, _) =
             call(&chain, "GET", "/end-users", &chain.agent, Some("parent"), None).await;
         assert_eq!(status, StatusCode::OK);
+        // `GET /me` nói về khách đang vào: ở khách con phải bật MFA, ở khách nhà thì không.
+        let (_, me) = call(&chain, "GET", "/me", &chain.agent, Some("child"), None).await;
+        assert_eq!(
+            (me["data"]["access"].as_str(), me["data"]["mfa_required"].as_bool()),
+            (Some("delegation"), Some(true)),
+            "{me}"
+        );
+        let (_, me) = call(&chain, "GET", "/me", &chain.agent, Some("parent"), None).await;
+        assert_eq!(me["data"]["mfa_required"], false, "{me}");
+        // `GET /me/tenants`: khách con mang dấu phải bật MFA, khách nhà thì không.
+        let (_, tenants) = call(&chain, "GET", "/me/tenants", &chain.agent, None, None).await;
+        let flag = |access: &str| {
+            tenants["data"].as_array().unwrap().iter().find(|row| row["access"] == access).unwrap()
+                ["mfa_required"]
+                .clone()
+        };
+        assert_eq!((flag("direct"), flag("delegation")), (json!(false), json!(true)), "{tenants}");
 
         // Đối chứng: người đó bật MFA thì vào khách con được — lần từ chối trên là do MFA.
         crate::support_tests::turn_on_totp(&chain.app, "parent", &chain.agent).await;
         let (status, listed) =
             call(&chain, "GET", "/end-users", &chain.agent, Some("child"), None).await;
         assert_eq!(status, StatusCode::OK, "{listed}");
+        let (_, me) = call(&chain, "GET", "/me", &chain.agent, Some("child"), None).await;
+        assert_eq!(me["data"]["mfa_required"], false, "{me}");
+        let (_, tenants) = call(&chain, "GET", "/me/tenants", &chain.agent, None, None).await;
+        assert!(tenants["data"].as_array().unwrap().iter().all(|row| row["mfa_required"] == false));
     })
     .await
     .unwrap();

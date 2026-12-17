@@ -76,7 +76,7 @@ pub(crate) struct EmailChangeReport {
         (status = 202, description = "A verification mail is on its way."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key or a token given to an app; sign in with your password (code `auth.session_required`).", body = Problem),
-        (status = 409, description = "The address is already verified; code `auth.email_already_verified`.", body = Problem),
+        (status = 409, description = "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`).", body = Problem),
     )
 )]
 async fn resend_verification(
@@ -107,7 +107,7 @@ async fn resend_verification(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The address is already verified; code `auth.email_already_verified`.", body = Problem),
+        (status = 409, description = "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`).", body = Problem),
     )
 )]
 async fn resend_user_verification(

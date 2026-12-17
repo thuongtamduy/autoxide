@@ -222,7 +222,9 @@ pub const RATE_LIMIT_STORE: Setting = Setting::new(
 pub const CLIENT_IP_HEADER: Setting = Setting::new(
     "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
     "Behind a reverse proxy, the header in which the proxy passes the client's address, \
-     usually `X-Forwarded-For`. Set it only when every request goes through your proxies: \
+     usually `X-Forwarded-For`, or `Forwarded` (RFC 7239, its `for=` values). The client's source \
+     port, stored with events, comes from the same chosen entry (`ip:port`, `for=\"ip:port\"`) or \
+     is left out. Set it only when every request goes through your proxies: \
      clients can forge the header otherwise. Without AUTOXIDE_HTTP_TRUSTED_PROXIES the address \
      is found by counting proxies, so a client that reaches this port directly chooses its own \
      address (the server warns at startup): list your proxies there, or open the port only to \

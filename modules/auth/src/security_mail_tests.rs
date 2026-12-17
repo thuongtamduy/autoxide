@@ -588,4 +588,5 @@ async fn revoked_events(services: &Services) -> usize {
 }
 
 mod limit;
+mod more_alerts;
 mod revoked;

@@ -17,7 +17,7 @@ SQLite can move to PostgreSQL later without losing data ([below](#moving-from-sq
 
 | Secret | Purpose |
 | --- | --- |
-| `AUTOXIDE_AUTH_TOKEN_SECRET` | Signs access tokens. Same on every server. Without it a random key is made at start and tokens die on restart |
+| `AUTOXIDE_AUTH_TOKEN_SECRET` | Optional. Signs access tokens; same on every server. Unset: the key is derived from `AUTOXIDE_SECRET_KEY` (or the key kept in the database), so it is stable across restarts and servers. Moving from a set value to the derived key makes access tokens already issued fail once (clients refresh) |
 | `AUTOXIDE_SECRET_KEY` | Signs short-lived tokens, keys hashes of visitors' IP addresses, encrypts stored secrets. **Required** when `AUTOXIDE_HTTP_PUBLIC_URL` is `https://…` or `AUTOXIDE_TENANCY_MODE=multi` (the server refuses to start). Keep a copy apart from the database and its backups |
 | `POSTGRES_PASSWORD` | Database password (A only) |
 

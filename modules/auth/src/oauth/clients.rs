@@ -5,7 +5,7 @@
 //!   (`net::PublicOnly`, không proxy, không theo chuyển hướng, chỉ 200, tối đa 5 KB), kiểm `client_id` trùng URL,
 //!   cấm secret, chỉ nhận client public (`none`). Giữ trong bộ nhớ theo `Cache-Control` (kẹp 5 phút – 24 giờ); lỗi
 //!   giữ 30 giây để không bị dùng làm công cụ dội request. Không tải `logo_uri`; `client_name` là dữ liệu chưa tin.
-//! - **Đăng ký động** (RFC 7591, deprecated trong MCP 2026-07-28): `POST /oauth/register` lưu client public ở khách
+//! - **Đăng ký động** (RFC 7591, deprecated trong MCP 2026-07-28; mặc định tắt, `AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION`): `POST /oauth/register` lưu client public ở khách
 //!   nền tảng, `client_id` = `axdc_<id>`.
 
 use std::collections::HashMap;

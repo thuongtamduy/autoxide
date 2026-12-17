@@ -219,7 +219,7 @@ pub mod access {
         AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
     };
     pub use crate::security::access::recheck::{
-        ACCESS_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Rights,
+        ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Rights,
     };
     pub use crate::security::access::share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
     pub use crate::security::access::step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
@@ -257,7 +257,9 @@ pub mod tenancy {
     pub use crate::data::tenancy::moves::{
         TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
     };
-    pub use crate::data::tenancy::org_settings::{OrgSetting, OrgSettingCatalog};
+    pub use crate::data::tenancy::org_settings::{
+        OrgSetting, OrgSettingCatalog, OrgSettingConvert,
+    };
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
     pub use crate::data::tenancy::registry::{
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,

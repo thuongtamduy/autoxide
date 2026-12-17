@@ -5,11 +5,12 @@
 //! `act`, không `sid`) là token hỏng. Máy chủ kiểm chữ ký bằng khoá bí mật, không cần
 //! hỏi database — nên token phải sống ngắn: nó không thu hồi được trước khi hết hạn.
 //!
-//! **Khoá ký theo khách:** khách mặc định ký bằng đúng khoá cấu hình
-//! (`AUTOXIDE_AUTH_TOKEN_SECRET`); khách
-//! khác ký bằng khoá dẫn xuất `HMAC-SHA256(khoá cấu hình, "auth.access_token\0tenant\0<id>")`,
-//! cùng cách nhãn với `SecretKey::derive_for` của kernel. Khoá cấu hình không lấy từ `SecretKey`
-//! nên dẫn xuất ở đây. Đổi `tid` của token sang khách khác mà giữ chữ ký thì chữ ký không khớp
+//! **Khoá ký:** `AUTOXIDE_AUTH_TOKEN_SECRET` nếu đặt; không thì `SecretKey::derive("auth.access_token")` của
+//! kernel — cùng khoá trên mọi máy chủ dùng chung khoá gốc, không đổi khi khởi động lại.
+//!
+//! **Khoá ký theo khách:** khách mặc định ký bằng đúng khoá ký ở trên; khách
+//! khác ký bằng khoá dẫn xuất `HMAC-SHA256(khoá ký, "auth.access_token\0tenant\0<id>")`,
+//! cùng cách nhãn với `SecretKey::derive_for` của kernel. Đổi `tid` của token sang khách khác mà giữ chữ ký thì chữ ký không khớp
 //! khoá của khách kia: token bị từ chối.
 //!
 //! Tự viết thay vì dùng thư viện `jsonwebtoken`: ta chỉ cần đúng một thuật toán,
@@ -27,7 +28,9 @@ use hmac::{Hmac, KeyInit, Mac};
 pub(crate) use autoxide_kernel::secret::{random_token, sha256};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
@@ -108,11 +111,24 @@ struct Header {
 /// Bộ cấp và kiểm access token.
 #[derive(Clone)]
 pub(crate) struct AccessTokens {
-    key: Vec<u8>,
-    /// Khoá cũ (`AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS`): chỉ để KIỂM token ký trước khi đổi khoá.
-    previous: Vec<Vec<u8>>,
+    /// Khoá cấu hình (`AUTOXIDE_AUTH_TOKEN_SECRET` + `…_PREVIOUS`); `None` thì dẫn từ khoá gốc `secrets`.
+    fixed: Option<Keys>,
+    secrets: Option<autoxide_kernel::secret::SecretKey>,
+    // `OnceCell` của tokio: lần dùng đầu dẫn khoá (có thể đọc khoá gốc trong database), các lần sau dùng lại —
+    // đường nóng (kiểm token mỗi request) không thêm truy vấn.
+    keys: Arc<OnceCell<Keys>>,
     ttl: Duration,
 }
+
+/// Khoá ký hiện tại và các khoá cũ chỉ để KIỂM token ký trước khi đổi khoá.
+#[derive(Clone)]
+struct Keys {
+    key: Vec<u8>,
+    previous: Vec<Vec<u8>>,
+}
+
+/// Mục đích của khoá ký khi dẫn từ khoá gốc của kernel (`SecretKey::derive`).
+const DERIVED_PURPOSE: &str = "auth.access_token";
 
 // Tự viết `Debug` để khoá không bao giờ lọt vào log.
 impl std::fmt::Debug for AccessTokens {
@@ -122,16 +138,51 @@ impl std::fmt::Debug for AccessTokens {
 }
 
 impl AccessTokens {
+    /// Ký bằng khoá cấu hình `key`.
     pub(crate) fn new(key: Vec<u8>, ttl: Duration) -> Self {
-        AccessTokens { key, previous: Vec::new(), ttl }
+        AccessTokens {
+            fixed: Some(Keys { key, previous: Vec::new() }),
+            secrets: None,
+            keys: Arc::new(OnceCell::new()),
+            ttl,
+        }
+    }
+
+    /// Ký bằng khoá dẫn từ khoá gốc của chương trình (`AUTOXIDE_SECRET_KEY`, hay khoá kernel giữ trong database):
+    /// mọi máy chủ dùng chung database / `AUTOXIDE_SECRET_KEY` có cùng khoá, khởi động lại không đổi khoá. Đổi
+    /// khoá gốc (cũ vào `AUTOXIDE_SECRET_KEY_PREVIOUS`) thì token ký bằng khoá cũ vẫn được nhận.
+    pub(crate) fn derived(secrets: autoxide_kernel::secret::SecretKey, ttl: Duration) -> Self {
+        AccessTokens { fixed: None, secrets: Some(secrets), keys: Arc::new(OnceCell::new()), ttl }
     }
 
     /// Nhận thêm token ký bằng các khoá cũ `previous` trong lúc đổi khoá: token mới vẫn
     /// ký bằng khoá hiện tại, nên đổi khoá không đăng xuất ai. Định dạng token không đổi (không
-    /// thêm `kid`): token đang nằm ở client vẫn đọc được.
+    /// thêm `kid`): token đang nằm ở client vẫn đọc được. Chỉ cho khoá cấu hình.
     pub(crate) fn with_previous(mut self, previous: Vec<Vec<u8>>) -> Self {
-        self.previous = previous;
+        if let Some(fixed) = &mut self.fixed {
+            fixed.previous = previous;
+        }
         self
+    }
+
+    async fn keys(&self) -> Result<&Keys, Error> {
+        self.keys
+            .get_or_try_init(|| async {
+                if let Some(fixed) = &self.fixed {
+                    return Ok(fixed.clone());
+                }
+                let secrets = self
+                    .secrets
+                    .as_ref()
+                    .ok_or_else(|| Error::internal("access tokens: no signing key"))?;
+                let mut keys = secrets.verification_keys(DERIVED_PURPOSE).await?.into_iter();
+                let key = keys
+                    .next()
+                    .ok_or_else(|| Error::internal("access tokens: no signing key"))?
+                    .to_vec();
+                Ok(Keys { key, previous: keys.map(|key| key.to_vec()).collect() })
+            })
+            .await
     }
 
     /// Thời gian sống của một token.
@@ -141,7 +192,7 @@ impl AccessTokens {
 
     /// Cấp token cho người dùng `user` của khách `tenant`, tính từ `now`, thuộc phiên `session`
     /// (kèm lần xác thực gần nhất và mức của nó).
-    pub(crate) fn issue(
+    pub(crate) async fn issue(
         &self,
         tenant: TenantId,
         user: Uuid,
@@ -163,12 +214,12 @@ impl AccessTokens {
             act: None,
             vas: None,
         };
-        self.sign(tenant, &claims)
+        self.sign(tenant, &claims).await
     }
 
     /// Token "xem như": `sub` = người bị xem `target`, `act.sub` = người xem `actor`, `vas` = phiên
     /// `session`, hết hạn lúc `expires_at` (không refresh token, không gia hạn).
-    pub(crate) fn issue_view_as(
+    pub(crate) async fn issue_view_as(
         &self,
         tenant: TenantId,
         target: Uuid,
@@ -189,16 +240,15 @@ impl AccessTokens {
             act: Some(ActClaim { sub: actor }),
             vas: Some(session),
         };
-        self.sign(tenant, &claims)
+        self.sign(tenant, &claims).await
     }
 
-    fn sign(&self, tenant: TenantId, claims: &Claims) -> Result<String, Error> {
+    async fn sign(&self, tenant: TenantId, claims: &Claims) -> Result<String, Error> {
+        let key = &self.keys().await?.key;
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).map_err(Error::internal)?);
         let signing_input = format!("{HEADER}.{payload}");
         let signature = URL_SAFE_NO_PAD.encode(
-            signer(&self.key, tenant, claims.vas.is_some(), &signing_input)?
-                .finalize()
-                .into_bytes(),
+            signer(key, tenant, claims.vas.is_some(), &signing_input)?.finalize().into_bytes(),
         );
         Ok(format!("{signing_input}.{signature}"))
     }
@@ -206,7 +256,7 @@ impl AccessTokens {
     /// Kiểm `token` tại thời điểm `now`; hợp lệ thì trả (khách, ID người dùng). Khách đọc từ
     /// claim `tid` TRƯỚC khi kiểm chữ ký — để chọn khoá — rồi chữ ký phải khớp khoá của đúng khách
     /// đó: `tid` giả không qua được.
-    pub(crate) fn verify(&self, token: &str, now: Timestamp) -> Result<Verified, Error> {
+    pub(crate) async fn verify(&self, token: &str, now: Timestamp) -> Result<Verified, Error> {
         // Đúng ba phần `header.payload.signature`; chữ ký phủ `header.payload`.
         let (signing_input, signature) = token.rsplit_once('.').ok_or_else(invalid_token)?;
         let (header, payload) = signing_input.split_once('.').ok_or_else(invalid_token)?;
@@ -225,8 +275,9 @@ impl AccessTokens {
         let tenant = claims.tid.map(TenantId::from_uuid).ok_or_else(invalid_token)?;
         // `verify_slice` so sánh trong thời gian không đổi: không lộ dần chữ ký đúng
         // qua thời gian trả lời. Thử khoá hiện tại rồi từng khoá cũ (đang đổi khoá).
+        let keys = self.keys().await?;
         let mut valid = false;
-        for key in std::iter::once(&self.key).chain(&self.previous) {
+        for key in std::iter::once(&keys.key).chain(&keys.previous) {
             if signer(key, tenant, claims.vas.is_some(), signing_input)?
                 .verify_slice(&signature)
                 .is_ok()
@@ -360,332 +411,11 @@ pub(crate) async fn resolve<'t>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use autoxide_kernel::time::Duration as TimeSpan;
-
-    fn tokens() -> AccessTokens {
-        AccessTokens::new(b"0123456789abcdef0123456789abcdef".to_vec(), Duration::from_secs(900))
-    }
-
-    fn now() -> Timestamp {
-        Timestamp::from_unix_seconds(1_800_000_000).unwrap()
-    }
-
-    fn stamp() -> crate::session::Stamp {
-        crate::session::Stamp {
-            id: Uuid::nil(),
-            authenticated_at: now(),
-            multi_factor: false,
-            ends_at: now() + autoxide_kernel::time::Duration::from_days(365),
-        }
-    }
-
-    pub(super) fn stamp_at(id: Uuid, at: Timestamp) -> crate::session::Stamp {
-        crate::session::Stamp {
-            id,
-            authenticated_at: at,
-            multi_factor: false,
-            ends_at: at + autoxide_kernel::time::Duration::from_days(365),
-        }
-    }
-
-    #[test]
-    fn header_da_ma_hoa_dung() {
-        assert_eq!(
-            String::from_utf8(URL_SAFE_NO_PAD.decode(HEADER).unwrap()).unwrap(),
-            r#"{"alg":"HS256","typ":"JWT"}"#
-        );
-    }
-
-    /// Ký `claims` (JSON) bằng `key` như bản một khách cũ (khoá cấu hình, không theo khách).
-    fn sign_with(key: &[u8], claims: &str) -> String {
-        let payload = URL_SAFE_NO_PAD.encode(claims.as_bytes());
-        let signing_input = format!("{HEADER}.{payload}");
-        let mut mac = hmac(key).unwrap();
-        mac.update(signing_input.as_bytes());
-        format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
-    }
-
-    #[test]
-    fn cap_roi_kiem_lai_duoc() {
-        let user = Uuid::now_v7();
-        let token = tokens().issue(DEFAULT_TENANT, user, now(), stamp()).unwrap();
-
-        assert_eq!(token.split('.').count(), 3);
-        assert_eq!(
-            tokens().verify(&token, now()).map(|v| (v.tenant, v.user)).unwrap(),
-            (DEFAULT_TENANT, user)
-        );
-        let (_, payload) = token.split_once('.').unwrap();
-        let claims: Claims = decode_json(payload.split_once('.').unwrap().0).unwrap();
-        assert_eq!(claims.tid, Some(DEFAULT_TENANT.as_uuid()));
-    }
-
-    /// Khách khác ký bằng khoá riêng; đổi `tid` mà giữ chữ ký thì bị từ chối; token thiếu `tid` hay
-    /// thiếu `sid` bị từ chối.
-    #[test]
-    fn khoa_theo_khach_va_token_cu() {
-        let other = TenantId::from_uuid(Uuid::now_v7());
-        let user = Uuid::now_v7();
-        let token = tokens().issue(other, user, now(), stamp()).unwrap();
-        assert_eq!(
-            tokens().verify(&token, now()).map(|v| (v.tenant, v.user)).unwrap(),
-            (other, user)
-        );
-        // Khoá của khách khác khác khoá cấu hình: cùng nội dung, khác chữ ký.
-        let in_default = tokens().issue(DEFAULT_TENANT, user, now(), stamp()).unwrap();
-        assert_ne!(token.rsplit_once('.').unwrap().1, in_default.rsplit_once('.').unwrap().1);
-
-        // `tid` đổi sang khách mặc định (hay khách khác), chữ ký giữ nguyên.
-        let signature = token.rsplit_once('.').unwrap().1;
-        for tid in [DEFAULT_TENANT, TenantId::from_uuid(Uuid::now_v7())] {
-            let claims = format!(
-                r#"{{"iss":"autoxide","sub":"{user}","tid":"{tid}","iat":0,"exp":9999999999}}"#
-            );
-            let forged =
-                format!("{HEADER}.{}.{signature}", URL_SAFE_NO_PAD.encode(claims.as_bytes()));
-            assert_eq!(tokens().verify(&forged, now()).unwrap_err().code(), "auth.invalid_token");
-        }
-
-        // Token không `tid` (ký bằng khoá cấu hình), hay không `sid` (không kiểm được phiên): bị từ chối,
-        // phiên bản 0.x không giữ đường token cũ.
-        let legacy = sign_with(
-            b"0123456789abcdef0123456789abcdef",
-            &format!(
-                r#"{{"iss":"autoxide","sub":"{user}","sid":"{}","iat":0,"exp":9999999999}}"#,
-                Uuid::now_v7()
-            ),
-        );
-        assert_eq!(tokens().verify(&legacy, now()).unwrap_err().code(), "auth.invalid_token");
-        let sessionless = tokens()
-            .sign(
-                other,
-                &Claims {
-                    iss: ISSUER.to_owned(),
-                    sub: user,
-                    tid: Some(other.as_uuid()),
-                    iat: 0,
-                    exp: 9_999_999_999,
-                    auth_time: None,
-                    sid: None,
-                    acr: None,
-                    act: None,
-                    vas: None,
-                },
-            )
-            .unwrap();
-        assert_eq!(tokens().verify(&sessionless, now()).unwrap_err().code(), "auth.invalid_token");
-
-        // Token "xem như" không được mang `sid`, và phải có đủ cả `vas` lẫn `act`.
-        let claims = |sid, act, vas| Claims {
-            iss: ISSUER.to_owned(),
-            sub: user,
-            tid: Some(other.as_uuid()),
-            iat: 0,
-            exp: 9_999_999_999,
-            auth_time: None,
-            sid,
-            acr: None,
-            act,
-            vas,
-        };
-        let id = Some(Uuid::now_v7());
-        let actor = Some(ActClaim { sub: Uuid::now_v7() });
-        for broken in [claims(id, actor, id), claims(None, None, id), claims(None, actor, None)] {
-            let token = tokens().sign(other, &broken).unwrap();
-            assert_eq!(tokens().verify(&token, now()).unwrap_err().code(), "auth.invalid_token");
-        }
-        let view_as = tokens().sign(other, &claims(None, actor, id)).unwrap();
-        assert!(tokens().verify(&view_as, now()).unwrap().view_as.is_some());
-    }
-
-    #[test]
-    fn het_han_thi_bao_rieng() {
-        let token = tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap();
-
-        let still_valid = tokens().verify(&token, now() + TimeSpan::from_secs(899));
-        let expired = tokens().verify(&token, now() + TimeSpan::from_secs(900));
-
-        assert!(still_valid.is_ok());
-        assert_eq!(expired.unwrap_err().code(), "auth.token_expired");
-    }
-
-    fn keyed(key: &[u8]) -> AccessTokens {
-        AccessTokens::new(key.to_vec(), Duration::from_secs(900))
-    }
-
-    const OLD: &[u8] = b"old-key-old-key-old-key-old-key!";
-    const NEW: &[u8] = b"new-key-new-key-new-key-new-key!";
-
-    /// Đổi khoá: token ký bằng khoá cũ vẫn hợp lệ khi khoá cũ nằm trong danh sách chuyển tiếp — ở
-    /// khách mặc định lẫn khách khác (khoá dẫn theo khách).
-    #[test]
-    fn token_ky_bang_khoa_cu_van_hop_le_trong_chuyen_tiep() {
-        let user = Uuid::now_v7();
-        let other = TenantId::from_uuid(Uuid::now_v7());
-        let rotated = keyed(NEW).with_previous(vec![OLD.to_vec()]);
-        for tenant in [DEFAULT_TENANT, other] {
-            let old = keyed(OLD).issue(tenant, user, now(), stamp()).unwrap();
-            assert_eq!(
-                rotated.verify(&old, now()).map(|v| (v.tenant, v.user)).unwrap(),
-                (tenant, user)
-            );
-            // Bỏ khoá cũ khỏi danh sách thì token cũ hết hiệu lực.
-            assert_eq!(keyed(NEW).verify(&old, now()).unwrap_err().code(), "auth.invalid_token");
-        }
-    }
-
-    #[test]
-    fn token_ky_bang_khoa_la_bi_tu_choi() {
-        let rotated = keyed(NEW).with_previous(vec![OLD.to_vec()]);
-        let stranger = keyed(b"someone-elses-key-someone-elses!").issue(
-            DEFAULT_TENANT,
-            Uuid::now_v7(),
-            now(),
-            stamp(),
-        );
-        assert_eq!(
-            rotated.verify(&stranger.unwrap(), now()).unwrap_err().code(),
-            "auth.invalid_token"
-        );
-    }
-
-    #[test]
-    fn token_moi_ky_bang_khoa_moi() {
-        let rotated = keyed(NEW).with_previous(vec![OLD.to_vec()]);
-        let token = rotated.issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap();
-        assert!(keyed(NEW).verify(&token, now()).is_ok());
-        assert!(keyed(OLD).verify(&token, now()).is_err());
-    }
-
-    #[test]
-    fn sai_khoa_sua_noi_dung_hay_hong_deu_bi_tu_choi() {
-        let token = tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap();
-        let other_key = AccessTokens::new(
-            b"another-key-another-key-another!!".to_vec(),
-            Duration::from_secs(900),
-        );
-        let (signing_input, signature) = token.rsplit_once('.').unwrap();
-        let (_, payload) = signing_input.split_once('.').unwrap();
-        // Đổi `sub` sang người khác mà giữ chữ ký cũ.
-        let forged_claims =
-            format!(r#"{{"iss":"autoxide","sub":"{}","iat":0,"exp":9999999999}}"#, Uuid::now_v7());
-        let forged =
-            format!("{HEADER}.{}.{signature}", URL_SAFE_NO_PAD.encode(forged_claims.as_bytes()));
-        // Token "không chữ ký" kiểu `alg: none`.
-        let none_header = URL_SAFE_NO_PAD.encode(br#"{"alg":"none","typ":"JWT"}"#);
-        let unsigned = format!("{none_header}.{payload}.");
-
-        for bad in [
-            other_key.issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap(),
-            forged,
-            unsigned,
-            format!("{token}.extra"),
-            "not-a-token".to_owned(),
-            String::new(),
-        ] {
-            let error = tokens().verify(&bad, now()).unwrap_err();
-            assert_eq!(error.code(), "auth.invalid_token", "{bad}");
-        }
-    }
-
-    #[test]
-    fn refresh_token_ngau_nhien_va_bam_on_dinh() {
-        let first = random_token(32).unwrap();
-        let second = random_token(32).unwrap();
-
-        assert_eq!(first.len(), 43);
-        assert_ne!(first, second);
-        assert_eq!(hash_refresh_token(&first), hash_refresh_token(&first));
-        assert_ne!(hash_refresh_token(&first), first);
-    }
-
-    #[test]
-    fn debug_khong_in_khoa() {
-        assert!(!format!("{:?}", tokens()).contains("0123456789"));
-    }
-}
+mod tests;
 
 /// Thử phá access token: khoá sinh ngẫu nhiên lúc chạy.
 #[cfg(test)]
-mod properties {
-    use super::*;
-    use proptest::prelude::*;
-
-    fn tenant() -> impl Strategy<Value = TenantId> {
-        prop_oneof![
-            Just(DEFAULT_TENANT),
-            any::<u128>().prop_map(|id| TenantId::from_uuid(Uuid::from_u128(id)))
-        ]
-    }
-
-    fn at(seconds: i64) -> Timestamp {
-        Timestamp::from_unix_seconds(seconds).unwrap()
-    }
-
-    proptest! {
-        #[test]
-        fn cap_roi_kiem_lai_ra_dung_khach_va_nguoi_dung(
-            key in proptest::collection::vec(any::<u8>(), 32..64),
-            tenant in tenant(),
-            user in any::<u128>(),
-            session in any::<u128>(),
-            now in 1_000_000_000i64..4_000_000_000,
-        ) {
-            let tokens = AccessTokens::new(key, Duration::from_secs(900));
-            let (user, session) = (Uuid::from_u128(user), Uuid::from_u128(session));
-            let token = tokens.issue(tenant, user, at(now), super::tests::stamp_at(session, at(now))).unwrap();
-            let verified = tokens.verify(&token, at(now + 899)).unwrap();
-            prop_assert_eq!((verified.tenant, verified.user, verified.session), (tenant, user, Some(session)));
-            // Hết hạn đúng lúc `exp`.
-            let expired = tokens.verify(&token, at(now + 900)).unwrap_err();
-            prop_assert_eq!(expired.code(), "auth.token_expired");
-        }
-
-        #[test]
-        fn sua_mot_ky_tu_hay_khoa_khac_thi_tu_choi(
-            key in proptest::collection::vec(any::<u8>(), 32..64),
-            other in proptest::collection::vec(any::<u8>(), 32..64),
-            tenant in tenant(),
-            index in any::<proptest::sample::Index>(),
-            replacement in proptest::char::range('-', 'z'),
-        ) {
-            let tokens = AccessTokens::new(key.clone(), Duration::from_secs(900));
-            let now = at(1_800_000_000);
-            let token = tokens.issue(tenant, Uuid::nil(), now, super::tests::stamp_at(Uuid::nil(), now)).unwrap();
-            if other != key {
-                prop_assert!(AccessTokens::new(other, Duration::from_secs(900)).verify(&token, now).is_err());
-            }
-            let mut chars: Vec<char> = token.chars().collect();
-            let at_index = index.index(chars.len());
-            prop_assume!(chars[at_index] != replacement);
-            chars[at_index] = replacement;
-            let tampered: String = chars.into_iter().collect();
-            prop_assert!(tokens.verify(&tampered, now).is_err(), "{tampered}");
-        }
-
-        #[test]
-        fn chuoi_bat_ky_khong_panic(token in "\\PC{0,300}|[A-Za-z0-9_-]{0,40}\\.[A-Za-z0-9_-]{0,80}\\.[A-Za-z0-9_-]{0,50}") {
-            let tokens = AccessTokens::new(vec![7; 32], Duration::from_secs(900));
-            prop_assert!(tokens.verify(&token, at(1_800_000_000)).is_err());
-        }
-
-        #[test]
-        fn khoa_cu_van_kiem_duoc_trong_luc_doi_khoa(
-            old in proptest::collection::vec(any::<u8>(), 32..64),
-            new in proptest::collection::vec(any::<u8>(), 32..64),
-            tenant in tenant(),
-        ) {
-            let now = at(1_800_000_000);
-            let token = AccessTokens::new(old.clone(), Duration::from_secs(900))
-                .issue(tenant, Uuid::nil(), now, super::tests::stamp_at(Uuid::nil(), now))
-                .unwrap();
-            let rotated = AccessTokens::new(new, Duration::from_secs(900)).with_previous(vec![old]);
-            prop_assert_eq!(rotated.verify(&token, now).unwrap().tenant, tenant);
-        }
-    }
-}
+mod properties;
 
 /// Dùng token một lần `raw` của `tokens` cho `purpose` trong một transaction ngắn của khách `tenant` (lệnh ghi lẻ, như
 /// trước trên kết nối ghi): `None` khi token lạ, sai mục đích, hết hạn hay đã dùng.

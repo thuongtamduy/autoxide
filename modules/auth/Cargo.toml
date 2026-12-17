@@ -36,6 +36,7 @@ tokio.workspace = true
 totp-rs.workspace = true
 webauthn_rp.workspace = true
 tracing.workspace = true
+unicode-normalization.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

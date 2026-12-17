@@ -51,6 +51,16 @@ pub const WAIT_SECONDS: Setting = Setting::new(
 )
 .with_default("10");
 
+pub const STATEMENT_TIMEOUT_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS",
+    "PostgreSQL only: the server stops a statement that runs longer than this, and ends a session left idle \
+     inside a transaction this long (`statement_timeout`, `idle_in_transaction_session_timeout`), so a request \
+     cancelled by its timeout does not leave its statement running and holding locks. Kernel work meant to run \
+     long (migrations, snapshots, backups, tenant copies and exports) lifts it for its own transaction. `0` turns \
+     it off. SQLite ignores it.",
+)
+.with_default("60");
+
 /// The two databases Autoxide supports. Where code must branch on the database, it uses `match` on this
 /// type: adding a new database makes the compiler point out every place that needs handling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +225,8 @@ pub struct DatabaseConfig {
     pub read_connections: u32,
     /// How long to wait for an idle connection, or for the lock held by another writer.
     pub wait: Duration,
+    /// Postgres: the server-side limit of one statement, and of a session idle inside a transaction; `None`: none.
+    pub statement_timeout: Option<Duration>,
 }
 
 impl DatabaseConfig {
@@ -230,6 +242,8 @@ impl DatabaseConfig {
         let read_connections =
             reader.get_with(&READ_CONNECTIONS, |raw| parse_in_range(raw, 1u32, 1000));
         let wait = reader.get_with(&WAIT_SECONDS, |raw| parse_in_range(raw, 1u64, 300));
+        let statement_timeout =
+            reader.get_with(&STATEMENT_TIMEOUT_SECONDS, |raw| parse_in_range(raw, 0u64, 86_400));
         let (url, read_url) = (url?, read_url?);
 
         if url.is_sqlite_in_memory() {
@@ -257,6 +271,9 @@ impl DatabaseConfig {
             write_connections: write_connections?,
             read_connections: read_connections?,
             wait: Duration::from_secs(wait?),
+            statement_timeout: Some(statement_timeout?)
+                .filter(|seconds| *seconds > 0)
+                .map(Duration::from_secs),
         })
     }
 }
@@ -281,6 +298,9 @@ mod tests {
         assert_eq!(config.read_url, None);
         assert_eq!((config.write_connections, config.read_connections), (10, 10));
         assert_eq!(config.wait, Duration::from_secs(10));
+        assert_eq!(config.statement_timeout, Some(Duration::from_secs(60)));
+        let off = read(&[("AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS", "0")]).unwrap();
+        assert_eq!(off.statement_timeout, None);
     }
 
     #[test]

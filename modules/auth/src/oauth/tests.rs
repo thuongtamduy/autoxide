@@ -786,8 +786,10 @@ mod grant_revoke;
 mod grant_tools;
 mod password_change;
 mod refresh_reuse_alert;
+mod registration;
 mod revoked_reuse;
 mod setup;
+mod statements;
 mod token_exchange;
 
 use self::setup::{oauth_app, oauth_services, oauth_setup, oauth_setup_with};

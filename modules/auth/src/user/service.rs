@@ -48,6 +48,15 @@ pub(crate) enum PasswordWrite {
     Recovery,
 }
 
+/// Tài khoản của mật khẩu đang kiểm: chữ theo ngữ cảnh (email, tên) lấy từ đâu.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PasswordOwner<'a> {
+    /// Tài khoản có sẵn: đọc email, tên của nó.
+    Account(Uuid),
+    /// Tài khoản sắp tạo.
+    New { email: &'a str, name: &'a str },
+}
+
 /// Dữ liệu để tạo một người dùng.
 #[derive(Debug, Clone)]
 pub(crate) struct NewUser {
@@ -128,6 +137,10 @@ impl UserService {
     }
 
     /// Chính sách MFA của khách (cho service mượn `UserService`: phiên, link đăng nhập).
+    pub(crate) fn tenant_policy(&self) -> &crate::policy::TenantPolicy {
+        self.passwords.policy()
+    }
+
     pub(crate) fn mfa_policy(&self) -> &crate::mfa::MfaPolicy {
         &self.mfa_policy
     }
@@ -357,7 +370,7 @@ impl UserService {
         email: &str,
     ) -> Result<Option<User>, Error> {
         let email = autoxide_kernel::unstable::email::normalize(email);
-        // Email rỗng là của mọi tài khoản chỉ có số điện thoại: không tra ra một người.
+        // Email rỗng là của mọi tài khoản dịch vụ: không tra ra một người.
         if email.is_empty() {
             return Ok(None);
         }

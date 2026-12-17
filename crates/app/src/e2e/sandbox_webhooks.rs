@@ -67,6 +67,9 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
         .password(Some(PASSWORD.to_owned()))
         .admin(true);
     app.api::<dyn Accounts>().unwrap().create(shop, account).await.unwrap();
+    // Đăng nhập (bật TOTP bằng mật khẩu) TRƯỚC khi đánh dấu email đã xác minh: admin chưa có MFA mà email đã xác minh
+    // thì yếu tố đầu tiên phải chứng minh hộp thư bằng token qua mail.
+    let token = super::usable::kit::admin_login_in(app, "shop", EMAIL, PASSWORD).await;
     let verified = sea_orm::sea_query::Query::update()
         .table(sea_orm::sea_query::Alias::new("auth_user"))
         .value(
@@ -76,7 +79,7 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
         .and_where(sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("email")).eq(EMAIL))
         .to_owned();
     shop.database().write().execute(&verified).await.unwrap();
-    super::usable::kit::admin_login_in(app, "shop", EMAIL, PASSWORD).await
+    token
 }
 
 /// Chạy job và dispatcher tới khi hết việc (event → lần giao → job gửi → máy nhận).

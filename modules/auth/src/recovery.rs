@@ -6,7 +6,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 
-use crate::api::{AccountRecovery, User};
+use autoxide_kernel::access::Realm;
+
+use crate::api::{AccountRecovery, NewAccount, User};
 use crate::mfa::MfaService;
 use crate::passkey::PasskeyService;
 use crate::user::UserService;
@@ -49,14 +51,30 @@ impl AccountRecovery for OperatorRecovery {
         Ok((user, removed))
     }
 
-    async fn turn_on_totp(
+    async fn create_with_totp(
         &self,
         tenant: &TenantContext,
-        email: &str,
+        account: NewAccount,
         secret: &str,
     ) -> Result<User, Error> {
-        let user = self.account(tenant, email).await?;
-        self.mfa.turn_on_with_secret(tenant, Actor::system(), user.id, secret).await?;
+        // Kiểm, hash mật khẩu và mã hoá secret NGOÀI transaction ghi (chậm, có thể đọc khoá gốc); lỗi đầu vào báo
+        // trước khi ghi gì.
+        let input = crate::user::NewUser {
+            email: account.email,
+            name: account.name,
+            password: account.password,
+        };
+        let prepared = self.users.prepare_new(tenant, input, Realm::Staff).await?;
+        let sealed = self.mfa.seal_operator_secret(tenant, secret).await?;
+        // MỘT transaction: tài khoản và TOTP cùng có hay cùng không — lỗi giữa chừng không để lại quản trị viên thiếu
+        // TOTP (lần khởi động sau thấy "đã có quản trị viên" và không làm gì nữa).
+        let actor = Actor::system();
+        let transaction = tenant.db().begin_write().await?;
+        let user =
+            self.users.insert_new_in(&transaction, tenant, actor, prepared, account.admin).await?;
+        self.mfa.turn_on_sealed_in(&transaction, tenant, actor, user.id, sealed).await?;
+        transaction.commit().await?;
+        tracing::info!(user_id = %user.id, "created an account with two-step sign-in on");
         Ok(user)
     }
 }
@@ -133,40 +151,37 @@ mod tests {
         .unwrap();
     }
 
-    /// Người vận hành bật TOTP bằng secret họ trao (vd quản trị viên của `autoxide demo`): đăng nhập bằng mật khẩu
-    /// rồi hỏi mã, mã từ secret đó mở phiên. Secret hỏng hay ngắn, tài khoản đã bật: từ chối.
+    /// Người vận hành tạo tài khoản với TOTP bật sẵn bằng secret họ trao (vd quản trị viên của `autoxide demo`):
+    /// đăng nhập bằng mật khẩu rồi hỏi mã, mã từ secret đó mở phiên. Secret hỏng / ngắn, email đã có: không tạo gì
+    /// (tài khoản và TOTP trong cùng một transaction).
     #[tokio::test]
-    async fn nguoi_van_hanh_bat_totp_bang_secret_trao_lai() {
+    async fn nguoi_van_hanh_tao_tai_khoan_kem_totp_nguyen_tu() {
         TestDatabase::run(async |test| {
             let services = crate::testing::services(test).await;
             let tenant = services.tenant.clone();
             let pass = "correct horse battery staple";
-            let account = NewAccount::new("boss@example.com", "Boss")
-                .password(Some(pass.to_owned()))
-                .admin(true);
-            let boss = Accounts::create(services.users.as_ref(), &tenant, account).await.unwrap();
+            let account = || {
+                NewAccount::new("boss@example.com", "Boss")
+                    .password(Some(pass.to_owned()))
+                    .admin(true)
+            };
             let recovery = OperatorRecovery {
                 users: services.users.clone(),
                 mfa: services.mfa.clone(),
                 passkeys: services.passkeys.clone(),
             };
-            let short = recovery.turn_on_totp(&tenant, "boss@example.com", "JBSWY3DP").await;
-            assert_eq!(short.unwrap_err().code(), "validation_failed");
-            let bad = recovery.turn_on_totp(&tenant, "boss@example.com", "not base32!!").await;
-            assert_eq!(bad.unwrap_err().code(), "validation_failed");
-            // Một phiên đang mở trước khi bật: kết thúc cùng lúc bật, như khi chính chủ bật (`confirm_totp`).
-            let open =
-                services.sessions.open_session(&tenant, boss.id, "password", None).await.unwrap();
+            for bad in ["JBSWY3DP", "not base32!!"] {
+                let refused = recovery.create_with_totp(&tenant, account(), bad).await.unwrap_err();
+                assert_eq!(refused.code(), "validation_failed");
+                let none = services.users.find_by_email(&tenant, "boss@example.com").await.unwrap();
+                assert!(none.is_none(), "a refused secret creates no account");
+            }
             let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-            let user = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await.unwrap();
-            let ended = services.sessions.refresh(Some(&tenant), &open.refresh_token).await;
-            assert!(ended.is_err(), "the session opened before is ended");
-            let code = ended.unwrap_err().code().to_owned();
-            assert!(code.starts_with("auth."), "{code}");
-            assert_eq!(user.id, boss.id);
+            let boss = recovery.create_with_totp(&tenant, account(), secret).await.unwrap();
             assert!(services.mfa.status(&tenant, boss.id).await.unwrap().totp_enabled);
-            let again = recovery.turn_on_totp(&tenant, "boss@example.com", secret).await;
-            assert_eq!(again.unwrap_err().code(), "auth.mfa_already_enabled");
+            // Email đã có: lỗi, không tạo gì thêm.
+            let taken = recovery.create_with_totp(&tenant, account(), secret).await.unwrap_err();
+            assert_eq!(taken.code(), "auth.email_taken");
 
             let outcome = services.sessions.login(&tenant, "boss@example.com", pass, None).await;
             let crate::session::LoginOutcome::MfaRequired { mfa_token, .. } = outcome.unwrap()
@@ -177,6 +192,37 @@ mod tests {
             let code = crate::mfa::service::tests::code_at(secret, now);
             let signed_in = services.sessions.complete_mfa(Some(&tenant), &mfa_token, &code, None);
             assert!(signed_in.await.is_ok());
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Bật TOTP bằng secret cho tài khoản có sẵn: phiên đang mở kết thúc (như `confirm_totp`); đã bật thì từ chối.
+    #[tokio::test]
+    async fn bat_totp_bang_secret_ket_thuc_phien_dang_mo() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = services.tenant.clone();
+            let account = NewAccount::new("boss@example.com", "Boss")
+                .password(Some("correct horse battery staple".to_owned()))
+                .admin(true);
+            let boss = Accounts::create(services.users.as_ref(), &tenant, account).await.unwrap();
+            let open =
+                services.sessions.open_session(&tenant, boss.id, "password", None).await.unwrap();
+            let secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+            services
+                .mfa
+                .turn_on_with_secret(&tenant, Actor::system(), boss.id, secret)
+                .await
+                .unwrap();
+            let ended = services.sessions.refresh(Some(&tenant), &open.refresh_token).await;
+            assert!(
+                ended.unwrap_err().code().starts_with("auth."),
+                "the session opened before is ended"
+            );
+            let again =
+                services.mfa.turn_on_with_secret(&tenant, Actor::system(), boss.id, secret).await;
+            assert_eq!(again.unwrap_err().code(), "auth.mfa_already_enabled");
         })
         .await
         .unwrap();

@@ -140,7 +140,7 @@ impl SessionService {
         transaction.commit().await?;
         let session =
             Stamp { id: row.family_id, authenticated_at, multi_factor, ends_at: expires_at };
-        self.tokens(tenant, user.id, session, &new_token, expires_at, now)
+        self.tokens(tenant, user.id, session, &new_token, expires_at, now).await
     }
 
     /// Thu hồi cả họ của `row` và trả lỗi báo token bị dùng lại.
@@ -200,7 +200,7 @@ impl SessionService {
         // Dòng mới của một lượt refresh chen giữa có hạn không trước hạn dòng đã đọc, và mọi dòng đều không quá mốc.
         let ends_at = live.expires_at.min(deadline);
         let stamp = Stamp { id: session, authenticated_at: now, multi_factor, ends_at };
-        self.access_tokens.issue(tenant.id(), user_id, now, stamp)
+        self.access_tokens.issue(tenant.id(), user_id, now, stamp).await
     }
 
     /// Kết thúc họ `family_id` vì đã quá hạn tuyệt đối, trong `transaction` của bên gọi, kèm event `auth.session_expired`

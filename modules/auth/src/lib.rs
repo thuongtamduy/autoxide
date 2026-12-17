@@ -92,6 +92,8 @@ mod personal_fields_tests;
 mod policy;
 mod privacy;
 #[cfg(test)]
+mod privacy_tests;
+#[cfg(test)]
 mod read_only_status_tests;
 #[cfg(test)]
 mod read_only_tests;
@@ -121,6 +123,8 @@ mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
 mod settings;
+#[cfg(test)]
+mod sso_only_tests;
 mod step_up;
 #[cfg(test)]
 mod step_up_tests;
@@ -251,24 +255,15 @@ impl Module for AuthModule {
             UserService::new(Passwords::new().with_policy(policy.clone()), outbox.clone())
                 .with_mfa_policy(mfa_policy.clone()),
         );
-        let secret = match config.token_secret.clone() {
-            Some(secret) => secret,
-            None => {
-                tracing::warn!(
-                    "AUTOXIDE_AUTH_TOKEN_SECRET is not set, so a random signing key is used for this \
-                     run: every access token stops working when the server restarts (people and \
-                     scripts must sign in or refresh again), and several servers cannot accept each \
-                     other's tokens. Fix: put `AUTOXIDE_AUTH_TOKEN_SECRET=<output of `openssl rand \
-                     -base64 48`>` in .env or the environment, then restart."
-                );
-                random_secret()?
-            }
+        let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
+        // Không đặt `AUTOXIDE_AUTH_TOKEN_SECRET`: khoá dẫn từ khoá gốc của kernel, chung cho mọi máy chủ.
+        let access_tokens = match config.token_secret.clone() {
+            Some(secret) => AccessTokens::new(secret, config.access_token_ttl)
+                .with_previous(config.token_secret_previous.clone()),
+            None => AccessTokens::derived(secrets.as_ref().clone(), config.access_token_ttl),
         };
-        let access_tokens = AccessTokens::new(secret, config.access_token_ttl)
-            .with_previous(config.token_secret_previous.clone());
         let throttle = LoginThrottle::new(config.login_max_failures, config.login_lock)?;
         let mailer = context.require::<dyn Mailer>()?;
-        let secrets = context.require::<autoxide_kernel::secret::SecretKey>()?;
 
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
@@ -660,8 +655,8 @@ impl AuthModule {
         ))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
             "token_secret",
-            "AUTOXIDE_AUTH_TOKEN_SECRET is set, so access tokens survive a restart and work \
-             on every server.",
+            "Access tokens are signed with a key every server shares: AUTOXIDE_AUTH_TOKEN_SECRET, \
+             or a key derived from the server's secret key.",
             Arc::new(doctor::TokenSecret { configured: config.token_secret.is_some() }),
         ))?;
         context.check(autoxide_kernel::unstable::doctor::Check::new(
@@ -718,7 +713,7 @@ impl AuthModule {
                 DataCategory::Security,
                 Keep::Days(days.max(1)),
             )
-            .setting(config::REFRESH_TOKEN_DAYS.name),
+            .setting(config::SESSION_IDLE_MINUTES.name),
         ]
     }
 }
@@ -784,14 +779,6 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<role::entity::RolePermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<role::entity::UserRoleRow>(),
     ]
-}
-
-/// Khoá ký token ngẫu nhiên 256 bit, khi người cài chưa đặt khoá.
-fn random_secret() -> Result<Vec<u8>, Error> {
-    let mut secret = vec![0u8; 32];
-    getrandom::fill(&mut secret)
-        .map_err(|error| Error::internal(format!("random number generator: {error}")))?;
-    Ok(secret)
 }
 
 #[cfg(test)]

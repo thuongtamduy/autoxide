@@ -156,6 +156,49 @@ pub(crate) struct SignInMethod {
     pub method: String,
 }
 
+/// A failed password sign-in, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SignInFailure {
+    /// This failure locked password sign-in to the account for a while.
+    pub locked: bool,
+}
+
+/// Payload of `auth.sign_in_failed`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SignInFailed {
+    pub after: SignInFailure,
+}
+
+/// A lock of password sign-in, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LoginLock {
+    /// `network`: this email from one network; `account`: this email from every network not used before.
+    pub scope: String,
+    /// Seconds until a password is checked again.
+    pub retry_after_seconds: u64,
+}
+
+/// Payload of `auth.login_throttled`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LoginThrottled {
+    pub after: LoginLock,
+}
+
+/// A sign-in from a new country.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NewCountry {
+    /// The new session.
+    pub session_id: uuid::Uuid,
+    /// Two-letter ISO 3166-1 code.
+    pub country: String,
+}
+
+/// Payload of `auth.new_country_sign_in`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NewCountrySignIn {
+    pub after: NewCountry,
+}
+
 /// Payload of `auth.signed_in`.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct SignedIn {
@@ -377,6 +420,10 @@ pub(crate) struct InvitationSnapshot {
 /// Payload of `auth.invitation_created`: `after` is the new invitation.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct InvitationCreated(pub Change<InvitationSnapshot>);
+
+// Email người được mời chỉ lưu dạng băm ở bản sao bền (audit): `EventInfo::hashed`.
+pub(crate) const INVITATION_CREATED_HASHED: &[&str] = &["after.email"];
+pub(crate) const INVITATION_REVOKED_HASHED: &[&str] = &["before.email", "after.email"];
 
 /// Payload of `auth.invitation_revoked`: the invitation before and after.
 #[derive(Debug, Serialize, Schema)]

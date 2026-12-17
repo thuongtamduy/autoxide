@@ -671,12 +671,19 @@ impl DatabaseRegistry {
                 .map_err(|error| Error::internal(format!("placement URL is invalid: {error}")))
         };
         let wait = self.0.base.as_ref().map_or(Duration::from_secs(5), |base| base.wait);
+        // Trần thời gian câu của placement như database chính (không có cấu hình chính: mặc định 60 giây).
+        let statement_timeout = self
+            .0
+            .base
+            .as_ref()
+            .map_or(Some(Duration::from_secs(60)), |base| base.statement_timeout);
         let config = DatabaseConfig {
             url: parse(url)?,
             read_url: read_url.map(parse).transpose()?,
             write_connections: self.0.config.write_connections,
             read_connections: self.0.config.read_connections,
             wait,
+            statement_timeout,
         };
         Database::connect(&config).await.map_err(|error| Error::internal(error.to_string()))
     }

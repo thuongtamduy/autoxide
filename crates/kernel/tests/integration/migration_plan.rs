@@ -338,3 +338,42 @@ async fn doi_kieu_cot_la_loi_ro_tren_sqlite_va_chay_duoc_tren_postgres() {
     .await
     .unwrap();
 }
+
+/// Bước migration chạy lâu hơn trần thời gian câu của Postgres.
+struct SlowStep;
+
+impl Migration for SlowStep {
+    fn name(&self) -> &'static str {
+        "m0001_slow_step"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("slow_item").column(schema::pk_uuid("id")))
+            .sql_for(DatabaseBackend::Postgres, "SELECT pg_sleep(2)");
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("slow_item");
+    }
+}
+
+// Migration schema (vd thêm index trên bảng lớn) không theo `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS`: trần 1 giây,
+// bước 2 giây vẫn xong (SQLite không có trần, bước chỉ tạo bảng).
+#[tokio::test]
+async fn migration_khong_theo_tran_thoi_gian_cau() {
+    TestDatabase::run(async |database| {
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", database.url()),
+            ("AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS", "1"),
+        ]);
+        let mut reader = ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        let db = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+        let migrator =
+            Migrator::new(vec![ModuleMigrations::new("slow", vec![Box::new(SlowStep)])]).unwrap();
+        migrator.up(&db).await.unwrap();
+        db.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

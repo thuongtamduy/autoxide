@@ -32,6 +32,30 @@ pub(crate) struct AuditEntry {
     pub chain_hash: Option<String>,
     /// Khoá chuỗi đã ký dòng (`audit-v2`); trống ở dòng `v1`.
     pub chain_key_id: Option<Uuid>,
+    /// Nguồn request đã ghi event (NĐ 333/2026 Điều 16 khoản 6 điểm b: IP, cổng nguồn của đăng nhập / đăng xuất):
+    /// request id, IP và cổng nguồn của client; trống với event của job / lệnh. Không bị xoá khi bỏ dữ liệu của tài
+    /// khoản hay khách đã xoá (là nhật ký hệ thống), chỉ mất cùng dòng khi hết thời hạn lưu.
+    pub request_id: Option<String>,
+    pub client_ip: Option<String>,
+    pub client_port: Option<i32>,
+    /// HMAC của nguồn request dưới khoá chuỗi đã ký dòng (`chain_key_id`): nguồn nằm ngoài chuỗi băm (bước bỏ dữ liệu
+    /// không được đụng tới nó) mà vẫn không sửa được; có khi có một trong ba cột trên.
+    pub origin_mac: Option<String>,
+}
+
+/// Nguồn request của một dòng, cho bước kiểm chuỗi (`crate::chain::verify`): chỉ các cột cần để kiểm `origin_mac`.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct OriginEntry {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub sequence: Option<i64>,
+    pub chain_key_id: Option<Uuid>,
+    pub request_id: Option<String>,
+    pub client_ip: Option<String>,
+    pub client_port: Option<i32>,
+    pub origin_mac: Option<String>,
 }
 
 /// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema của `m0001_create_audit`.
