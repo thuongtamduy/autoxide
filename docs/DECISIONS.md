@@ -1388,8 +1388,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ việc của kernel dùng (vd dọn cài đặt cũ); binary dùng `host::tenancy::all_tenants`, module dùng
   `TenantDirectory::every_tenant(&REASON)`. Giữ: `DatabaseSweep::all_tenants()` (lý do đã khai lúc `every_database`),
   `autoxide_testkit::all_tenants(&db)` (chỉ test).
-  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: `files` còn mở khách theo ID bằng `DatabaseRegistry::tenant`
-  ở job dọn lượt tải lên (không qua `TenantDirectory::open_other_tenant`), test của `audit`, `mail` dựng
+  Giới hạn còn lại: `DatabaseRegistry` vẫn trong `unstable`: test của `audit`, `mail` dựng
   `DatabaseRegistry::single`, và `crates/app` (`keys`, `upgrade`, `rollback`, `backup`), `host::tenancy`,
   `Modules::tenancy()` cần kiểu này; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một schema, một `Migrator` cho mọi database**; bảng control plane chỉ có dữ liệu ở database điều khiển.
@@ -1726,6 +1725,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dọn riêng: chấp nhận vì không chứa dữ liệu ngoài ID người tạo.
 - **Nơi lưu** qua trait kernel `Storage` do `files` cung cấp (module khác bọc `TenantStorage`): ổ đĩa tự viết hoặc S3 /
   R2 bằng `rusty-s3` + `reqwest`; test S3 trên `moto`.
+- **Credential S3 theo chuỗi nguồn của AWS SDK, tự viết** (`store/s3/credentials.rs`, không thêm SDK): khoá tĩnh (kèm
+  `AWS_SESSION_TOKEN`), rồi web identity (`AWS_WEB_IDENTITY_TOKEN_FILE` + `AWS_ROLE_ARN`, STS `AssumeRoleWithWebIdentity`),
+  rồi credential container (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` / `_FULL_URI`, token từ file), rồi IMDSv2. Địa chỉ
+  container `http://` chỉ tới loopback / tác tử ECS, EKS như AWS SDK. Nơi lưu riêng của placement dùng cùng nguồn tạm.
+  Vì: trên EKS pod thường không tới IMDS (hop 1), nên thiếu hai nguồn giữa thì không dùng IAM role được.
+- **Giới hạn tải lên theo khách chỉ hẹp lại**: cài đặt khách `files.allowed_types`, `files.max_bytes` giao với
+  `AUTOXIDE_FILES_ALLOWED_TYPES` / `AUTOXIDE_FILES_MAX_BYTES`, kiểm lúc bắt đầu và lúc hoàn tất lượt tải lên.
 - **Một đường tải lên cho ổ đĩa, S3, R2** (chủ dự án, 10/12/2026): file không đi trong thân request của API thường;
   `POST /files/uploads` cấp đích, client tự PUT, `…/complete` tạo file. Client viết một lần, đổi nơi lưu không đổi code
   client. Tải về luôn `attachment` + `nosniff`; không quyền → 404.
@@ -1807,6 +1813,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Máy quét virus cắm vào được** (`api::Scanner`, module khác khai `provides`, `files` khai `optional`): có module quét thì
   dùng nó; chỉ có `AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS` thì dùng clamd dựng sẵn; có CẢ HAI là lỗi khởi động (không đoán người
   cài muốn cái nào). Bước kiểm của `autoxide doctor` hỏi bằng PING, hạn 10 giây, để máy quét treo không làm doctor treo.
+- **Quét lại hàng loạt theo trạng thái** (`POST /files/scan`, tool `rescan_files`): job nền theo lô 200 file (theo index
+  `(tenant_id, scan_status, id)`), mỗi lô một transaction, rồi xếp lô kế — cho file `unscanned` tải lên trước khi có máy
+  quét và quét lại khi có mẫu virus mới. Không tự quét bù khi máy quét vừa bật: người quản trị chọn lúc chạy.
+  Giới hạn: gọi lại khi lượt trước đã qua lô đầu thì chạy thêm một lượt từ đầu (file đã quét xong có thể quét lần nữa).
 
 ### webhooks
 - **Gửi.** Chỉ tới endpoint cùng khách, chỉ `https://`, ký theo Standard Webhooks; không theo chuyển hướng, chặn địa chỉ
@@ -1824,7 +1834,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`AUTOXIDE_WEBHOOKS_ENDPOINT_CONCURRENCY`, mặc định 2, nhỏ hơn `AUTOXIDE_JOBS_CONCURRENCY` mặc định 4) bằng bảng
   chỗ gửi `webhooks_send_slot` (index unique `(endpoint, slot)`, chỗ hết hạn khi tiến trình chết) — đúng trên mọi tiến
   trình, cả hai database; (2) backoff theo endpoint: từ 3 lần thử lỗi liên tiếp, endpoint chờ 5 giây gấp đôi tới 5
-  phút (`failures`, `retry_after`). Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
+  phút (`failures`, `retry_after`); bên nhận trả 429 / 503 kèm `Retry-After` thì chờ ít nhất ngần đó (trần 1 giờ, RFC 9110),
+  410 Gone thì tạm dừng endpoint (`endpoint_gone`, như Svix) không thử lại. Hết chỗ / đang chờ thì job trả `Deferred` (job queue hoãn, không tính lần thử,
   không giữ worker); hoãn vì hết chỗ dài dần theo thời gian đã chờ (1 giây tới 2 phút) để hàng chờ dài không bị lấy ra
   liên tục. Không dùng hàng đợi riêng mỗi endpoint hay `unique_key` (không giới hạn được số chạy cùng lúc). Giữ hợp
   đồng: thứ tự không hứa, chữ ký và `webhook-id` không đổi, hoãn không kéo dài lần gửi mãi — sắp hoãn mà đã quá cửa
@@ -1841,6 +1852,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Lần gửi mang `event_org_id` và `endpoint_version`** (`updated_at` của endpoint lúc quyết), để bộ gửi xét lại chủ và danh sách
   event HIỆN TẠI khi endpoint đã đổi từ lúc ghi. Lần gửi mở lại bằng tay (gửi lại, gửi lại `skipped`) luôn xét lại quyền
   chủ hiện tại; bộ gửi đọc `read_latest` khi xét lại. Không bao giờ gửi khi chưa chắc.
+- **Quyết định giao đọc bản mới nhất**: bộ nhận event (tạo / bỏ qua lần gửi, tạm dừng endpoint) và bộ gửi đều xét cây tổ
+  chức, chia sẻ, quyền chủ qua `read_latest`, không qua bản sao đọc.
+  Vì: quyết định dẫn tới một lần ghi; bản sao trễ chưa thấy nút con vừa tạo thì event bị bỏ qua mà không ai thử lại.
+- **Đăng ký `<module>.*`** (mọi event của module, kể cả event thêm sau) bên cạnh tên đúng và `*`; lúc lưu đòi quyền của
+  mọi event mẫu phủ, lúc giao xét từng event như với `*`: endpoint nhánh xét `stream_permission` và quyền dữ liệu cá nhân
+  của chủ; endpoint cả khách (cấu hình của nút gốc, sống qua việc người tạo nghỉ) chỉ xét lại quyền dữ liệu cá nhân. Mẫu
+  phải khớp ít nhất một event gửi được, không thì `unknown`.
+- **Trần số endpoint mỗi khách của máy chủ** `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` (mặc định 1000, tối đa 10000), áp cả khách
+  không có gói; hạn mức gói `webhooks.endpoints` chỉ thấp hơn. Bộ nhận event ghi mọi đích của một event chung transaction
+  (lô 100).
+  Vì: mỗi event xét mọi endpoint của khách; trần giữ việc mỗi event có cận, và danh sách ID endpoint trong `IN (…)` của
+  `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
+  Giới hạn: đếm trong transaction tạo; trên Postgres vài lần tạo đồng thời có thể cùng vượt trần một chút (cận tải, không
+  phải hạn mức bán — hạn mức gói vẫn chính xác qua sổ của kernel).
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật

@@ -31,6 +31,7 @@ mod service;
 mod share;
 mod sniff;
 mod store;
+mod tenant_limits;
 mod tools;
 mod trash;
 mod uploads;
@@ -47,7 +48,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, Relocation};
+use autoxide_kernel::unstable::tenancy::{Relocation, TenantDirectory};
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -73,6 +74,15 @@ pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
         "files.sweep_uploads",
         "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads and the files \
          waiting too long for a virus scan of every tenant, then ends each one in the tenant it belongs to.",
+    );
+
+/// Job dọn nội dung mồ côi (mỗi ngày) liệt kê khoá ở mọi nơi lưu, rồi đối chiếu từng khoá với database của đúng khách
+/// mang nó (`cleanup.rs`).
+pub(crate) const CLEAN_ORPHANS_REASON: autoxide_kernel::tenancy::CrossTenant =
+    autoxide_kernel::tenancy::CrossTenant::new(
+        "files.clean_orphans",
+        "The orphan cleanup (every day) lists the stored content of every file store, then checks each key against \
+         the records of the tenant it belongs to and removes content no record points to.",
     );
 
 /// Lệnh người vận hành gieo dữ liệu đo vào khách nêu theo tên (chỉ có khi bật feature `bench-seed`; khai luôn để
@@ -132,6 +142,7 @@ impl Module for FilesModule {
                 .ephemeral(&["files_uploads", "files_upload_parts"]),
         )
         .permissions(permissions::all())
+        .tenant_settings([tenant_limits::ALLOWED_TYPES, tenant_limits::MAX_BYTES])
         .retention(retention::policies(self.config.as_ref()))
         .events(events::all())
         .body_limits([BodyLimit::put(uploads::http::PART_PATH, part)])
@@ -149,6 +160,7 @@ impl Module for FilesModule {
         .cross_tenant([
             PURGE_TRASH_REASON,
             SWEEP_UPLOADS_REASON,
+            CLEAN_ORPHANS_REASON,
             uploads::LINK_REASON,
             downloads::DOWNLOAD_LINK_REASON,
             share::SHARE_LINK_REASON,
@@ -185,8 +197,9 @@ impl Module for FilesModule {
             "Files can be written, read back and deleted where they are stored.",
             Arc::new(doctor::StorageProbe { storage: storage.clone(), location }),
         ))?;
-        // Sổ database, cho job dọn mồ côi (đối chiếu khoá với database của đúng khách).
-        let databases: DatabaseRegistry = context.kernel()?;
+        // Cửa sang khách khác (lý do khai ở `Manifest::cross_tenant`): job dọn mồ côi đối chiếu khoá với database của
+        // đúng khách, job dọn lượt tải lên xử lý từng lượt ở khách của nó.
+        let tenants: TenantDirectory = context.kernel()?;
         let mut service = FileService::new(storage.clone(), context.kernel()?, config.limits);
         service.entitlements = context.kernel()?;
         service.uploads = config.uploads;
@@ -199,6 +212,7 @@ impl Module for FilesModule {
         service.link_limits = config.links;
         service.thumbnails = config.thumbnails.clone();
         service.trash = context.kernel()?;
+        service.settings = Some(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?);
         if let Some(scanner) =
             scan::choose_scanner(context.optional::<dyn api::Scanner>()?, &config.scan)?
         {
@@ -235,22 +249,18 @@ impl Module for FilesModule {
                 context.subscribe(Subscription::new(removal.event, removed.clone()))?;
             }
         }
-        let tenants: autoxide_kernel::unstable::tenancy::TenantDirectory = context.kernel()?;
-        context.routes(http::routes(service.clone(), tenants))?;
+        context.routes(http::routes(service.clone(), tenants.clone()))?;
         context.tools(tools::all(&service))?;
         // Lệnh sinh dữ liệu đo, chỉ có khi bật feature `bench-seed` (bản phát hành không có).
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(context.kernel()?))?;
         context.job(JobRegistration::new(
             cleanup::CLEAN_ORPHANS,
-            Arc::new(cleanup::CleanOrphans {
-                service: service.clone(),
-                databases: databases.clone(),
-            }),
+            Arc::new(cleanup::CleanOrphans { service: service.clone(), tenants: tenants.clone() }),
         ))?;
         context.job(JobRegistration::new(
             uploads::SWEEP,
-            Arc::new(uploads::Sweep { service: service.clone(), databases }),
+            Arc::new(uploads::Sweep { service: service.clone(), tenants }),
         ))?;
         // Ghép và chép hàng GiB có thể lâu: job được chạy tới 6 giờ (worker tự gia hạn giữ job, không ai chạy trùng).
         context.job(
@@ -268,6 +278,11 @@ impl Module for FilesModule {
             )
             .timeout(scan_limit),
         )?;
+        // Quét lại hàng loạt: mỗi job đổi một lô file rồi xếp lô kế.
+        context.job(JobRegistration::new(
+            scan::bulk::RESCAN_FILES,
+            Arc::new(scan::bulk::RescanFiles { service: service.clone() }),
+        ))?;
         // Giải mã ảnh có timeout riêng (`variants.rs`); job thêm thời gian đọc nội dung và ghi kết quả.
         context.job(
             JobRegistration::new(
@@ -294,7 +309,7 @@ impl Module for FilesModule {
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement mở bằng cùng cài đặt.
         context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(
-            store::Opener,
+            store::Opener { ambient: config.s3_ambient.clone() },
         ))?;
         context.provide::<dyn Storage>(storage)
     }
@@ -317,8 +332,9 @@ impl Module for FilesModule {
             },
             None => None,
         };
-        if let Some(storage) = &storage {
-            context.share_storage(storage.clone(), Some(Arc::new(store::Opener)));
+        if let (Some(storage), Some(config)) = (&storage, &self.config) {
+            let opener = store::Opener { ambient: config.s3_ambient.clone() };
+            context.share_storage(storage.clone(), Some(Arc::new(opener)));
         }
         context.personal_data(Arc::new(service::DormantPrivacy { storage: storage.clone() }))?;
         context.on_user_deleted(Arc::new(service::DormantPrivacy { storage }))
@@ -358,6 +374,20 @@ pub(crate) mod testing {
     use crate::config::{Backend, Limits};
     use crate::service::FileService;
     use crate::store::ObjectStorage;
+
+    /// Cửa sang khách khác của module trên database của test (một khách), chỉ nhận lý do module khai.
+    pub fn tenants(database: &Database) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+        use autoxide_kernel::module::Module as _;
+        autoxide_testkit::tenant_directory(database, &crate::FilesModule::default().manifest())
+    }
+
+    /// Cửa sang khách khác của module trong app test (sổ nhiều khách của app).
+    pub fn app_tenants(
+        app: &autoxide_testkit::TestApp,
+    ) -> autoxide_kernel::unstable::tenancy::TenantDirectory {
+        use autoxide_kernel::module::Module as _;
+        app.tenant_directory(&crate::FilesModule::default().manifest())
+    }
 
     /// Service trên database (đã migrate) của test, lưu file trong một thư mục tạm.
     pub async fn service(test: &TestDatabase, limits: Limits) -> (Arc<FileService>, Database) {

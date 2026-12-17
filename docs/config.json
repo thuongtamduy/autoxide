@@ -1630,6 +1630,15 @@
       "tier": "advanced"
     },
     {
+      "default": "1000",
+      "description": "The most webhook endpoints one tenant keeps at once, at every unit, turned off or not (1 to 10000). Applies to every tenant, with or without a plan; a plan's `webhooks.endpoints` limit can only be lower. Each event is checked against every endpoint of its tenant, so this bounds the work one event costs.",
+      "name": "AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
       "default": "10",
       "description": "How long to wait for a webhook receiver to answer, in seconds (1 to 60). A slower answer counts as a failure and is retried.",
       "name": "AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS",
@@ -1658,12 +1667,57 @@
     },
     {
       "default": null,
+      "description": "Value of the `Authorization` header sent for the container credentials.",
+      "name": "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "File holding the `Authorization` header for the container credentials (EKS Pod Identity sets it); read again at each renewal. Wins over AWS_CONTAINER_AUTHORIZATION_TOKEN.",
+      "name": "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Full address of the container credentials (EKS Pod Identity sets it): `https://`, or `http://` to a loopback address or the ECS / EKS agent (`169.254.170.2`, `169.254.170.23`, `[fd00:ec2::23]`).",
+      "name": "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Path of the ECS task role credentials, read from `http://169.254.170.2` (ECS sets it).",
+      "name": "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
       "description": "Address of an S3-compatible service (Cloudflare R2, Backblaze B2, Garage, SeaweedFS…). Unset: Amazon S3.",
       "name": "AWS_ENDPOINT_URL",
       "old_names": [],
       "required": false,
       "secret": false,
       "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Address of AWS STS, where the web identity token is exchanged. Unset: the regional endpoint of AWS_REGION.",
+      "name": "AWS_ENDPOINT_URL_STS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": "us-east-1",
@@ -1676,12 +1730,48 @@
     },
     {
       "default": null,
+      "description": "IAM role to take with the token of AWS_WEB_IDENTITY_TOKEN_FILE.",
+      "name": "AWS_ROLE_ARN",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "autoxide",
+      "description": "Session name recorded in AWS CloudTrail when taking AWS_ROLE_ARN.",
+      "name": "AWS_ROLE_SESSION_NAME",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
       "description": "Secret of AWS_ACCESS_KEY_ID.",
       "name": "AWS_SECRET_ACCESS_KEY",
       "old_names": [],
       "required": false,
       "secret": true,
       "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Session token that goes with temporary AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (from `aws sts` or SSO). Temporary keys expire: prefer an IAM role (web identity, container or instance credentials) for a server.",
+      "name": "AWS_SESSION_TOKEN",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "File holding an OIDC token to exchange for the S3 credentials of AWS_ROLE_ARN (EKS IAM roles for service accounts set it). Read again at each renewal, as the token is rotated.",
+      "name": "AWS_WEB_IDENTITY_TOKEN_FILE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
     },
     {
       "default": null,

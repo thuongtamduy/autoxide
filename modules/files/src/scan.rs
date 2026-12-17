@@ -13,12 +13,14 @@
 //!   ([`ensure_downloadable`]). Trạng thái lạ cũng bị chặn (đóng khi nghi ngờ).
 //! - File nhiễm bị cách ly: không xoá ngay; người có `files.manage` xem ở `GET /api/v1/files/quarantine` rồi xoá bằng
 //!   `DELETE /api/v1/files/{id}` như mọi file. Quét lại (`POST /api/v1/files/{id}/scan`) cho file quét hỏng, file tải
-//!   lên trước khi bật máy quét, hay khi mẫu virus mới ra. Quét lại khi lần trước còn đang chờ (kể cả chờ thử lại theo
-//!   backoff) không tạo job thứ hai; mỗi kết quả chỉ ghi cho đúng mã quét của nó (`scan_id`), không đè lần khác.
+//!   lên trước khi bật máy quét, hay khi mẫu virus mới ra; cả loạt theo trạng thái (`POST /api/v1/files/scan`,
+//!   `bulk`). Quét lại khi lần trước còn đang chờ (kể cả chờ thử lại theo backoff) không tạo job thứ hai; mỗi kết quả chỉ ghi cho đúng mã quét của nó (`scan_id`), không đè lần khác.
 //! - Không bao giờ kẹt `pending_scan`: tiến trình chết đúng trước khi job kịp đánh dấu `scan_failed` thì file chờ quá
 //!   [`scan_deadline`](FileService::scan_deadline) (mọi lượt thử cộng backoff, ít nhất một ngày) bị job dọn mỗi giờ
 //!   đánh dấu `scan_failed` với lý do rõ, và quét lại được ngay cả khi còn `pending_scan` quá hạn.
 
+// Quét lại hàng loạt theo trạng thái.
+pub(crate) mod bulk;
 mod clamd;
 pub(crate) mod http;
 
@@ -34,7 +36,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::storage::Storage as _;
-use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::TenantDirectory;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -265,13 +267,7 @@ impl FileService {
         id: Uuid,
     ) -> Result<FileRecord, Error> {
         principal.require(&FILES_MANAGE)?;
-        if self.scanning.is_none() {
-            return Err(Error::conflict(
-                "files.scan_unavailable",
-                "No virus scanner is configured (a scanner module, or AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS), so files \
-                 cannot be scanned.",
-            ));
-        }
+        self.ensure_scanner()?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng: hai lệnh quét lại cùng lúc không tạo hai lần quét.
         let locked =
@@ -333,7 +329,7 @@ impl FileService {
     /// `files.manage` quét lại. Trả số file đã đánh dấu.
     pub(crate) async fn sweep_stale_scans(
         &self,
-        databases: &DatabaseRegistry,
+        tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
@@ -361,8 +357,10 @@ impl FileService {
             for (tenant_id, id, scan_id) in stale {
                 let Some(scan_id) = scan_id else { continue };
                 after = Some(scan_id);
-                let Ok(tenant) = databases.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await
-                else {
+                let tenant_id = TenantId::from_uuid(tenant_id.as_uuid());
+                let opened =
+                    tenants.open_other_tenant(tenant_id, &crate::SWEEP_UPLOADS_REASON).await;
+                let Ok(tenant) = opened else {
                     // Khách không còn trong sổ (hay chưa mở được database của nó): để lần sau.
                     continue;
                 };

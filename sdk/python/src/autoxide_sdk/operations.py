@@ -3529,6 +3529,25 @@ class Operations:
             self._call('put', '/api/v1/files/uploads/{id}/parts/{number}', path_params={'id': id, 'number': number}, query={'token': token}, body=body, content_type='application/octet-stream'),
         )
 
+    def files_rescan_files(
+        self,
+        *,
+        body: RescanFilesRequest,
+        idempotency_key: str | None = None,
+    ) -> RescanFilesResponse:
+        """`POST /api/v1/files/scan`: Scan every file in some virus scan states again.
+
+        In the background, every file of the tenant (also in the trash) in one of `scan_status` goes back to
+        `pending_scan` (not downloadable meanwhile) and is scanned again, a batch at a time: for the files uploaded before
+        the scanner was set up, after failed scans, or to check `clean` files with newer virus signatures. Follow the
+        files with `GET /api/v1/files?scan_status=pending_scan`. Asking again while the same state still waits for its
+        turn adds nothing. Requires `files.manage`.
+        """
+        return cast(
+            'RescanFilesResponse',
+            self._call('post', '/api/v1/files/scan', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def files_restore_file(
         self,
         id: str,
@@ -7771,7 +7790,8 @@ class Operations:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
         The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
-        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Delete one to free a slot.
+        past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
+        (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
         and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
@@ -7781,7 +7801,9 @@ class Operations:
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
-        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts). The response
+        Other answers are retried with growing delays (capped at one hour) for about a day and a half (50 attempts); a 429 or
+        503 with `Retry-After` holds every delivery to the endpoint that long (at most one hour), and a 410 Gone turns the
+        endpoint off (`paused_reason` `endpoint_gone`) without retrying. The response
         carries the signing secret, shown only once.
         """
         return cast(

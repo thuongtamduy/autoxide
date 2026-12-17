@@ -40,6 +40,16 @@ pub(crate) use deliveries::{RECOVER_BATCH, TESTS_PER_MINUTE};
 /// Tên event đặc biệt: nhận mọi event.
 pub(crate) const ALL_EVENTS: &str = "*";
 
+/// Mục `pattern` trong danh sách event của endpoint có gồm event `name` không: `*` (mọi event), `<module>.*` (mọi event
+/// của module, tên bắt đầu bằng `<module>.`) hay đúng tên. Một chỗ cho cả bộ giao, kiểm quyền lúc lưu và kiểm tên.
+pub(crate) fn matches(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some("") => true,
+        Some(prefix) if prefix.ends_with('.') => name.starts_with(prefix),
+        _ => pattern == name,
+    }
+}
+
 /// Số event tối đa một endpoint đăng ký (danh sách tên rõ ràng).
 const MAX_EVENTS: usize = 100;
 
@@ -94,7 +104,7 @@ impl Endpoint {
 
     /// Endpoint có đăng ký event tên `name` không (bật hay tắt: endpoint tắt thì lần gửi thành `skipped`).
     pub(crate) fn wants(&self, name: &str) -> bool {
-        self.events.iter().any(|event| event == ALL_EVENTS || event == name)
+        self.events.iter().any(|event| matches(event, name))
     }
 }
 
@@ -156,6 +166,8 @@ pub(crate) struct WebhookService {
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`: cửa sổ gửi lại lần gửi bị bỏ qua.
     keep_bodies_days: i64,
+    /// `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`: trần số endpoint của một khách, có gói hay không.
+    pub(crate) max_endpoints: i64,
 }
 
 impl WebhookService {
@@ -175,7 +187,14 @@ impl WebhookService {
             translations: Default::default(),
             entitlements: Default::default(),
             keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
+            max_endpoints: crate::config::DEFAULT_MAX_ENDPOINTS,
         }
+    }
+
+    /// Trần số endpoint của một khách (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`).
+    pub(crate) fn with_max_endpoints(mut self, max: i64) -> Self {
+        self.max_endpoints = max;
+        self
     }
 
     /// Số ngày giữ thân lần gửi (`AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`).
@@ -252,6 +271,7 @@ impl WebhookService {
             let transaction = tenant.db().begin_write().await?;
             scope::authorize(&transaction, tenant, principal, org_id, &events, &self.catalog)
                 .await?;
+            self.below_cap(&transaction).await?;
             let row = EndpointRow {
                 id,
                 tenant_id: TenantKey::new(tenant.id()),
