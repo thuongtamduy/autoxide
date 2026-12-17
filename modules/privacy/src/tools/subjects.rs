@@ -116,7 +116,16 @@ pub(crate) struct WithdrawalTokenInput {
     purpose_id: Uuid,
 }
 
+/// Your own birth date (`PUT /api/v1/privacy/me/birth-date`).
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OwnBirthDateInput {
+    /// `YYYY-MM-DD`; not in the future, not before 1900.
+    birth_date: String,
+}
+
 pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
+    let own_birth = service.clone();
     let (resolve, get, birth) = (service.clone(), service.clone(), service.clone());
     let representative = service.clone();
     let (consents, history, record) = (service.clone(), service.clone(), service.clone());
@@ -298,5 +307,19 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
         )
         .requires(REQUESTS_MANAGE)
         .requires_approval_for_agent(),
+        Tool::new(
+            "set_own_birth_date",
+            "Give your own birth date, once: while you are a child, your consent then counts only with a parent's or \
+             guardian's. The same date again changes nothing; another is refused (staff correct it).",
+            move |tenant: TenantContext, principal: Principal, input: OwnBirthDateInput| {
+                let service = own_birth.clone();
+                async move {
+                    let subject =
+                        service.set_own_birth_date(&tenant, &principal, &input.birth_date).await?;
+                    Ok::<SubjectResponse, Error>(SubjectResponse::of(&service, subject))
+                }
+            },
+        )
+        .for_any_signed_in(),
     ]
 }

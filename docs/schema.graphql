@@ -8488,8 +8488,8 @@ type Mutation {
 	"""
 	Close a request as completed or rejected.
 	
-	Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-	history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+	Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+	`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
 	closes the person's open requests by itself. A closed request cannot be reopened. Requires
 	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
 	
@@ -8654,7 +8654,8 @@ type Mutation {
 	Needs no account: the token of the link names the person (the same token as for
 	`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
 	Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-	deadlines, date closed. The details of a request and who made it are never shown here.
+	deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+	request and who made it are never shown here.
 	
 	REST: `POST /api/v1/privacy/subject-requests/status`.
 	"""
@@ -8929,6 +8930,21 @@ type Mutation {
 		idempotency_key: String,		input: ConsentRequestInput!
 	): ConsentStateResponse
 	"""
+	Give your own birth date.
+	
+	For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+	only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+	refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+	
+	REST: `PUT /api/v1/privacy/me/birth-date`.
+	"""
+	privacy_set_own_birth_date(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: OwnBirthDateRequestInput!
+	): SubjectResponse
+	"""
 	Record or clear the birth date of a data subject.
 	
 	From then on a child (by age, with the thresholds in force) needs the consent of a parent or guardian, and from the
@@ -8989,8 +9005,8 @@ type Mutation {
 	
 	Needs no account: the token of the link names the person. The server records when it was received and the legal
 	deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-	was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-	(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+	was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+	same token: `POST /api/v1/privacy/subject-requests/status`.
 	
 	REST: `POST /api/v1/privacy/subject-requests`.
 	"""
@@ -10736,6 +10752,16 @@ Backlogs of every database this server handles.
 type OpsBacklog {
 	checked_at: String
 	databases: [DatabaseBacklog]
+}
+
+"""
+Your own birth date.
+"""
+input OwnBirthDateRequestInput {
+	"""
+	`YYYY-MM-DD`; not in the future, not before 1900.
+	"""
+	birth_date: String!
 }
 
 """
@@ -15251,6 +15277,23 @@ type Query {
 		id: ID!
 	): PurposeResponse
 	"""
+	Get one version of the notice of a purpose.
+	
+	What that version said, as proof of what a person consented to. Any signed-in user.
+	
+	REST: `GET /api/v1/privacy/purposes/{id}/notices/{version}`.
+	"""
+	privacy_get_purpose_notice(
+		"""
+		Id of the purpose.
+		"""
+		id: ID!,
+		"""
+		Version of the notice, from 1.
+		"""
+		version: Int!
+	): NoticeResponse
+	"""
 	Get a data subject.
 	
 	Requires `privacy.consents.read` for the whole tenant.
@@ -15444,8 +15487,9 @@ type Query {
 	"""
 	List the data subject requests.
 	
-	Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-	`user_id`.
+	Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+	deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+	moment: overdue, or soon due).
 	
 	REST: `GET /api/v1/privacy/requests`. Permission: `privacy.requests.read`.
 	"""
@@ -15459,7 +15503,7 @@ type Query {
 		"""
 		after: String,
 		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
+		`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. Text is ordered by the database's collation. Keep the same order and `sort` while following `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).
 		"""
 		order: String,
 		"""
@@ -15473,7 +15517,25 @@ type Query {
 		"""
 		Only the requests of this data subject.
 		"""
-		user_id: ID
+		user_id: ID,
+		"""
+		Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.
+		"""
+		kind: String,
+		"""
+		Only the requests assigned to this staff member.
+		"""
+		assignee_id: ID,
+		"""
+		Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue
+		requests, a few days ahead for those soon due.
+		"""
+		due_before: String,
+		"""
+		`received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless
+		`order=desc`).
+		"""
+		sort: String
 	): RequestResponseConnection
 	"""
 	List the legal deadlines this server applies.
@@ -17655,7 +17717,7 @@ type SubjectRequestReceipt {
 }
 
 """
-Where one of your requests stands: its kind, status and dates, nothing more.
+Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.
 """
 type SubjectRequestStatus {
 	"""
@@ -17667,10 +17729,22 @@ type SubjectRequestStatus {
 	"""
 	due_at: String
 	"""
+	Days added by the one extension the law allows (0: none).
+	"""
+	extension_days: Int
+	"""
+	Why it was extended, as written for the person.
+	"""
+	extension_reason: String
+	"""
 	See `kind` of `POST /api/v1/privacy/me/requests`.
 	"""
 	kind: String
 	received_at: String
+	"""
+	What was done, or why it was refused, as written for the person when it was closed.
+	"""
+	resolution: String
 	"""
 	Legal deadline for the first answer.
 	"""

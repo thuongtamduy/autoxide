@@ -160,6 +160,27 @@ impl From<&Request> for RequestSnapshot {
     }
 }
 
+/// The data subject must be told how their request stands: it was extended, or closed as completed or rejected. Carries
+/// no free text: the reason is read where the person sees the request.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct OutcomeSnapshot {
+    /// The request.
+    pub request_id: Uuid,
+    /// The data subject (`GET /api/v1/privacy/subjects/{id}` for a person without an account).
+    pub subject_id: Uuid,
+    /// The user to tell, for a subject with an account; `null` for a person without one (they see it with the token
+    /// of their link, `POST /api/v1/privacy/subject-requests/status`).
+    pub user_id: Option<Uuid>,
+    /// See `kind` of `POST /api/v1/privacy/me/requests`.
+    pub kind: String,
+    /// `extended` (the one extension, `extension_reason` to tell), `completed` or `rejected` (`resolution` to tell).
+    pub outcome: String,
+    /// Deadline to carry it out, extension included.
+    pub due_at: Timestamp,
+    /// When it was closed; `null` for `extended`.
+    pub closed_at: Option<Timestamp>,
+}
+
 /// Processing for a purpose must pause: a person asked to restrict it or objected to it.
 #[derive(Debug, Clone, Serialize, Schema)]
 pub(crate) struct RestrictionSnapshot {
@@ -298,6 +319,7 @@ event!(PurposeUpdated, Change<PurposeSnapshot>, "privacy.purpose_updated");
 event!(ConsentRecorded, Change<ConsentSnapshot>, "privacy.consent_recorded");
 event!(RequestSubmitted, Change<RequestSnapshot>, "privacy.request_submitted");
 event!(RequestUpdated, Change<RequestSnapshot>, "privacy.request_updated");
+event!(RequestOutcome, OutcomeSnapshot, "privacy.request_outcome");
 event!(RequestDataExported, Change<RequestSnapshot>, "privacy.request_data_exported");
 event!(RequestDeadline, Deadline, "privacy.request_deadline");
 event!(ProcessingRestricted, RestrictionSnapshot, "privacy.processing_restricted");
@@ -352,6 +374,12 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::of::<RequestSubmitted>("A data subject request was received.").about_tenant(),
         EventInfo::of::<RequestUpdated>(
             "A data subject request changed: answered, assigned, extended or closed.",
+        )
+        .about_tenant(),
+        EventInfo::of::<RequestOutcome>(
+            "Tell the data subject how their request stands: extended once (`outcome: extended`, with the new \
+             `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: \
+             the person reads it with the request (signed in, or through their link's token).",
         )
         .about_tenant(),
         EventInfo::of::<RequestDataExported>(

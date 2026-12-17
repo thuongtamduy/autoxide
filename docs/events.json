@@ -12781,6 +12781,78 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "Tell the data subject how their request stands: extended once (`outcome: extended`, with the new `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: the person reads it with the request (signed in, or through their link's token).",
+      "module": "privacy",
+      "name": "privacy.request_outcome",
+      "payload": {
+        "$defs": {
+          "OutcomeSnapshot": {
+            "description": "The data subject must be told how their request stands: it was extended, or closed as completed or rejected. Carries\nno free text: the reason is read where the person sees the request.",
+            "properties": {
+              "closed_at": {
+                "description": "When it was closed; `null` for `extended`.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due_at": {
+                "description": "Deadline to carry it out, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "kind": {
+                "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "outcome": {
+                "description": "`extended` (the one extension, `extension_reason` to tell), `completed` or `rejected` (`resolution` to tell).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "request_id": {
+                "description": "The request.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "subject_id": {
+                "description": "The data subject (`GET /api/v1/privacy/subjects/{id}` for a person without an account).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The user to tell, for a subject with an account; `null` for a person without one (they see it with the token\nof their link, `POST /api/v1/privacy/subject-requests/status`).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "request_id",
+              "subject_id",
+              "kind",
+              "outcome",
+              "due_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/OutcomeSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "RequestOutcome"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A data subject request was received.",
       "module": "privacy",
       "name": "privacy.request_submitted",

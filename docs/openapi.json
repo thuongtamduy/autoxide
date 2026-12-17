@@ -7309,6 +7309,69 @@
         ],
         "type": "object"
       },
+      "Data_NoticeResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_NotificationBranding": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -18716,6 +18779,22 @@
         ],
         "type": "object"
       },
+      "OwnBirthDateRequest": {
+        "additionalProperties": false,
+        "description": "Your own birth date.",
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`; not in the future, not before 1900.",
+            "example": "2010-04-30",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "birth_date"
+        ],
+        "type": "object"
+      },
       "Page_ActivationResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -24991,7 +25070,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "Where one of your requests stands: its kind, status and dates, nothing more.",
+              "description": "Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.",
               "properties": {
                 "closed_at": {
                   "description": "When it was closed (completed, rejected or cancelled); `null` while open.",
@@ -25006,6 +25085,19 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "extension_days": {
+                  "description": "Days added by the one extension the law allows (0: none).",
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "extension_reason": {
+                  "description": "Why it was extended, as written for the person.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "kind": {
                   "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
                   "type": "string",
@@ -25014,6 +25106,14 @@
                 "received_at": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "resolution": {
+                  "description": "What was done, or why it was refused, as written for the person when it was closed.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "respond_by": {
                   "description": "Legal deadline for the first answer.",
@@ -25031,7 +25131,8 @@
                 "status",
                 "received_at",
                 "respond_by",
-                "due_at"
+                "due_at",
+                "extension_days"
               ],
               "type": "object"
             },
@@ -30368,7 +30469,7 @@
         "type": "object"
       },
       "SubjectRequestStatus": {
-        "description": "Where one of your requests stands: its kind, status and dates, nothing more.",
+        "description": "Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.",
         "properties": {
           "closed_at": {
             "description": "When it was closed (completed, rejected or cancelled); `null` while open.",
@@ -30383,6 +30484,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "extension_days": {
+            "description": "Days added by the one extension the law allows (0: none).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "extension_reason": {
+            "description": "Why it was extended, as written for the person.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "kind": {
             "description": "See `kind` of `POST /api/v1/privacy/me/requests`.",
             "type": "string",
@@ -30391,6 +30505,14 @@
           "received_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "resolution": {
+            "description": "What was done, or why it was refused, as written for the person when it was closed.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "respond_by": {
             "description": "Legal deadline for the first answer.",
@@ -30408,7 +30530,8 @@
           "status",
           "received_at",
           "respond_by",
-          "due_at"
+          "due_at",
+          "extension_days"
         ],
         "type": "object"
       },
@@ -80659,6 +80782,120 @@
         ]
       }
     },
+    "/api/v1/privacy/me/birth-date": {
+      "put": {
+        "description": "For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts\nonly with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is\nrefused, and the staff handling personal data correct it. Any signed-in user, for themselves.",
+        "operationId": "privacy_set_own_birth_date",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnBirthDateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SubjectResponse"
+                }
+              }
+            },
+            "description": "You as a data subject, with whose consent counts now (`requires`)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A service account has no birth date; code `privacy.not_a_person`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Another birth date is already recorded; code `privacy.birth_date_recorded`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The date is invalid, in the future or before 1900; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Give your own birth date.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/privacy/me/consents": {
       "get": {
         "description": "One item per purpose you answered: your latest answer and whether it counts now (`effective`); a consent to a\nnotice replaced by a change that requires consent again shows `reconsent_required`. Any signed-in user, for\nthemselves.",
@@ -82220,9 +82457,110 @@
         ]
       }
     },
+    "/api/v1/privacy/purposes/{id}/notices/{version}": {
+      "get": {
+        "description": "What that version said, as proof of what a person consented to. Any signed-in user.",
+        "operationId": "privacy_get_purpose_notice",
+        "parameters": [
+          {
+            "description": "Id of the purpose.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version of the notice, from 1.",
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_NoticeResponse"
+                }
+              }
+            },
+            "description": "The notice version."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant's plan does not include this module (`module_not_enabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No purpose with this id (`privacy.purpose_not_found`), or no such version (`privacy.notice_not_found`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get one version of the notice of a purpose.",
+        "tags": [
+          "privacy"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/privacy/requests": {
       "get": {
-        "description": "Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or\n`user_id`.",
+        "description": "Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest\ndeadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a\nmoment: overdue, or soon due).",
         "operationId": "privacy_list_privacy_requests",
         "parameters": [
           {
@@ -82248,12 +82586,11 @@
             }
           },
           {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "description": "`asc` or `desc`. Default: follows `sort` — `desc` (newest first) for a time, `asc` (A→Z, smallest first) for a name, position, code or size; the endpoint's `sort` says which. Text is ordered by the database's collation. Keep the same order and `sort` while following `next_cursor`: a cursor sent with another `order` or `sort` is refused (`422`, `cursor`).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
@@ -82288,6 +82625,46 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only requests of this kind; see `kind` of `POST /api/v1/privacy/me/requests`.",
+            "example": "delete",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the requests assigned to this staff member.",
+            "in": "query",
+            "name": "assignee_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only open requests whose deadline to carry them out (`due_at`) is before this moment: now for overdue\nrequests, a few days ahead for those soon due.",
+            "in": "query",
+            "name": "due_before",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`received` (the default: newest first unless `order=asc`) or `due` (by `due_at`, soonest first unless\n`order=desc`).",
+            "example": "due",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
               "type": "string"
             }
           },
@@ -82343,7 +82720,7 @@
                 }
               }
             },
-            "description": "`status` or a paging parameter is invalid; see `errors`."
+            "description": "`status`, `kind`, `sort` or a paging parameter is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -82730,7 +83107,7 @@
     },
     "/api/v1/privacy/requests/{id}/close": {
       "post": {
-        "description": "Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent\nhistory. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which\ncloses the person's open requests by itself. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "description": "Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its\n`purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which\ncloses the person's open requests by itself. A closed request cannot be reopened. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
         "operationId": "privacy_close_privacy_request",
         "parameters": [
           {
@@ -83454,7 +83831,7 @@
     },
     "/api/v1/privacy/subject-requests": {
       "post": {
-        "description": "Needs no account: the token of the link names the person. The server records when it was received and the legal\ndeadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link\nwas sent to. At most 5 open requests per person through links. `Location` names the request in the staff API\n(`GET /api/v1/privacy/requests/{id}`), which the person cannot read.",
+        "description": "Needs no account: the token of the link names the person. The server records when it was received and the legal\ndeadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link\nwas sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the\nsame token: `POST /api/v1/privacy/subject-requests/status`.",
         "operationId": "privacy_submit_subject_request",
         "parameters": [
           {
@@ -83667,7 +84044,7 @@
     },
     "/api/v1/privacy/subject-requests/status": {
       "post": {
-        "description": "Needs no account: the token of the link names the person (the same token as for\n`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).\nLists every request about that person, newest first unless `order=asc`: kind, status, date received, legal\ndeadlines, date closed. The details of a request and who made it are never shown here.",
+        "description": "Needs no account: the token of the link names the person (the same token as for\n`POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).\nLists every request about that person, newest first unless `order=asc`: kind, status, date received, legal\ndeadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a\nrequest and who made it are never shown here.",
         "operationId": "privacy_get_subject_request_status",
         "parameters": [
           {

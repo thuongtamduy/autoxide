@@ -284,6 +284,43 @@ pub(super) async fn set_subject_birth_date(
     Ok(Data { data: SubjectResponse::of(&service, subject) })
 }
 
+/// Your own birth date.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OwnBirthDateRequest {
+    /// `YYYY-MM-DD`; not in the future, not before 1900.
+    #[schema(example = "2010-04-30")]
+    pub birth_date: String,
+}
+
+/// Give your own birth date.
+///
+/// For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+/// only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+/// refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+#[endpoint(
+    put,
+    path = "/me/birth-date",
+    signed_in,
+    request_body = OwnBirthDateRequest,
+    responses(
+        (status = 200, description = "You as a data subject, with whose consent counts now (`requires`).", body = Data<SubjectResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 403, description = "A service account has no birth date; code `privacy.not_a_person`.", body = Problem),
+        (status = 409, description = "Another birth date is already recorded; code `privacy.birth_date_recorded`.", body = Problem),
+        (status = 422, description = "The date is invalid, in the future or before 1900; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn set_own_birth_date(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<OwnBirthDateRequest>,
+) -> Result<Data<SubjectResponse>, Error> {
+    let subject = service.set_own_birth_date(&tenant, &principal, &input.birth_date).await?;
+    Ok(Data { data: SubjectResponse::of(&service, subject) })
+}
+
 /// Record or clear that an adult data subject has a legal representative.
 ///
 /// For a person who lacks, or has limited, legal capacity, or has difficulty understanding or controlling their acts.

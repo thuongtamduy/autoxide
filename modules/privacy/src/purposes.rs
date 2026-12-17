@@ -337,6 +337,32 @@ impl PrivacyService {
         }
         read.find::<Notice>().filter(Notice::PURPOSE_ID.eq(id)).page(Notice::ID, page).await
     }
+
+    /// Phiên bản `version` của thông báo của mục đích `id` (bản ghi mà `POST /purposes/{id}/notices` vừa tạo).
+    pub(crate) async fn get_notice(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        version: i32,
+    ) -> Result<Notice, Error> {
+        let read = tenant.db().read();
+        if read.find::<Purpose>().filter(Purpose::ID.eq(id)).one().await?.is_none() {
+            return Err(purpose_not_found(id));
+        }
+        read.find::<Notice>()
+            .filter(Notice::PURPOSE_ID.eq(id))
+            .filter(Notice::VERSION.eq(version))
+            .one()
+            .await?
+            .ok_or_else(|| {
+                Error::not_found(
+                    "privacy.notice_not_found",
+                    "Purpose `{id}` has no notice version {version}.",
+                )
+                .with_param("id", id)
+                .with_param("version", version)
+            })
+    }
 }
 
 /// Khoá mục đích: 1 tới 100 chữ thường, chữ số, `_`, `.`. Trả bản đã cắt khoảng trắng.

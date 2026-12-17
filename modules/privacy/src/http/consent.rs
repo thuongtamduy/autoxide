@@ -329,7 +329,8 @@ pub(super) async fn publish_purpose_notice(
         reconsent: input.reconsent,
     };
     let purpose = service.publish_notice(&tenant, &principal, id, notice).await?;
-    Ok(Created::new(format!("/privacy/purposes/{id}/notices"), purpose.into()))
+    let version = purpose.0.version;
+    Ok(Created::new(format!("/privacy/purposes/{id}/notices/{version}"), purpose.into()))
 }
 
 /// List every version of the notice of a purpose.
@@ -356,6 +357,32 @@ pub(super) async fn list_purpose_notices(
 ) -> Result<Page<NoticeResponse>, Error> {
     let page = service.list_notices(&tenant, id, &PageRequest::try_from(query)?).await?;
     Ok(page.map(NoticeResponse::from))
+}
+
+/// Get one version of the notice of a purpose.
+///
+/// What that version said, as proof of what a person consented to. Any signed-in user.
+#[endpoint(
+    get,
+    path = "/purposes/{id}/notices/{version}",
+    signed_in,
+    params(
+        ("id" = Uuid, Path, description = "Id of the purpose."),
+        ("version" = i32, Path, description = "Version of the notice, from 1."),
+    ),
+    responses(
+        (status = 200, description = "The notice version.", body = Data<NoticeResponse>),
+        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or no such version (`privacy.notice_not_found`).", body = Problem),
+    )
+)]
+pub(super) async fn get_purpose_notice(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    Path((id, version)): Path<(Uuid, i32)>,
+) -> Result<Data<NoticeResponse>, Error> {
+    let notice = service.get_notice(&tenant, id, version).await?;
+    Ok(Data { data: notice.into() })
 }
 
 /// List your answers to each purpose.

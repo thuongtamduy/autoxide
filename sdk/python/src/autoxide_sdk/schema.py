@@ -2133,6 +2133,13 @@ class Data_NavigationView(TypedDict):
     data: NavigationView
 
 
+class Data_NoticeResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: One version of the notice of a purpose: what the person reads before consenting.
+    data: NoticeResponse
+
+
 class Data_NotificationBranding(TypedDict):
     """Envelope of a single result."""
 
@@ -5674,6 +5681,13 @@ class OpsBacklog(TypedDict):
     databases: list[DatabaseBacklog]
 
 
+class OwnBirthDateRequest(TypedDict):
+    """Your own birth date."""
+
+    #: `YYYY-MM-DD`; not in the future, not before 1900.
+    birth_date: str
+
+
 # One page of a list.
 Page_ActivationResponse: TypeAlias = 'Page[ActivationResponse]'
 
@@ -7841,7 +7855,7 @@ class SubjectRequestReceipt(TypedDict):
 
 
 class SubjectRequestStatus(TypedDict):
-    """Where one of your requests stands: its kind, status and dates, nothing more."""
+    """Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome."""
 
     #: When it was closed (completed, rejected or cancelled); `null` while open.
     closed_at: NotRequired[str | None]
@@ -7849,10 +7863,19 @@ class SubjectRequestStatus(TypedDict):
     #: Legal deadline to carry it out, including the one extension the law allows, if used.
     due_at: str
 
+    #: Days added by the one extension the law allows (0: none).
+    extension_days: int
+
+    #: Why it was extended, as written for the person.
+    extension_reason: NotRequired[str | None]
+
     #: See `kind` of `POST /api/v1/privacy/me/requests`.
     kind: str
 
     received_at: str
+
+    #: What was done, or why it was refused, as written for the person when it was closed.
+    resolution: NotRequired[str | None]
 
     #: Legal deadline for the first answer.
     respond_by: str

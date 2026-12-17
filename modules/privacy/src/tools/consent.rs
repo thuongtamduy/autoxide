@@ -84,6 +84,16 @@ pub(crate) struct PublishNoticeInput {
     reconsent: Option<bool>,
 }
 
+/// One version of the notice of a purpose.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GetNoticeInput {
+    /// Id of the purpose.
+    id: Uuid,
+    /// Version of the notice, from 1.
+    version: i32,
+}
+
 /// The notice versions of a purpose, paged.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -138,6 +148,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
     let (rules, create, get, update) =
         (service.clone(), service.clone(), service.clone(), service.clone());
     let (publish, notices, my_history) = (service.clone(), service.clone(), service.clone());
+    let notice = service.clone();
     let (user_consents, user_history, record) = (service.clone(), service.clone(), service.clone());
     vec![
         Tool::new(
@@ -244,6 +255,19 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     let page = super::paging(input.limit, input.cursor, input.order, input.count)?;
                     let page = service.list_notices(&tenant, input.id, &page).await?;
                     Ok::<Page<NoticeResponse>, Error>(page.map(NoticeResponse::from))
+                }
+            },
+        )
+        .read_only()
+        .for_any_signed_in(),
+        Tool::new(
+            "get_purpose_notice",
+            "Get one version of the notice of a purpose: what it said, as proof of what a person consented to.",
+            move |tenant: TenantContext, _principal: Principal, input: GetNoticeInput| {
+                let service = notice.clone();
+                async move {
+                    let notice = service.get_notice(&tenant, input.id, input.version).await?;
+                    Ok::<NoticeResponse, Error>(NoticeResponse::from(notice))
                 }
             },
         )

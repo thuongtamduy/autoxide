@@ -96,5 +96,9 @@
   "text:See whether each person consents to each purpose, and the history of their consents.": "Xem từng người có đồng ý với từng mục đích không, và lịch sử đồng ý của họ.",
   "text:The birth date of a data subject was recorded, changed or cleared: whether their consent counts may have changed (a child needs a parent's or guardian's consent).": "Ngày sinh của một chủ thể dữ liệu được ghi, đổi hay xoá: đồng ý của họ có còn tính hay không có thể đã đổi (trẻ em cần đồng ý của cha mẹ / người giám hộ).",
   "text:The data of a request's subject was exported for them by a staff member.": "Nhân sự đã xuất dữ liệu của chủ thể một yêu cầu để gửi cho họ.",
-  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập."
+  "text:The tenant's legal-entity profile for personal data protection was set or changed. Dossiers already completed keep the copy they were made with.": "Hồ sơ pháp nhân của khách cho mục đích bảo vệ dữ liệu cá nhân được khai hay thay đổi. Hồ sơ đã lập giữ bản sao lúc lập.",
+  "privacy.notice_not_found": "Mục đích `{id}` không có thông báo phiên bản {version}.",
+  "privacy.birth_date_recorded": "Ngày sinh của bạn đã được ghi. Nhờ nhân sự phụ trách dữ liệu cá nhân sửa giúp.",
+  "field:must not be in the future nor before 1900": "không được ở tương lai hay trước năm 1900",
+  "text:Tell the data subject how their request stands: extended once (`outcome: extended`, with the new `due_at`), or closed as `completed` or `rejected`. The reason is free text, so it is not in the event: the person reads it with the request (signed in, or through their link's token).": "Báo chủ thể dữ liệu yêu cầu của họ đến đâu: đã gia hạn một lần (`outcome: extended`, kèm `due_at` mới), hay đã đóng `completed` hoặc `rejected`. Lý do là chữ tự do nên không nằm trong event: người đó đọc cùng yêu cầu (khi đăng nhập, hay qua token của link)."
 }

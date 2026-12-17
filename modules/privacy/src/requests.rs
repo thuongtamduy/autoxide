@@ -18,14 +18,14 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::consent::{ConsentInput, GUARDIAN_RELATIONS, Party, REQUEST_CHANNEL, STAFF_CHANNELS};
-use crate::entity::{Purpose, Request};
+use crate::entity::{ConsentState, Purpose, Request};
 use crate::events::{self, RequestSnapshot};
 use crate::intake::{Submitter, check_representative};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
@@ -82,12 +82,21 @@ pub(crate) struct RequestChanges {
     pub responded: Option<bool>,
 }
 
-/// Bộ lọc danh sách của nhân sự.
+/// Bộ lọc và cách sắp danh sách của nhân sự (chưa kiểm: service kiểm, gom mọi lỗi một lần).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct RequestFilter {
     pub status: Option<String>,
     pub user_id: Option<Uuid>,
+    pub kind: Option<String>,
+    pub assignee_id: Option<Uuid>,
+    /// Chỉ yêu cầu còn mở có hạn thực hiện trước mốc này (bây giờ: đã quá hạn; vài ngày tới: sắp quá hạn).
+    pub due_before: Option<Timestamp>,
+    /// `received` (mặc định, mới trước) hay `due` (hạn thực hiện, gần nhất trước).
+    pub sort: Option<String>,
 }
+
+/// Cách sắp danh sách yêu cầu của nhân sự.
+const SORTS: [&str; 2] = ["received", "due"];
 
 impl PrivacyService {
     /// Chính chủ gửi yêu cầu; nhận ngay bây giờ.
@@ -244,19 +253,35 @@ impl PrivacyService {
         Ok(request)
     }
 
-    /// Một trang yêu cầu của mọi người, mới trước theo mặc định. Cần `privacy.requests.read` ở nút gốc.
+    /// Một trang yêu cầu của mọi người: mới nhận trước theo mặc định, hay hạn gần nhất trước (`sort = due`). Cần
+    /// `privacy.requests.read` ở nút gốc. Mỗi cách lọc + sắp có index khớp (`m0012_request_lists`).
     pub(crate) async fn list_requests(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         filter: RequestFilter,
-        page: &PageRequest,
+        page: SortChoicePageQuery,
     ) -> Result<Page<Request>, Error> {
         staff(principal, &REQUESTS_READ)?;
         let mut problems = Vec::new();
         if let Some(status) = &filter.status {
             one_of(&mut problems, "status", status, &STATUSES);
         }
+        if let Some(kind) = &filter.kind {
+            one_of(&mut problems, "kind", kind, &KINDS);
+        }
+        let sort = filter.sort.as_deref().unwrap_or("received");
+        one_of(&mut problems, "sort", sort, &SORTS);
+        // Hạn: gần nhất trước; lúc nhận (ID là UUIDv7): mới nhất trước.
+        let by_due = sort == "due";
+        let page = match page.into_request(if by_due { Order::Asc } else { Order::Desc }) {
+            Ok(page) => page,
+            Err(error) => {
+                return Err(problems
+                    .into_iter()
+                    .fold(error, |error, field| error.with_field(field)));
+            }
+        };
         invalid(problems)?;
         let read = tenant.db().read();
         let mut find = read.find::<Request>();
@@ -266,7 +291,20 @@ impl PrivacyService {
         if let Some(status) = filter.status {
             find = find.filter(Request::STATUS.eq(status));
         }
-        find.page(Request::ID, page).await
+        if let Some(kind) = filter.kind {
+            find = find.filter(Request::KIND.eq(kind));
+        }
+        if let Some(assignee) = filter.assignee_id {
+            find = find.filter(Request::ASSIGNEE_ID.eq(Some(assignee)));
+        }
+        if let Some(before) = filter.due_before {
+            find = find.filter(Request::CLOSED_AT.is_null()).filter(Request::DUE_AT.lt(before));
+        }
+        if by_due {
+            find.page_by(Request::DUE_AT, |request| request.due_at, Request::ID, &page).await
+        } else {
+            find.page(Request::ID, &page).await
+        }
     }
 
     /// Một trang yêu cầu của chính người gọi.
@@ -400,8 +438,9 @@ impl PrivacyService {
         Ok(after)
     }
 
-    /// Đóng yêu cầu: `completed` (đã làm) hay `rejected` (không làm, kèm lý do theo luật). Đóng một yêu cầu rút đồng
-    /// ý có mục đích thì ghi luôn việc rút đồng ý vào sổ, cùng transaction. Cần `privacy.requests.manage` ở nút gốc.
+    /// Đóng yêu cầu: `completed` (đã làm) hay `rejected` (không làm, kèm lý do theo luật). Đóng `completed` một yêu
+    /// cầu rút đồng ý thì ghi luôn việc rút vào sổ, cùng transaction: cho mục đích nêu trong yêu cầu, hay — không nêu —
+    /// cho mọi mục đích người đó còn đồng ý. Cần `privacy.requests.manage` ở nút gốc.
     pub(crate) async fn close_request(
         &self,
         tenant: &TenantContext,
@@ -437,19 +476,32 @@ impl PrivacyService {
         after.responded_at = after.responded_at.or(Some(at));
         after.remind_at = None;
         after.updated_at = at;
-        if after.status == COMPLETED
-            && after.kind == "withdraw_consent"
-            && let Some(purpose_id) = after.purpose_id
-        {
-            let input = ConsentInput {
-                purpose_id,
-                granted: false,
-                notice_version: 0,
-                channel: REQUEST_CHANNEL.to_owned(),
-                evidence: Some(format!("privacy.request:{id}")),
-                party: Party::Subject,
+        if after.status == COMPLETED && after.kind == "withdraw_consent" {
+            // Không nêu mục đích: rút mọi đồng ý còn giữ (của chính người đó hay của cha mẹ / người giám hộ) — đóng
+            // `completed` mà không rút gì thì sai với điều người đó xin.
+            let purposes = match after.purpose_id {
+                Some(purpose_id) => vec![purpose_id],
+                None => transaction
+                    .find::<ConsentState>()
+                    .filter(ConsentState::USER_ID.eq(before.user_id))
+                    .all()
+                    .await?
+                    .into_iter()
+                    .filter(|state| state.granted || state.guardian_granted)
+                    .map(|state| state.purpose_id)
+                    .collect(),
             };
-            self.append_consent(&transaction, tenant, principal, before.user_id, input).await?;
+            for purpose_id in purposes {
+                let input = ConsentInput {
+                    purpose_id,
+                    granted: false,
+                    notice_version: 0,
+                    channel: REQUEST_CHANNEL.to_owned(),
+                    evidence: Some(format!("privacy.request:{id}")),
+                    party: Party::Subject,
+                };
+                self.append_consent(&transaction, tenant, principal, before.user_id, input).await?;
+            }
         }
         self.save_request(&transaction, tenant, principal, &before, &after).await?;
         // Từ chối yêu cầu hạn chế / phản đối: gỡ hạn chế, báo module khác xử lý lại.
@@ -575,7 +627,38 @@ impl PrivacyService {
         let change = Change::updated(RequestSnapshot::from(before), RequestSnapshot::from(after));
         let event = events::RequestUpdated(change);
         let subject = events::request_subject(after.id);
-        self.outbox.record(transaction, tenant, Actor::from(principal), subject, &event).await
+        let actor = Actor::from(principal);
+        self.outbox.record(transaction, tenant, actor, subject.clone(), &event).await?;
+        // Chủ thể phải được báo khi yêu cầu bị gia hạn (kèm lý do) hay đóng (làm xong / từ chối kèm lý do): Luật
+        // 91/2025/QH15 Điều 13 khoản 3, Điều 14 khoản 5; Nghị định 356/2025/NĐ-CP Điều 5. Module gửi tin nghe event này.
+        let outcome = if before.extension_days == 0 && after.extension_days > 0 {
+            Some("extended")
+        } else if before.status != after.status
+            && (after.status == COMPLETED || after.status == REJECTED)
+        {
+            Some(after.status.as_str())
+        } else {
+            None
+        };
+        let Some(outcome) = outcome else { return Ok(()) };
+        // Người không có tài khoản có dòng chủ thể loại khác `user`; người dùng có thể không có dòng nào.
+        let kind = transaction
+            .find::<crate::entity::Subject>()
+            .filter(crate::entity::Subject::SUBJECT_ID.eq(after.user_id))
+            .one()
+            .await?
+            .map(|subject| subject.kind);
+        let is_user = kind.as_deref().is_none_or(|kind| kind == crate::subjects::USER);
+        let event = events::RequestOutcome(events::OutcomeSnapshot {
+            request_id: after.id,
+            subject_id: after.user_id,
+            user_id: is_user.then_some(after.user_id),
+            kind: after.kind.clone(),
+            outcome: outcome.to_owned(),
+            due_at: after.due_at,
+            closed_at: after.closed_at,
+        });
+        self.outbox.record(transaction, tenant, actor, subject, &event).await
     }
 
     /// Tài khoản `user_id` đã bị xoá (event `event_id`): xem [`crate::forget::forget_user`].

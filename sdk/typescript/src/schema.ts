@@ -2716,6 +2716,29 @@ export type Data_NavigationView = {
 };
 
 /** Envelope of a single result. */
+export type Data_NoticeResponse = {
+  /** One version of the notice of a purpose: what the person reads before consenting. */
+  data: {
+    created_at: string;
+    /** Kinds of personal data processed, e.g. `email`, `phone`. */
+    data_kinds: string[];
+    id: string;
+    purpose_id: string;
+    /**
+     * This version changed what the person must know (data, purpose, controller or rights): consents to earlier
+     * versions stopped counting and must be asked again. `false` for version 1 and for wording fixes.
+     */
+    reconsent: boolean;
+    /** Sensitive personal data is processed; the person must be told. */
+    sensitive: boolean;
+    /** The text shown to the person: the data processed, the purpose, who controls the data, the person's rights. */
+    text: string;
+    /** Starts at 1; each new text is a new version. A version never changes. */
+    version: number;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_NotificationBranding = {
   /** The branding of the tenant's HTML emails. */
   data: {
@@ -6776,6 +6799,12 @@ export type OpsBacklog = {
   databases: DatabaseBacklog[];
 };
 
+/** Your own birth date. */
+export type OwnBirthDateRequest = {
+  /** `YYYY-MM-DD`; not in the future, not before 1900. */
+  birth_date: string;
+};
+
 /** One page of a list. */
 export type Page_ActivationResponse = {
   /** The items of this page, in the requested order. */
@@ -8789,9 +8818,15 @@ export type Page_SubjectRequestStatus = {
     closed_at?: string | null;
     /** Legal deadline to carry it out, including the one extension the law allows, if used. */
     due_at: string;
+    /** Days added by the one extension the law allows (0: none). */
+    extension_days: number;
+    /** Why it was extended, as written for the person. */
+    extension_reason?: string | null;
     /** See `kind` of `POST /api/v1/privacy/me/requests`. */
     kind: string;
     received_at: string;
+    /** What was done, or why it was refused, as written for the person when it was closed. */
+    resolution?: string | null;
     /** Legal deadline for the first answer. */
     respond_by: string;
     /**
@@ -10759,15 +10794,21 @@ export type SubjectRequestReceipt = {
   status: string;
 };
 
-/** Where one of your requests stands: its kind, status and dates, nothing more. */
+/** Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome. */
 export type SubjectRequestStatus = {
   /** When it was closed (completed, rejected or cancelled); `null` while open. */
   closed_at?: string | null;
   /** Legal deadline to carry it out, including the one extension the law allows, if used. */
   due_at: string;
+  /** Days added by the one extension the law allows (0: none). */
+  extension_days: number;
+  /** Why it was extended, as written for the person. */
+  extension_reason?: string | null;
   /** See `kind` of `POST /api/v1/privacy/me/requests`. */
   kind: string;
   received_at: string;
+  /** What was done, or why it was refused, as written for the person when it was closed. */
+  resolution?: string | null;
   /** Legal deadline for the first answer. */
   respond_by: string;
   /**
@@ -17716,6 +17757,22 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/me/birth-date": {
+    /** Give your own birth date. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: OwnBirthDateRequest;
+      responses: {
+        200: Data_SubjectResponse;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/me/consents": {
     /** List your answers to each purpose. */
     get: {
@@ -17903,10 +17960,24 @@ export interface paths {
       };
     };
   };
+  "/api/v1/privacy/purposes/{id}/notices/{version}": {
+    /** Get one version of the notice of a purpose. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string; version: number }; };
+      responses: {
+        200: Data_NoticeResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/privacy/requests": {
     /** List the data subject requests. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; user_id?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; user_id?: string; kind?: string; assignee_id?: string; due_before?: string; sort?: string }; };
       responses: {
         200: Page_RequestResponse;
         401: Problem;

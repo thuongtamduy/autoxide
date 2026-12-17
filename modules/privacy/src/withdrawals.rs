@@ -247,4 +247,13 @@ impl crate::api::SubjectConsents for PrivacyService {
     ) -> Result<String, Error> {
         Ok(self.request_token_by_module(tenant, subject).await?.token)
     }
+
+    async fn record_birth_date(
+        &self,
+        tenant: &TenantContext,
+        subject: &ApiSubject,
+        birth_date: autoxide_kernel::time::Date,
+    ) -> Result<(), Error> {
+        self.record_birth_date_by_module(tenant, subject, birth_date).await
+    }
 }

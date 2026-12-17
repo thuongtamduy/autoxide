@@ -6802,8 +6802,8 @@ class Operations:
     ) -> RequestResponse | dict[str, Any]:
         """`POST /api/v1/privacy/requests/{id}/close`: Close a request as completed or rejected.
 
-        Closing a completed `withdraw_consent` request with a `purpose_id` also records the withdrawal in the consent
-        history. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
+        Closing a completed `withdraw_consent` request also records the withdrawal in the consent history: for its
+        `purpose_id`, or, without one, for every purpose the person still consents to. A `delete` request is carried out by deleting the account (`DELETE /api/v1/auth/users/{id}`), which
         closes the person's open requests by itself. A closed request cannot be reopened. Requires
         `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
         """
@@ -7050,6 +7050,20 @@ class Operations:
             self._call('get', '/api/v1/privacy/purposes/{id}', path_params={'id': id}),
         )
 
+    def privacy_get_purpose_notice(
+        self,
+        id: str,
+        version: int,
+    ) -> NoticeResponse:
+        """`GET /api/v1/privacy/purposes/{id}/notices/{version}`: Get one version of the notice of a purpose.
+
+        What that version said, as proof of what a person consented to. Any signed-in user.
+        """
+        return cast(
+            'NoticeResponse',
+            self._call('get', '/api/v1/privacy/purposes/{id}/notices/{version}', path_params={'id': id, 'version': version}),
+        )
+
     def privacy_get_subject(
         self,
         id: str,
@@ -7077,7 +7091,8 @@ class Operations:
         Needs no account: the token of the link names the person (the same token as for
         `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
         Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-        deadlines, date closed. The details of a request and who made it are never shown here.
+        deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+        request and who made it are never shown here.
         """
         return cast(
             'Page_SubjectRequestStatus',
@@ -7236,15 +7251,20 @@ class Operations:
         count: bool | None = None,
         status: str | None = None,
         user_id: str | None = None,
+        kind: str | None = None,
+        assignee_id: str | None = None,
+        due_before: str | None = None,
+        sort: str | None = None,
     ) -> Page_RequestResponse:
         """`GET /api/v1/privacy/requests`: List the data subject requests.
 
-        Requires `privacy.requests.read` for the whole tenant. Newest first unless `order=asc`; filter by `status` or
-        `user_id`.
+        Requires `privacy.requests.read` for the whole tenant. Newest first by default; `sort=due` puts the soonest
+        deadline first. Filter by `status`, `user_id`, `kind`, `assignee_id`, or `due_before` (open requests due before a
+        moment: overdue, or soon due).
         """
         return cast(
             'Page_RequestResponse',
-            self._call('get', '/api/v1/privacy/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'user_id': user_id}),
+            self._call('get', '/api/v1/privacy/requests', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'user_id': user_id, 'kind': kind, 'assignee_id': assignee_id, 'due_before': due_before, 'sort': sort}),
         )
 
     def privacy_list_privacy_rules(
@@ -7589,6 +7609,23 @@ class Operations:
             self._call('put', '/api/v1/privacy/me/consents/{purpose_id}', path_params={'purpose_id': purpose_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def privacy_set_own_birth_date(
+        self,
+        *,
+        body: OwnBirthDateRequest,
+        idempotency_key: str | None = None,
+    ) -> SubjectResponse:
+        """`PUT /api/v1/privacy/me/birth-date`: Give your own birth date.
+
+        For an app that asks your age (for example at sign-up): from then on, while you are a child, your consent counts
+        only with a parent's or guardian's. Given once: giving the same date again changes nothing; a different one is
+        refused, and the staff handling personal data correct it. Any signed-in user, for themselves.
+        """
+        return cast(
+            'SubjectResponse',
+            self._call('put', '/api/v1/privacy/me/birth-date', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_set_subject_birth_date(
         self,
         id: str,
@@ -7654,8 +7691,8 @@ class Operations:
 
         Needs no account: the token of the link names the person. The server records when it was received and the legal
         deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-        was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-        (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+        was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+        same token: `POST /api/v1/privacy/subject-requests/status`.
         """
         return cast(
             'SubjectRequestReceipt',

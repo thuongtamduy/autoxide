@@ -543,6 +543,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="privacy.birth_date_recorded"></a>`privacy.birth_date_recorded` | [409](#status-409) | A birth date is already recorded for you. Ask the staff handling personal data to correct it. |
 | <a id="privacy.breach_already_notified"></a>`privacy.breach_already_notified` | [409](#status-409) | The `{target}` notification of breach `{id}` is already recorded; it cannot be overwritten. |
 | <a id="privacy.breach_closed"></a>`privacy.breach_closed` | [409](#status-409) | Breach `{id}` is closed and cannot change. |
 | <a id="privacy.breach_not_found"></a>`privacy.breach_not_found` | [404](#status-404) | There is no breach record `{id}`. |
@@ -561,6 +562,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="privacy.invalid_withdrawal_token"></a>`privacy.invalid_withdrawal_token` | [400](#status-400) | This withdrawal link is not valid. Use the link from the mail as it is, or ask the sender to withdraw your consent. |
 | <a id="privacy.not_a_child"></a>`privacy.not_a_child` | [409](#status-409) | Data subject `{id}` is not a child by the birth date recorded and has no legal representative recorded: a parent or guardian cannot act for them. Record the birth date (`PUT /api/v1/privacy/subjects/{id}/birth-date`) or the legal representative (`PUT /api/v1/privacy/subjects/{id}/representative`) first. |
 | <a id="privacy.not_a_person"></a>`privacy.not_a_person` | [403](#status-403) | A service account has no personal data of its own, so it cannot make a data request or give consent for itself. Staff record a person's request or consent with the staff endpoints instead. |
+| <a id="privacy.notice_not_found"></a>`privacy.notice_not_found` | [404](#status-404) | Purpose `{id}` has no notice version {version}. |
 | <a id="privacy.notice_of_other_controller"></a>`privacy.notice_of_other_controller` | [409](#status-409) | The notice of `{key}` was published by another tenant that was merged into this one. Publish your own notice version before asking for consent. |
 | <a id="privacy.notice_outdated"></a>`privacy.notice_outdated` | [409](#status-409) | The notice of `{key}` is now version {version}. Show it to the person and send that version. |
 | <a id="privacy.notice_required"></a>`privacy.notice_required` | [409](#status-409) | The key of `{key}` changed after its notice was published. Publish a new notice version before asking for consent. |

@@ -37215,6 +37215,105 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get one version of the notice of a purpose: what it said, as proof of what a person consented to.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One version of the notice of a purpose.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the purpose.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "description": "Version of the notice, from 1.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.get_purpose_notice",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "One version of the notice of a purpose: what the person reads before consenting.",
+            "properties": {
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "data_kinds": {
+                "description": "Kinds of personal data processed, e.g. `email`, `phone`.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reconsent": {
+                "description": "This version changed what the person must know (data, purpose, controller or rights): consents to earlier\nversions stopped counting and must be asked again. `false` for version 1 and for wording fixes.",
+                "type": "boolean"
+              },
+              "sensitive": {
+                "description": "Sensitive personal data is processed; the person must be told.",
+                "type": "boolean"
+              },
+              "text": {
+                "description": "The text shown to the person: the data processed, the purpose, who controls the data, the person's rights.",
+                "type": "string"
+              },
+              "version": {
+                "description": "Starts at 1; each new text is a new version. A version never changes.",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "purpose_id",
+              "version",
+              "text",
+              "data_kinds",
+              "sensitive",
+              "reconsent",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get purpose notice"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a data subject: kind, birth date, and whose consent counts for them now (`requires`).",
       "input_schema": {
         "additionalProperties": false,
@@ -39574,12 +39673,20 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the data subject requests of the tenant, newest first, with their deadlines; filter by `status` or `user_id`.",
+      "description": "List the data subject requests of the tenant with their deadlines, newest first or soonest due first (`sort`); filter by `status`, `user_id`, `kind`, `assignee_id` or `due_before`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which requests to list.",
         "maxProperties": 1000,
         "properties": {
+          "assignee_id": {
+            "description": "Only the requests assigned to this staff member.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` on the first page.",
             "type": [
@@ -39589,6 +39696,21 @@
           },
           "cursor": {
             "description": "Where to continue: the `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_before": {
+            "description": "Only open requests due (`due_at`) before this moment: now for overdue ones, a few days ahead for those soon due.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "Only requests of this kind (`access`, `delete`…).",
             "type": [
               "string",
               "null"
@@ -39604,14 +39726,21 @@
             ]
           },
           "order": {
-            "description": "`desc` (newest first, the default) or `asc`.",
+            "description": "`asc` or `desc`. Defaults to newest first for `received`, soonest first for `due`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort": {
+            "description": "`received` (the default) or `due` (soonest deadline first).",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
-            "description": "`received`, `in_progress`, `completed`, `rejected` or `cancelled`.",
+            "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` or `lifted`.",
             "type": [
               "string",
               "null"
@@ -42504,6 +42633,104 @@
       "permissions": [],
       "stability": "official",
       "title": "Set my consent"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Give your own birth date, once: while you are a child, your consent then counts only with a parent's or guardian's. The same date again changes nothing; another is refused (staff correct it).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Your own birth date (`PUT /api/v1/privacy/me/birth-date`).",
+        "maxProperties": 1000,
+        "properties": {
+          "birth_date": {
+            "description": "`YYYY-MM-DD`; not in the future, not before 1900.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "birth_date"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.set_own_birth_date",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject known to the module. Never carries the email address or phone number: the module keeps only a keyed\nhash of them.",
+            "properties": {
+              "birth_date": {
+                "description": "`YYYY-MM-DD`, when recorded: a child (by age) needs a parent's or guardian's consent.",
+                "example": "2015-04-30",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_id": {
+                "description": "The person record of another module, for kind `contact`.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "description": "Id of the subject: the user id for kind `user`.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`user`, `email`, `phone` or `contact`.",
+                "type": "string"
+              },
+              "representative_basis": {
+                "description": "Why this adult has a legal representative (e.g. the number of a court decision), when recorded: only the\nrepresentative's consent then counts, and they make requests on the person's behalf.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requires": {
+                "description": "Whose consent counts for this person now: `subject`, `guardian` (a parent, guardian or legal representative) or\n`guardian_and_subject` (see `GET /api/v1/privacy/rules`, `children`).",
+                "example": "subject",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "requires",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Set own birth date"
     },
     {
       "annotations": {

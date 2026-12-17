@@ -156,8 +156,10 @@ async fn chinh_chu_gui_nhan_su_xu_ly_gia_han_dong() {
                 "privacy.request_submitted",
                 "privacy.request_updated",
                 "privacy.request_updated",
+                "privacy.request_outcome",
                 "privacy.request_data_exported",
                 "privacy.request_updated",
+                "privacy.request_outcome",
             ]
         );
     })

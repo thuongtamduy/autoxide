@@ -116,8 +116,8 @@ pub(super) async fn get_subject_request_token(
 ///
 /// Needs no account: the token of the link names the person. The server records when it was received and the legal
 /// deadlines to answer (`respond_by`) and to carry it out (`due_at`); the sender answers through the address the link
-/// was sent to. At most 5 open requests per person through links. `Location` names the request in the staff API
-/// (`GET /api/v1/privacy/requests/{id}`), which the person cannot read.
+/// was sent to. At most 5 open requests per person through links. `Location` names where the person sees it with the
+/// same token: `POST /api/v1/privacy/subject-requests/status`.
 #[endpoint(
     post,
     path = "/subject-requests",
@@ -144,7 +144,8 @@ pub(super) async fn submit_subject_request(
         guardian: input.guardian.map(Into::into),
     };
     let request = service.submit_by_token(&tenant, &input.token, request).await?;
-    Ok(Created::new(format!("/privacy/requests/{}", request.id), request.into()))
+    // Người gửi không đọc được endpoint của nhân sự: trỏ về chỗ họ xem trạng thái bằng chính token này.
+    Ok(Created::new("/privacy/subject-requests/status", request.into()))
 }
 
 /// The token of a request link, to see the requests it was used for.
@@ -156,7 +157,7 @@ pub(crate) struct SubjectRequestStatusBody {
     pub token: String,
 }
 
-/// Where one of your requests stands: its kind, status and dates, nothing more.
+/// Where one of your requests stands: its kind, status and dates, and what you were told about an extension or the outcome.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SubjectRequestStatus {
     /// See `kind` of `POST /api/v1/privacy/me/requests`.
@@ -171,6 +172,12 @@ pub(crate) struct SubjectRequestStatus {
     pub due_at: Timestamp,
     /// When it was closed (completed, rejected or cancelled); `null` while open.
     pub closed_at: Option<Timestamp>,
+    /// Days added by the one extension the law allows (0: none).
+    pub extension_days: i32,
+    /// Why it was extended, as written for the person.
+    pub extension_reason: Option<String>,
+    /// What was done, or why it was refused, as written for the person when it was closed.
+    pub resolution: Option<String>,
 }
 
 impl From<Request> for SubjectRequestStatus {
@@ -182,6 +189,9 @@ impl From<Request> for SubjectRequestStatus {
             respond_by: request.respond_by,
             due_at: request.due_at,
             closed_at: request.closed_at,
+            extension_days: request.extension_days,
+            extension_reason: request.extension_reason,
+            resolution: request.resolution,
         }
     }
 }
@@ -191,7 +201,8 @@ impl From<Request> for SubjectRequestStatus {
 /// Needs no account: the token of the link names the person (the same token as for
 /// `POST /api/v1/privacy/subject-requests`; ask for a new link with `POST /api/v1/privacy/subject-requests/links`).
 /// Lists every request about that person, newest first unless `order=asc`: kind, status, date received, legal
-/// deadlines, date closed. The details of a request and who made it are never shown here.
+/// deadlines, date closed, and what staff wrote for the person about an extension or the outcome. The details of a
+/// request and who made it are never shown here.
 #[endpoint(
     post,
     path = "/subject-requests/status",
