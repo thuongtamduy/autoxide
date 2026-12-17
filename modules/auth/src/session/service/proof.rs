@@ -140,6 +140,25 @@ pub(crate) async fn session_live_in(
         .await
 }
 
+/// Phiên `session` của `user_id` chưa bị kết thúc (đăng xuất, thu hồi): còn refresh token chưa dùng, chưa thu hồi —
+/// hết hạn vẫn tính là chưa kết thúc. Cho việc nền kiểm lại (`Authenticator::session_active`); đọc bản vừa commit.
+pub(crate) async fn session_not_ended(
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    user_id: Uuid,
+    session: Uuid,
+) -> Result<bool, Error> {
+    tenant
+        .db()
+        .read_latest()
+        .find::<RefreshTokenRow>()
+        .filter(RefreshTokenRow::USER_ID.eq(user_id))
+        .filter(RefreshTokenRow::FAMILY_ID.eq(session))
+        .filter(RefreshTokenRow::USED_AT.is_null())
+        .filter(RefreshTokenRow::REVOKED_AT.is_null())
+        .exists()
+        .await
+}
+
 /// Khoá dòng người dùng `user_id` (xem [`lock_user_row`]).
 pub(super) async fn lock_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
     lock_user_row(transaction, user_id, false).await.map(|_| ())

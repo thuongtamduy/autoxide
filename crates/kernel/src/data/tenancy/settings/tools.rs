@@ -121,4 +121,113 @@ pub(crate) fn tools(service: Arc<SettingsService>) -> Vec<Tool> {
     ]
 }
 
+// --- Nhân sự nền tảng: cấu hình của một khách bất kỳ (như `/tenants/{id}/settings…` của REST) --------------------
+
+/// Which tenant's settings to list.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListTenantSettings {
+    /// Id or slug of the tenant.
+    #[validate(length(min = 1, max = 63))]
+    tenant: String,
+    /// Only settings of this group, e.g. `connection`. Omit for every setting.
+    group: Option<String>,
+    /// Maximum number of items to return, 1 to 200. Defaults to 50.
+    limit: Option<u32>,
+    /// The `next_cursor` of the previous page.
+    cursor: Option<String>,
+    /// `asc` (by name, the default) or `desc`.
+    order: Option<String>,
+    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
+    count: Option<bool>,
+}
+
+/// A setting of a tenant to set.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SetTenantSetting {
+    /// Id or slug of the tenant.
+    #[validate(length(min = 1, max = 63))]
+    tenant: String,
+    /// Name of the setting, `<module>.<key>`.
+    #[schema(example = "kernel.public_url")]
+    name: String,
+    /// The value.
+    value: String,
+}
+
+/// A setting of a tenant to remove.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DeleteTenantSetting {
+    /// Id or slug of the tenant.
+    #[validate(length(min = 1, max = 63))]
+    tenant: String,
+    /// Name of the setting.
+    name: String,
+}
+
+/// MCP tools of platform staff over the settings of any tenant: the same checks and service calls as REST
+/// (`kernel.tenants.read` / `kernel.tenants.manage`, an account of the platform tenant). Secret values are refused, as
+/// in `kernel.set_setting`: a person sets them over REST.
+pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Tool> {
+    use super::super::{TENANTS_MANAGE, TENANTS_READ, require_platform};
+    let (list, set, remove) = (platform.clone(), platform.clone(), platform);
+    vec![
+        Tool::new(
+            "list_settings_of_tenant",
+            "List the settings of one tenant of the platform (platform staff only): every setting the installed \
+             modules take per tenant and whether that tenant set it; secret values are never returned.",
+            move |_tenant: TenantContext, principal: Principal, input: ListTenantSettings| {
+                let platform = list.clone();
+                async move {
+                    require_platform(&principal)?;
+                    let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
+                        .with_count(input.count.unwrap_or(false))
+                        .natural_page()?;
+                    let tenant = platform.tenant(&input.tenant, false).await?;
+                    platform.service.page(&tenant, input.group.as_deref(), &page).await
+                }
+            },
+        )
+        .requires(TENANTS_READ)
+        .read_only(),
+        Tool::new(
+            "set_setting_of_tenant",
+            "Set a setting of one tenant of the platform that is not secret (platform staff only); the tenant's \
+             servers use it within `AUTOXIDE_TENANCY_CACHE_SECONDS`. Secret settings are refused with \
+             `kernel.setting_secret_rest_only`: a person sets them with \
+             `PUT /api/v1/kernel/tenants/{id}/settings/{name}`.",
+            move |_tenant: TenantContext, principal: Principal, input: SetTenantSetting| {
+                let platform = set.clone();
+                async move {
+                    require_platform(&principal)?;
+                    let tenant = platform.tenant(&input.tenant, true).await?;
+                    platform.service.put_plain(&tenant, &principal, &input.name, &input.value).await
+                }
+            },
+        )
+        .idempotent()
+        .requires(TENANTS_MANAGE),
+        Tool::new(
+            "delete_setting_of_tenant",
+            "Remove a setting of one tenant of the platform (platform staff only): the server-wide configuration \
+             applies to it again. Removing a setting it never set changes nothing.",
+            move |_tenant: TenantContext, principal: Principal, input: DeleteTenantSetting| {
+                let platform = remove.clone();
+                async move {
+                    require_platform(&principal)?;
+                    let tenant = platform.tenant(&input.tenant, true).await?;
+                    platform.service.delete(&tenant, &principal, &input.name).await?;
+                    Ok(SettingDeleted { name: input.name, deleted: true })
+                }
+            },
+        )
+        .idempotent()
+        .requires(TENANTS_MANAGE)
+        .destructive()
+        .requires_approval_for_agent(),
+    ]
+}
+
 // --- Migration ------------------------------------------------------------------------------

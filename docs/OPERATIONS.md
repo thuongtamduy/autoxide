@@ -38,6 +38,7 @@ their tier.
 | `AUTOXIDE_PROCESS_ROLE` | `api` / `worker`: API and background work in separate processes |
 | `AUTOXIDE_HTTP_METRICS` with `AUTOXIDE_HTTP_METRICS_ADDRESS` | Prometheus `/metrics` on its own address ([monitoring](#monitoring)) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run it next to the server) |
+| `AUTOXIDE_LOG_LEVEL`, `AUTOXIDE_LOG_FORMAT` | What to log and how ([logs](#logs)) |
 
 ## Secrets and key rotation
 
@@ -282,8 +283,13 @@ other.
   create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
   <name>` (same name and id; its tenants get 503 meanwhile). No command restores one tenant into a live database:
   [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
-- **Refusals.** `restore` checks the whole backup first (release, modules, files), so a refusal leaves the target
-  empty. A stop half-way (disk full) leaves part: drop and recreate the database, rerun. Do not add files to the
+- **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
+  verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
+  with status 1 naming the first missing, extra or damaged file. Run it after copying a backup off-site, and on the
+  copy you are about to restore. A backup made before checksums were recorded is checked for its file count and size
+  only, and the command says so.
+- **Refusals.** `restore` checks the whole backup first (release, modules, files and their checksums, with the same
+  check as `backup verify`), so a refusal leaves the target empty. A stop half-way (disk full) leaves part: drop and recreate the database, rerun. Do not add files to the
   directory (even `.DS_Store` under `files/` makes it refuse).
 - **Versions.** A backup keeps its source schema: back up before upgrading; the same or a newer release restores it,
   an older one refuses. A backup without a migration list in `backup.json` needs a build with every module the source
@@ -297,7 +303,8 @@ other.
 
 Every process running background work backs up each database it handles every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
 `0` = off) into the `files` storage under `kernel/backups/<database>/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
-good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`.
+good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`. Their
+`backup.json` records checksums like a manual backup's.
 
 - They share storage with the uploads: copy the bucket or directory elsewhere (bucket replication, nightly `rclone
   sync`).
@@ -316,7 +323,7 @@ CI practises this (`dien_tap_backup_restore_roi_khoi_dong`); practise it yoursel
 
 1. **Get the directory.** Scheduled: copy `kernel/backups/<database>/<id>/` out (S3: `aws s3 cp --recursive
    s3://<bucket>/kernel/backups/main/<id>/ ./restore/`), choosing the newest `succeeded` row of `kernel_backups`. Manual:
-   the directory as is. Only backups you made.
+   the directory as is. Only backups you made. `autoxide backup verify <dir>` tells a complete copy from a damaged one.
 2. **Empty target**: a new database (`createdb`, or a SQLite path that does not exist), empty file storage, the same
    `AUTOXIDE_SECRET_KEY` as at backup time.
 3. **Stop the servers** on the target; `autoxide restore <dir>` with the target's `DATABASE_URL` and storage settings.
@@ -334,8 +341,9 @@ age-keygen -o backup-key.txt            # once; keep backup-key.txt offline, apa
 age-keygen -y backup-key.txt            # prints the public key, age1…
 autoxide backup "backups/$(date +%F)"
 tar -C backups -c "$(date +%F)" | age -r age1… > "autoxide-$(date +%F).tar.age"
-# restore: decrypt, then "Restoring, step by step"
+# restore: decrypt, check, then "Restoring, step by step"
 age -d -i backup-key.txt autoxide-2026-11-21.tar.age | tar -x -C restore/
+autoxide backup verify restore/2026-11-21
 ```
 
 ### Point-in-time recovery on PostgreSQL
@@ -536,7 +544,7 @@ server):
 | `auth.staff_registration` | `true` / `false`: self sign-up of staff. Unset: `AUTOXIDE_AUTH_SELF_REGISTRATION` |
 | `auth.end_user_registration` | `false` closes end-user sign-up |
 | `auth.password_min_length` | 15–128; only raises the minimum of 15 |
-| `auth.session_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_IDLE_MINUTES` |
+| `auth.session_idle_minutes` | 5–525600 minutes; only shortens `AUTOXIDE_AUTH_SESSION_IDLE_MINUTES` (was `auth.session_days`; stored values are converted) |
 | `auth.session_max_days` | 1–365; only shortens `AUTOXIDE_AUTH_SESSION_MAX_DAYS` (absolute session lifetime) |
 | `auth.sso_only` | `true`: staff sign in only through the tenant's sign-in providers; emergency accounts exempt (step-up to change) |
 | `auth.totp_issuer` | Name in authenticator apps (no `:`), instead of `AUTOXIDE_AUTH_TOTP_ISSUER` |
@@ -638,6 +646,24 @@ tenant active or suspended. One transaction per table; a unique-key clash names 
 
 ## Monitoring
 
+### Logs
+
+Logs go to stderr: `AUTOXIDE_LOG_FORMAT=text` (default) for people, `json` (one object per line) for collectors.
+`AUTOXIDE_LOG_LEVEL` takes comma-separated directives: a bare level (`trace`, `debug`, `info`, `warn`, `error`, `off`)
+for everything, and `target=level` for the targets starting with that crate or module path; the longest match wins.
+To look into one module without the debug output of the HTTP and TLS libraries:
+
+```sh
+AUTOXIDE_LOG_LEVEL=info,autoxide_notes=debug        # module `notes` in detail, everything else at `info`
+AUTOXIDE_LOG_LEVEL=debug,hyper=warn,h2=warn,rustls=warn,reqwest=warn
+```
+
+Targets are crate names with `_` (`autoxide_kernel`, `autoxide_auth`, …) or module paths (`autoxide_kernel::job`). A
+value that does not parse stops the server at start with an error naming the bad directive (`autoxide config` and
+`autoxide doctor` report it too). The same filter applies to logs sent over OTLP (`AUTOXIDE_OTEL_LOGS`).
+
+### Metrics and traces
+
 `AUTOXIDE_HTTP_METRICS=true` with `AUTOXIDE_HTTP_METRICS_ADDRESS` (`127.0.0.1:9090` on a machine, `0.0.0.0:9090` in a
 container, published to Prometheus only): `/metrics` has no authentication, so `AUTOXIDE_HTTP_METRICS=true` without
 `AUTOXIDE_HTTP_METRICS_ADDRESS` stops `autoxide serve` at start with an error that says so (`autoxide doctor` reports it too); `/metrics` is never
@@ -647,7 +673,9 @@ metrics and logs to the OTLP collector.
 Traces: `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, and the `parentbased_` forms; default
 `parentbased_always_on`) with `OTEL_TRACES_SAMPLER_ARG` (the fraction for `traceidratio`, for example `0.1`) record
 only some traces on a busy server; `OTEL_EXPORTER_OTLP_HEADERS` (`api-key=…,tenant=prod`) adds headers, such as the key a
-hosted backend asks for, to every export. These are the standard OpenTelemetry variables.
+hosted backend asks for, to every export. `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment.name=prod,service.namespace=shop`)
+adds attributes to the resource of every trace, metric and log, to tell environments or regions apart;
+`service.name` always comes from `OTEL_SERVICE_NAME`. These are the standard OpenTelemetry variables.
 
 Readiness: `/health/ready` follows the main database only. A read replica (`DATABASE_READ_URL`) that stops answering
 does not take every server out of rotation, and a hanging one cannot slow the probes: a background task asks it every
@@ -682,8 +710,8 @@ background work set them (and stop exporting them when they stop), which is what
 (`messaging.*`), outgoing calls are client spans (`server.address`, never the URL). Outgoing calls carry
 `traceparent` (random ids only); jobs and events keep the `traceparent` of the request that queued them, so they join
 its trace. Resource: `service.name`, `service.version`, and `service.instance.id` (a UUIDv7 made at each start), so metrics
-from several pods or restarts of one service stay separate series in the collector. The OpenTelemetry library also reads
-the standard `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment=prod,…`) from the environment and adds it to the resource.
+from several pods or restarts of one service stay separate series in the collector, the `telemetry.sdk.*` attributes and
+those of `OTEL_RESOURCE_ATTRIBUTES`.
 
 **Logs and traces.** With `AUTOXIDE_LOG_FORMAT=json`, a log line written inside an exported span (`OTEL_EXPORTER_OTLP_ENDPOINT`
 set) starts with `trace_id` and `span_id`: look a line up in the trace backend without `AUTOXIDE_OTEL_LOGS`. Without a

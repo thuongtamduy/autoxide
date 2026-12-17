@@ -283,6 +283,8 @@ pub(crate) struct ListShareKindsInput {
     limit: Option<u32>,
     /// The `next_cursor` of the previous page.
     cursor: Option<String>,
+    /// `true` to also get `pagination.total` on the first page.
+    count: Option<bool>,
 }
 
 /// The answer of `revoke_share`.
@@ -305,7 +307,9 @@ pub(crate) fn tools(shares: Shares) -> Vec<crate::mcp::Tool> {
             move |_tenant: TenantContext, _principal: Principal, input: ListShareKindsInput| {
                 let shares = kinds.clone();
                 async move {
-                    let page = PageInput::new(input.limit, input.cursor, None).natural_page()?;
+                    let page = PageInput::new(input.limit, input.cursor, None)
+                        .with_count(input.count.unwrap_or(false))
+                        .natural_page()?;
                     page_of(kinds_of(&shares), |kind| kind.kind.clone(), &page)
                 }
             },

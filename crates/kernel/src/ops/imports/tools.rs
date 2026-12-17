@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use futures_util::StreamExt as _;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -73,6 +73,24 @@ pub(crate) struct ImportErrorsInput {
     count: Option<bool>,
 }
 
+/// Which importer's template.
+#[derive(Debug, Deserialize, Validate, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TemplateInput {
+    /// Key of the importer, `<module>.<kind>` (see `list_importers`).
+    #[validate(length(min = 1, max = 128))]
+    importer: String,
+}
+
+/// The CSV template of an importer, as text.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct ImportTemplate {
+    /// The name REST gives the file, e.g. `notes-note.csv`.
+    file_name: String,
+    /// The CSV: one header line with the columns the importer reads.
+    content: String,
+}
+
 /// Where the file of `input` is: its bytes, or an uploaded file.
 enum Source {
     Bytes(Vec<u8>),
@@ -110,8 +128,9 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
         service.clone(),
         service.clone(),
         service.clone(),
-        service,
+        service.clone(),
     );
+    let template = service;
     vec![
         Tool::new(
             "list_importers",
@@ -120,6 +139,22 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let importers = importers.clone();
                 async move { importers.importers(&tenant, &principal, &input.natural_page()?).await }
+            },
+        )
+        .for_any_signed_in()
+        .read_only(),
+        // Mẫu là CSV ngắn (một dòng tên cột): trả thẳng dạng chữ, agent điền dòng rồi gửi vào `create_import`.
+        Tool::new(
+            "download_import_template",
+            "Get the CSV template of an importer you may run: one header line with the columns it reads. Fill in \
+             rows below it and send the file to `create_import`.",
+            move |tenant: TenantContext, principal: Principal, input: TemplateInput| {
+                let template = template.clone();
+                async move {
+                    let content = template.template(&tenant, &principal, &input.importer).await?;
+                    let file_name = format!("{}.csv", input.importer.replace('.', "-"));
+                    Ok::<_, Error>(ImportTemplate { file_name, content })
+                }
             },
         )
         .for_any_signed_in()

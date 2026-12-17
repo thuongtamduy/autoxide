@@ -41,7 +41,7 @@ pub(crate) const SESSION_IDLE_MINUTES: Setting = Setting::new(
     "How long a sign-in session may stay unused, in minutes (5 to 525600, a year): the lifetime of \
      each refresh token, counted again at every refresh, never past AUTOXIDE_AUTH_SESSION_MAX_DAYS. \
      A session left unused this long must sign in again. NIST SP 800-63B-4 suggests about 60 for \
-     AAL2. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
+     AAL2. A tenant may shorten it for itself with the setting `auth.session_idle_minutes` at its root unit.",
 )
 .stable()
 .with_default("43200");

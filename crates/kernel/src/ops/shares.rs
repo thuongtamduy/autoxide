@@ -280,8 +280,10 @@ impl Shares {
         permission: &Permission,
         target: crate::access::OrgTarget,
     ) -> Result<bool, Error> {
-        let read = tenant.db().read();
-        Ok(principal.check_write(&read, permission, target).await? == Decision::Allow)
+        // `read_latest()`: kết quả quyết định một lần ghi (trao / thu hồi chia sẻ). Bản sao đọc trễ còn thấy nút của
+        // bản ghi nằm trong nhánh người gọi sau khi nút đã chuyển đi, và cho người đã mất phạm vi chia sẻ tiếp.
+        let latest = tenant.db().read_latest();
+        Ok(principal.check_write(&latest, permission, target).await? == Decision::Allow)
     }
 
     // Quản lý chia sẻ của bản ghi: permission quản lý của loại (thiếu → 403 trước khi tra bản ghi, nên không lộ bản
@@ -415,8 +417,9 @@ impl Shares {
             }
         }
         // Nút chỉ kiểm sau khi biết người gọi quản lý được bản ghi: không dò được nút nào có trong cây.
+        // `read_latest()`: nút vừa tạo phải chia được ngay (bản sao đọc trễ chưa thấy nó).
         if let ShareSubject::Org(org) = subject
-            && !OrgTree::contains(&tenant.db().read(), tenant.id(), org).await?
+            && !OrgTree::contains(&tenant.db().read_latest(), tenant.id(), org).await?
         {
             return Err(Error::validation(vec![FieldError::new(
                 "subject_id",

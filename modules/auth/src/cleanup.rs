@@ -148,6 +148,10 @@ async fn abandoned(
     Ok(Some(!has_role))
 }
 
+/// Refresh token chỉ hết hạn (không thu hồi) được giữ chừng này ngày rồi mới xoá: việc nền bắt đầu từ phiên đó chạy
+/// tiếp tối đa chừng ấy sau khi phiên hết hạn vì không hoạt động.
+pub(crate) const KEEP_EXPIRED_SESSION_DAYS: i64 = 7;
+
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
@@ -157,11 +161,14 @@ impl JobHandler for Cleanup {
         let mut removed = 0;
         // Số đếm hạn mức đăng nhập (`auth_throttle`) không dọn ở đây: kernel dọn mọi bảng `<module>_throttle` mỗi giờ
         // (quá 25 giờ, mỗi lô tự commit, không giữ khoá ghi suốt lượt dọn).
-        // Refresh token đã hết hạn, hay đã thu hồi hơn một ngày (gửi lại token đã xoá
-        // vẫn bị từ chối như token lạ).
+        // Refresh token hết hạn quá [`KEEP_EXPIRED_SESSION_DAYS`] ngày, hay đã thu hồi hơn một ngày (gửi lại token đã
+        // xoá vẫn bị từ chối như token lạ). Token chỉ hết hạn giữ thêm vài ngày: việc nền bắt đầu từ phiên đó vẫn chạy
+        // (`Authenticator::session_active`: hết hạn không phải bị kết thúc) — xoá ngay thì phiên "biến mất" và việc
+        // dừng sau giờ dọn kế tiếp, nhất là khi khách đặt hạn không hoạt động 60 phút.
         // Hai lệnh, mỗi lệnh dùng một index (`OR` của hai cột không dùng được index nào).
         let token = RefreshTokenRow::ID;
-        removed += delete(&sweep, token, RefreshTokenRow::EXPIRES_AT.lt(now)).await?;
+        let expired_long_ago = now - Duration::from_days(KEEP_EXPIRED_SESSION_DAYS);
+        removed += delete(&sweep, token, RefreshTokenRow::EXPIRES_AT.lt(expired_long_ago)).await?;
         removed += delete(&sweep, token, RefreshTokenRow::REVOKED_AT.lt(Some(day_ago))).await?;
         removed += delete(&sweep, ChallengeRow::ID, ChallengeRow::EXPIRES_AT.lt(now)).await?;
         // Token đặt lại mật khẩu và xác minh email đã hết hạn hay đã dùng (bảng `auth_tokens`
@@ -260,10 +267,6 @@ mod tests {
 
     async fn count(database: &Database, table: &str) -> i64 {
         crate::testing::count_rows(database, table).await
-    }
-
-    async fn age(database: &Database, sql: &str) {
-        crate::testing::write_sql(database, sql).await;
     }
 
     /// Tài khoản tự đăng ký quá hạn, chưa xác minh, chưa từng đăng nhập: xoá (qua đường xoá chuẩn, có event). Đã đăng
@@ -413,8 +416,16 @@ mod tests {
                 .login(&tenant, "ada@example.com", "correct horse battery staple", None)
                 .await
                 .unwrap();
-            // Một token đã cũ.
-            age(&database, "UPDATE auth_refresh_token SET expires_at = created_at").await;
+            // Một token đã hết hạn quá thời gian giữ (`KEEP_EXPIRED_SESSION_DAYS`).
+            let long_ago = Timestamp::now() - Duration::from_days(KEEP_EXPIRED_SESSION_DAYS + 1);
+            let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            write
+                .update::<RefreshTokenRow>()
+                .set(RefreshTokenRow::EXPIRES_AT, long_ago)
+                .exec()
+                .await
+                .unwrap();
+            write.commit().await.unwrap();
             services
                 .sessions
                 .login(&tenant, "ada@example.com", "correct horse battery staple", None)

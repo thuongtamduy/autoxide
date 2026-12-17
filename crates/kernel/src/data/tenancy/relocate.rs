@@ -50,7 +50,7 @@ use crate::error::Error;
 use crate::event::EventInfo;
 
 pub use custom::{RelocateTable, RelocationContext, TableReport};
-pub(crate) use http::{RelocationRequestsWork, routes};
+pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;

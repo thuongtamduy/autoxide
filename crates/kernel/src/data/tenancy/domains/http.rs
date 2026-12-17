@@ -285,9 +285,10 @@ pub(crate) struct DomainOrg {
     org_id: Option<Uuid>,
 }
 
-/// MCP tools; they call exactly the functions REST uses. There is no delete-domain tool (a destructive action, done through REST).
+/// MCP tools; they call exactly the functions REST uses.
 pub(crate) fn tools(service: Arc<TenantDomains>) -> Vec<Tool> {
-    let (list, add, verify, update) = (service.clone(), service.clone(), service.clone(), service);
+    let (list, add, verify, update, remove) =
+        (service.clone(), service.clone(), service.clone(), service.clone(), service);
     vec![
         Tool::new(
             "list_domains",
@@ -337,6 +338,23 @@ pub(crate) fn tools(service: Arc<TenantDomains>) -> Vec<Tool> {
             },
         )
         .idempotent()
+        .requires(DOMAINS_MANAGE),
+        // Như REST (`x-approval: agent`): agent gọi thì phải có người duyệt.
+        Tool::new(
+            "remove_tenant_domain",
+            "Remove one of the current tenant's domains: it becomes `revoked`, requests to it no longer reach the \
+             tenant and no new TLS certificate is issued for it. Removing it again changes nothing.",
+            move |tenant: TenantContext, principal: Principal, input: DomainRef| {
+                let remove = remove.clone();
+                async move {
+                    remove.revoke(Actor::from(&principal), &tenant, input.id).await?;
+                    Ok::<_, Error>(crate::mcp::Deleted::new(input.id))
+                }
+            },
+        )
+        .destructive()
+        .idempotent()
+        .requires_approval_for_agent()
         .requires(DOMAINS_MANAGE),
     ]
 }
