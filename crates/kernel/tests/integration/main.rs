@@ -42,6 +42,7 @@ mod dormant_relocation;
 mod dormant_seed;
 mod endpoint;
 mod event;
+mod event_origin;
 mod event_per_subscriber;
 mod event_recheck;
 mod event_recipient;

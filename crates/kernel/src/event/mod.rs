@@ -14,6 +14,12 @@
 //!
 //! Delivery is **at-least-once**: a receiver must tolerate receiving the same event again
 //! (compared by `id`), because the server may shut down in the middle of delivery.
+//!
+//! Delivery is **not ordered**, not even for one record of one module: a receiver must not rely on an event arriving
+//! after an earlier one. A failed delivery is retried alone, later, while the events after it go on; several
+//! processes deliver at once; ids are taken when the event is recorded, not when its transaction commits; and events
+//! of different modules live in different tables. To act on the latest state, compare `occurred_at` (or a version the
+//! payload carries) with what the receiver already stored, or read the record again.
 
 // Danh mục event: hạng thử nghiệm (`crate::unstable::event`).
 pub(crate) mod catalog;
@@ -21,21 +27,23 @@ pub(crate) mod deliveries;
 // Bộ phát event và luồng SSE: hạng thử nghiệm (`crate::unstable::event`), chỉ binary chạy.
 pub(crate) mod dispatcher;
 pub(crate) mod migration;
+pub(crate) mod origin;
 mod outbox;
 pub(crate) mod stream;
+mod subscription;
 
 use crate::time::Timestamp;
 use serde::Serialize;
-use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::error::Error;
 use crate::tenancy::TenantContext;
 
 pub(crate) use catalog::EventCatalog;
 pub(crate) use dispatcher::{Dispatcher, MAX_ATTEMPTS};
+pub use origin::RequestOrigin;
 pub use outbox::Outbox;
 pub(crate) use stream::StreamHub;
+pub use subscription::{EventHandler, Subscription};
 
 /// A kind of event, declared by the module that emits it.
 ///
@@ -65,6 +73,8 @@ pub struct EventInfo {
     /// Meant for one person only (the payload's `recipient`): streamed to them alone, never handed to subscribers
     /// of every event.
     recipient: bool,
+    /// Payload fields (dotted paths) a long-term store keeps only as a hash.
+    hashed: &'static [&'static str],
 }
 
 // Kiểu payload của một event, giữ dạng con trỏ hàm vì `EventInfo` là hằng (`const`) dựng lúc biên dịch: chưa gọi được
@@ -125,6 +135,7 @@ impl EventInfo {
             payload: None,
             personal: None,
             recipient: false,
+            hashed: &[],
         }
     }
 
@@ -300,6 +311,34 @@ impl EventInfo {
     /// Whether the event is declared [`to_recipient`](Self::to_recipient).
     pub fn is_for_recipient(&self) -> bool {
         self.recipient
+    }
+
+    /// Payload fields that a receiver keeping events for a long time (the audit log) stores only as a hash, never as
+    /// written: personal data such as an email address that the record itself may later erase. Each entry is a dotted
+    /// path into the payload, e.g. `after.email` or `to`; a path that does not exist in a given payload is skipped.
+    /// Short-lived receivers (webhooks, the real-time stream, other modules) still get the payload as recorded: guard
+    /// it with [`personal`](Self::personal).
+    ///
+    /// The catalog refuses a path that is not made of lowercase identifiers separated by `.`, a path named twice, and,
+    /// for an event declared with [`of`](Self::of), a path its payload schema does not have (looking through `$ref`,
+    /// `allOf`, `anyOf`, `oneOf`). A path cannot go into an array, a map or an untyped JSON value: hash the field that
+    /// holds it. Listed under `hashed` in `docs/events.json`.
+    ///
+    /// ```
+    /// use autoxide_kernel::event::EventInfo;
+    ///
+    /// const INVITATION_CREATED: EventInfo =
+    ///     EventInfo::new("auth.invitation_created", "An invitation was sent.").hashed(&["after.email"]);
+    /// assert_eq!(INVITATION_CREATED.hashed_fields(), ["after.email"]);
+    /// ```
+    pub const fn hashed(mut self, fields: &'static [&'static str]) -> Self {
+        self.hashed = fields;
+        self
+    }
+
+    /// The payload fields declared [`hashed`](Self::hashed); empty when none.
+    pub fn hashed_fields(&self) -> &'static [&'static str] {
+        self.hashed
     }
 
     /// Permission to receive the event through the stream, when the event declares
@@ -489,6 +528,9 @@ pub struct Delivered {
     pub subject: Option<String>,
     pub payload: serde_json::Value,
     pub occurred_at: Timestamp,
+    /// The request that recorded the event (its id, the client's address and port); `None` for an event recorded
+    /// outside a request (a background job, a CLI command, another event's handler).
+    pub origin: Option<RequestOrigin>,
     /// Trace context of the request that recorded the event (`traceparent`), when the outbox stores it: the
     /// delivery's span joins that trace.
     pub(crate) traceparent: Option<String>,
@@ -515,6 +557,7 @@ impl Delivered {
             subject: None,
             payload,
             occurred_at: Timestamp::now(),
+            origin: None,
             traceparent: None,
             about_unit: None,
         }
@@ -544,6 +587,12 @@ impl Delivered {
         self
     }
 
+    /// Sets the request that recorded the event.
+    pub fn origin(mut self, origin: Option<RequestOrigin>) -> Self {
+        self.origin = origin;
+        self
+    }
+
     /// The organization node the event is about, read the one uniform way: the
     /// payload's top-level `org_id`, else `after.org_id`, else `before.org_id` (the `{"before", "after"}`
     /// snapshot modules record). Only for an event declared [`EventInfo::about_unit`]: any other event delivered
@@ -568,58 +617,6 @@ pub(crate) fn unit_of(payload: &serde_json::Value) -> Option<Uuid> {
         .iter()
         .find_map(|pointer| payload.pointer(pointer).and_then(serde_json::Value::as_str))
         .and_then(|raw| raw.parse::<Uuid>().ok())
-}
-
-/// An event receiver. When it returns an error (or panics, or runs too long) the event is delivered again
-/// later to this module only; the other subscribing modules are not held up.
-//
-// `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
-#[async_trait::async_trait]
-pub trait EventHandler: Send + Sync {
-    async fn handle(&self, event: &Delivered) -> Result<(), Error>;
-}
-
-/// Subscribes to events named `event` (or to every event, with [`Subscription::ALL`]).
-#[derive(Clone)]
-pub struct Subscription {
-    event: &'static str,
-    handler: Arc<dyn EventHandler>,
-    optional: bool,
-}
-
-impl Subscription {
-    /// Use as `event` to receive every event of every module (e.g. the audit log).
-    pub const ALL: &'static str = "*";
-
-    pub fn new(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {
-        Subscription { event, handler, optional: false }
-    }
-
-    /// Like [`new`](Self::new), but for events of a module that MAY NOT be installed:
-    /// when no module declares `event` the registry only logs at `info`
-    /// level instead of failing startup. Used when a module registered earlier listens to a module registered
-    /// later (e.g. `notifications` listens to `notes.note_created`).
-    pub fn optional(event: &'static str, handler: Arc<dyn EventHandler>) -> Self {
-        Subscription { event, handler, optional: true }
-    }
-
-    pub fn event(&self) -> &'static str {
-        self.event
-    }
-
-    /// `true` when created with [`optional`](Self::optional).
-    pub fn is_optional(&self) -> bool {
-        self.optional
-    }
-}
-
-impl std::fmt::Debug for Subscription {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Subscription")
-            .field("event", &self.event)
-            .field("optional", &self.optional)
-            .finish_non_exhaustive()
-    }
 }
 
 /// The event table name of module `module`.
@@ -744,6 +741,44 @@ mod tests {
             serde_json::to_value(&created).unwrap(),
             serde_json::json!({"after": {"title": "Hi", "org_id": null}})
         );
+    }
+
+    #[test]
+    fn truong_bam_kiem_theo_schema_payload() {
+        let declared = NOTE_CREATED.hashed(&["after.title", "after.org_id"]);
+        assert_eq!(declared.hashed_fields(), ["after.title", "after.org_id"]);
+        assert!(NOTE_CREATED.hashed_fields().is_empty());
+        let catalog = EventCatalog::new(vec![("notes", vec![declared])]).unwrap();
+        assert_eq!(catalog.iter().next().unwrap().hashed_fields(), ["after.title", "after.org_id"]);
+        // Event không khai kiểu payload: chỉ kiểm cú pháp đường dẫn.
+        assert!(
+            EventCatalog::new(vec![(
+                "notes",
+                vec![EventInfo::new("notes.x", "X.").hashed(&["to"])]
+            )])
+            .is_ok()
+        );
+
+        let problems = EventCatalog::new(vec![(
+            "notes",
+            vec![
+                NOTE_CREATED.hashed(&[
+                    "after.emial",
+                    "after.title",
+                    "after.title",
+                    "After.title",
+                    "after..x",
+                ]),
+                EventInfo::new("notes.y", "Y.").hashed(&[""]),
+            ],
+        )])
+        .unwrap_err();
+        assert_eq!(problems.len(), 5, "{problems:#?}");
+        assert!(
+            problems[0].contains("`after.emial`, which its payload schema does not have"),
+            "{problems:#?}"
+        );
+        assert!(problems[1].contains("twice"), "{problems:#?}");
     }
 
     #[test]

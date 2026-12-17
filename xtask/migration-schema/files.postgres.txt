@@ -152,6 +152,34 @@
     index files_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index files_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
 
+## h0002_events_request_origin
+~ table files_events
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column name character varying(128) NOT NULL
+    column actor_user_id uuid NULL
+    column recipient_user_id uuid NULL
+    column actor_api_key_id uuid NULL
+    column subject character varying(200) NULL
+    column payload text NOT NULL
+    column occurred_at timestamp with time zone NOT NULL
+    column attempts integer NOT NULL
+    column next_attempt_at timestamp with time zone NOT NULL
+    column claimed_until timestamp with time zone NULL
+    column delivered_at timestamp with time zone NULL
+    column failed_at timestamp with time zone NULL
+    column last_error text NULL
+    column actor_kind character varying(16) NULL
+    column actor_access character varying(16) NULL
+    column actor_access_id uuid NULL
+    column traceparent character varying(64) NULL
+    column request_id character varying(64) NULL
+    column client_ip character varying(45) NULL
+    column client_port integer NULL
+    UNIQUE index (auto) (id)
+    index files_events_pending_sweep_idx (delivered_at, failed_at, next_attempt_at)
+    index files_events_recipient_idx (tenant_id, recipient_user_id, id)
+
 ## m0002_tenant_list_index
 ~ table files_file
     column tenant_id uuid NOT NULL

@@ -29,8 +29,8 @@ pub(crate) struct Registered {
 pub(crate) type Later = Box<dyn FnOnce(&mut Registered) + Send + Sync>;
 
 impl StartContext<'_> {
-    /// Subscribes the module to an event (of any module, including itself); the handler must accept the same
-    /// event twice.
+    /// Subscribes the module to an event (of any module, including itself). Delivery is at-least-once and
+    /// unordered: the handler must accept the same event twice and events in any order (see [`Subscription`]).
     pub fn subscribe(&mut self, subscription: Subscription) -> Result<(), Error> {
         self.registered.subscriptions.push(subscription);
         Ok(())
