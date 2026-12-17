@@ -168,7 +168,8 @@ impl LoginLinks {
         let Some(user) = self.users.find_by_email_in(tenant, job.realm, &job.email).await? else {
             return Ok(());
         };
-        if !user.is_active() {
+        // Khách chỉ cho đăng nhập qua SSO: không gửi link (link cũng không mở phiên được).
+        if !user.is_active() || self.users.tenant_policy().sso_only_for(tenant, &user).await? {
             return Ok(());
         }
         let language = self.users.mail_language(tenant, user.id, fallback).await?;

@@ -149,6 +149,15 @@ async fn current_account(
     Ok(row.map(|row| (row.id, row.password_hash)))
 }
 
+/// 403 khi khách chỉ cho nhân sự đăng nhập qua nhà cung cấp danh tính (`auth.sso_only`).
+pub(crate) fn sso_required() -> Error {
+    Error::forbidden(
+        "auth.sso_required",
+        "This organization signs its staff in only through its sign-in provider. Use the \"sign in with\" button \
+         of your organization (`GET /api/v1/auth/oidc/providers`).",
+    )
+}
+
 #[cfg(test)]
 impl LoginOutcome {
     /// Cặp token, cho test của tài khoản chưa bật MFA.
@@ -271,6 +280,12 @@ impl SessionService {
                 return Err(error);
             }
         };
+        // Khách chỉ cho đăng nhập qua SSO: mật khẩu đúng cũng không mở phiên (kiểm SAU mật khẩu: email lạ và mật khẩu
+        // sai vẫn cùng lỗi, không lộ ai là tài khoản khẩn cấp). Trả lượt như khi còn bước hai.
+        if self.policy.sso_only_for(tenant, &user).await? {
+            self.throttle.refund(tenant, email, ip, attempt).await?;
+            return Err(sso_required());
+        }
         let second_step = async {
             if self.mfa.status(tenant, user.id).await?.totp_enabled {
                 return Ok(Some(true));
@@ -408,6 +423,9 @@ impl SessionService {
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
+        if method != "oidc" && self.policy.sso_only_for(tenant, &user).await? {
+            return Err(sso_required());
+        }
         if self.mfa.status(tenant, user.id).await?.totp_enabled {
             return self.open_challenge(tenant, user.id, &proof).await;
         }
@@ -457,6 +475,9 @@ impl SessionService {
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
         if !user.is_active() {
             return Err(crate::user::user_disabled());
+        }
+        if self.policy.sso_only_for(tenant, &user).await? {
+            return Err(sso_required());
         }
         let proof = Proof::Passkey(passkey_id);
         self.start_session(tenant, user_id, "passkey", user_agent, proof).await

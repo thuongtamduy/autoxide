@@ -75,6 +75,23 @@ impl TenantPolicy {
         Ok(days.map_or(server, |days| server.min(Duration::from_days(days))))
     }
 
+    /// Khách `tenant` chỉ cho `user` đăng nhập qua OIDC (`auth.sso_only`): nhân sự là người, không phải tài khoản khẩn
+    /// cấp. Đọc lỗi thì lỗi (chính sách chỉ siết: không đọc được thì không mở phiên).
+    pub(crate) async fn sso_only_for(
+        &self,
+        tenant: &TenantContext,
+        user: &crate::api::User,
+    ) -> Result<bool, Error> {
+        if user.realm != autoxide_kernel::access::Realm::Staff || user.service_account {
+            return Ok(false);
+        }
+        let set = settings::value(self.orgs.as_ref(), tenant, &settings::SSO_ONLY).await?;
+        if set.and_then(|value| value.as_bool()) != Some(true) {
+            return Ok(false);
+        }
+        Ok(!crate::role::emergency::is_emergency(tenant, user.id).await?)
+    }
+
     /// Tên trong app xác thực ở khách `tenant`: `auth.totp_issuer`, không thì `server`.
     pub(crate) async fn totp_issuer(
         &self,

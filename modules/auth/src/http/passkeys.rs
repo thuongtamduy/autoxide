@@ -432,7 +432,7 @@ async fn start_login(
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
         (status = 400, description = "The ceremony is unknown, expired or used; code `auth.invalid_passkey_ceremony`.", body = Problem),
         (status = 401, description = "The passkey was not accepted; code `auth.passkey_sign_in_failed`.", body = Problem),
-        (status = 403, description = "The account is disabled (`auth.user_disabled`), or passkeys are off (`auth.passkeys_disabled`).", body = Problem),
+        (status = 403, description = "The account is disabled (`auth.user_disabled`), passkeys are off (`auth.passkeys_disabled`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`.", body = Problem),
         (status = 422, description = "The body is missing a field, or the credential is not a WebAuthn response; see `errors`.", body = Problem),
     )
 )]

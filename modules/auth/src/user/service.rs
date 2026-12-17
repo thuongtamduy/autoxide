@@ -137,6 +137,10 @@ impl UserService {
     }
 
     /// Chính sách MFA của khách (cho service mượn `UserService`: phiên, link đăng nhập).
+    pub(crate) fn tenant_policy(&self) -> &crate::policy::TenantPolicy {
+        self.passwords.policy()
+    }
+
     pub(crate) fn mfa_policy(&self) -> &crate::mfa::MfaPolicy {
         &self.mfa_policy
     }

@@ -276,7 +276,7 @@ impl MeResponse {
         (status = 200, description = "Signed in.", body = Data<TokenResponse>),
         (status = 202, description = "Password accepted; a code is needed. Continue with `POST /api/v1/auth/login/mfa`.", body = Data<MfaChallengeResponse>),
         (status = 401, description = "Wrong email or password, or the account is disabled (the same answer, so it does not tell whether the password was right); code `auth.invalid_credentials`.", body = Problem),
-        (status = 403, description = "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`).", body = Problem),
+        (status = 403, description = "The account holds a role that requires two-step sign-in and its only second step is a passkey, so it must sign in with the passkey (code `auth.passkey_required`), or: The tenant signs its staff in only through its sign-in provider (setting `auth.sso_only`) and the account is not an emergency account: code `auth.sso_required`.", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
         (status = 429, description = "Too many failed sign-ins for this email from this address, or for this email overall; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )

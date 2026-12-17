@@ -81,6 +81,11 @@ impl Passwords {
         self
     }
 
+    /// Chính sách đăng nhập theo khách.
+    pub(crate) fn policy(&self) -> &TenantPolicy {
+        &self.policy
+    }
+
     /// Lỗi của trường `field` nếu `password` không đạt luật của khách `tenant`: độ dài (xem [`check_length`])
     /// rồi danh sách mật khẩu phổ biến / đã lộ (xem [`check_common`]).
     /// `context`: chữ gắn với tài khoản (email, tên) — mật khẩu chứa chúng cũng bị chặn, cùng tên khách và tên dịch

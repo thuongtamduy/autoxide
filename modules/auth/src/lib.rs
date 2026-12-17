@@ -123,6 +123,8 @@ mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
 mod settings;
+#[cfg(test)]
+mod sso_only_tests;
 mod step_up;
 #[cfg(test)]
 mod step_up_tests;

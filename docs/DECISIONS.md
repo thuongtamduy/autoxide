@@ -1294,6 +1294,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Liên kết theo email** chỉ khi email đã xác minh ở CẢ nhà cung cấp lẫn Autoxide, VÀ tài khoản là người mua / không
   permission / được người cấu hình nhà cung cấp bao trùm quyền; email chưa xác minh không tạo tài khoản. Vì: chặn chiếm
   tài khoản dựng sẵn và tự nâng quyền qua nhà cung cấp.
+- **Khách chỉ đăng nhập qua SSO** (`auth.sso_only`, đổi cần step-up): nhân sự (tài khoản người, realm `staff`) không mở
+  phiên bằng mật khẩu, link email, passkey (403 `auth.sso_required`), không nhận thư đặt lại mật khẩu / link đăng
+  nhập, không đặt mật khẩu bằng token phát trước đó; OIDC vẫn vào. Tài khoản khẩn cấp (break-glass) được miễn mọi
+  điều trên; người dùng cuối không bị. Mật khẩu kiểm TRƯỚC chính sách: email lạ / mật khẩu sai vẫn cùng lỗi, không lộ
+  ai là tài khoản khẩn cấp (đổi lại: lộ mật khẩu đúng hay sai với tài khoản không dùng mật khẩu được nữa). Vì: khách
+  dùng IdP muốn khoá ở IdP là hết đường vào; không thì người bị khoá ở IdP vẫn đặt lại mật khẩu qua mail.
+  Giới hạn: phiên đang mở và API key, client OAuth đã duyệt vẫn chạy tới khi hết hạn / bị thu hồi; tắt IdP mà chưa
+  đánh dấu tài khoản khẩn cấp thì chỉ người vận hành (CLI) gỡ được.
 - **SCIM 2.0** với token riêng `axscim1_…`; lệch envelope chung có chủ đích (`application/scim+json`, OFFSET, lỗi SCIM)
   để tương thích Entra / Okta. SCIM không bao giờ ghi mật khẩu, MFA, passkey.
 - **SCIM không mạnh hơn người chịu trách nhiệm:** token mạnh đúng bằng quyền HIỆN TẠI của người tạo; luật nhóm chỉ cấp
