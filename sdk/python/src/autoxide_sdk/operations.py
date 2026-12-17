@@ -193,6 +193,7 @@ class Operations:
         actor_kind: str | None = None,
         from_: str | None = None,
         to: str | None = None,
+        request_id: str | None = None,
         include: Literal["actor"] | None = None,
         format: Literal["ndjson", "csv"] | None = None,
     ) -> str:
@@ -206,7 +207,7 @@ class Operations:
         """
         return cast(
             'str',
-            self._call('get', '/api/v1/audit/export', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'include': include, 'format': format}),
+            self._call('get', '/api/v1/audit/export', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'request_id': request_id, 'include': include, 'format': format}),
         )
 
     def audit_get_entry(
@@ -269,6 +270,7 @@ class Operations:
         actor_kind: str | None = None,
         from_: str | None = None,
         to: str | None = None,
+        request_id: str | None = None,
         include: Literal["actor"] | None = None,
         limit: int | None = None,
         cursor: str | None = None,
@@ -284,7 +286,7 @@ class Operations:
         """
         return cast(
             'Page_AuditEntryResponse',
-            self._call('get', '/api/v1/audit', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'include': include, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/audit', query={'actor_user_id': actor_user_id, 'subject': subject, 'action': action, 'module': module, 'actor_kind': actor_kind, 'from': from_, 'to': to, 'request_id': request_id, 'include': include, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def audit_verify_chain(

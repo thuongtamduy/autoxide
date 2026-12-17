@@ -34,6 +34,8 @@ pub(crate) struct ListEntriesInput {
     from: Option<Timestamp>,
     /// Only changes that happened before this time (RFC 3339); must be later than `from`.
     to: Option<Timestamp>,
+    /// Only changes made by this request (its `x-request-id`).
+    request_id: Option<String>,
     /// `true` to add `actor_name`, the display name of who made each change.
     include_actor: Option<bool>,
     /// Maximum number of entries to return, 1 to 200. Defaults to 50.
@@ -131,6 +133,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
                         actor_kind: input.actor_kind,
                         from: input.from,
                         to: input.to,
+                        request_id: input.request_id,
                     };
                     let page = service.list(&tenant, &principal, filter, &page.page()?).await?;
                     let with_actor = input.include_actor.unwrap_or(false);

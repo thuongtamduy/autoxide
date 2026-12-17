@@ -432,6 +432,7 @@ export type AuditEntryResponse = {
    * unit and the units below it.
    */
   org_id: string;
+  origin?: RequestOriginResponse | null;
   /** When the audit log recorded it (shortly after). */
   recorded_at: string;
   /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -1647,6 +1648,7 @@ export type Data_AuditEntryResponse = {
      * unit and the units below it.
      */
     org_id: string;
+    origin?: RequestOriginResponse | null;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -7194,6 +7196,7 @@ export type Page_AuditEntryResponse = {
      * unit and the units below it.
      */
     org_id: string;
+    origin?: RequestOriginResponse | null;
     /** When the audit log recorded it (shortly after). */
     recorded_at: string;
     /** Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`. */
@@ -10225,6 +10228,16 @@ export type RequestLinkBody = {
   email: string;
 };
 
+/** The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months). */
+export type RequestOriginResponse = {
+  /** The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit. */
+  client_ip?: string | null;
+  /** The client's source port; `null` when unknown or without `audit.read_origin`. */
+  client_port?: number | null;
+  /** The request id (`x-request-id`), as in the server's request log. */
+  request_id?: string | null;
+};
+
 /** A data subject request and its legal deadlines. */
 export type RequestResponse = {
   assignee_id?: string | null;
@@ -12504,7 +12517,7 @@ export interface paths {
   "/api/v1/audit": {
     /** List the audit log. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; include?: "actor"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; request_id?: string; include?: "actor"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_AuditEntryResponse;
         401: Problem;
@@ -12531,7 +12544,7 @@ export interface paths {
   "/api/v1/audit/export": {
     /** Export the audit log. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; include?: "actor"; format?: "ndjson" | "csv" }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { actor_user_id?: string; subject?: string; action?: string; module?: string; actor_kind?: string; from?: string; to?: string; request_id?: string; include?: "actor"; format?: "ndjson" | "csv" }; };
       responses: {
         200: string | string;
         401: Problem;

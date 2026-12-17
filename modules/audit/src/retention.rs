@@ -329,8 +329,11 @@ async fn prune_batch(
         cleared.dedup();
         let forgotten = crate::forgotten::subjects(&transaction, id, known, &head, Some(cleared)).await?;
         let mut walker = Walker::new(id, known, v2_from, forgotten, pruned.as_ref());
+        let rows: Vec<ChainedEntry> = segment.iter().map(|row| (*row).clone()).collect();
+        let origins = chain::origin_macs(&transaction, id, &rows).await?;
         for row in &segment {
-            if let Err(Verdict::Broken { sequence, reason, .. }) = walker.step(row) {
+            let origin = origins.get(&row.id).map(String::as_str);
+            if let Err(Verdict::Broken { sequence, reason, .. }) = walker.step(row, origin) {
                 transaction.rollback().await?;
                 return Err(Error::internal(format!(
                     "the audit log of tenant {} was tampered with at entry #{sequence} ({reason}): nothing is \

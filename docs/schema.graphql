@@ -783,6 +783,7 @@ type AuditEntryResponse {
 	unit and the units below it.
 	"""
 	org_id: ID
+	origin: RequestOriginResponse
 	"""
 	When the audit log recorded it (shortly after).
 	"""
@@ -11963,6 +11964,10 @@ type Query {
 		"""
 		to: String,
 		"""
+		Only changes made by this request (its `x-request-id`), to match an entry with the server's request log.
+		"""
+		request_id: String,
+		"""
 		`actor`: add `actor_name`, the display name of who made each change, in the same answer.
 		"""
 		include: String,
@@ -16646,6 +16651,24 @@ input RequestLinkBodyInput {
 	Your email address, the one the sender knows you by.
 	"""
 	email: String!
+}
+
+"""
+The request behind an audit entry: kept as the legal log of sign-ins and changes (at least 12 months).
+"""
+type RequestOriginResponse {
+	"""
+	The client's IP address; `null` when unknown or without `audit.read_origin` at the root unit.
+	"""
+	client_ip: String
+	"""
+	The client's source port; `null` when unknown or without `audit.read_origin`.
+	"""
+	client_port: Int
+	"""
+	The request id (`x-request-id`), as in the server's request log.
+	"""
+	request_id: String
 }
 
 """

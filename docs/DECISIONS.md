@@ -414,12 +414,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phải truy xuất được đủ 12 tháng kể từ lúc ghi. Do AI rà 16/12/2026: đọc toàn văn bản Công báo ký số
   (congbaocdn.chinhphu.vn, Công báo số 499/2026, trang 46–84) — Điều 1, 2, 16, 20, 30, 31; chưa thấy văn bản sửa đổi /
   thay thế (tìm trên chinhphu.vn và các trang tin luật ngày 16/12/2026; vbpl.vn không vào được từ máy rà).
-- **Nhật ký đăng nhập chưa có IP / cổng nguồn.** NĐ 333 Điều 16 khoản 6 điểm b bắt nhật ký hệ thống có tối thiểu tài
-  khoản, giờ đăng nhập / đăng xuất, địa chỉ IP, cổng nguồn khi đăng nhập / đăng xuất và nhật ký xử lý thông tin được
-  đăng tải, truy xuất được 12 tháng (điểm c). Audit giữ `auth.signed_in` / `signed_out` / `session_expired` nhưng event
-  không mang IP, cổng: cần kernel ghi nguồn request (request id, IP, cổng) vào outbox và `Delivered`; audit sẽ giữ phần
-  đó trong chuỗi băm và giữ lại khi bỏ dữ liệu của tài khoản / khách đã xoá (nhật ký theo luật, không phải dữ liệu bản
-  ghi). Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
+- **Nguồn request trên dòng audit** (NĐ 333/2026 Điều 16 khoản 6 điểm b: nhật ký hệ thống có tối thiểu tài khoản, giờ
+  đăng nhập / đăng xuất, IP, cổng nguồn khi đăng nhập / đăng xuất, nhật ký xử lý thông tin đăng tải; điểm c: truy xuất
+  được 12 tháng): bộ ghi lưu `Delivered::origin` (request id, IP, cổng nguồn; trống với job / lệnh) vào cột riêng của
+  `audit_entry` (`m0005_request_origin`), cả `auth.signed_in` / `signed_out` / `session_expired`. Ký HMAC riêng
+  (`origin_mac`, khoá đã ký dòng; dòng mới nào cũng có, kể cả khi không có nguồn) và `origin_mac` nằm trong mã băm `v2`
+  của dòng, nên sửa hay xoá nguồn đều bị kiểm chuỗi phát hiện, mà bỏ dữ liệu khi xoá tài khoản / khách (chỉ
+  `before` / `after` / `details`) không đụng tới — nguồn mất cùng dòng khi hết hạn lưu (sàn 12 tháng). Bản xuất dữ liệu
+  cá nhân kèm nguồn của chính thao tác của người đó. IP và cổng chỉ hiện với `audit.read_origin` ở nút gốc; lọc
+  `request_id`. Khai `RetentionPolicy` `audit.request_origin` (`security`).
+  Vì: nguồn trong `details` sẽ mất khi bỏ dữ liệu tài khoản (chuỗi đòi `details` trống), mà luật bắt giữ nó.
+  Căn cứ: do AI rà 17/12/2026, đọc Điều 16 bản Công báo ký số số 499 ngày 04/09/2026 (congbaocdn.chinhphu.vn).
+- **Băm theo khai báo của event:** bộ ghi băm (`sha256:` của giá trị đã trim, chữ thường) các trường event khai
+  `EventInfo::hashed` (giá trị không phải chuỗi: băm văn bản JSON của nó), đọc từ danh mục event — thêm module không sửa
+  audit. Hai event lời mời của `auth` chưa khai thì
+  tạm dùng danh sách cũ trong `recorder.rs` (chỉ cho event không khai gì), gỡ khi `auth` khai.
 - **Lọc `from` / `to` theo khoảng `id`.** `id` dòng audit là UUIDv7 outbox sinh lúc ghi event; bộ ghi lấy `occurred_at`
   là lúc sớm hơn giữa `occurred_at` của event và thời điểm trong `id` khi sớm hơn quá 1 giây — event ghi bù với `id` cố
   định (bản xuất dữ liệu của kernel: `id` từ lúc đổi bản ghi, ghi bù tới 6 ngày sau) mang `occurred_at` là lúc ghi bù,

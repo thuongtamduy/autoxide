@@ -66,7 +66,7 @@ async fn hoat_dong_theo_pham_vi_cua_permission_doc() {
         write.commit().await.unwrap();
 
         let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         let mine = Uuid::from_u128(3);
         for (name, org, actor) in [
             ("n-other", Some(north), Uuid::now_v7()),
@@ -134,7 +134,7 @@ async fn hoat_dong_che_du_lieu_ca_nhan() {
             .await
             .unwrap();
         let keys = app.api::<autoxide_kernel::unstable::security::DataKeys>().unwrap();
-        let recorder = crate::recorder::Recorder { keys: (*keys).clone() };
+        let recorder = crate::recorder::Recorder::new((*keys).clone());
         let delivered = Delivered::new(
             app.default_tenant(),
             "people",
