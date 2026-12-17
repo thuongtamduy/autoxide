@@ -405,3 +405,23 @@ pub async fn signed_in(
         .in_tenant(services.tenant.id())
         .with_session(tokens.session_id)
 }
+
+/// Service số điện thoại trên database của `services`; `sms`: bên gửi SMS (`None`: máy chủ không gửi được SMS).
+pub fn phone_service(
+    services: &Services,
+    sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
+    country: Option<&str>,
+) -> crate::phone::PhoneService {
+    crate::phone::PhoneService {
+        users: services.users.clone(),
+        sms: autoxide_kernel::module::Later::ready(sms),
+        secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        translations: autoxide_kernel::i18n::Translations::new(vec![(
+            "auth",
+            vec![("vi", include_str!("../../locales/vi.json"))],
+        )])
+        .unwrap(),
+        country: country.map(str::to_owned),
+    }
+}

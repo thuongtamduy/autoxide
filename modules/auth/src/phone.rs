@@ -1,0 +1,528 @@
+//! Số điện thoại đã xác minh của tài khoản (bảng `auth_user_phone`).
+//!
+//! - Chủ tài khoản thêm / đổi số: `start` chuẩn hoá về E.164, gửi mã 6 chữ số qua SMS (trait `SmsSender` của kernel —
+//!   bộ nối nhà cung cấp là module riêng; sandbox dùng bản giả do kernel bọc), lưu số đang chờ cùng bản băm HMAC của
+//!   mã. Số cũ (nếu có) vẫn dùng tới khi số mới được xác nhận.
+//! - `confirm(code)`: mã đúng, chưa hết hạn thì số chờ thành số đã xác minh. Mã sai đếm vào hạn mức thử mã.
+//! - Quản trị viên (`auth.users.manage`, có mọi permission của người kia) đặt thẳng số đã xác minh (vd đã kiểm trực
+//!   tiếp) hay xoá số.
+//! - Module khác đọc số qua [`crate::api::VerifiedPhones`] (`notifications` gửi SMS tới người dùng).
+//!
+//! Hạn mức (đếm trong database, đúng khi chạy nhiều máy chủ — `Throttle` của kernel, khoá lưu dạng HMAC): mỗi tài
+//! khoản [`SENDS_PER_HOUR`] mã mỗi giờ, mỗi số [`SENDS_PER_NUMBER_PER_HOUR`] mã mỗi giờ (không biến API thành công cụ
+//! nhắn tin hàng loạt tới số của người khác), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
+//! không được). Số điện thoại là dữ liệu cá nhân: không ghi log (chỉ dạng che), event chỉ lưu bản băm ở audit.
+
+use std::sync::Arc;
+
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::i18n::{Language, Translations};
+use autoxide_kernel::module::Later;
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::mail::MailTemplate;
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
+use uuid::Uuid;
+
+use crate::events;
+use crate::user::UserService;
+use crate::user::entity::UserRow;
+
+/// Mã sống chừng này phút.
+pub(crate) const CODE_MINUTES: i64 = 10;
+/// Số mã một tài khoản xin được mỗi giờ.
+pub(crate) const SENDS_PER_HOUR: u32 = 5;
+/// Số mã gửi tới một số điện thoại mỗi giờ (mọi tài khoản của khách cộng lại).
+pub(crate) const SENDS_PER_NUMBER_PER_HOUR: u32 = 5;
+/// Số lần thử mã của một tài khoản mỗi giờ.
+pub(crate) const CONFIRMS_PER_HOUR: u32 = 10;
+const HOUR: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Mục đích của khoá băm mã (dẫn từ khoá gốc, theo khách).
+const CODE_KEY_PURPOSE: &str = "auth/phone-code/v1";
+
+/// Nội dung SMS. Dùng khuôn mail của kernel cho phần dịch (`locales/vi.json`: `<key>.subject` / `<key>.text`); SMS
+/// chỉ gửi phần `text`.
+const CODE_SMS: MailTemplate = MailTemplate::new(
+    "auth.sms.phone_code",
+    "Phone verification code",
+    "{code} is your verification code. It expires in {minutes} minutes. Do not share it with anyone.",
+);
+
+/// Một dòng của `auth_user_phone`.
+#[derive(autoxide_kernel::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "auth_user_phone", scope = tenant)]
+pub(crate) struct PhoneRow {
+    #[record(primary_key)]
+    pub user_id: Uuid,
+    pub tenant_id: TenantKey,
+    /// Số đã xác minh, E.164.
+    pub number: Option<String>,
+    pub verified_at: Option<Timestamp>,
+    /// Số đang chờ mã, E.164.
+    pub pending_number: Option<String>,
+    /// HMAC-SHA256 (hex) của `user:số:mã` dưới khoá của khách; không bao giờ mã thô.
+    pub code_hash: Option<String>,
+    pub code_expires_at: Option<Timestamp>,
+    pub updated_at: Timestamp,
+}
+
+/// Số điện thoại của một tài khoản, như chủ tài khoản (hay quản trị viên được phép) thấy.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct PhoneStatus {
+    pub number: Option<String>,
+    pub verified_at: Option<Timestamp>,
+    /// Số đang chờ mã; `None` khi không có hay mã đã hết hạn.
+    pub pending_number: Option<String>,
+    pub code_expires_at: Option<Timestamp>,
+}
+
+impl PhoneStatus {
+    fn of(row: Option<PhoneRow>, now: Timestamp) -> Self {
+        let Some(row) = row else {
+            return PhoneStatus::default();
+        };
+        let live = row.code_expires_at.filter(|expires| *expires > now);
+        PhoneStatus {
+            number: row.number,
+            verified_at: row.verified_at,
+            pending_number: live.and(row.pending_number),
+            code_expires_at: live,
+        }
+    }
+}
+
+pub(crate) struct PhoneService {
+    pub users: Arc<UserService>,
+    /// Bên gửi SMS. `Later`: bộ nối nhà cung cấp (module ở repo khác) có thể đăng ký sau `auth` mà không khai
+    /// `Manifest::provides`; đọc lúc phục vụ. Không có thì không gửi được mã (`auth.sms_unavailable`).
+    pub sms: Later<dyn SmsSender>,
+    pub secrets: SecretKey,
+    pub outbox: Outbox,
+    pub translations: Translations,
+    /// Mã nước gọi cho số viết dạng trong nước (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`); `None`: chỉ số quốc tế.
+    pub country: Option<String>,
+}
+
+impl PhoneService {
+    /// Số của tài khoản `user_id` (chủ tài khoản hay quản trị viên đọc).
+    pub(crate) async fn status(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<PhoneStatus, Error> {
+        let row = tenant
+            .db()
+            .read_latest()
+            .find::<PhoneRow>()
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .one()
+            .await?;
+        Ok(PhoneStatus::of(row, Timestamp::now()))
+    }
+
+    /// Chủ tài khoản `user_id` xin dùng số `raw`: gửi mã qua SMS, lưu số chờ. Mã cũ (nếu có) hết hiệu lực.
+    pub(crate) async fn start(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        raw: &str,
+        language: Language,
+    ) -> Result<PhoneStatus, Error> {
+        let number = self.parse(raw)?;
+        let user = self.person(tenant, user_id).await?;
+        crate::pending_registration::refuse_pending(tenant, user_id).await?;
+        let current = self.status(tenant, user_id).await?;
+        if current.number.as_deref() == Some(number.as_str()) {
+            return Err(already_verified());
+        }
+        let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
+        // Hạn mức trước khi ghi: tài khoản rồi tới số (số chỉ bị đếm khi tài khoản còn trong hạn mức).
+        refuse_limited(
+            Throttle::new("auth", SENDS_PER_HOUR, HOUR)?
+                .hit(tenant, &format!("phone-code:user:{user_id}"))
+                .await?,
+        )?;
+        refuse_limited(
+            Throttle::new("auth", SENDS_PER_NUMBER_PER_HOUR, HOUR)?
+                .hit(tenant, &format!("phone-code:number:{}", number.as_str()))
+                .await?,
+        )?;
+        let code = crate::view_as::six_digits()?;
+        let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
+        let now = Timestamp::now();
+        let expires = now + Duration::from_mins(CODE_MINUTES);
+        let transaction = tenant.db().begin_write().await?;
+        // Lần kiểm quyết định trong transaction: tài khoản vẫn còn và không phải tài khoản chờ xác minh email.
+        if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
+            return Err(crate::user::user_not_found(user_id));
+        }
+        if crate::pending_registration::is_pending_in(&transaction, user_id).await? {
+            return Err(crate::pending_registration::verify_email_first());
+        }
+        let row = PhoneRow {
+            user_id,
+            tenant_id: TenantKey::new(tenant.id()),
+            number: None,
+            verified_at: None,
+            pending_number: Some(number.as_str().to_owned()),
+            code_hash: Some(hash),
+            code_expires_at: Some(expires),
+            updated_at: now,
+        };
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [PhoneRow::USER_ID.key()],
+                [
+                    PhoneRow::PENDING_NUMBER.updated(),
+                    PhoneRow::CODE_HASH.updated(),
+                    PhoneRow::CODE_EXPIRES_AT.updated(),
+                    PhoneRow::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
+        transaction.commit().await?;
+
+        let language = self.users.mail_language(tenant, user.id, language).await?;
+        let minutes = CODE_MINUTES.to_string();
+        let text = CODE_SMS
+            .render(&self.translations, language, &[("code", &code), ("minutes", &minutes)])
+            .text;
+        let reference = format!("auth.phone:{}", Uuid::now_v7());
+        sender
+            .send(SmsMessage::new(tenant.id(), number.clone(), text, SmsPurpose::Otp, reference))
+            .await?;
+        tracing::info!(%user_id, phone = %number.masked(), "phone verification code sent");
+        Ok(PhoneStatus {
+            pending_number: Some(number.as_str().to_owned()),
+            code_expires_at: Some(expires),
+            ..current
+        })
+    }
+
+    /// Chủ tài khoản `user_id` gõ mã `code`: đúng thì số chờ thành số đã xác minh.
+    pub(crate) async fn confirm(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        code: &str,
+    ) -> Result<PhoneStatus, Error> {
+        let limit = Throttle::new("auth", CONFIRMS_PER_HOUR, HOUR)?;
+        let key = format!("phone-confirm:{user_id}");
+        if let Outcome::Limited { retry_after } = limit.hit(tenant, &key).await? {
+            return Err(confirm_throttled(retry_after));
+        }
+        let now = Timestamp::now();
+        let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<PhoneRow>()
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .for_update()
+            .one()
+            .await?;
+        let Some(row) = row else {
+            return Err(no_pending());
+        };
+        let (Some(pending), Some(stored), Some(expires)) =
+            (row.pending_number.clone(), row.code_hash.clone(), row.code_expires_at)
+        else {
+            return Err(no_pending());
+        };
+        let typed = code.trim();
+        let hash = self.code_hash(tenant, user_id, &pending, typed).await?;
+        let matches = autoxide_kernel::unstable::provider::constant_time_eq(
+            hash.as_bytes(),
+            stored.as_bytes(),
+        );
+        if !matches || expires <= now {
+            return Err(wrong_code());
+        }
+        // Chỉ một lần xác nhận đồng thời thắng: điều kiện trên mã đang lưu (dòng đã khoá ở Postgres; SQLite ghi tuần tự).
+        let changed = transaction
+            .update::<PhoneRow>()
+            .set(PhoneRow::NUMBER, Some(pending.clone()))
+            .set(PhoneRow::VERIFIED_AT, Some(now))
+            .set(PhoneRow::PENDING_NUMBER, None)
+            .set(PhoneRow::CODE_HASH, None)
+            .set(PhoneRow::CODE_EXPIRES_AT, None)
+            .set(PhoneRow::UPDATED_AT, now)
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .filter(PhoneRow::CODE_HASH.eq(Some(stored)))
+            .exec()
+            .await?;
+        if changed == 0 {
+            return Err(no_pending());
+        }
+        let event = events::PhoneVerified {
+            before: row.number.clone().map(|phone| events::PhoneSnapshot { phone }),
+            after: events::VerifiedPhone { phone: pending.clone(), by_administrator: false },
+        };
+        self.outbox
+            .record(
+                &transaction,
+                tenant,
+                Actor::user(user_id),
+                events::user_subject(user_id),
+                &event,
+            )
+            .await?;
+        transaction.commit().await?;
+        limit.clear(tenant, &key).await?;
+        Ok(PhoneStatus {
+            number: Some(pending),
+            verified_at: Some(now),
+            pending_number: None,
+            code_expires_at: None,
+        })
+    }
+
+    /// Quản trị viên đặt số `raw` làm số đã xác minh của `user_id` (người gọi đã kiểm quyền). Số chờ (nếu có) bị bỏ.
+    pub(crate) async fn set_verified(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        user_id: Uuid,
+        raw: &str,
+    ) -> Result<PhoneStatus, Error> {
+        let number = self.parse(raw)?;
+        self.person(tenant, user_id).await?;
+        let now = Timestamp::now();
+        let transaction = tenant.db().begin_write().await?;
+        if !transaction.find::<UserRow>().filter(UserRow::ID.eq(user_id)).exists().await? {
+            return Err(crate::user::user_not_found(user_id));
+        }
+        let before = transaction
+            .find::<PhoneRow>()
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .for_update()
+            .one()
+            .await?
+            .and_then(|row| row.number);
+        let row = PhoneRow {
+            user_id,
+            tenant_id: TenantKey::new(tenant.id()),
+            number: Some(number.as_str().to_owned()),
+            verified_at: Some(now),
+            pending_number: None,
+            code_hash: None,
+            code_expires_at: None,
+            updated_at: now,
+        };
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [PhoneRow::USER_ID.key()],
+                [
+                    PhoneRow::NUMBER.updated(),
+                    PhoneRow::VERIFIED_AT.updated(),
+                    PhoneRow::PENDING_NUMBER.updated(),
+                    PhoneRow::CODE_HASH.updated(),
+                    PhoneRow::CODE_EXPIRES_AT.updated(),
+                    PhoneRow::UPDATED_AT.updated(),
+                ],
+            )
+            .exec()
+            .await?;
+        if before.as_deref() != Some(number.as_str()) {
+            let event = events::PhoneVerified {
+                before: before.map(|phone| events::PhoneSnapshot { phone }),
+                after: events::VerifiedPhone {
+                    phone: number.as_str().to_owned(),
+                    by_administrator: true,
+                },
+            };
+            self.outbox
+                .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(PhoneStatus {
+            number: Some(number.as_str().to_owned()),
+            verified_at: Some(now),
+            pending_number: None,
+            code_expires_at: None,
+        })
+    }
+
+    /// Xoá số (đã xác minh và đang chờ) của `user_id`. `reason`: `user` hay `administrator`. Không có số: không đổi gì.
+    pub(crate) async fn remove(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        user_id: Uuid,
+        reason: &str,
+    ) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        remove_in(&transaction, tenant, &self.outbox, actor, user_id, reason).await?;
+        transaction.commit().await
+    }
+
+    /// Số `raw` ở dạng E.164; sai dạng thì lỗi trường `phone`.
+    fn parse(&self, raw: &str) -> Result<PhoneNumber, Error> {
+        let parsed = match &self.country {
+            Some(country) => PhoneNumber::parse(raw, country),
+            None => {
+                let trimmed = raw.trim();
+                // Không có mã nước mặc định: chỉ nhận số quốc tế (`+…`, `00…`) — core không đoán nước.
+                (trimmed.starts_with('+') || trimmed.starts_with("00"))
+                    .then(|| PhoneNumber::parse(trimmed, "0"))
+                    .flatten()
+            }
+        };
+        parsed.ok_or_else(|| {
+            let field = if self.country.is_some() {
+                FieldError::new(
+                    "phone",
+                    "phone",
+                    "must be a phone number of 8 to 15 digits, like `+84912345678` or `0912345678`",
+                )
+            } else {
+                FieldError::new(
+                    "phone",
+                    "phone",
+                    "must be an international phone number of 8 to 15 digits, like `+84912345678`",
+                )
+            };
+            Error::validation(vec![field])
+        })
+    }
+
+    /// Tài khoản `user_id` có thật và là người (tài khoản dịch vụ không có dữ liệu cá nhân).
+    async fn person(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<crate::api::User, Error> {
+        let user = self
+            .users
+            .get(tenant, user_id)
+            .await?
+            .ok_or_else(|| crate::user::user_not_found(user_id))?;
+        if user.service_account {
+            return Err(crate::user::not_a_person(user_id));
+        }
+        Ok(user)
+    }
+
+    /// HMAC-SHA256 (hex) của mã, gắn với người dùng và số: mã của số này không xác nhận được số khác, và bảng bị lộ mà
+    /// không có khoá của máy chủ thì không dò ngược được.
+    async fn code_hash(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        number: &str,
+        code: &str,
+    ) -> Result<String, Error> {
+        use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+        let key = self.secrets.derive_for(tenant.id(), CODE_KEY_PURPOSE).await?;
+        Ok(hex(&hmac_sha256(&key, format!("{user_id}:{number}:{code}").as_bytes())))
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl crate::api::VerifiedPhones for PhoneService {
+    async fn verified_phone(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<PhoneNumber>, Error> {
+        let row = tenant
+            .db()
+            .read()
+            .find::<PhoneRow>()
+            .filter(PhoneRow::USER_ID.eq(user_id))
+            .one()
+            .await?;
+        // Số lưu ở dạng E.164 (`+…`): mã nước mặc định không dùng tới.
+        Ok(row.and_then(|row| row.number).and_then(|number| PhoneNumber::parse(&number, "0")))
+    }
+}
+
+/// Xoá số (đã xác minh và đang chờ) của `user_id` trong `transaction`; có số đã xác minh thì ghi `auth.phone_removed`
+/// với lý do `reason` (`user`, `administrator`, `locked_out`).
+pub(crate) async fn remove_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    actor: Actor,
+    user_id: Uuid,
+    reason: &str,
+) -> Result<(), Error> {
+    let row = transaction
+        .find::<PhoneRow>()
+        .filter(PhoneRow::USER_ID.eq(user_id))
+        .for_update()
+        .one()
+        .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    transaction.delete::<PhoneRow>().filter(PhoneRow::USER_ID.eq(user_id)).exec().await?;
+    if let Some(phone) = row.number {
+        let event = events::PhoneRemoved {
+            before: events::PhoneSnapshot { phone },
+            after: events::RemovedPhone { reason: reason.to_owned() },
+        };
+        outbox.record(transaction, tenant, actor, events::user_subject(user_id), &event).await?;
+    }
+    Ok(())
+}
+
+fn refuse_limited(outcome: Outcome) -> Result<(), Error> {
+    match outcome {
+        Outcome::Allowed => Ok(()),
+        Outcome::Limited { retry_after } => Err(Error::too_many_requests(
+            "auth.phone_code_throttled",
+            "Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, \
+             then try again.",
+        )
+        .with_param("seconds", retry_after)
+        .with_retry_after(retry_after)),
+    }
+}
+
+fn confirm_throttled(retry_after: u64) -> Error {
+    Error::too_many_requests(
+        "auth.phone_confirm_throttled",
+        "Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again.",
+    )
+    .with_param("seconds", retry_after)
+    .with_retry_after(retry_after)
+}
+
+fn wrong_code() -> Error {
+    Error::validation(vec![FieldError::new(
+        "code",
+        "invalid",
+        "is wrong or expired; ask for a new code with PUT /api/v1/auth/me/phone",
+    )])
+}
+
+fn no_pending() -> Error {
+    Error::conflict(
+        "auth.phone_not_pending",
+        "No phone number is waiting for a code. Add one with `PUT /api/v1/auth/me/phone`; a code is sent to it.",
+    )
+}
+
+fn already_verified() -> Error {
+    Error::conflict(
+        "auth.phone_already_verified",
+        "This number is already the verified phone number of your account.",
+    )
+}
+
+fn sms_unavailable() -> Error {
+    Error::unavailable(
+        "auth.sms_unavailable",
+        "This server cannot send SMS (no SMS provider module is installed), so a phone number cannot be verified. \
+         Ask the server operator to install one.",
+    )
+}

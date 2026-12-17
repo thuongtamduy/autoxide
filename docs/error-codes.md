@@ -385,6 +385,10 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.passkeys_disabled"></a>`auth.passkeys_disabled` | [403](#status-403) | Passkey sign-in is not enabled here. The server's operator turns it on with AUTOXIDE_AUTH_PASSKEY_RP_ID, or the tenant with the setting `auth.passkey_rp_id`. |
 | <a id="auth.password_already_set"></a>`auth.password_already_set` | [409](#status-409) | This account already has a password. Only its owner can change it, or reset it by email. |
 | <a id="auth.permission_beyond_you"></a>`auth.permission_beyond_you` | [403](#status-403) | You cannot give a role permission `{permission}` (or give it more widely, lift a ban on it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask someone who has it. |
+| <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | This number is already the verified phone number of your account. |
+| <a id="auth.phone_code_throttled"></a>`auth.phone_code_throttled` | [429](#status-429) | Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, then try again. |
+| <a id="auth.phone_confirm_throttled"></a>`auth.phone_confirm_throttled` | [429](#status-429) | Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again. |
+| <a id="auth.phone_not_pending"></a>`auth.phone_not_pending` | [409](#status-409) | No phone number is waiting for a code. Add one with `PUT /api/v1/auth/me/phone`; a code is sent to it. |
 | <a id="auth.reauth_token_invalid"></a>`auth.reauth_token_invalid` | [403](#status-403) | The confirmation token is unknown, expired, already used or not yours. Get a new one with `POST /api/v1/auth/me/reauth`. |
 | <a id="auth.refresh_token_reused"></a>`auth.refresh_token_reused` | [401](#status-401) | This refresh token was already used. The session has been ended for safety; sign in again. Use each refresh token once and keep only the newest one. |
 | <a id="auth.registration_disabled"></a>`auth.registration_disabled` | [403](#status-403) | Creating your own account is turned off here. Ask an administrator to create one for you. |
@@ -413,6 +417,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.session_expired"></a>`auth.session_expired` | [401](#status-401) | This session has reached its maximum lifetime. Sign in again to continue. |
 | <a id="auth.session_not_found"></a>`auth.session_not_found` | [404](#status-404) | You have no active session `{id}`. |
 | <a id="auth.session_required"></a>`auth.session_required` | [403](#status-403) | This action needs you to be signed in with your password; an API key cannot do it. |
+| <a id="auth.sms_unavailable"></a>`auth.sms_unavailable` | [503](#status-503) | This server cannot send SMS (no SMS provider module is installed), so a phone number cannot be verified. Ask the server operator to install one. |
 | <a id="auth.sso_required"></a>`auth.sso_required` | [403](#status-403) | This organization signs its staff in only through its sign-in provider. Use the "sign in with" button of your organization (`GET /api/v1/auth/oidc/providers`). |
 | <a id="auth.support_access_disabled"></a>`auth.support_access_disabled` | [403](#status-403) | This tenant turned support access off; only a request of a competent authority can be granted. |
 | <a id="auth.support_duration_exceeded"></a>`auth.support_duration_exceeded` | [422](#status-422) | Support access lasts at most {max} hours. |

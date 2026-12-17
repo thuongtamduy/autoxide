@@ -1,0 +1,328 @@
+//! Endpoint số điện thoại đã xác minh của tài khoản: chủ tài khoản thêm / đổi (mã qua SMS), xác nhận, xoá; quản trị
+//! viên xem, đặt, xoá. Logic ở `crate::phone`.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::http::{
+    NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
+};
+use autoxide_kernel::i18n::Language;
+use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::routes;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{HttpState, require_session};
+use crate::permissions::{READ_PERSONAL, USERS_MANAGE, USERS_READ};
+use crate::phone::PhoneStatus;
+
+pub(super) fn routes() -> Routes<Arc<HttpState>> {
+    routes![
+        get_phone,
+        start_phone,
+        confirm_phone,
+        remove_phone,
+        get_user_phone,
+        set_user_phone,
+        remove_user_phone
+    ]
+}
+
+/// The phone number of an account.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct PhoneResponse {
+    /// The verified number, E.164; `null` when the account has none. SMS to the account go to this number.
+    #[schema(example = "+84912345678", extensions(("x-data-class" = json!("personal"))))]
+    phone: Option<String>,
+    /// When `phone` was verified; `null` when there is none.
+    verified_at: Option<Timestamp>,
+    /// The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+    /// confirmed with `POST /api/v1/auth/me/phone/confirm`.
+    #[schema(example = "+84987654321", extensions(("x-data-class" = json!("personal"))))]
+    pending_phone: Option<String>,
+    /// When the code sent to `pending_phone` expires.
+    code_expires_at: Option<Timestamp>,
+}
+
+impl From<PhoneStatus> for PhoneResponse {
+    fn from(status: PhoneStatus) -> Self {
+        PhoneResponse {
+            phone: status.number,
+            verified_at: status.verified_at,
+            pending_phone: status.pending_number,
+            code_expires_at: status.code_expires_at,
+        }
+    }
+}
+
+/// A phone number for an account.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PhoneRequest {
+    /// The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets
+    /// a default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.
+    #[validate(length(min = 1, max = 32))]
+    #[schema(example = "+84912345678")]
+    phone: String,
+}
+
+/// The code sent by SMS.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PhoneCodeRequest {
+    /// The 6-digit code.
+    #[validate(length(min = 1, max = 16))]
+    #[schema(example = "123456", write_only)]
+    code: String,
+}
+
+/// Your phone number.
+///
+/// Any signed-in user, for their own account: the verified number and the one waiting for its code.
+#[endpoint(
+    get,
+    path = "/me/phone",
+    signed_in,
+    operation_id = "get_phone",
+    responses(
+        (status = 200, description = "Your phone number; every field is `null` when you have none.", body = Data<PhoneResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+    )
+)]
+async fn get_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+) -> Result<Data<PhoneResponse>, Error> {
+    Ok(Data { data: state.phones.status(&tenant, principal.user_id()).await?.into() })
+}
+
+/// Add or change your phone number.
+///
+/// Needs a session (not an API key or an app's token). Sends a 6-digit code by SMS to the number (in the language of
+/// your account, else of `Accept-Language`), valid 10 minutes; confirm it with `POST /api/v1/auth/me/phone/confirm`.
+/// Your current verified number stays until then. Asking again sends a new code and the old one stops working. At
+/// most 5 codes per hour for an account, and 5 per hour to one number.
+#[endpoint(
+    put,
+    path = "/me/phone",
+    signed_in,
+    operation_id = "start_phone_verification",
+    request_body = PhoneRequest,
+    responses(
+        (status = 200, description = "A code is on its way; `pending_phone` is the number waiting for it.", body = Data<PhoneResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Called with an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
+        (status = 409, description = "It is already your verified number (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
+        (status = 422, description = "The number is not a phone number; `errors` names the field `phone`.", body = Problem),
+        (status = 429, description = "Too many codes for this account or to this number; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+        (status = 503, description = "The server cannot send SMS (no SMS provider installed); code `auth.sms_unavailable`.", body = Problem),
+    )
+)]
+async fn start_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    language: Language,
+    ValidJson(input): ValidJson<PhoneRequest>,
+) -> Result<Data<PhoneResponse>, Error> {
+    require_session(&principal)?;
+    let status = state.phones.start(&tenant, principal.user_id(), &input.phone, language).await?;
+    Ok(Data { data: status.into() })
+}
+
+/// Confirm your phone number with the code sent by SMS.
+///
+/// Needs a session (not an API key or an app's token). The number waiting for the code becomes your verified number.
+/// At most 10 tries per hour for an account.
+#[endpoint(
+    post,
+    path = "/me/phone/confirm",
+    signed_in,
+    operation_id = "confirm_phone",
+    request_body = PhoneCodeRequest,
+    responses(
+        (status = 200, description = "The number is verified.", body = Data<PhoneResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Called with an API key; code `auth.session_required`.", body = Problem),
+        (status = 409, description = "No number is waiting for a code; code `auth.phone_not_pending`. Add one with `PUT /api/v1/auth/me/phone`.", body = Problem),
+        (status = 422, description = "The code is wrong or expired; `errors` names the field `code`.", body = Problem),
+        (status = 429, description = "Too many wrong codes; code `auth.phone_confirm_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
+    )
+)]
+async fn confirm_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    ValidJson(input): ValidJson<PhoneCodeRequest>,
+) -> Result<Data<PhoneResponse>, Error> {
+    require_session(&principal)?;
+    let status = state.phones.confirm(&tenant, principal.user_id(), &input.code).await?;
+    Ok(Data { data: status.into() })
+}
+
+/// Remove your phone number.
+///
+/// Needs a session (not an API key or an app's token). Removes the verified number and any number waiting for its
+/// code; no SMS goes to your account afterwards. Succeeds also when you have none.
+#[endpoint(
+    delete,
+    path = "/me/phone",
+    signed_in,
+    operation_id = "remove_phone",
+    responses(
+        (status = 204, description = "You have no phone number now."),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Called with an API key; code `auth.session_required`.", body = Problem),
+    )
+)]
+async fn remove_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+) -> Result<NoContent, Error> {
+    require_session(&principal)?;
+    let user_id = principal.user_id();
+    state.phones.remove(&tenant, Actor::from(&principal), user_id, "user").await?;
+    Ok(NoContent)
+}
+
+/// A user's phone number.
+///
+/// Requires `auth.users.read` and `auth.read_personal` (a phone number is personal data).
+#[endpoint(
+    get,
+    path = "/users/{id}/phone",
+    permission = "auth.users.read",
+    operation_id = "get_user_phone",
+    params(("id" = Uuid, Path, description = "Id of the user.")),
+    responses(
+        (status = 200, description = "The user's phone number; every field is `null` when they have none.", body = Data<PhoneResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read` or `auth.read_personal`; code `permission_denied`.", body = Problem),
+        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+    )
+)]
+async fn get_user_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<Data<PhoneResponse>, Error> {
+    Ok(Data { data: user_phone(&state, &tenant, &principal, id).await?.into() })
+}
+
+/// Set a user's verified phone number.
+///
+/// Requires `auth.users.manage`, and every permission the user has (you cannot act on someone with more power than
+/// you). For a number you checked yourself (in person, by a call): it becomes the user's verified number at once,
+/// with no code sent; a number waiting for a code is dropped. The user is told by the `auth.phone_verified` event
+/// (`after.by_administrator: true`). An AI agent's call waits for a person's approval (202, see `x-approval`).
+#[endpoint(
+    put,
+    path = "/users/{id}/phone",
+    permission = "auth.users.manage",
+    operation_id = "set_user_phone",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the user.")),
+    request_body = PhoneRequest,
+    responses(
+        (status = 200, description = "The user's verified number.", body = Data<PhoneResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
+        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "The user is a service account; code `auth.not_a_person`.", body = Problem),
+        (status = 422, description = "The number is not a phone number; `errors` names the field `phone`.", body = Problem),
+    )
+)]
+async fn set_user_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<PhoneRequest>,
+) -> Result<Data<PhoneResponse>, Error> {
+    Ok(Data { data: set_for_user(&state, &tenant, &principal, id, &input.phone).await?.into() })
+}
+
+/// Remove a user's phone number.
+///
+/// Requires `auth.users.manage`, and every permission the user has. Removes the verified number and any number
+/// waiting for its code. Succeeds also when the user has none. An AI agent's call waits for a person's approval (202,
+/// see `x-approval`).
+#[endpoint(
+    delete,
+    path = "/users/{id}/phone",
+    permission = "auth.users.manage",
+    operation_id = "remove_user_phone",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the user.")),
+    responses(
+        (status = 204, description = "The user has no phone number now."),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
+        (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+    )
+)]
+async fn remove_user_phone(
+    State(state): State<Arc<HttpState>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+) -> Result<NoContent, Error> {
+    remove_for_user(&state, &tenant, &principal, id).await?;
+    Ok(NoContent)
+}
+
+// Thân dùng chung của REST và tool MCP: kiểm quyền rồi gọi service.
+
+/// Số của người `id`, cho người có `auth.users.read` và `auth.read_personal`.
+pub(crate) async fn user_phone(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<PhoneStatus, Error> {
+    principal.require(&USERS_READ)?;
+    principal.require(&READ_PERSONAL)?;
+    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    state.phones.status(tenant, id).await
+}
+
+/// Quyền đổi số của người `id`: `auth.users.manage`, người dùng có thật, người gọi có mọi permission của họ.
+async fn may_manage(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<(), Error> {
+    principal.require(&USERS_MANAGE)?;
+    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    state.roles.require_covers(tenant, principal, id).await
+}
+
+pub(crate) async fn set_for_user(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    phone: &str,
+) -> Result<PhoneStatus, Error> {
+    may_manage(state, tenant, principal, id).await?;
+    state.phones.set_verified(tenant, Actor::from(principal), id, phone).await
+}
+
+pub(crate) async fn remove_for_user(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<(), Error> {
+    may_manage(state, tenant, principal, id).await?;
+    state.phones.remove(tenant, Actor::from(principal), id, "administrator").await
+}

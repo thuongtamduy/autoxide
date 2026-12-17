@@ -2248,6 +2248,86 @@
     {
       "annotations": {
         "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Confirm your phone number with the code sent by SMS: the waiting number becomes your verified number. At most 10 tries per hour. Needs a password session.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The code sent by SMS.",
+        "maxProperties": 1000,
+        "properties": {
+          "code": {
+            "description": "The 6-digit code.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "name": "auth.confirm_phone",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number of an account.",
+            "properties": {
+              "code_expires_at": {
+                "description": "When the code sent to `pending_phone` expires.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending_phone": {
+                "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+                "example": "+84987654321",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "phone": {
+                "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+                "example": "+84912345678",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "verified_at": {
+                "description": "When `phone` was verified; `null` when there is none.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Confirm phone"
+    },
+    {
+      "annotations": {
+        "destructive": false,
         "idempotent": true,
         "open_world": false,
         "read_only": true,
@@ -4553,6 +4633,77 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Your phone number: the verified one (SMS to your account go there) and the one waiting for its code.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
+        "type": "object"
+      },
+      "name": "auth.get_phone",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number of an account.",
+            "properties": {
+              "code_expires_at": {
+                "description": "When the code sent to `pending_phone` expires.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending_phone": {
+                "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+                "example": "+84987654321",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "phone": {
+                "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+                "example": "+84912345678",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "verified_at": {
+                "description": "When `phone` was verified; `null` when there is none.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Get phone"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get one role.",
       "input_schema": {
         "additionalProperties": false,
@@ -5329,6 +5480,92 @@
       ],
       "stability": "official",
       "title": "Get user memberships"
+    },
+    {
+      "also_requires": [
+        "auth.read_personal"
+      ],
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "A user's phone number (verified and waiting). Needs `auth.read_personal` as well.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the user.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.get_user_phone",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number of an account.",
+            "properties": {
+              "code_expires_at": {
+                "description": "When the code sent to `pending_phone` expires.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending_phone": {
+                "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+                "example": "+84987654321",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "phone": {
+                "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+                "example": "+84912345678",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "verified_at": {
+                "description": "When `phone` was verified; `null` when there is none.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.read"
+      ],
+      "stability": "official",
+      "title": "Get user phone"
     },
     {
       "annotations": {
@@ -10126,6 +10363,50 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove your phone number (verified and waiting); no SMS goes to your account afterwards. Needs a password session.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
+        "type": "object"
+      },
+      "name": "auth.remove_phone",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number was removed.",
+            "properties": {
+              "removed": {
+                "description": "Always `true`.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Remove phone"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
       },
@@ -10239,6 +10520,62 @@
       ],
       "stability": "official",
       "title": "Remove user passkeys"
+    },
+    {
+      "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Remove a user's phone number (verified and waiting). You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the user.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "auth.remove_user_phone",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number was removed.",
+            "properties": {
+              "removed": {
+                "description": "Always `true`.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "removed"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.manage"
+      ],
+      "stability": "official",
+      "title": "Remove user phone"
     },
     {
       "annotations": {
@@ -12002,6 +12339,94 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Set a user's verified phone number at once, with no code sent: for a number you checked yourself. A number waiting for a code is dropped. You need every permission the user has.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A user and the phone number to set as verified.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the user.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "phone": {
+            "description": "The number, as for `start_phone_verification`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "phone"
+        ],
+        "type": "object"
+      },
+      "name": "auth.set_user_phone",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number of an account.",
+            "properties": {
+              "code_expires_at": {
+                "description": "When the code sent to `pending_phone` expires.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending_phone": {
+                "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+                "example": "+84987654321",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "phone": {
+                "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+                "example": "+84912345678",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "verified_at": {
+                "description": "When `phone` was verified; `null` when there is none.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "auth.users.manage"
+      ],
+      "stability": "official",
+      "title": "Set user phone"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Replace every role of a user with `role_ids`. You can only give or take away roles whose permissions you have yourself, as widely, and only take away a role whose banned permissions you all have (`auth.role_beyond_you`). The last administrator cannot lose the `admin` role.",
       "input_schema": {
         "additionalProperties": false,
@@ -12176,6 +12601,93 @@
       ],
       "stability": "official",
       "title": "Set user roles"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Add or change your phone number: sends a 6-digit code by SMS to it, valid 10 minutes; then call `confirm_phone` with the code. Your current verified number stays until then. At most 5 codes per hour for an account and 5 per hour to one number. Needs a password session.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A phone number for your account, and the language of the SMS.",
+        "maxProperties": 1000,
+        "properties": {
+          "language": {
+            "description": "Language of the SMS, `en` or `vi`; omit for your account's language, else English.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "description": "The number: international (`+84912345678`), or national (`0912345678`) when the server sets a default\ncountry.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "type": "object"
+      },
+      "name": "auth.start_phone_verification",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The phone number of an account.",
+            "properties": {
+              "code_expires_at": {
+                "description": "When the code sent to `pending_phone` expires.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pending_phone": {
+                "description": "The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once\nconfirmed with `POST /api/v1/auth/me/phone/confirm`.",
+                "example": "+84987654321",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "phone": {
+                "description": "The verified number, E.164; `null` when the account has none. SMS to the account go to this number.",
+                "example": "+84912345678",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-data-class": "personal"
+              },
+              "verified_at": {
+                "description": "When `phone` was verified; `null` when there is none.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Start phone verification"
     },
     {
       "annotations": {

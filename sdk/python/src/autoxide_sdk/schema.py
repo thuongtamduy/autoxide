@@ -2340,6 +2340,13 @@ class Data_PersonalDataResponse(TypedDict):
     data: PersonalDataResponse
 
 
+class Data_PhoneResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: The phone number of an account.
+    data: PhoneResponse
+
+
 class Data_Plan(TypedDict):
     """Envelope of a single result."""
 
@@ -6261,6 +6268,38 @@ class PersonalDataResponse(TypedDict):
 
     #: Your profile, roles, sessions, API keys, passkeys and two-step sign-in status.
     auth: dict[str, Any]
+
+
+class PhoneCodeRequest(TypedDict):
+    """The code sent by SMS."""
+
+    #: The 6-digit code.
+    code: str
+
+
+class PhoneRequest(TypedDict):
+    """A phone number for an account."""
+
+    #: The number: international (`+84912345678`, `0084912345678`), or national (`0912345678`) when the server sets
+    #: a default country (`AUTOXIDE_AUTH_PHONE_COUNTRY_CODE`). Spaces, dots, dashes and brackets are ignored.
+    phone: str
+
+
+class PhoneResponse(TypedDict):
+    """The phone number of an account."""
+
+    #: When the code sent to `pending_phone` expires.
+    code_expires_at: NotRequired[str | None]
+
+    #: The number waiting for its code (E.164); `null` when none, or when its code expired. It replaces `phone` once
+    #: confirmed with `POST /api/v1/auth/me/phone/confirm`.
+    pending_phone: NotRequired[str | None]
+
+    #: The verified number, E.164; `null` when the account has none. SMS to the account go to this number.
+    phone: NotRequired[str | None]
+
+    #: When `phone` was verified; `null` when there is none.
+    verified_at: NotRequired[str | None]
 
 
 class Placement(TypedDict):

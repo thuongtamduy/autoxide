@@ -3061,6 +3061,146 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "The verified phone number of an account was removed (`before.phone`; `after.reason`: `user`, `administrator`, or `locked_out` when the account was locked out). No SMS goes to the account any more.",
+      "hashed": [
+        "before.phone"
+      ],
+      "module": "auth",
+      "name": "auth.phone_removed",
+      "payload": {
+        "$defs": {
+          "PhoneSnapshot": {
+            "description": "A phone number of an account, E.164 (`+84912345678`).",
+            "properties": {
+              "phone": {
+                "description": "The number.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "phone"
+            ],
+            "type": "object"
+          },
+          "RemovedPhone": {
+            "description": "Why a verified phone number was removed.",
+            "properties": {
+              "reason": {
+                "description": "`user`, `administrator` or `locked_out`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.phone_removed`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/RemovedPhone",
+            "description": "Why."
+          },
+          "before": {
+            "$ref": "#/$defs/PhoneSnapshot",
+            "description": "The number that was removed."
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "PhoneRemoved",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An account got a verified phone number (`after.phone`, E.164): its owner typed the code sent to it by SMS, or an administrator set it (`after.by_administrator`). `before.phone` is the number it replaced. Modules send SMS to the account at this number.",
+      "hashed": [
+        "before.phone",
+        "after.phone"
+      ],
+      "module": "auth",
+      "name": "auth.phone_verified",
+      "payload": {
+        "$defs": {
+          "PhoneSnapshot": {
+            "description": "A phone number of an account, E.164 (`+84912345678`).",
+            "properties": {
+              "phone": {
+                "description": "The number.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "phone"
+            ],
+            "type": "object"
+          },
+          "VerifiedPhone": {
+            "description": "A phone number that became the account's verified number.",
+            "properties": {
+              "by_administrator": {
+                "description": "`true`: an administrator set it; `false`: the owner typed the code sent to it.",
+                "type": "boolean"
+              },
+              "phone": {
+                "description": "The number.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "phone",
+              "by_administrator"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `auth.phone_verified`.",
+        "properties": {
+          "after": {
+            "$ref": "#/$defs/VerifiedPhone",
+            "description": "The new verified number."
+          },
+          "before": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/PhoneSnapshot",
+                "description": "The verified number it replaced; absent when the account had none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "after"
+        ],
+        "title": "PhoneVerified",
+        "type": "object"
+      },
+      "recipient": false,
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A recovery code was used in place of a two-step sign-in code (signing in or confirming the user); `after.remaining` is how many unused codes are left. Never the code.",
       "hashed": [],
       "module": "auth",
