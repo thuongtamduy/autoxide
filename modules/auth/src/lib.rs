@@ -26,6 +26,8 @@ mod api_key_approval_tests;
 #[cfg(test)]
 mod api_key_scope_tests;
 #[cfg(test)]
+mod api_reads_tests;
+#[cfg(test)]
 mod background_principal_tests;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;

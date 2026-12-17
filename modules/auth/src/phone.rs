@@ -531,6 +531,7 @@ fn hash_with(key: &[u8; 32], user_id: Uuid, number: &str, code: &str) -> String 
 }
 
 #[autoxide_kernel::async_trait]
+// Bản vừa commit (`read_latest`): bên gọi kiểm số ngay trước khi gửi SMS; bản sao trễ thì số vừa gỡ vẫn nhận tin.
 impl crate::api::VerifiedPhones for PhoneService {
     async fn verified_phone(
         &self,
@@ -539,7 +540,7 @@ impl crate::api::VerifiedPhones for PhoneService {
     ) -> Result<Option<PhoneNumber>, Error> {
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<PhoneRow>()
             .filter(PhoneRow::USER_ID.eq(user_id))
             .one()

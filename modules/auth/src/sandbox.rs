@@ -148,7 +148,8 @@ impl SandboxRecipients for StaffRecipients {
         let source =
             self.tenants.open_other_tenant(source_id, &crate::cross_tenant::SANDBOX).await?;
         let at = now();
-        let read = source.db().read();
+        // Bản vừa commit: quyết định thư thật có rời sandbox không (uỷ quyền vừa thu hồi, tài khoản vừa khoá thì không).
+        let read = source.db().read_latest();
         let roles: Vec<Uuid> = read
             .find::<DelegationRow>()
             .filter(DelegationRow::CHILD_TENANT_ID.eq(sandbox.id().as_uuid()))
