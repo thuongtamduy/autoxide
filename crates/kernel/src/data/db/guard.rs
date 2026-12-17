@@ -11,11 +11,19 @@
 //! What the guard catches: a forgotten or misplaced filter (the bug class the source lint `tenant-scope` looks for),
 //! on both databases, at run time, whatever way the statement was built. A filter counts only in the `WHERE` / `ON`
 //! of the same query block (a subquery, a CTE body and each `UNION` part are blocks of their own), standing alone:
-//! not beside an unbracketed `OR`, not under `NOT`, not inside a larger expression; in a `LEFT JOIN`'s `ON` only for
-//! the joined table. Only the handle's tenant may be written into `tenant_id`. What it cannot read surely is refused:
-//! `RIGHT` / `FULL` joins, joins nested without brackets, a schema-qualified tenant table, a string where a name goes,
+//! not beside an unbracketed `OR`, not under `NOT`, not inside a larger expression, not cast to a type other than
+//! `uuid`; in an outer join's `ON` only for the table whose rows are not kept (`LEFT JOIN`: the joined table; `RIGHT
+//! JOIN`: the single table on its left; `FULL JOIN`: none); in `HAVING` only with `GROUP BY` that same
+//! `<name>.tenant_id`; `t.tenant_id = excluded.tenant_id` in the `DO UPDATE` of an upsert that writes the tenant.
+//! The `ON` of `DISTINCT ON` filters nothing. Quoted names keep their case on Postgres (`"N"` is not `n`). Only the
+//! handle's tenant may be written into `tenant_id`. What it cannot read surely is refused: a `RIGHT JOIN` whose left
+//! side is not one table, joins nested without brackets, a schema-qualified tenant table, a string where a name goes,
 //! SQLite named parameters or `?NNN` mixed with `?`, several statements, Postgres `U&"…"`, `REPLACE INTO` — write
-//! such SQL another way. What it does not claim: it reads the SQL text, not a parsed tree. Module code runs in the same
+//! such SQL another way; so is a string or dollar-quoted text naming a tenant table (SQL run dynamically), a Postgres
+//! `DO` block, `UPDATE OR REPLACE`, a NUL character, and anything unreadable right after a tenant table or its alias
+//! (a quoted keyword, `*`, a column list `AS n(…)`). Names are split as the databases split them (characters outside
+//! ASCII belong to names). It assumes Postgres' default `standard_conforming_strings = on`, and does not see SQL
+//! assembled at run time from several strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree. Module code runs in the same
 //! process and is trusted; the guard stops mistakes, not a hostile module.
 
 use std::collections::BTreeSet;
@@ -30,7 +38,7 @@ use crate::error::Error;
 mod scopes;
 mod tokens;
 mod writes;
-use scopes::{AFTER_FILTER, CLAUSE, scopes};
+use scopes::{ends_filter, scopes};
 use tokens::{Token, tokens};
 use writes::{assignments, insert_select_fits, insert_tenant_values, set_problem, single_upsert};
 
@@ -240,13 +248,28 @@ fn problem(
         let table_position = index.checked_sub(1).and_then(name_at).is_some_and(|word| {
             ["from", "join", "into", "update", "using", "table"].contains(&word)
         });
-        // SQLite đọc chuỗi ở chỗ tên (`'bảng'`, `SET 'tenant_id' = …`): chuỗi trùng tên bảng khách hay `tenant_id`.
+        // SQLite đọc chuỗi ở chỗ tên (`SET 'tenant_id' = …`). Chuỗi chứa tên bảng khách như một từ (cả hai
+        // database): chỗ tên của SQLite, hay SQL chạy động trong chuỗi / dollar-quote (`query_to_xml('SELECT … FROM
+        // bảng')`, `table_to_xml('bảng', …)`) mà chốt chặn không đọc.
         let named = matches!(token, Token::Text(text)
-            if backend == DbBackend::Sqlite && (text == "tenant_id" || registered.contains(text.as_str())));
+            if (backend == DbBackend::Sqlite && text == "tenant_id")
+                || text
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+                    .any(|word| registered.contains(word)));
         let text = matches!(token, Token::Text(_));
-        // `INSERT OR REPLACE` / `REPLACE INTO` (SQLite): xoá dòng trùng khoá của bất kỳ khách nào trước khi chèn.
-        let replace = name_at(index) == Some("replace") && name_at(index + 1) == Some("into");
-        if *token == Token::Unsafe || (text && table_position) || named || replace {
+        // `INSERT OR REPLACE` / `REPLACE INTO` / `UPDATE OR REPLACE` (SQLite): xoá dòng trùng khoá của bất kỳ khách
+        // nào. `DO` (Postgres): khối lệnh chạy động.
+        let replace = name_at(index) == Some("replace")
+            && (name_at(index + 1) == Some("into")
+                || (index.checked_sub(1).and_then(name_at) == Some("or")
+                    && tokens.get(index + 1) != Some(&Token::Open)));
+        let anonymous_block = index == 0 && name_at(index) == Some("do");
+        if *token == Token::Unsafe
+            || (text && table_position)
+            || named
+            || replace
+            || anonymous_block
+        {
             return Some("(statement the tenant guard cannot read)".to_owned());
         }
     }
@@ -268,10 +291,22 @@ fn problem(
         }
         let binding = match name_at(next) {
             Some(alias) if !NOT_ALIAS.contains(&alias) && !registered.contains(alias) => {
+                next += 1;
                 alias.to_owned()
             }
             _ => name.clone(),
         };
+        // Sau bảng (và tên gắn) là thứ không đọc chắc — tên trích dẫn trùng từ khoá, chuỗi, `*` (Postgres: cả bảng
+        // con), danh sách đổi tên cột `AS n(id, tid)` (đổi tên `tenant_id`) — thì tên gắn đọc được có thể sai: từ chối.
+        // Bảng đích của `INSERT` thì `(` là danh sách cột.
+        let unreadable = match tokens.get(next) {
+            Some(Token::Other | Token::Text(_)) => true,
+            Some(Token::Open) => !into,
+            _ => false,
+        };
+        if unreadable {
+            return Some(name.clone());
+        }
         references.push(Reference { table: name.clone(), binding, into, at: index });
     }
     if references.is_empty() {
@@ -281,8 +316,9 @@ fn problem(
     // Mỗi vế `tenant_id = <tham số của khách>` (hay đảo hai vế), với tên gắn ở trước dấu chấm nếu có.
     // Mỗi vế lọc gắn với khối truy vấn của nó (câu chính, hay một subquery / CTE trong ngoặc): chỉ tính cho lần dùng
     // bảng trong cùng khối — tên gắn trùng ở khối khác, hay vế lọc bảng ngoài viết trong subquery, không tính.
-    let mut qualified: Vec<(String, usize)> = Vec::new();
-    let mut unqualified: Vec<usize> = Vec::new();
+    // (tên gắn, khối, vị trí của `=`) / (khối, vị trí của `=`).
+    let mut qualified: Vec<(String, usize, usize)> = Vec::new();
+    let mut unqualified: Vec<(usize, usize)> = Vec::new();
     let scope = scopes(&tokens);
     // Phép nối không đọc chắc được (nối lồng không ngoặc, RIGHT JOIN mà vế trái không phải một bảng): từ chối.
     if scope.right_or_full {
@@ -296,7 +332,19 @@ fn problem(
     let do_update_at = tokens.windows(2).position(
         |pair| matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update"),
     );
-    let do_update = do_update_at.is_some();
+    // `DO UPDATE` trong cùng khối với một lần dùng bảng (mỗi upsert của câu — câu chính, CTE — có `DO UPDATE` riêng):
+    // vị trí của nó.
+    let updates: Vec<usize> = tokens
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| {
+            matches!(pair, [Token::Name(a), Token::Name(b)] if a == "do" && b == "update")
+        })
+        .map(|(at, _)| at)
+        .collect();
+    let updates_in = |reference: &Reference| {
+        updates.iter().copied().find(|at| scope.block[*at] == scope.block[reference.at])
+    };
     // Bảng đích của `INSERT`: ghi cột `tenant_id` với giá trị của khách ở mọi dòng (đọc từ vị trí của chính
     // tham chiếu đó: một câu có thể có nhiều `INSERT`, vd trong CTE).
     let insert_fits = |reference: &Reference| match insert_tenant_values(&tokens, reference.at) {
@@ -371,15 +419,7 @@ fn problem(
             Some(Token::Name(word)) => matches!(word.as_str(), "where" | "on" | "and" | "having"),
             _ => false,
         };
-        let after_ok = match tokens.get(last + 1) {
-            None | Some(Token::Close) => true,
-            Some(Token::Name(word)) => {
-                word == "and"
-                    || CLAUSE.contains(&word.as_str())
-                    || AFTER_FILTER.contains(&word.as_str())
-            }
-            _ => false,
-        };
+        let after_ok = ends_filter(&tokens, last + 1);
         if !scope.filters[index] || !before_ok || !after_ok {
             continue;
         }
@@ -397,9 +437,9 @@ fn problem(
         match (qualifier, &scope.outer_on[index]) {
             // Trong `ON` của LEFT JOIN: chỉ lọc bảng được nối vào, không lọc bảng bên kia.
             (Some(qualifier), Some(joined)) if qualifier != joined => {}
-            (Some(qualifier), _) => qualified.push((qualifier.to_owned(), block)),
+            (Some(qualifier), _) => qualified.push((qualifier.to_owned(), block, index)),
             (None, Some(_)) => {}
-            (None, None) => unqualified.push(block),
+            (None, None) => unqualified.push((block, index)),
         }
     }
     for reference in &references {
@@ -409,17 +449,24 @@ fn problem(
             if !insert_fits(reference) {
                 return Some(reference.table.clone());
             }
-            if !do_update {
+            if updates_in(reference).is_none() {
                 continue;
             }
         }
         let block = scope.block[reference.at];
-        if let Some(found) = qualified
-            .iter()
-            .position(|(qualifier, at)| *qualifier == reference.binding && *at == block)
-        {
+        // Upsert: phần SELECT của `INSERT … SELECT` và `DO UPDATE` cùng một khối, nhưng vế lọc của bảng đích (dòng đang
+        // có mà `DO UPDATE` sửa) chỉ nằm sau `DO UPDATE`, của bảng khác chỉ trước đó.
+        let side = |at: usize| match updates_in(reference) {
+            Some(update) => (at > update) == reference.into,
+            None => true,
+        };
+        if let Some(found) = qualified.iter().position(|(qualifier, at, place)| {
+            *qualifier == reference.binding && *at == block && side(*place)
+        }) {
             qualified.swap_remove(found);
-        } else if let Some(found) = unqualified.iter().position(|at| *at == block) {
+        } else if let Some(found) =
+            unqualified.iter().position(|(at, place)| *at == block && side(*place))
+        {
             unqualified.swap_remove(found);
         } else {
             return Some(reference.table.clone());

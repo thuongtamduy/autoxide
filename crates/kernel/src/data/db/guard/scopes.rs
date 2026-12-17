@@ -21,7 +21,7 @@ pub(super) struct Scopes {
 }
 
 // Từ khoá mở một mệnh đề mới cùng tầng: ranh giới khi tìm `OR` cạnh một vế lọc, và nơi `ON` của phép nối kết thúc.
-pub(super) const CLAUSE: &[&str] = &[
+const CLAUSE: &[&str] = &[
     "select",
     "from",
     "where",
@@ -48,10 +48,10 @@ pub(super) const CLAUSE: &[&str] = &[
 ];
 
 // Từ đứng được ngay sau một vế lọc ngoài các từ mở mệnh đề: `FOR UPDATE`, `OFFSET`, `FETCH`.
-pub(super) const AFTER_FILTER: &[&str] = &["for", "offset", "fetch"];
+const AFTER_FILTER: &[&str] = &["for", "offset", "fetch"];
 
 // Từ mở một khối truy vấn ngay sau ngoặc mở: `(SELECT …`, `AS (DELETE …` của CTE.
-const BLOCK: &[&str] = &["select", "insert", "update", "delete", "with", "values"];
+const BLOCK: &[&str] = &["select", "insert", "update", "delete", "with", "values", "table"];
 
 pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     let name = |index: usize| match tokens.get(index) {
@@ -60,12 +60,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     };
     let block_open = |open: usize| name(open + 1).is_some_and(|word| BLOCK.contains(&word));
     // Từ của `CLAUSE` thật sự mở mệnh đề: không phải `IS DISTINCT FROM`, hàm `left(…)` / `right(…)`.
-    let opens_clause = |index: usize| {
-        let Some(word) = name(index) else { return false };
-        CLAUSE.contains(&word)
-            && !(word == "from" && index.checked_sub(1).and_then(name) == Some("distinct"))
-            && !(matches!(word, "left" | "right") && tokens.get(index + 1) == Some(&Token::Open))
-    };
+    let opens_clause = |index: usize| opens_clause(tokens, index);
     // `WHERE` ngay sau `ON CONFLICT (…)` (trước `DO`) chọn index, không lọc dòng.
     let conflict_where = |index: usize| {
         name(index) == Some("where")
@@ -166,15 +161,8 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
                         }
                         _ => false,
                     };
-                    let after = match close_of.get(&open).and_then(|close| tokens.get(close + 1)) {
-                        None | Some(Token::Close) => true,
-                        Some(Token::Name(word)) => {
-                            word == "and"
-                                || CLAUSE.contains(&word.as_str())
-                                || AFTER_FILTER.contains(&word.as_str())
-                        }
-                        _ => false,
-                    };
+                    let after =
+                        close_of.get(&open).is_none_or(|close| ends_filter(tokens, close + 1));
                     if !before || !after {
                         return None;
                     }
@@ -279,12 +267,13 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             }
             pending_join = (!matches!(name(before), Some("cross" | "natural"))).then_some(index);
         }
-        if matches!(name(index), Some("on" | "using"))
+        if (name(index) == Some("using") || (name(index) == Some("on") && opens_clause(index)))
             && pending_join.is_some_and(|join| depth[join] == depth[index])
         {
             pending_join = None;
         }
-        if name(index) != Some("on") || name(index + 1) == Some("conflict") {
+        if name(index) != Some("on") || !opens_clause(index) || name(index + 1) == Some("conflict")
+        {
             continue;
         }
         let Some(join) =
@@ -308,6 +297,11 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             mark_on(&mut outer_on, index, joined);
             continue;
         }
+        // `LEFT JOIN ONLY x k`, `LEFT JOIN LATERAL (…)`: không đọc chắc tên gắn — ON không lọc bảng nào.
+        if name(join + 1).is_some_and(|word| NOT_ALIAS.contains(&word)) {
+            mark_on(&mut outer_on, index, String::new());
+            continue;
+        }
         // Bảng hay bảng dẫn xuất sau `JOIN`, rồi alias (có thể có `AS`).
         let mut alias = join + 1;
         let table = if tokens.get(alias) == Some(&Token::Open) {
@@ -324,14 +318,47 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         if name(alias) == Some("as") {
             alias += 1;
         }
-        let joined = match name(alias) {
-            Some(alias_name) if alias < index && !NOT_ALIAS.contains(&alias_name) => {
+        let joined = match (name(alias), tokens.get(alias)) {
+            (Some(alias_name), _) if alias < index && !NOT_ALIAS.contains(&alias_name) => {
                 Some(alias_name)
             }
+            // Tên gắn không đọc chắc (tên trích dẫn trùng từ khoá, chuỗi, `*`, danh sách cột): không bảng nào.
+            (_, Some(Token::Other | Token::Text(_) | Token::Open)) if alias < index => None,
             _ => table,
         };
         // Không xác định được bảng nối: không vế lọc nào trong ON này được tính (tên rỗng không trùng tên gắn nào).
         mark_on(&mut outer_on, index, joined.unwrap_or("").to_owned());
     }
     Scopes { block, filters, having, outer_on, grouped, right_or_full }
+}
+
+/// The word at `index` opens a clause of `CLAUSE` (not `IS DISTINCT FROM`, not the functions `left(…)` / `right(…)`,
+/// not the `ON (…)` of Postgres `DISTINCT ON`, which picks rows and filters nothing).
+pub(super) fn opens_clause(tokens: &[Token], index: usize) -> bool {
+    let name = |at: usize| match tokens.get(at) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    let Some(word) = name(index) else { return false };
+    let before = index.checked_sub(1).and_then(name);
+    // Từ khoá làm tên (`AS where`, `x.where`): không mở mệnh đề.
+    let named = index
+        .checked_sub(1)
+        .is_some_and(|at| tokens.get(at) == Some(&Token::Dot) || name(at) == Some("as"));
+    !named
+        && CLAUSE.contains(&word)
+        && !(matches!(word, "from" | "on") && before == Some("distinct"))
+        && !(matches!(word, "left" | "right") && tokens.get(index + 1) == Some(&Token::Open))
+}
+
+/// What stands at `index` ends a filter that stands alone: the end of the statement, a closing bracket, `AND`, a
+/// clause that really opens there ([`opens_clause`]), or `FOR` / `OFFSET` / `FETCH`.
+pub(super) fn ends_filter(tokens: &[Token], index: usize) -> bool {
+    match tokens.get(index) {
+        None | Some(Token::Close) => true,
+        Some(Token::Name(word)) => {
+            word == "and" || opens_clause(tokens, index) || AFTER_FILTER.contains(&word.as_str())
+        }
+        _ => false,
+    }
 }

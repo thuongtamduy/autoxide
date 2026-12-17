@@ -1618,9 +1618,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khối (subquery, CTE, vế UNION là khối riêng), đứng một mình, không cạnh `OR` ngoài ngoặc, không dưới `NOT`; `ON` của
   phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN:
   không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng
-  đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; chỉ được ghi đúng khách vào
-  `tenant_id`; thứ không đọc chắc (RIGHT JOIN mà vế trái không phải một bảng, nối lồng không ngoặc, `schema.bảng`, chuỗi
-  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua năm lượt kiểm độc lập
+  đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; vế ép kiểu khác `::uuid` không
+  tính (`::char` cắt uuid còn một ký tự); `ON` của `DISTINCT ON` không phải mệnh đề lọc; tên trong ngoặc kép giữ chữ
+  hoa / thường trên Postgres (hạ chữ trên SQLite, như database); chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT JOIN mà vế trái không phải một bảng, nối lồng không ngoặc, `schema.bảng`, chuỗi
+  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua bảy lượt kiểm độc lập
   (17/12/2026).
   Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
   (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
