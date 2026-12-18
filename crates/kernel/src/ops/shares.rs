@@ -339,24 +339,25 @@ impl Shares {
         {
             principal.require_fresh(permission)?;
         }
-        // Quyền tạm (role đang kích hoạt, membership có điều kiện IP / giờ) không tự kéo dài bằng chia sẻ cho chính
-        // mình, role mình giữ hay nút của mình: hạn chia sẻ không vượt hạn kích hoạt; có điều kiện thì không chia.
+        // Quyền tạm (role đang kích hoạt) không kéo dài được bằng chia sẻ, cho chính mình hay cho NGƯỜI KHÁC: hạn chia sẻ
+        // không vượt hạn kích hoạt, và chia sẻ mang dấu `temporary_until` để rút ngay khi quyền tạm kết thúc sớm
+        // (`withdraw_temporary`). Không biết permission nào đến từ role tạm, nên mọi chia sẻ lúc đang giữ quyền tạm đều
+        // bị cắt (an toàn: chia lại sau khi hết quyền tạm thì không bị cắt). Membership có điều kiện IP / giờ: không chia
+        // cho chính mình, role mình giữ hay nút của mình.
         let mut expires_at = input.expires_at;
-        if principal.is_own_subject(&subject) {
-            match principal.self_share() {
-                crate::access::SelfShare::Free => {}
-                crate::access::SelfShare::Until(until) => {
-                    expires_at = Some(expires_at.map_or(until, |at| Ord::min(at, until)));
-                }
-                crate::access::SelfShare::Refused => {
-                    return Err(Error::forbidden(
-                        "kernel.share_self_temporary",
-                        "Part of your permissions holds only from some addresses or at some hours; you cannot \
-                         share a record with yourself, a role you hold or a unit of yours. Ask someone else \
-                         to share it.",
-                    ));
-                }
-            }
+        let temporary_until = principal.temporary_until();
+        if let Some(until) = temporary_until {
+            expires_at = Some(expires_at.map_or(until, |at| Ord::min(at, until)));
+        }
+        if principal.is_own_subject(&subject)
+            && matches!(principal.self_share(), crate::access::SelfShare::Refused)
+        {
+            return Err(Error::forbidden(
+                "kernel.share_self_temporary",
+                "Part of your permissions holds only from some addresses or at some hours; you cannot \
+                 share a record with yourself, a role you hold or a unit of yours. Ask someone else \
+                 to share it.",
+            ));
         }
         // Nút chỉ kiểm sau khi biết người gọi quản lý được bản ghi: không dò được nút nào có trong cây.
         // `read_latest()`: nút vừa tạo phải chia được ngay (bản sao đọc trễ chưa thấy nó).
@@ -377,8 +378,7 @@ impl Shares {
             input.object_id,
             subject,
             relation.name(),
-            expires_at,
-            principal.user_id(),
+            Granting { expires_at, by: principal.user_id(), temporary_until },
         )
         .await?;
         self.outbox
@@ -390,6 +390,11 @@ impl Shares {
                 &Granted(changed(&share)),
             )
             .await?;
+        // Loại cũng đồng bộ ngoại tuyến: một dòng thay đổi để thiết bị của người vừa được chia nhận bản ghi ngay (luồng
+        // thay đổi theo bản ghi, không theo chia sẻ). Thiết bị khác đã có bản ghi nhận lại bản hiện tại — vô hại.
+        if let Some((log, resource)) = self.kinds.synced(kind.name()) {
+            log.changed(&transaction, tenant, &resource, input.object_id, target).await?;
+        }
         transaction.commit().await?;
         Ok((share, created))
     }
@@ -482,9 +487,18 @@ fn changed(share: &Share) -> ShareChanged {
     }
 }
 
-// Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn và người chia. Đọc rồi ghi trong CÙNG transaction
-// ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc thì bên sau gặp khoá duy nhất và nhận 409, gửi lại là xong).
-#[allow(clippy::too_many_arguments)]
+/// Expiry, sharer and the temporary access the sharer holds, for one share.
+#[derive(Debug, Clone, Copy)]
+struct Granting {
+    expires_at: Option<Timestamp>,
+    by: Uuid,
+    /// End of the temporary access the sharer holds; `None`: shared with standing access.
+    temporary_until: Option<Timestamp>,
+}
+
+// Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn, người chia và dấu quyền tạm. Đọc rồi ghi trong
+// CÙNG transaction ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc thì bên sau gặp khoá duy nhất và nhận 409, gửi
+// lại là xong).
 async fn upsert(
     transaction: &crate::db::TenantTx,
     tenant: &TenantContext,
@@ -492,9 +506,9 @@ async fn upsert(
     object: Uuid,
     subject: ShareSubject,
     relation: &str,
-    expires_at: Option<Timestamp>,
-    granted_by: Uuid,
+    granting: Granting,
 ) -> Result<(Share, bool), Error> {
+    let Granting { expires_at, by: granted_by, temporary_until } = granting;
     let existing = transaction
         .find::<ShareRow>()
         .filter(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
@@ -505,15 +519,22 @@ async fn upsert(
         .one()
         .await?;
     if let Some(mut row) = existing {
+        // Chia sẻ lâu dài (người chia không dùng quyền tạm) đã có: lượt chia bằng quyền tạm không đè, không thì quyền tạm
+        // kết thúc sớm (`withdraw_temporary`) hay hết hạn sẽ lấy mất chia sẻ người khác đã cho.
+        if row.temporary_until.is_none() && temporary_until.is_some() {
+            return Ok((Share::from(row), false));
+        }
         transaction
             .update::<ShareRow>()
             .set(ShareRow::EXPIRES_AT, expires_at)
             .set(ShareRow::GRANTED_BY, granted_by)
+            .set(ShareRow::TEMPORARY_UNTIL, temporary_until)
             .filter(ShareRow::ID.eq(row.id))
             .exec()
             .await?;
         row.expires_at = expires_at;
         row.granted_by = granted_by;
+        row.temporary_until = temporary_until;
         return Ok((Share::from(row), false));
     }
     let row = ShareRow {
@@ -527,6 +548,7 @@ async fn upsert(
         expires_at,
         granted_by,
         created_at: Timestamp::now(),
+        temporary_until,
     };
     // Hai lượt chia cùng lúc (Postgres; SQLite ghi tuần tự): lượt sau chạm unique index — trả `kernel.share_busy`
     // (409, gửi lại là xong) thay vì lỗi nội bộ.

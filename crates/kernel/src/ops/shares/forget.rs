@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::Shares;
 use crate::access::share::ShareRow;
 use crate::access::{ShareKind, ShareSubject};
+use crate::db::Queries as _;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
@@ -63,5 +64,47 @@ impl Shares {
             .exec()
             .await?;
         Ok(())
+    }
+
+    /// Withdraws every share `user` made through temporary access (an activated eligible role, see
+    /// [`Principal::with_temporary_access`](crate::access::Principal::with_temporary_access)): call it in the
+    /// transaction that ends that access before its time (revoked, deactivated). Shares made then already end with the
+    /// access, so only an early end needs this. All of them go, also those made while another temporary access of the
+    /// same person still runs (which part of their access a share came from is not known: closed rather than open).
+    /// Records `kernel.share_revoked` for each, with `actor` (who ended the access). Returns how many were withdrawn.
+    pub async fn withdraw_temporary(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        actor: crate::event::Actor,
+        user: Uuid,
+    ) -> Result<u64, Error> {
+        let rows = transaction
+            .find::<ShareRow>()
+            .filter(ShareRow::GRANTED_BY.eq(user))
+            .filter(ShareRow::TEMPORARY_UNTIL.is_not_null())
+            .all()
+            .await?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        transaction
+            .delete::<ShareRow>()
+            .filter(ShareRow::GRANTED_BY.eq(user))
+            .filter(ShareRow::TEMPORARY_UNTIL.is_not_null())
+            .exec()
+            .await?;
+        for row in &rows {
+            self.outbox
+                .record(
+                    transaction,
+                    tenant,
+                    actor,
+                    Some(format!("{}:{}", row.object_kind, row.object_id)),
+                    &super::Revoked(super::changed(&super::Share::from(row.clone()))),
+                )
+                .await?;
+        }
+        Ok(rows.len() as u64)
     }
 }

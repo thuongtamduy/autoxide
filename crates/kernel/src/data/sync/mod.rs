@@ -88,6 +88,8 @@ pub struct SyncResource {
     pub read: Permission,
     /// One English sentence for the app developer.
     pub description: &'static str,
+    /// The record shares of this kind ([`shared_as`](Self::shared_as)); `None`: records are not shareable.
+    pub shares: Option<crate::access::ShareKind>,
 }
 
 impl SyncResource {
@@ -97,7 +99,17 @@ impl SyncResource {
         read: Permission,
         description: &'static str,
     ) -> Self {
-        SyncResource { name, path, read, description }
+        SyncResource { name, path, read, description, shares: None }
+    }
+
+    /// The records are shareable as `kind` (`StartContext::shareable`): the change feed also carries the changes of
+    /// records shared with the caller, as the module's list does (`Principal::scope_on`), and only those for an API
+    /// key for selected records. Sharing such a record writes a change row (the kernel's share service), so the new
+    /// subject's device receives it on its next sync. The module registers the same kind with
+    /// `StartContext::shareable`.
+    pub const fn shared_as(mut self, kind: crate::access::ShareKind) -> Self {
+        self.shares = Some(kind);
+        self
     }
 }
 
@@ -366,11 +378,22 @@ impl SyncLog {
     {
         let alias = Alias::new("sync_change");
         let column = |name: &str| Expr::col((alias.clone(), Alias::new(name)));
-        let scope = principal.scope_condition_on(
-            &resource.read,
-            column("org_id"),
-            Some(column("owner_id")),
-        )?;
+        let scope = match &resource.shares {
+            // Loại chia sẻ được: như danh sách của module (`scope_on`) — phạm vi HOẶC được chia sẻ, theo `record_id`.
+            Some(kind) => principal.scope_condition_on_shared(
+                tenant.id(),
+                &resource.read,
+                kind,
+                column("record_id"),
+                column("org_id"),
+                Some(column("owner_id")),
+            )?,
+            None => principal.scope_condition_on(
+                &resource.read,
+                column("org_id"),
+                Some(column("owner_id")),
+            )?,
+        };
         let (cursor, limit) = self.check(query)?;
         // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ hơn `SETTLE` thì dòng thay đổi vừa
         // commit chưa hiện ra mà con trỏ trả về đã vượt qua nó — thiết bị mất thay đổi đó mãi.

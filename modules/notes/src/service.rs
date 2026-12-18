@@ -119,8 +119,9 @@ pub(crate) const NOTES_SYNC: SyncResource = SyncResource::new(
     "notes",
     "",
     NOTES_READ.permission(),
-    "Your notes, in your scope of `notes.read`.",
-);
+    "Your notes, in your scope of `notes.read`, and the notes shared with you.",
+)
+.shared_as(crate::permissions::NOTE_SHARES);
 
 /// Hạn mức số ghi chú của một khách. Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.

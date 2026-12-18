@@ -246,6 +246,37 @@ impl Migration for RetainedDataKeys {
     }
 }
 
+/// Record shares made through temporary access (`kernel_shares.temporary_until`: the end of the granter's activated
+/// role when they shared; NULL: made with standing permissions), so they can be withdrawn when that access ends early.
+pub(crate) struct ShareTemporaryAccess;
+
+impl Migration for ShareTemporaryAccess {
+    fn name(&self) -> &'static str {
+        "m0008_share_temporary_access"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        // Chia sẻ có sẵn: NULL (không biết đã tạo bằng quyền tạm hay không; hạn của chúng đã bị cắt theo hạn quyền tạm
+        // khi chia cho chính mình).
+        plan.alter_table(
+            Alter::table("kernel_shares")
+                .add_column(schema::timestamp_with_time_zone_null("temporary_until")),
+        );
+        // Chỉ mục từng phần: rút chia sẻ của một người khi quyền tạm kết thúc sớm đọc đúng các dòng đó; gần hết dòng là
+        // NULL nên chỉ mục nhỏ.
+        plan.create_index(
+            Index::new("kernel_shares_temporary_idx")
+                .on("kernel_shares", ["tenant_id", "granted_by", "id"])
+                .filter("\"temporary_until\" IS NOT NULL"),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_shares_temporary_idx", "kernel_shares");
+        plan.alter_table(Alter::table("kernel_shares").drop_column("temporary_until"));
+    }
+}
+
 /// Refuses to revert `m0007_retained_data_keys` while a data key is wrapped again for a retained table.
 struct RefuseRetainedKeyLoss;
 

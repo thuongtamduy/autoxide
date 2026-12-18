@@ -15,7 +15,7 @@ use crate::time::Timestamp;
 /// The records an API key "for selected records only" will reach, checked against its owner's access by
 /// [`Shares::prepare_for_key`]; written by [`Shares::grant_to_key`] in the key's transaction.
 #[derive(Debug, Clone, Default)]
-pub struct KeyShares(Vec<(ShareKind, Uuid, &'static str)>);
+pub struct KeyShares(Vec<(ShareKind, Uuid, &'static str, crate::access::OrgTarget)>);
 
 impl KeyShares {
     /// How many records were chosen.
@@ -40,7 +40,8 @@ impl Shares {
         records: &[(String, Uuid, String)],
     ) -> Result<KeyShares, Error> {
         let mut problems = Vec::new();
-        let mut chosen = Vec::with_capacity(records.len());
+        let mut chosen: Vec<(ShareKind, Uuid, &str, crate::access::OrgTarget)> =
+            Vec::with_capacity(records.len());
         for (index, (kind, id, relation)) in records.iter().enumerate() {
             let field = format!("records[{index}]");
             let Some((declared, _, _)) = self.kinds.get(kind) else {
@@ -64,8 +65,8 @@ impl Shares {
                     Ok(()) => self.require_relation(tenant, owner, target, relation).await,
                     Err(error) => Err(error),
                 } {
-                    Ok(()) => true,
-                    Err(error) if error.kind() == crate::error::ErrorKind::Forbidden => false,
+                    Ok(()) => Some(target),
+                    Err(error) if error.kind() == crate::error::ErrorKind::Forbidden => None,
                     Err(error) => return Err(error),
                 },
                 Err(error)
@@ -74,22 +75,23 @@ impl Shares {
                         crate::error::ErrorKind::NotFound | crate::error::ErrorKind::Forbidden
                     ) =>
                 {
-                    false
+                    None
                 }
                 Err(error) => return Err(error),
             };
-            if !allowed {
+            let Some(target) = allowed else {
                 problems.push(FieldError::new(
                     &field,
                     "not_shareable",
                     "is a record you cannot share with this relation (missing, or beyond your own access)",
                 ));
                 continue;
-            }
-            if !chosen.iter().any(|(k, i, r): &(ShareKind, Uuid, &str)| {
-                k.name() == declared.name() && i == id && *r == relation.name()
-            }) {
-                chosen.push((declared, *id, relation.name()));
+            };
+            if !chosen
+                .iter()
+                .any(|(k, i, r, _)| k.name() == declared.name() && i == id && *r == relation.name())
+            {
+                chosen.push((declared, *id, relation.name(), target));
             }
         }
         if !problems.is_empty() {
@@ -99,7 +101,9 @@ impl Shares {
     }
 
     /// Writes the records of API key `key` (from [`prepare_for_key`](Self::prepare_for_key)) in the key's write
-    /// transaction, until `expires_at` (the key's expiry).
+    /// transaction, until `expires_at` (the key's expiry) — and no later than the temporary access `granted_by` holds
+    /// now (an activated role), like any share; such shares are withdrawn when that access ends early
+    /// ([`withdraw_temporary`](Self::withdraw_temporary)).
     pub async fn grant_to_key(
         &self,
         transaction: &crate::db::TenantTx,
@@ -109,7 +113,13 @@ impl Shares {
         shares: &KeyShares,
         expires_at: Option<Timestamp>,
     ) -> Result<(), Error> {
-        for (kind, id, relation) in &shares.0 {
+        let temporary_until = granted_by.temporary_until();
+        let expires_at = match (expires_at, temporary_until) {
+            (Some(at), Some(until)) => Some(Ord::min(at, until)),
+            (at, until) => at.or(until),
+        };
+        let granting = super::Granting { expires_at, by: granted_by.user_id(), temporary_until };
+        for (kind, id, relation, target) in &shares.0 {
             let (share, _) = upsert(
                 transaction,
                 tenant,
@@ -117,8 +127,7 @@ impl Shares {
                 *id,
                 ShareSubject::ApiKey(key),
                 relation,
-                expires_at,
-                granted_by.user_id(),
+                granting,
             )
             .await?;
             self.outbox
@@ -130,6 +139,10 @@ impl Shares {
                     &Granted(changed(&share)),
                 )
                 .await?;
+            // Như `grant`: loại đồng bộ ngoại tuyến thì một dòng thay đổi để thiết bị dùng key nhận bản ghi ngay.
+            if let Some((log, resource)) = self.kinds.synced(kind.name()) {
+                log.changed(transaction, tenant, &resource, *id, *target).await?;
+            }
         }
         Ok(())
     }

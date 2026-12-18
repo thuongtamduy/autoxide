@@ -282,6 +282,12 @@ impl Principal {
             }
     }
 
+    /// The earliest end of the temporary access the caller holds now ([`with_temporary_access`](Self::with_temporary_access));
+    /// `None`: no temporary access.
+    pub(crate) fn temporary_until(&self) -> Option<Timestamp> {
+        self.sharing.temporary_until
+    }
+
     pub(crate) fn self_share(&self) -> SelfShare {
         if self.sharing.conditional {
             SelfShare::Refused
@@ -694,7 +700,7 @@ fn live_share(
 }
 
 /// `SELECT object_id FROM kernel_shares WHERE <live share>`, without the tenant filter (added by `in_kernel_sub`).
-fn shared_ids(
+pub(super) fn shared_ids(
     kind: &ShareKind,
     relations: &[&'static str],
     subjects: &[ShareSubject],
@@ -783,4 +789,6 @@ pub(crate) struct ShareRow {
     pub expires_at: Option<Timestamp>,
     pub granted_by: Uuid,
     pub created_at: Timestamp,
+    /// End of the temporary access the granter shared through; `None`: shared with standing permissions.
+    pub temporary_until: Option<Timestamp>,
 }

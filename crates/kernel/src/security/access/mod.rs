@@ -44,6 +44,7 @@ pub(crate) mod oauth;
 mod properties;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod share;
+mod share_sync;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod step_up;
 mod types;

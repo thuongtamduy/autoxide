@@ -590,7 +590,7 @@ async fn chia_dong_thoi_mot_dong() {
 
 /// Quyền tạm không tự kéo dài bằng chia sẻ cho chính mình: đang kích hoạt role thì chia cho mình / role
 /// mình giữ hết hạn cùng lần kích hoạt; membership có điều kiện thì không chia cho mình / nút mình được. Chia cho
-/// người khác vẫn như thường.
+/// người khác cũng hết hạn cùng lần kích hoạt (rút được khi quyền tạm kết thúc sớm).
 #[tokio::test]
 async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
     TestDatabase::run(async |test| {
@@ -612,7 +612,7 @@ async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
         let (status, other) =
             share(&app, "elevated", &note, "user", Uuid::from_u128(2), "viewer").await;
         assert_eq!(status, StatusCode::CREATED, "{other}");
-        assert!(other["data"]["expires_at"].is_null(), "{other}");
+        assert_eq!(other["data"]["expires_at"], until, "{other}");
 
         for (kind, subject) in [("user", Uuid::from_u128(7)), ("org", tree.a.as_uuid())] {
             let (status, refused) =
@@ -682,6 +682,68 @@ async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
             autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
         let note: Uuid = note.parse().unwrap();
         assert!(!rows.iter().any(|(id,)| *id == note), "{rows:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Id các ghi chú trong luồng thay đổi (sync ngoại tuyến) của `who`, sau `cursor`; kèm con trỏ cuối.
+async fn feed(app: &TestApp, who: &str, cursor: Option<&str>) -> (Vec<String>, Option<String>) {
+    let uri = match cursor {
+        Some(cursor) => format!("/notes/changes?cursor={cursor}"),
+        None => "/notes/changes".to_owned(),
+    };
+    let (status, page) = call(app, "GET", &uri, who, None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let items = page["data"].as_array().unwrap();
+    let ids = items
+        .iter()
+        .filter(|item| item["deleted"] == json!(false))
+        .map(|item| item["id"].as_str().unwrap().to_owned())
+        .collect();
+    (ids, items.last().map(|item| item["cursor"].as_str().unwrap().to_owned()))
+}
+
+// Sync ngoại tuyến xét chia sẻ như danh sách: ghi chú chia cho mình hiện trong luồng thay đổi — kể cả thiết bị đã
+// đồng bộ trước lúc chia (chia sẻ ghi một dòng thay đổi); key "chỉ bản ghi đã chọn" chỉ thấy ghi chú chia cho key.
+#[tokio::test]
+async fn sync_ngoai_tuyen_xet_chia_se() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "north", "north plan", tree.a).await;
+        let other = create(&app, "north", "north other", tree.a).await;
+        let (seen, _) = feed(&app, "south", None).await;
+        assert!(seen.is_empty(), "{seen:?}");
+        // Thiết bị của `south` đã đồng bộ (con trỏ trước lúc chia; ghi chú của chính nó để có con trỏ).
+        let own = create(&app, "south", "south own", tree.b).await;
+        let (seen, cursor) = feed(&app, "south", None).await;
+        assert_eq!(seen, std::slice::from_ref(&own));
+
+        let (status, shared) =
+            share(&app, "north", &note, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED, "{shared}");
+        let (seen, _) = feed(&app, "south", cursor.as_deref()).await;
+        assert!(seen.contains(&note), "{seen:?}");
+        assert!(!seen.contains(&other), "{seen:?}");
+        let (seen, latest) = feed(&app, "south", None).await;
+        assert!(seen.contains(&note) && seen.contains(&own) && !seen.contains(&other), "{seen:?}");
+
+        // Key "chỉ bản ghi đã chọn": trước khi chia không thấy gì; chia cho key thì thấy đúng ghi chú đó.
+        let (seen, _) = feed(&app, "key", None).await;
+        assert!(seen.is_empty(), "{seen:?}");
+        let shares = app.api::<Shares>().unwrap();
+        let tenant = app.default_tenant();
+        let owner = member(1, tree.a, &[(READ, Scope::Subtree), (WRITE, Scope::Subtree)]);
+        let chosen = [("notes.note".to_owned(), note.parse().unwrap(), "viewer".to_owned())];
+        let records = shares.prepare_for_key(&tenant, &owner, &chosen).await.unwrap();
+        let write = tenant.db().begin_write().await.unwrap();
+        shares.grant_to_key(&write, &tenant, KEY, &owner, &records, None).await.unwrap();
+        write.commit().await.unwrap();
+        let (seen, _) = feed(&app, "key", None).await;
+        assert_eq!(seen, std::slice::from_ref(&note));
+        // Chia cho key cũng ghi dòng thay đổi: thiết bị đã đồng bộ tới sau lần chia trước vẫn nhận ghi chú.
+        let (seen, _) = feed(&app, "key", latest.as_deref()).await;
+        assert_eq!(seen, std::slice::from_ref(&note));
     })
     .await
     .unwrap();

@@ -166,6 +166,9 @@ pub struct StartContext<'a> {
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
     sync_keep: SignedDuration,
+    /// The module's syncable kinds (`UnstableManifest::sync_resources`): a shareable kind that is also one of them
+    /// gets a change row when it is shared, so the new subject's device receives it.
+    sync_resources: Vec<crate::sync::SyncResource>,
     /// How long a row stays in the trash (`AUTOXIDE_TRASH_RETENTION_DAYS`), for [`crate::db::trash::Trash`].
     trash_keep: crate::time::Duration,
     /// Wraps the partner contracts so the sandbox always uses the fake implementation.
@@ -360,7 +363,12 @@ impl StartContext<'_> {
         kind: crate::access::ShareKind,
         target: Arc<dyn crate::access::ShareTarget>,
     ) -> Result<(), Error> {
-        self.shareables.register(self.module, kind, target, self.permissions)
+        // Loại vừa chia sẻ được vừa đồng bộ được (`SyncResource::shared_as`): chia sẻ ghi một dòng thay đổi.
+        let sync =
+            self.sync_resources.iter().find(|resource| resource.shares == Some(kind)).map(
+                |resource| (crate::sync::SyncLog::new(self.module, self.sync_keep), *resource),
+            );
+        self.shareables.register(self.module, kind, target, self.permissions, sync)
     }
 
     /// The registry of shareable kinds (the kernel's share service holds it).

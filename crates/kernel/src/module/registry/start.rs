@@ -85,6 +85,7 @@ impl Modules {
                 imports: &self.imports,
                 counters: &mut counters,
                 sync_keep: self.sync_keep,
+                sync_resources: manifest.unstable.sync_resources.clone(),
                 trash_keep: self.trash_keep,
                 partners: &partners,
                 sandbox: &self.sandbox,
