@@ -1360,13 +1360,22 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `AUTOXIDE_TENANCY_MODE=multi` (mô hình mối đe doạ 04/12); máy phát triển không đặt thì sinh, lưu `kernel_secrets`, cảnh
   báo. Module chỉ dùng `derive(purpose)`; tên module `kernel`, `antispam` dành riêng.
   Vì: khoá nằm trong database thì đi theo mọi backup.
-- **Secret lưu database** mã hoá AES-256-GCM qua `ring` (`Sealer`); xoay bằng `AUTOXIDE_SECRET_KEY_PREVIOUS` + `autoxide
-  secrets reseal`. Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường) vẫn mở
-  (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, định danh webhook nhà cung cấp) tới
-  khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến trình (đường nóng không thêm truy vấn).
-  Link ký (tải lên / tải xuống của `files`) kiểm bằng mọi khoá còn giữ, nên dùng được tới hạn; link bản xuất là token
-  ngẫu nhiên lưu mã băm, không phụ thuộc khoá gốc.
+- **Secret lưu database** mã hoá AES-256-GCM qua `ring` (`Sealer`), trong cột module khai bằng `Relocation::sealed`
+  (cả bảng ở lại khi tách / gộp). Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường)
+  vẫn mở (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, link ký của `files`, định danh
+  webhook nhà cung cấp, blind index) tới khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến
+  trình (đường nóng không thêm truy vấn). Link bản xuất là token ngẫu nhiên lưu mã băm, không phụ thuộc khoá gốc.
   Giới hạn: đổi khoá gốc làm dấu IP, bộ đếm throttle bắt đầu lại.
+- **Xoay khoá gốc đi trọn bằng `autoxide secrets reseal`** (`SecretKey::reseal_stored`): kernel niêm phong lại mọi cột đã
+  khai (mọi module, cả cài đặt secret của khách) và URL placement, ở mọi database, lô 200 dòng chưa mang dấu khoá hiện
+  tại, mỗi dòng chỉ ghi khi giá trị chưa đổi từ lúc đọc (chạy lại / chạy song song / chạy khi máy chủ phục vụ đều an
+  toàn). Giá trị không khoá nào mở → dừng, `kernel.reseal_unknown_key` / `kernel.reseal_unreadable` nêu bảng.cột và dòng.
+  Rồi báo từng khoá `_PREVIOUS` còn được cần ở đâu (`SecretKey::previous_key_uses`, cùng cách quét dấu `key_id` với việc
+  gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
+  Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài
+  cột đã khai (payload token ngắn hạn, module quên khai).
+  Giới hạn: blind index (băm có khoá, không mang `key_id`) không đếm được; module tra bằng mọi khoá của
+  `verification_keys_for`, và người vận hành giữ khoá cũ ít nhất bằng hạn giữ của dòng cần khớp (`mail`: hạn nhật ký thư).
 - **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: cuối `autoxide secrets reseal` và `autoxide
   keys rotate-kek` (không lệnh riêng), qua `SecretKey::retire_stored_key`. Chỉ xoá khi kiểm được không còn gì cần nó:
   quét mọi cột chữ của mọi database (điều khiển + mọi placement có URL riêng, cả giá trị lồng JSON) tìm
@@ -1379,9 +1388,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chạy cùng lúc có thể mã hoá bằng khoá cũ đang giữ trong bộ nhớ — vì vậy yêu cầu đặt trên mọi máy chủ trước. Khoá
   của khách đã ghi nhận phải có file trong kho khoá của lệnh (thiếu kho / thư mục chưa gắn → từ chối); đang có lượt
   chuyển / tách / gộp khách → `kernel.stored_root_key_busy`.
-  Giới hạn: giá trị niêm phong của module chỉ được mã hoá lại khi module khai task `reseal_secrets`; module chưa khai
-  thì giá trị của nó giữ khoá cũ lại (không mất dữ liệu). Giá trị băm có khoá không mang dấu `key_id` (định danh
-  webhook nhà cung cấp, `recipient_hash` của `mail`) không chặn việc gỡ: định danh webhook phải dán lại.
+  Giới hạn: giá trị băm có khoá không mang dấu `key_id` (định danh webhook nhà cung cấp, `recipient_hash` của `mail`)
+  không chặn việc gỡ: định danh webhook phải dán lại.
 - **Cây khoá dữ liệu lưu trữ** (`unstable::security`): KEK từ khoá gốc → tenant key ngoài database (`KeyProvider`,
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền

@@ -173,27 +173,24 @@ async fn sua_tay_trang_thai_nghi_thi_khoa_khong_mo() {
         keys.active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap();
         write("UPDATE kernel_data_keys SET retired_at = created_at").await;
         let fresh = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await.1;
-        let error = fresh
-            .all(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain)
-            .await
-            .unwrap_err();
+        let error =
+            fresh.all(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap_err();
         assert!(error.to_string().contains("cannot be opened"), "{error}");
 
         // Khoá nghỉ đúng cách (AAD có việc nghỉ) bị bỏ nghỉ bằng tay: cũng không mở.
         keys.active(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign).await.unwrap();
         keys.rotate(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign, None).await.unwrap();
         // Bỏ khoá mới để khoá cũ thành khoá "đang hoạt động" duy nhất.
-        write("DELETE FROM kernel_data_keys WHERE purpose = 'audit.sign' AND retired_at IS NULL").await;
+        write("DELETE FROM kernel_data_keys WHERE purpose = 'audit.sign' AND retired_at IS NULL")
+            .await;
         write(
             "UPDATE kernel_data_keys SET retired_at = NULL, retired_sequence = NULL \
              WHERE purpose = 'audit.sign' AND retired_at IS NOT NULL",
         )
         .await;
         let fresh = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await.1;
-        let error = fresh
-            .all(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign)
-            .await
-            .unwrap_err();
+        let error =
+            fresh.all(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign).await.unwrap_err();
         assert!(error.to_string().contains("cannot be opened"), "{error}");
     })
     .await

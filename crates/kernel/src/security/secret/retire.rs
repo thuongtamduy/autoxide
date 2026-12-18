@@ -14,14 +14,14 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, OnConflict, Query};
 use uuid::Uuid;
 
-use super::{SIGNING_KEY, SIGNING_KEY_RETIRED, SecretKey, derive_from, read_key};
+use super::{SIGNING_KEY, SIGNING_KEY_RETIRED, SecretKey, read_key};
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::{DatabaseRegistry, TenantId};
 use crate::time::Timestamp;
 
 /// Where values that need the stored key remain: `(place, count)`.
-type Uses = Vec<(String, u64)>;
+type Uses = super::reseal::KeyUses;
 
 impl SecretKey {
     /// Removes the master key the kernel generated in the database (table `kernel_secrets` of the control
@@ -51,31 +51,10 @@ impl SecretKey {
         // Cùng giá trị với khoá đang cấu hình (người vận hành chép khoá cũ sang biến môi trường): không giá trị nào cần
         // riêng bản trong database.
         if stored.as_slice() != configured.as_slice() {
-            let markers = [
-                crate::security::seal::marker(&derive_from(
-                    &stored,
-                    crate::security::seal::PURPOSE,
-                )?),
-                crate::security::keys::kek_marker(&derive_from(
-                    &stored,
-                    crate::security::keys::KEK_PURPOSE,
-                )?),
-            ];
             // Chuyển / tách / gộp khách chép dòng giữa các database trong lúc quét từng database một: một giá trị có
             // thể rời database chưa quét sang database đã quét. Không gỡ khi có lượt đang chạy.
             refuse_while_moving(control).await?;
-            let mut uses = Uses::new();
-            let mut tenant_keys = Vec::new();
-            for (name, database) in every_database(registry).await? {
-                uses.extend(
-                    scan_database(&database, &markers)
-                        .await?
-                        .into_iter()
-                        .map(|(place, count)| (format!("{name}: {place}"), count)),
-                );
-                tenant_keys.extend(local_tenant_keys(&database).await?);
-            }
-            uses.extend(check_key_store(key_store, &tenant_keys, &markers).await?);
+            let uses = uses_of(registry, key_store, &stored).await?;
             if !uses.is_empty() {
                 return Err(in_use(&uses));
             }
@@ -107,9 +86,35 @@ impl SecretKey {
     }
 }
 
+/// Where stored values still need the old master key `master`: values it sealed (`sealed:v1:<id>:`) and keys wrapped
+/// with the installation key derived from it (`kek:v1:<id>:`), in every database of `registry` and in the key store
+/// `key_store` (every tenant key a database records must have its file there).
+pub(super) async fn uses_of(
+    registry: &DatabaseRegistry,
+    key_store: Option<&Path>,
+    master: &[u8],
+) -> Result<Uses, Error> {
+    let markers = super::reseal::markers_of(master)?;
+    let mut uses = Uses::new();
+    let mut tenant_keys = Vec::new();
+    for (name, database) in every_database(registry).await? {
+        uses.extend(
+            scan_database(&database, &markers)
+                .await?
+                .into_iter()
+                .map(|(place, count)| (format!("{name}: {place}"), count)),
+        );
+        tenant_keys.extend(local_tenant_keys(&database).await?);
+    }
+    uses.extend(check_key_store(key_store, &tenant_keys, &markers).await?);
+    Ok(uses)
+}
+
 /// The control database and the database of every placement (ready or not, whichever server runs its jobs):
 /// `(name, database)`, each database once.
-async fn every_database(registry: &DatabaseRegistry) -> Result<Vec<(String, Database)>, Error> {
+pub(super) async fn every_database(
+    registry: &DatabaseRegistry,
+) -> Result<Vec<(String, Database)>, Error> {
     let control = registry.control();
     let mut all = vec![("main".to_owned(), control.clone())];
     // Placement không có URL riêng nằm ngay trong database điều khiển: đã quét ở trên.
@@ -162,7 +167,7 @@ async fn scan_database(database: &Database, markers: &[String]) -> Result<Uses, 
 }
 
 /// `kernel.stored_root_key_busy` while a tenant move, split or merge copies rows between databases.
-async fn refuse_while_moving(control: &Database) -> Result<(), Error> {
+pub(super) async fn refuse_while_moving(control: &Database) -> Result<(), Error> {
     let busy = unfinished_moves(control).await?;
     if busy > 0 {
         return Err(Error::conflict(

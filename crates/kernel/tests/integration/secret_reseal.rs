@@ -1,0 +1,271 @@
+//! Xoay khoá gốc đi trọn: kernel niêm phong lại mọi cột module khai (`Relocation::sealed` / `sealed_when`) và URL
+//! placement, theo lô, chạy lại được; rồi báo khoá `AUTOXIDE_SECRET_KEY_PREVIOUS` còn được cần ở đâu. Giá trị khoá lạ
+//! niêm phong thì dừng, nêu bảng và cột. Chạy trên cả SQLite và Postgres.
+
+// File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use autoxide_kernel::config::ConfigReader;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Plan, Table};
+use autoxide_kernel::module::{Manifest, Module};
+use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, NO_TENANT, PLACEMENT_URL, Relocation,
+};
+use autoxide_testkit::TestDatabase;
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+use uuid::Uuid;
+
+const NEW_KEY: &str = "q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy";
+const OLD_KEY: &str = "Zr4Kx9Wq2Lm7Pt5Vb8Nc3Hd6Gf1Js0Ya4Ue7Io2";
+const LOST_KEY: &str = "Lp3Mx8Qw1Nz6Rt4Vy9Bc2Hd7Gf0Js5Ka3Ue8Io1";
+const PURPOSE: &str = "vault.secret";
+
+struct CreateVault;
+
+impl autoxide_kernel::migration::Migration for CreateVault {
+    fn name(&self) -> &'static str {
+        "m0001_vault"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("vault_items")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::text_null("secret"))
+                // `note` chỉ niêm phong khi `private` bật (giá trị trơn ở dòng khác).
+                .column(schema::text_null("note"))
+                .column(schema::boolean("private")),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("vault_items");
+    }
+}
+
+/// Module giả giữ secret niêm phong theo khách, khai cột cho tách / gộp — và nhờ đó cho việc niêm phong lại.
+struct Vault;
+
+impl Module for Vault {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("vault", "").migrations(|| vec![Box::new(CreateVault)]).relocation(
+            Relocation::new()
+                .stay(&["vault_items"])
+                .sealed("vault_items", "secret", PURPOSE, "id")
+                .sealed_when("vault_items", "note", PURPOSE, "id", "private"),
+        )
+    }
+}
+
+struct Server {
+    database: Database,
+    key: SecretKey,
+    registry: DatabaseRegistry,
+    modules: Modules,
+}
+
+async fn start(test: &TestDatabase, pairs: &[(&str, &str)]) -> Server {
+    let mut all = vec![("DATABASE_URL", test.url())];
+    all.extend_from_slice(pairs);
+    let source = ConfigSource::from_pairs(all);
+    let mut reader = ConfigReader::new(&source);
+    let config = Config::read(&mut reader);
+    let mut modules = Modules::new(vec![Box::new(Vault)]).unwrap();
+    let configured = modules.configure(&mut reader);
+    let (config, _) = reader.finish(config.and_then(|config| configured.map(|_| config))).unwrap();
+    let database = Database::connect(&config.database).await.unwrap();
+    modules.migrator().unwrap().up(&database).await.unwrap();
+    modules.start(&database).unwrap();
+    Server {
+        database,
+        key: (*modules.api::<SecretKey>().unwrap()).clone(),
+        registry: modules.tenancy().unwrap(),
+        modules,
+    }
+}
+
+async fn insert(database: &Database, id: Uuid, tenant: TenantId, secret: &str, note: (&str, bool)) {
+    let insert = Query::insert()
+        .into_table(Alias::new("vault_items"))
+        .columns(["id", "tenant_id", "secret", "note", "private"].map(Alias::new))
+        .values_panic([
+            id.into(),
+            tenant.as_uuid().into(),
+            secret.into(),
+            note.0.into(),
+            note.1.into(),
+        ])
+        .to_owned();
+    database.write().execute(&insert).await.unwrap();
+}
+
+async fn column(database: &Database, id: Uuid, name: &str) -> String {
+    let select = Query::select()
+        .column(Alias::new(name))
+        .from(Alias::new("vault_items"))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    database.write().query_one(&select).await.unwrap().unwrap().try_get("", name).unwrap()
+}
+
+/// Placement trỏ lại chính database thử, URL niêm phong bằng `sealer` (như `Placements::add` ghi).
+async fn placement(server: &Server, url: &str, key: &SecretKey) -> Uuid {
+    let id = Uuid::now_v7();
+    let sealed = key
+        .sealer()
+        .await
+        .unwrap()
+        .seal(NO_TENANT, PLACEMENT_URL, &id.to_string(), url.as_bytes())
+        .unwrap();
+    let now = autoxide_kernel::time::Timestamp::now();
+    let insert = Query::insert()
+        .into_table(Alias::new("kernel_placements"))
+        .columns(
+            [
+                "id",
+                "name",
+                "kind",
+                "backend",
+                "url_sealed",
+                "schema_state",
+                "created_at",
+                "updated_at",
+            ]
+            .map(Alias::new),
+        )
+        .values_panic([
+            id.into(),
+            "second".into(),
+            "dedicated".into(),
+            server.database.write().get_database_backend().as_str().into(),
+            sealed.into(),
+            "ready".into(),
+            now.into(),
+            now.into(),
+        ])
+        .to_owned();
+    server.database.write().execute(&insert).await.unwrap();
+    id
+}
+
+#[tokio::test]
+async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() {
+    TestDatabase::run(async |test| {
+        let old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
+        let sealer = old.key.sealer().await.unwrap();
+        let other = TenantId::from_uuid(Uuid::now_v7());
+        // Hơn một lô (200 dòng), hai khách; một nửa có ghi chú riêng tư niêm phong, nửa kia ghi chú trơn.
+        let mut rows = Vec::new();
+        for index in 0..250 {
+            let (id, tenant) =
+                (Uuid::now_v7(), if index % 2 == 0 { DEFAULT_TENANT } else { other });
+            let row = id.to_string();
+            let secret =
+                sealer.seal(tenant, PURPOSE, &row, format!("s{index}").as_bytes()).unwrap();
+            let private = index % 5 == 0;
+            let note = if private {
+                sealer.seal(tenant, PURPOSE, &row, b"private").unwrap()
+            } else {
+                "sealed:plain text that is not a secret".to_owned()
+            };
+            insert(&old.database, id, tenant, &secret, (&note, private)).await;
+            rows.push((id, tenant, index, private));
+        }
+        let placement_id = placement(&old, test.url(), &old.key).await;
+
+        let server = start(
+            test,
+            &[("AUTOXIDE_SECRET_KEY", NEW_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)],
+        )
+        .await;
+        // Trước khi niêm phong lại: khoá cũ còn được cần, nêu bảng.cột.
+        let uses = server.key.previous_key_uses(&server.registry, None).await.unwrap();
+        assert_eq!(uses.len(), 1);
+        let places: Vec<&str> = uses[0].iter().map(|(place, _)| place.as_str()).collect();
+        assert!(places.contains(&"main: vault_items.secret"), "{places:?}");
+        assert!(places.contains(&"main: kernel_placements.url_sealed"), "{places:?}");
+
+        let columns = server.modules.sealed_columns().unwrap();
+        // Hai lượt cùng lúc (hai người vận hành, hay chạy lại khi lượt trước chưa xong): mỗi giá trị ghi đúng một lần.
+        let second = start(
+            test,
+            &[("AUTOXIDE_SECRET_KEY", NEW_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)],
+        )
+        .await;
+        let (a, b) = futures_util::future::join(
+            server.key.reseal_stored(&server.registry, &columns),
+            second.key.reseal_stored(&second.registry, &columns),
+        )
+        .await;
+        let (a, b) = (a.unwrap(), b.unwrap());
+        // Placement `second` trỏ lại chính database này: lượt này có thể gặp ở đó dòng lượt kia chưa làm tới.
+        let sum = |place: &str| {
+            [a.resealed.clone(), b.resealed.clone()]
+                .iter()
+                .flat_map(|report| {
+                    [format!("main: {place}"), format!("second: {place}")]
+                        .map(|key| report.get(&key).copied().unwrap_or(0))
+                })
+                .sum::<u64>()
+        };
+        assert_eq!(sum("vault_items.secret"), 250, "{a:?} {b:?}");
+        assert_eq!(sum("vault_items.note"), 50, "{a:?} {b:?}");
+        assert_eq!(sum("kernel_placements.url_sealed"), 1, "{a:?} {b:?}");
+        // Chạy lại: không còn gì.
+        let again = server.key.reseal_stored(&server.registry, &columns).await.unwrap();
+        assert_eq!(again.total(), 0, "{again:?}");
+        let uses = server.key.previous_key_uses(&server.registry, None).await.unwrap();
+        assert_eq!(uses, vec![Vec::new()]);
+
+        // Chỉ còn khoá mới: mọi giá trị mở được, đúng khách và dòng; ghi chú trơn giữ nguyên.
+        let only_new = start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await;
+        let sealer = only_new.key.sealer().await.unwrap();
+        for (id, tenant, index, private) in &rows {
+            let row = id.to_string();
+            let secret = column(&only_new.database, *id, "secret").await;
+            let opened = sealer.open(*tenant, PURPOSE, &row, &secret).unwrap();
+            assert_eq!(opened.as_bytes(), format!("s{index}").as_bytes());
+            let note = column(&only_new.database, *id, "note").await;
+            if *private {
+                assert_eq!(
+                    sealer.open(*tenant, PURPOSE, &row, &note).unwrap().as_bytes(),
+                    b"private"
+                );
+            } else {
+                assert_eq!(note, "sealed:plain text that is not a secret");
+            }
+        }
+        let registry = &only_new.registry;
+        let placement = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(placement_id);
+        registry.placement_database(placement).await.unwrap();
+
+        // Giá trị niêm phong bằng khoá không còn ai giữ: dừng, nêu bảng và cột; giá trị khác không đổi.
+        let lost = start(test, &[("AUTOXIDE_SECRET_KEY", LOST_KEY)]).await;
+        let lost_id = Uuid::now_v7();
+        let stray = lost.key.sealer().await.unwrap().seal(
+            DEFAULT_TENANT,
+            PURPOSE,
+            &lost_id.to_string(),
+            b"x",
+        );
+        insert(&lost.database, lost_id, DEFAULT_TENANT, &stray.unwrap(), ("", false)).await;
+        let error = only_new
+            .key
+            .reseal_stored(&only_new.registry, &only_new.modules.sealed_columns().unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "kernel.reseal_unknown_key", "{error}");
+        assert!(error.message().contains("`vault_items.secret` (row `"), "{error}");
+        assert!(error.message().contains(&lost_id.to_string()), "{error}");
+    })
+    .await
+    .unwrap();
+}
