@@ -234,6 +234,11 @@ impl DatabaseRegistry {
         Duration::from_secs(self.0.config.cache_seconds)
     }
 
+    /// [`TenantDirectory::cache_ttl`](super::TenantDirectory::cache_ttl).
+    pub(crate) fn cache_ttl(&self) -> Duration {
+        self.ttl()
+    }
+
     /// The context of tenant `id`. Missing: `tenant_not_found`.
     pub async fn tenant(&self, id: TenantId) -> Result<TenantContext, Error> {
         if self.0.mode == TenancyMode::Single {
