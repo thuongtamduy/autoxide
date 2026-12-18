@@ -268,10 +268,16 @@
     index mail_messages_tenant_user_idx (tenant_id, user_id, id)
 
 ## m0006_private_recipients
++ table mail_private_blocks
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column complaint boolean NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    index mail_private_blocks_created_at_sweep_idx (created_at)
 + table mail_private_recipients
     column id uuid NOT NULL
     column tenant_id uuid NOT NULL
-    column address text NOT NULL
+    column mail text NOT NULL
     column created_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
-    index mail_private_recipients_created_at_sweep_idx (created_at)
