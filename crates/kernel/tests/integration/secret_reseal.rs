@@ -344,3 +344,78 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
     .await
     .unwrap();
 }
+
+/// Sau `reseal`, khoá cũ bị đánh dấu nghỉ (cả khoá tự sinh trong database): máy chủ khởi động lại bằng khoá cũ từ
+/// chối mọi việc dùng khoá (không niêm phong lại bằng nó); lượt `reseal` hỏng không đổi dấu; chạy `reseal` thành công
+/// với chính khoá đó là quay lại có chủ đích, gỡ dấu. Khoá hiện tại có trong `_PREVIOUS` không tự khoá mình.
+#[tokio::test]
+async fn khoa_cu_bi_danh_dau_nghi_sau_reseal_may_chu_dung_no_tu_choi() {
+    TestDatabase::run(async |test| {
+        // Bản cài chạy với khoá tự sinh trước khi đặt biến môi trường.
+        let generated = start(test, &[]).await;
+        generated.key.sealer().await.unwrap();
+        let new = start(
+            test,
+            &[("AUTOXIDE_SECRET_KEY", NEW_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", OLD_KEY)],
+        )
+        .await;
+        let columns = new.modules.sealed_columns().unwrap();
+        new.key.reseal_stored(&new.registry, &columns).await.unwrap();
+        // Tiến trình đang chạy vẫn dùng được khoá hiện tại.
+        new.key.sealer().await.unwrap();
+        new.key.check_current().await.unwrap();
+
+        let old = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
+        let retired = |error: autoxide_kernel::error::Error| {
+            assert_eq!(error.code(), "kernel.secret_key_retired", "{error}");
+        };
+        retired(old.key.check_current().await.unwrap_err());
+        retired(old.key.sealer().await.unwrap_err());
+        retired(old.key.derive("vault.secret").await.unwrap_err());
+        retired(old.key.verification_keys("vault.secret").await.unwrap_err());
+        // Khoá tự sinh cũng nghỉ: bỏ biến môi trường thì từ chối, không quay về khoá trong database.
+        let unset = start(test, &[]).await;
+        retired(unset.key.sealer().await.unwrap_err());
+        // Khoá hiện tại có trong `_PREVIOUS` (chép nhầm): không tự đánh dấu mình.
+        let doubled = start(
+            test,
+            &[
+                ("AUTOXIDE_SECRET_KEY", NEW_KEY),
+                ("AUTOXIDE_SECRET_KEY_PREVIOUS", &format!("{OLD_KEY},{NEW_KEY}")),
+            ],
+        )
+        .await;
+        doubled.key.reseal_stored(&doubled.registry, &columns).await.unwrap();
+        start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await.key.sealer().await.unwrap();
+
+        // Lượt reseal hỏng với khoá cũ (shell còn biến cũ, không có khoá mới): dấu của khoá cũ vẫn còn.
+        let id = Uuid::now_v7();
+        let sealed =
+            new.key.sealer().await.unwrap().seal(DEFAULT_TENANT, PURPOSE, &id.to_string(), b"x");
+        insert(&new.database, id, DEFAULT_TENANT, &sealed.unwrap(), ("", false)).await;
+        let stale = start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await;
+        let error = stale.key.reseal_stored(&stale.registry, &columns).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.reseal_unknown_key", "{error}");
+        retired(
+            start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)])
+                .await
+                .key
+                .check_current()
+                .await
+                .unwrap_err(),
+        );
+
+        // Quay lại khoá cũ có chủ đích: reseal thành công với nó làm khoá hiện tại.
+        let back = start(
+            test,
+            &[("AUTOXIDE_SECRET_KEY", OLD_KEY), ("AUTOXIDE_SECRET_KEY_PREVIOUS", NEW_KEY)],
+        )
+        .await;
+        back.key.reseal_stored(&back.registry, &columns).await.unwrap();
+        start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await.key.sealer().await.unwrap();
+        let new = start(test, &[("AUTOXIDE_SECRET_KEY", NEW_KEY)]).await;
+        retired(new.key.sealer().await.unwrap_err());
+    })
+    .await
+    .unwrap();
+}

@@ -435,6 +435,14 @@ fn probe_rate_limit_store(config: &autoxide_kernel::unstable::config::Config) ->
 }
 
 async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
+    // Khoá gốc hiện tại đã bị `secrets reseal` cho nghỉ: mọi việc cần khoá đều lỗi, `serve` từ chối khởi động.
+    if let Some(key) = key
+        && let Err(error) = key.check_current().await
+        && error.code() == "kernel.secret_key_retired"
+    {
+        return Finding::failed(error.message())
+            .with_hint("Set AUTOXIDE_SECRET_KEY to the current root key, on every server.");
+    }
     match key {
         // Khoá tự sinh đã bị gỡ sau khi đặt biến môi trường, rồi biến môi trường lại mất: mọi việc cần khoá đều lỗi.
         Some(key) if !key.is_configured() && key.stored_key_removed().await.unwrap_or(false) => {

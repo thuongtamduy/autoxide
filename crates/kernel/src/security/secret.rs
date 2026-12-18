@@ -22,6 +22,9 @@
 //! - Old master keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, and the key the kernel generated earlier in the database
 //!   once `AUTOXIDE_SECRET_KEY` is set) keep opening what they sealed and verifying what they signed
 //!   ([`SecretKey::verification_keys`]) until the data is encrypted again.
+//! - Once `autoxide secrets reseal` succeeds, every old master key is marked retired: a process whose current key
+//!   is retired refuses every use of it (`kernel.secret_key_retired`), so a server restarted with the old key does not
+//!   seal with it again.
 //! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets remove-generated-key` removes the generated key from the
 //!   database when no encrypted value needs it any more ([`SecretKey::retire_stored_key`]); without `AUTOXIDE_SECRET_KEY` every use of the key then fails
 //!   (`kernel.secret_key_required`) instead of generating a new key.
@@ -57,6 +60,7 @@ const SIGNING_KEY_RETIRED: &str = "signing_key_retired";
 
 pub(crate) mod reseal;
 mod retire;
+mod retired;
 
 pub(crate) const SECRET_KEY: Setting = Setting::new(
     "AUTOXIDE_SECRET_KEY",
@@ -137,6 +141,8 @@ pub struct SecretKey {
     // một lần cho cả tiến trình: `verification_keys` nằm trên đường nóng (kiểm token mỗi request), không được
     // thêm một truy vấn mỗi lần gọi. Khoá lưu bị gỡ thì tiến trình đang chạy vẫn giữ tới khi khởi động lại.
     old_masters: Arc<OnceCell<Vec<Vec<u8>>>>,
+    // Khoá gốc hiện tại đã bị `secrets reseal` đánh dấu nghỉ chưa: đọc một lần mỗi tiến trình, ở lần dùng khoá đầu.
+    current_checked: Arc<OnceCell<()>>,
 }
 
 impl std::fmt::Debug for SecretKey {
@@ -159,6 +165,7 @@ impl SecretKey {
             sealer: Arc::new(OnceCell::new()),
             master: Arc::new(OnceCell::new()),
             old_masters: Arc::new(OnceCell::new()),
+            current_checked: Arc::new(OnceCell::new()),
         }
     }
 
@@ -224,7 +231,7 @@ impl SecretKey {
             .get_or_try_init(|| async {
                 let mut old: Vec<Vec<u8>> = self.previous.iter().cloned().collect();
                 if let Some(configured) = &self.configured
-                    && let Some(stored) = read_key(self.database.read()).await?
+                    && let Some(stored) = read_key(self.database.fresh_connection()).await?
                     && stored.as_slice() != configured.as_slice()
                 {
                     old.push(stored);
@@ -272,6 +279,15 @@ impl SecretKey {
     }
 
     async fn master(&self) -> Result<&[u8], Error> {
+        let master = self.master_unchecked().await?;
+        self.current_checked
+            .get_or_try_init(|| retired::refuse_if_retired(&self.database, master))
+            .await?;
+        Ok(master)
+    }
+
+    /// The master key, without the retired-mark check (to lift or set marks).
+    async fn master_unchecked(&self) -> Result<&[u8], Error> {
         if let Some(configured) = &self.configured {
             return Ok(configured.as_slice());
         }

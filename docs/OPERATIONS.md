@@ -70,6 +70,16 @@ tokens) stop working before their expiry, and lookups by keyed hashes made with 
 requests) no longer match. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
+Order matters: set the new `AUTOXIDE_SECRET_KEY` on every server and restart them all **before** running `reseal`.
+A server still running with only the old key keeps sealing new values with it; `reseal` refuses nothing for that,
+but its report of old keys (and `autoxide secrets remove-generated-key`) finds such values: run `reseal` again then.
+Once `reseal` succeeds, each old key is marked retired in the database: a server that starts with a retired key as
+`AUTOXIDE_SECRET_KEY` refuses to start (`kernel.secret_key_retired`, `autoxide doctor` reports it) instead of sealing
+with it again; servers already running keep their key until restarted. To return to an old key on purpose, run
+`reseal` with it as `AUTOXIDE_SECRET_KEY` (the newer key in `AUTOXIDE_SECRET_KEY_PREVIOUS`): its mark is lifted once
+that run succeeds; a run that fails changes no mark. Never run two `reseal` at once with the keys swapped: each would
+retire the other's key.
+
 ### Keys for encrypted data and the audit log
 
 - **Audit chain.** Each tenant's audit log is an HMAC chain keyed per tenant (table `kernel_data_keys`, wrapped with

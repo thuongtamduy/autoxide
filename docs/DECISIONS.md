@@ -1394,6 +1394,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khai (mọi module, cả cài đặt secret của khách) và URL placement, ở mọi database, lô 200 dòng chưa mang dấu khoá hiện
   tại, mỗi dòng chỉ ghi khi giá trị chưa đổi từ lúc đọc (chạy lại / chạy song song / chạy khi máy chủ phục vụ đều an
   toàn). Giá trị không khoá nào mở → dừng, `kernel.reseal_unknown_key` / `kernel.reseal_unreadable` nêu bảng.cột và dòng.
+  Xong thì đánh dấu nghỉ mọi khoá gốc cũ (`kernel_secrets` dòng `root_key_retired:<HMAC của khoá>`, không lưu khoá):
+  tiến trình nào có khoá gốc hiện tại mang dấu thì từ chối mọi việc dùng khoá (`kernel.secret_key_retired`, đọc một lần
+  mỗi tiến trình, từ kết nối thấy bản commit mới nhất; `serve` từ chối khởi động, `doctor` báo lỗi) — máy chủ khởi động
+  lại bằng khoá cũ không niêm phong lại được bằng nó; lượt `reseal` thành công với khoá đó là quay lại có chủ đích (gỡ
+  dấu), lượt hỏng không đổi dấu. Máy chủ đang chạy từ trước vẫn giữ khoá tới khi khởi động lại: trình tự là đổi khoá ở
+  mọi máy, khởi động lại, rồi mới `reseal`; giá trị lọt bằng khoá cũ thì báo cáo khoá cũ bắt được, chạy lại `reseal`.
   Rồi báo từng khoá `_PREVIOUS` còn được cần ở đâu (`SecretKey::previous_key_uses`, cùng cách quét dấu `key_id` với việc
   gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
   Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài
