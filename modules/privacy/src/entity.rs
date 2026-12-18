@@ -178,8 +178,13 @@ pub(crate) struct Request {
     /// Có giá trị: `contact_email` chưa được người nhận xác nhận — chỉ được gửi thư xác nhận, tới lúc này; quá hạn thì
     /// job dọn xoá địa chỉ. `None` (có `contact_email`): đã xác nhận, hay là địa chỉ của chính chủ thể trong sổ.
     pub contact_confirm_by: Option<Timestamp>,
-    /// Lúc chủ nhân xác nhận `contact_email` (qua thư xác nhận); `None`: không cần hay chưa xác nhận.
+    /// Lúc `contact_email` được xác nhận (chủ nhân qua thư, hay nhân sự xác nhận thay); `None`: không cần hay chưa xác
+    /// nhận.
     pub contact_confirmed_at: Option<Timestamp>,
+    /// Nhân sự xác nhận thay chủ nhân; `None`: chủ nhân tự xác nhận (hay chưa xác nhận). Xoá cùng địa chỉ.
+    pub contact_confirmed_by: Option<Uuid>,
+    /// Vì sao nhân sự xác nhận thay (vd. người giám hộ đến tận nơi, đã đối chiếu giấy tờ). Xoá cùng địa chỉ.
+    pub contact_confirm_reason: Option<String>,
     /// Lúc thư xác nhận của yêu cầu này được tính vào hạn mức thư của địa chỉ: giao lại event không đếm lần nữa.
     pub contact_counted_at: Option<Timestamp>,
 }

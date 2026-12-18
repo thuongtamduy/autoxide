@@ -12,14 +12,17 @@
 //!   xác nhận mỗi địa chỉ mỗi ngày (quá thì không gửi);
 //! - người nhận gửi token tới `POST /privacy/request-contacts/confirm`: xoá hạn xác nhận; yêu cầu đã có kết quả (gia
 //!   hạn, đóng) thì ghi lại event kết quả để thư tới địa chỉ vừa xác nhận;
+//! - hay nhân sự xác nhận thay (`POST /privacy/requests/{id}/contact/confirm`, lý do bắt buộc: người giám hộ đến tận
+//!   nơi, đã đối chiếu giấy tờ…): cùng đường ghi như trên, thêm ai / vì sao;
 //! - chưa xác nhận: [`crate::api::OutcomeRecipients`] trả `None` (không thư kết quả); quá hạn thì job dọn xoá địa chỉ.
 //!
 //! Token = `c1.<ID yêu cầu>.<hạn, giây Unix>.<HMAC>`, khoá dẫn xuất riêng; HMAC gồm cả địa chỉ và hạn, và hạn phải bằng
 //! `contact_confirm_by` của dòng: token của địa chỉ đã bị xoá / thay không dùng được.
 
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
-use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
@@ -27,9 +30,10 @@ use autoxide_kernel::unstable::throttle::Throttle;
 use uuid::Uuid;
 
 use crate::entity::Request;
-use crate::events::{self, ContactAdded, RequestContactAdded};
-use crate::requests::{COMPLETED, REJECTED};
-use crate::service::{PrivacyService, now};
+use crate::events::{self, ContactAdded, RequestContactAdded, RequestSnapshot};
+use crate::permissions::REQUESTS_MANAGE;
+use crate::requests::{COMPLETED, REJECTED, request_not_found};
+use crate::service::{PrivacyService, invalid, now, staff, text};
 
 /// Địa chỉ nhận tin về yêu cầu: giữ trên dòng yêu cầu tới [`CONTACT_KEEP_HOURS`] giờ sau khi đóng (xem
 /// [`PrivacyService::purge_contacts`]).
@@ -90,6 +94,28 @@ fn per_email() -> Result<Throttle, Error> {
     Throttle::new("privacy", PER_EMAIL_PER_DAY, std::time::Duration::from_secs(24 * 3600))
 }
 
+fn contact_missing(id: Uuid) -> Error {
+    Error::conflict(
+        "privacy.request_contact_missing",
+        "Request `{id}` has no email address waiting for confirmation: none was left with it, it was removed, or its \
+         time to confirm ran out. Record the request again with the address to send the news there.",
+    )
+    .with_param("id", id)
+}
+
+/// Trạng thái địa chỉ nhận tin của `request` cho API (không bao giờ lộ địa chỉ): `pending`, `confirmed`, `on_record`
+/// (địa chỉ của chính chủ thể trong sổ, không cần xác nhận); `None`: không giữ địa chỉ.
+pub(crate) fn contact_status(request: &Request) -> Option<&'static str> {
+    request.contact_email.as_ref()?;
+    Some(if request.contact_confirm_by.is_some() {
+        "pending"
+    } else if request.contact_confirmed_at.is_some() {
+        "confirmed"
+    } else {
+        "on_record"
+    })
+}
+
 /// Hạn xác nhận cho địa chỉ ghi lúc `at`, làm tròn giây (nằm trong token và trong chữ ký).
 pub(crate) fn confirm_by(at: Timestamp) -> Result<Timestamp, Error> {
     let expires = (at + Duration::from_days(CONFIRM_DAYS)).as_unix_seconds();
@@ -129,6 +155,8 @@ impl PrivacyService {
                 .set(Request::CONTACT_EMAIL, None::<String>)
                 .set(Request::CONTACT_LOCALE, None::<String>)
                 .set(Request::CONTACT_CONFIRMED_AT, None::<Timestamp>)
+                .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
+                .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
                 .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
                 .filter(Request::CLOSED_AT.lte(Some(cutoff)))
                 .filter(Request::CONTACT_EMAIL.is_not_null())
@@ -145,6 +173,10 @@ impl PrivacyService {
             .set(Request::CONTACT_EMAIL, None::<String>)
             .set(Request::CONTACT_LOCALE, None::<String>)
             .set(Request::CONTACT_CONFIRM_BY, None::<Timestamp>)
+            // Dòng chờ xác nhận chưa có ba cột dưới; xoá luôn để mọi nhánh xoá cùng một bộ cột.
+            .set(Request::CONTACT_CONFIRMED_AT, None::<Timestamp>)
+            .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
+            .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
             .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
             .filter(Request::CONTACT_CONFIRM_BY.lte(Some(at)))
             .exec()
@@ -229,8 +261,9 @@ impl PrivacyService {
     /// Tính thư xác nhận của yêu cầu `request_id` vào hạn mức của `email`: đếm trước, chỉ được phép mới ghi dấu
     /// `contact_counted_at` (lần giao lại sau đó không đếm nữa). Lỗi ở bất kỳ bước nào thì dấu không có và lần giao lại
     /// đếm lại — nghiêng về phía chặn thư; hai lần giao chạy song song có thể cùng đếm (tốn hai lượt), không bao giờ
-    /// vượt hạn mức. Quá hạn mức: `false` (im lặng: không thư, địa chỉ hết hạn rồi bị xoá).
-    async fn count_confirmation(
+    /// vượt hạn mức. Quá hạn mức: `false` (im lặng: không thư, địa chỉ hết hạn rồi bị xoá). `pub(crate)` để test dựng
+    /// được thứ tự "đọc địa chỉ → xoá chủ thể → ghi dấu" một cách tất định.
+    pub(crate) async fn count_confirmation(
         &self,
         tenant: &TenantContext,
         request_id: Uuid,
@@ -247,6 +280,8 @@ impl PrivacyService {
             .set(Request::CONTACT_COUNTED_AT, Some(now()))
             .filter(Request::ID.eq(request_id))
             .filter(Request::CONTACT_COUNTED_AT.is_null())
+            // Địa chỉ có thể vừa bị xoá (xoá chủ thể, job dọn): không để lại dấu trên dòng không còn địa chỉ.
+            .filter(Request::CONTACT_EMAIL.is_not_null())
             .exec()
             .await?;
         transaction.commit().await?;
@@ -331,27 +366,103 @@ impl PrivacyService {
             Some(_) if expires <= now().as_unix_seconds() => return Err(expired_token()),
             Some(_) => {}
         }
+        self.mark_confirmed(&transaction, tenant, Actor::public(), &request, None).await?;
+        transaction.commit().await?;
+        tracing::info!(%request_id, "privacy request contact confirmed");
+        Ok(request_id)
+    }
+
+    /// Nhân sự xác nhận thay chủ nhân địa chỉ của yêu cầu `id` (đã tự kiểm địa chỉ là của người để lại nó, vd. người
+    /// giám hộ đến tận nơi), lý do bắt buộc: từ đó như chủ nhân tự xác nhận (thư kết quả, kể cả kết quả đã lỡ). Gọi lại
+    /// khi đã xác nhận (hay địa chỉ của chính chủ thể trong sổ): trả yêu cầu như cũ.
+    pub(crate) async fn confirm_contact_for(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        reason: String,
+    ) -> Result<Request, Error> {
+        staff(principal, &REQUESTS_MANAGE)?;
+        let mut problems: Vec<FieldError> = Vec::new();
+        let reason = text(&mut problems, "reason", &reason, 1, 1000);
+        invalid(problems)?;
+        let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng: xác nhận bằng token, xoá chủ thể, job dọn địa chỉ chạy cùng lúc thì lần lượt.
+        let before = transaction
+            .find::<Request>()
+            .filter(Request::ID.eq(id))
+            .for_update()
+            .one()
+            .await?
+            .ok_or_else(|| request_not_found(id))?;
+        let kept = before.subject_deleted_at.is_none() && before.contact_email.is_some();
+        match before.contact_confirm_by {
+            None if kept => {
+                transaction.commit().await?;
+                return Ok(before);
+            }
+            // Quá hạn mà job dọn chưa chạy: như đã xoá — thư đã hứa địa chỉ bị xoá khi không xác nhận kịp.
+            Some(deadline) if kept && deadline > now() => {}
+            _ => return Err(contact_missing(id)),
+        }
+        let after = self
+            .mark_confirmed(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                &before,
+                Some((principal.user_id(), reason)),
+            )
+            .await?;
+        transaction.commit().await?;
+        tracing::info!(request_id = %id, "privacy request contact confirmed by staff");
+        Ok(after)
+    }
+
+    /// Ghi `request` (đã khoá dòng, địa chỉ đang chờ xác nhận) là đã xác nhận, bởi chủ nhân (`by` = `None`) hay nhân sự
+    /// (`by` = ai, vì sao), trong `transaction`; event `privacy.request_updated`, và báo lại kết quả mới nhất nếu yêu cầu
+    /// đã có kết quả (bên gửi chống trùng: chỉ người chưa nhận được thư). Trả dòng sau khi ghi.
+    async fn mark_confirmed(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        request: &Request,
+        by: Option<(Uuid, String)>,
+    ) -> Result<Request, Error> {
+        let at = now();
+        let mut after = request.clone();
+        after.contact_confirm_by = None;
+        after.contact_confirmed_at = Some(at);
+        (after.contact_confirmed_by, after.contact_confirm_reason) = by.unzip();
+        after.updated_at = at;
         transaction
             .update::<Request>()
             .set(Request::CONTACT_CONFIRM_BY, None::<Timestamp>)
-            .set(Request::CONTACT_CONFIRMED_AT, Some(now()))
-            .filter(Request::ID.eq(request_id))
+            .set(Request::CONTACT_CONFIRMED_AT, after.contact_confirmed_at)
+            .set(Request::CONTACT_CONFIRMED_BY, after.contact_confirmed_by)
+            .set(Request::CONTACT_CONFIRM_REASON, after.contact_confirm_reason.clone())
+            .set(Request::UPDATED_AT, at)
+            .filter(Request::ID.eq(request.id))
             .exec()
             .await?;
+        let change = Change::updated(RequestSnapshot::from(request), RequestSnapshot::from(&after));
+        let subject = events::request_subject(request.id);
+        self.outbox
+            .record(transaction, tenant, actor, subject, &events::RequestUpdated(change))
+            .await?;
         // Kết quả đã báo trước lúc xác nhận chưa tới địa chỉ này: báo lại kết quả mới nhất.
-        let outcome = if request.status == COMPLETED || request.status == REJECTED {
-            Some(request.status.as_str())
-        } else if request.closed_at.is_none() && request.extension_days > 0 {
+        let outcome = if after.status == COMPLETED || after.status == REJECTED {
+            Some(after.status.as_str())
+        } else if after.closed_at.is_none() && after.extension_days > 0 {
             Some("extended")
         } else {
             None
         };
         if let Some(outcome) = outcome {
-            self.record_outcome(&transaction, tenant, Actor::public(), &request, outcome).await?;
+            self.record_outcome(transaction, tenant, actor, &after, outcome).await?;
         }
-        transaction.commit().await?;
-        tracing::info!(%request_id, "privacy request contact confirmed");
-        Ok(request_id)
+        Ok(after)
     }
 }
 
