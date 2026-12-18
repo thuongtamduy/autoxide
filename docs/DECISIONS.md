@@ -926,8 +926,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ thật hầu như không trộn như vậy. Phần trước `@` có chữ ngoài ASCII phải giữ nguyên qua NFKC (như tên miền qua
   IDNA): chữ toán học / fullwidth / kiểu ký hiệu (`𝐚`, `ｐ`, `ℓ`) thuộc nhóm "chung mọi hệ chữ" nên phép kiểm hệ chữ
   không bắt được.
-  Giới hạn: nhãn trọn một hệ chữ mà trông như chữ Latin (`аре` toàn Cyrillic, như `ape`) vẫn hợp lệ: chặn cần bảng
-  confusables (không có trong thư viện đang dùng) và sẽ chặn nhầm địa chỉ thật của người dùng hệ chữ đó.
+  Nhãn trọn một hệ chữ mà mọi chữ trông như chữ Latin hay chữ số (`аре` toàn Cyrillic, như `ape`; "whole-script
+  confusable" của UTS #39) bị từ chối, lỗi ô `email_confusable`: bảng nhỏ tự viết (chữ Cyrillic / Greek / Armenian cả
+  hai dạng hoa thường mà `confusables.txt` bản 18.0.0 — bản Unicode của dữ liệu `icu_properties` — đổi ra chỉ chữ / số
+  ASCII; không thêm thư viện), áp cho cả phần trước `@` và nhãn tên miền, kiểm cả dạng gốc lẫn dạng chữ thường (`КОТ`
+  chỉ giống Latin khi viết hoa; chỗ gọi có thể dùng tiếp dạng gốc). Ký tự ASCII không phải chữ (số, `-`, `!`…) không
+  làm nhãn bớt giống. Đuôi tên miền thuộc chính hệ chữ đó thì bỏ qua — viết bằng hệ chữ ấy (`.рф`) hay mã nước dùng
+  nó (`.ru`, `.bg`, `.gr`, `.am`…), như cách trình duyệt hiển thị IDN.
+  Giới hạn: từ thật chỉ gồm các chữ đó bị chặn dưới đuôi khác — không hiếm với Armenian (17 chữ trong bảng, vd `հաց`) và
+  Cyrillic (`шах`, `ухо`, `сор`), ít hơn với Greek (`ς` cuối từ không trong bảng); nhãn có một chữ không trông như Latin
+  (`иван`) vẫn qua. Chấp nhận vì hộp thư có phần trước `@` ngoài ASCII (EAI) hiếm, tên miền hệ chữ đó thường nằm dưới đuôi
+  của nước dùng nó, và lỗi nói rõ phải sửa gì.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
   không bắt đổi định kỳ, chặn danh sách phổ biến / đã lộ nhúng binary, kiểm offline (SecLists xato 10M, MIT, ghi ở
   `THIRD-PARTY-LICENSES`). Đổi `MIN_LENGTH` thì dựng lại danh sách theo cách ghi đầu `breached.rs`.

@@ -13,7 +13,9 @@
 //! U+202E, U+200D, variation selectors, Hangul fillers; private-use characters and U+FFFD too), no look-alike of `@`
 //! or `.`, and none of `<>()[]\\,;:"@`. Each label (a dot-separated part of the local part, a domain label in its
 //! Unicode form) keeps to one writing system (Unicode UTS #39, "Highly Restrictive": no Cyrillic `а` inside a Latin
-//! word; Latin with Japanese, Korean or Chinese is fine), so an address cannot pass for another one.
+//! word; Latin with Japanese, Korean or Chinese is fine), and, unless the top-level domain belongs to its script, is
+//! not made only of letters that look Latin (`аре` in Cyrillic, a UTS #39 whole-script confusable), so an address
+//! cannot pass for another one.
 //!
 //! This is the only email rule of the kernel: `#[validate(email)]` uses it too.
 
@@ -23,6 +25,7 @@ use unicode_normalization::UnicodeNormalization as _;
 
 use crate::error::FieldError;
 
+mod confusable;
 mod script;
 
 /// Maximum length of an address in bytes (RFC 5321: a 256-byte path including `<` and `>`).
@@ -49,6 +52,8 @@ enum Refusal {
     Shape,
     /// A label mixes writing systems.
     MixedScripts,
+    /// A label of another script is made only of letters that look Latin.
+    Confusable,
 }
 
 fn check(email: &str) -> Result<(), Refusal> {
@@ -62,11 +67,19 @@ fn check(email: &str) -> Result<(), Refusal> {
     } else {
         Cow::Owned(idna::domain_to_unicode(domain).0)
     };
-    if local.split('.').chain(domain.split('.')).all(script::single_script) {
-        Ok(())
-    } else {
-        Err(Refusal::MixedScripts)
+    if !local.split('.').chain(domain.split('.')).all(script::single_script) {
+        return Err(Refusal::MixedScripts);
     }
+    // Đuôi tên miền thuộc chính hệ chữ đó (`.рф`, `.ru`): người đọc chờ hệ chữ ấy, không coi là giả chữ Latin.
+    let tld = domain.rsplit('.').next().unwrap_or_default();
+    if local
+        .split('.')
+        .chain(domain.split('.'))
+        .any(|label| confusable::looks_latin_only(label, tld))
+    {
+        return Err(Refusal::Confusable);
+    }
+    Ok(())
 }
 
 /// Whether a label of `domain` is written in ASCII form (`xn--…`).
@@ -204,11 +217,24 @@ pub fn mixed_scripts(field: &str) -> FieldError {
     )
 }
 
-/// The normalized email of `raw`; if it is refused, adds an error of `field` to `problems` (`email`, or
-/// `email_mixed_scripts`) and returns `None` (the service gathers all errors and reports them once).
+/// Error of field `field` when a part of the email is written only with letters of another script that look Latin
+/// (code `email_confusable`).
+pub fn confusable(field: &str) -> FieldError {
+    FieldError::new(
+        field,
+        "email_confusable",
+        "has a part written only with letters that look like Latin ones (such as Cyrillic `а`, `р`, `е`), so it can \
+         pass for another address; write it in Latin letters",
+    )
+}
+
+/// The normalized email of `raw`; if it is refused, adds an error of `field` to `problems` (`email`,
+/// `email_mixed_scripts` or `email_confusable`) and returns `None` (the service gathers all errors and reports them once).
 pub fn checked(raw: &str, field: &str, problems: &mut Vec<FieldError>) -> Option<String> {
     let email = normalize(raw);
-    match check(&email) {
+    // Kiểm cả dạng người gửi viết (chữ hoa còn nguyên): chỗ gọi có thể dùng tiếp bản gốc (header `To`), và `КОТ` chỉ
+    // giống chữ Latin khi viết hoa.
+    match check(raw.trim()).and_then(|()| check(&email)) {
         Ok(()) => Some(email),
         Err(Refusal::Shape) => {
             problems.push(invalid(field));
@@ -216,6 +242,10 @@ pub fn checked(raw: &str, field: &str, problems: &mut Vec<FieldError>) -> Option
         }
         Err(Refusal::MixedScripts) => {
             problems.push(mixed_scripts(field));
+            None
+        }
+        Err(Refusal::Confusable) => {
+            problems.push(confusable(field));
             None
         }
     }
@@ -456,6 +486,31 @@ mod tests {
             "\u{FF50}aypal@example.com",
         ] {
             assert!(!is_valid(email), "{email:?}");
+        }
+        // Nhãn trọn một hệ chữ mà mọi chữ trông như chữ Latin: báo `email_confusable`, trừ dưới tên miền cấp cao cùng
+        // hệ chữ (`.рф`).
+        for email in [
+            "\u{0430}\u{0440}\u{0435}@example.com",
+            "\u{0410}\u{0420}\u{0415}@example.com",
+            "ada@\u{0430}\u{0440}\u{0435}.com",
+            "ada@xn--80ak6a.com",
+            "ada@\u{03BF}\u{03C1}\u{03BF}.com",
+            "\u{041A}\u{041E}\u{0422}@example.com", // `КОТ`: chỉ giống Latin khi viết hoa
+            "\u{0430}\u{0440}\u{0435}!@example.com",
+        ] {
+            assert!(!is_valid(email), "{email:?}");
+            let mut problems = Vec::new();
+            assert_eq!(checked(email, "email", &mut problems), None);
+            assert_eq!(problems[0].code, "email_confusable", "{email:?}");
+        }
+        for email in [
+            "\u{0430}\u{0440}\u{0435}@example.ru",
+            "\u{0430}\u{0440}\u{0435}@example.RU",
+            "\u{0430}\u{0440}\u{0435}@\u{043F}\u{0440}\u{0438}\u{043C}\u{0435}\u{0440}.\u{0440}\u{0444}",
+            "\u{0438}\u{0432}\u{0430}\u{043D}@example.com",
+        ] {
+            assert!(is_valid(email), "{email:?}");
+            assert!(checked(email, "email", &mut Vec::new()).is_some(), "{email:?}");
         }
         // Sai dạng vẫn báo `email`.
         let mut problems = Vec::new();

@@ -216,8 +216,11 @@ pub fn email(value: &str) -> bool {
     // Một luật email cho cả kernel: trước đây `#[validate(email)]` theo luật HTML5 (của `validator`) và lệch với
     // `email::is_valid` (nhận `a@b`, `a..b@x.vn`, từ chối `người@x.vn`). Kiểm trên dạng chuẩn hoá (chữ thường) như
     // service sẽ lưu, để giá trị qua được bước này không bị service từ chối sau (vd `İ` thành `i̇` khi về chữ thường);
-    // khoảng trắng hai đầu vẫn bị từ chối như trước.
-    value.trim() == value && crate::email::is_valid(&crate::email::normalize(value))
+    // khoảng trắng hai đầu vẫn bị từ chối như trước. Kiểm cả dạng gốc: chỗ gọi dùng tiếp giá trị gốc, và vài chữ chỉ
+    // giống chữ Latin khi viết hoa (`КОТ`).
+    value.trim() == value
+        && crate::email::is_valid(value)
+        && crate::email::is_valid(&crate::email::normalize(value))
 }
 
 /// `url`: an absolute URL, as before.

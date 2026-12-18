@@ -113,6 +113,7 @@
   "field:must be an address such as `https://shop.example`, with no path": "phải là một địa chỉ như `https://shop.example`, không có đường dẫn",
   "field:must be an email address like `name@example.com`": "phải là địa chỉ email, ví dụ `name@example.com`",
   "field:mixes letters of different scripts (such as Latin and Cyrillic) in one part of the address; write each part in one script": "trộn chữ của nhiều hệ chữ (như Latin và Cyrillic) trong một phần của địa chỉ; hãy viết mỗi phần bằng một hệ chữ",
+  "field:has a part written only with letters that look like Latin ones (such as Cyrillic `а`, `р`, `е`), so it can pass for another address; write it in Latin letters": "có một phần chỉ gồm chữ trông giống chữ Latin (như `а`, `р`, `е` Cyrillic) nên có thể bị nhầm với địa chỉ khác; hãy viết bằng chữ Latin",
   "field:must be at least {min}": "phải ít nhất là {min}",
   "field:must be at least {min} characters": "phải có ít nhất {min} ký tự",
   "field:must be at most {max} characters": "phải dài tối đa {max} ký tự",
