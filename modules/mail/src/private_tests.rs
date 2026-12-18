@@ -653,6 +653,51 @@ async fn thu_rieng_tu_cho_han_muc_van_giu() {
             .unwrap();
         assert_eq!(swept, 0);
         assert_eq!(kept(&app).await, 1);
+        // Thư còn nguyên (người nhận, tiêu đề, thân) cho lần gửi khi tới lượt; job vẫn chờ. (Bộ nhớ hạn mức của tiến
+        // trình hoãn tiếp theo giờ thật, nên test không chờ tới lượt.)
+        let pending: Vec<(uuid::Uuid,)> = all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT id FROM mail_jobs WHERE kind = 'mail.send' AND completed_at IS NULL")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(pending.len(), 1);
+        let waiting = crate::private::mail(&tenant, pending[0].0).await.unwrap().unwrap();
+        assert_eq!(waiting.recipient(), "bob@example.com");
+        assert_eq!(waiting.subject, "Your request");
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản bị xoá: thư riêng tư đang chờ tới tài khoản đó bị xoá cùng dòng nhật ký, job không gửi. Khoá chống trùng
+/// của bên gửi chỉ còn dạng băm trong bảng job.
+#[tokio::test]
+async fn xoa_tai_khoan_xoa_thu_rieng_tu_dang_cho() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        let user = uuid::Uuid::now_v7();
+        let mut mail = private("ada@example.com").to_user(user);
+        mail.dedupe_key = Some("privacy.request:42".to_owned());
+        mailer.send(&tenant, mail).await.unwrap();
+        let keys: Vec<(Option<String>,)> = all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT unique_key FROM mail_jobs WHERE kind = 'mail.send'")
+            .all()
+            .await
+            .unwrap();
+        let key = keys[0].0.clone().unwrap();
+        assert!(!key.contains("privacy.request"), "{key}");
+        mailer.send(&tenant, private("ada@example.com").to_user(user)).await.unwrap();
+        assert_eq!(kept(&app).await, 2);
+
+        crate::erasure::forget(&tenant, user).await.unwrap();
+        assert_eq!(kept(&app).await, 0);
+        drain(&app).await;
+        assert!(outbox.written().is_empty());
     })
     .await
     .unwrap();

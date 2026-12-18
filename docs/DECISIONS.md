@@ -1893,9 +1893,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thì ghép được với sổ (Luật 91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Tách khách: job không đi theo
   (kernel chỉ chờ job tới hạn), bảng ở lại khách nguồn nên job chạy tiếp đủ thư; gộp: kernel đưa job chưa xong vào
   dead-letter như mọi thư.
+  Khoá chống trùng của bên gửi chỉ còn dạng băm trong `unique_key` của job; xoá tài khoản (`Mail::to_user`) xoá cả thư
+  riêng tư đang chờ tới nó.
   Giới hạn: phản hồi KHÔNG nêu `Message-ID` không biết nói về thư nào nên vào sổ dội theo địa chỉ như thường (bỏ nó thì
   mất phản hồi thật của thư thường); bộ nối nên gửi kèm `Message-ID`, và dòng nhật ký riêng tư không đổi trạng thái theo
-  nó nên không có giờ đổi trạng thái để khớp.
+  nó nên không có giờ đổi trạng thái để khớp. Thư riêng tư đã xếp hàng vẫn đi tới địa chỉ bị chặn tay / khiếu nại SAU
+  đó (thường vài giây; thư chờ hạn mức thì lâu hơn) — cái giá của việc không cho dò bằng chặn tay. Người giữ
+  `mail.bounces.manage` biết trước giờ một thư riêng tư được xếp hàng thì chặn tay X rồi thấy thiếu dòng nhật ký vẫn
+  đoán được X — cần biết trước giờ đó, không có API nào cho biết. Event `mail.delivery_failed` vẫn mang `dedupe_key`
+  (bên gửi cần nó để gán về việc của mình; không phải địa chỉ).
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤

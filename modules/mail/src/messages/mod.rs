@@ -337,7 +337,6 @@ impl MessageLog {
     }
 
     /// Thư bị bỏ vì địa chỉ đang chặn: một dòng `skipped` (transaction riêng — thư không vào hàng).
-    // Bảy tham số: như [`entry`](Self::entry).
     pub(crate) async fn skipped(
         &self,
         tenant: &TenantContext,

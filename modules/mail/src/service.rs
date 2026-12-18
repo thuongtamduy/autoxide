@@ -350,7 +350,19 @@ impl Mailer for MailService {
             let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
             if let Some(key) = dedupe {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
-                options = options.unique_key(unique_key(key, copy, &address));
+                // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng băm trong bảng job (giữ 7 ngày sau khi
+                // xong) — cùng khoá vẫn ra cùng băm, chống trùng như thường.
+                let key = if mail.private_recipient {
+                    use sha2::Digest as _;
+                    let digest = sha2::Sha256::digest(key.as_bytes());
+                    format!(
+                        "#p{}",
+                        digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+                    )
+                } else {
+                    key.to_owned()
+                };
+                options = options.unique_key(unique_key(&key, copy, &address));
             }
             // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
             let entry = self
