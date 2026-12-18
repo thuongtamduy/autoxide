@@ -15,9 +15,9 @@
 //!   (`i18n.rs`), tài liệu EN / VI (`docs.rs`), doc comment tiếng Anh của phần công khai
 //!   (`doc_language.rs`), mảnh thay đổi
 //!   (`changelog.rs`), lọc theo khách (`tenant_scope.rs`), tool MCP theo phạm vi
-//!   (`mcp_principal.rs`; chỗ cũ chờ sửa ở `baseline.rs`), handler kiểm quyền trước khi đọc tham số trang
+//!   (`mcp_principal.rs`), handler kiểm quyền trước khi đọc tham số trang
 //!   (`permission_first.rs`) và độ dài
-//!   file `.rs` (`lengths.rs`: quá 800 dòng thì cảnh báo, quá 1200 thì chặn trừ file miễn), hình
+//!   file `.rs` (`lengths.rs`: quá 800 dòng thì cảnh báo, quá 1200 thì chặn), hình
 //!   dạng thống nhất của API trên `docs/openapi.json` (`api_shape.rs`: thân request đóng, lỗi
 //!   `Problem`, danh sách `Page<T>`).
 //!   `./gate.sh` gọi lệnh này; vi phạm thì gate đỏ.
