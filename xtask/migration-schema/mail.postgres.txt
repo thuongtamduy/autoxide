@@ -271,13 +271,14 @@
 + table mail_private_blocks
     column id uuid NOT NULL
     column tenant_id uuid NOT NULL
-    column complaint boolean NOT NULL
     column created_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
     index mail_private_blocks_created_at_sweep_idx (created_at)
 + table mail_private_recipients
     column id uuid NOT NULL
     column tenant_id uuid NOT NULL
+    column user_id uuid NULL
     column mail text NOT NULL
     column created_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
+    index mail_private_recipients_tenant_id_user_id_idx (tenant_id, user_id)

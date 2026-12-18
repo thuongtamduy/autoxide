@@ -6916,7 +6916,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -6938,12 +6938,9 @@
                 "x-autoxide-untrusted": true
               },
               "recipient": {
-                "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                "description": "The recipient, masked: the first letter and the domain.",
                 "example": "a***@example.com",
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "x-autoxide-untrusted": true
               },
               "sent_at": {
@@ -6977,6 +6974,7 @@
             },
             "required": [
               "id",
+              "recipient",
               "status",
               "copy",
               "created_at",
@@ -15496,7 +15494,7 @@
             "type": "string"
           },
           "failure": {
-            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
             "type": [
               "string",
               "null"
@@ -15518,12 +15516,9 @@
             "x-autoxide-untrusted": true
           },
           "recipient": {
-            "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+            "description": "The recipient, masked: the first letter and the domain.",
             "example": "a***@example.com",
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "x-autoxide-untrusted": true
           },
           "sent_at": {
@@ -15557,6 +15552,7 @@
         },
         "required": [
           "id",
+          "recipient",
           "status",
           "copy",
           "created_at",
@@ -22451,7 +22447,7 @@
                   "type": "string"
                 },
                 "failure": {
-                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.recipient_forgotten` (a private recipient's address was deleted\nbefore the mail could be sent); `null` otherwise.",
+                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
                   "type": [
                     "string",
                     "null"
@@ -22473,12 +22469,9 @@
                   "x-autoxide-untrusted": true
                 },
                 "recipient": {
-                  "description": "The recipient, masked: the first letter and the domain. `null` when the sender marked the recipient private\n(e.g. a mail about a personal data request to a person without an account): such a row never shows or matches\nan address, not even through the `email` filter.",
+                  "description": "The recipient, masked: the first letter and the domain.",
                   "example": "a***@example.com",
-                  "type": [
-                    "string",
-                    "null"
-                  ],
+                  "type": "string",
                   "x-autoxide-untrusted": true
                 },
                 "sent_at": {
@@ -22512,6 +22505,7 @@
               },
               "required": [
                 "id",
+                "recipient",
                 "status",
                 "copy",
                 "created_at",
@@ -72643,7 +72637,7 @@
     },
     "/api/v1/mail/messages": {
       "get": {
-        "description": "Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never\nthe subject or body. Answers \"did the password reset mail to ada@example.com go out\":\n`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for\n`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`.",
+        "description": "Requires `mail.messages.read`. One row per mail: masked recipient, template, status and provider code — never\nthe subject or body. Answers \"did the password reset mail to ada@example.com go out\":\n`?email=ada@example.com`; `?status=waiting` shows mail held by the tenant's sending limit. Rows are kept for\n`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` days. Newest first unless `order=asc`. A mail whose sender marked its\nrecipient private (`Mail::private_recipient`, e.g. the answer to a personal data request) is never listed.",
         "operationId": "mail_list_mail_messages",
         "parameters": [
           {
@@ -72676,7 +72670,7 @@
             }
           },
           {
-            "description": "Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is\nprivate.",
+            "description": "Only mail to this address (any case; `Name <address>` is accepted).",
             "in": "query",
             "name": "email",
             "required": false,

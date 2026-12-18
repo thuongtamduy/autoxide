@@ -53,8 +53,7 @@ pub(crate) struct ListMessagesInput {
     since: Option<autoxide_kernel::time::Timestamp>,
     /// Only mail queued before this time (RFC 3339).
     until: Option<autoxide_kernel::time::Timestamp>,
-    /// Only mail to this address (any case; `Name <address>` is accepted). Never matches a mail whose recipient is
-    /// private.
+    /// Only mail to this address (any case; `Name <address>` is accepted).
     email: Option<String>,
     /// Maximum number of records to return, 1 to 200. Defaults to 50.
     #[schema(minimum = 1, maximum = 200)]
@@ -270,7 +269,7 @@ pub(crate) fn all(
             "list_mail_messages",
             "List this tenant's outgoing mail, newest first: masked recipient, template, status (`queued`, `waiting` \
              for the sending limit, `sent`, `failed`, `bounced`, `complained`, `skipped`) and provider code — never \
-             the subject or body; the recipient is `null` when the sender marked it private. Filter by `email` to \
+             the subject or body; mail whose sender marked its recipient private is not listed. Filter by `email` to \
              answer \"did the mail to this person go out\". Follow \
              `pagination.next_cursor` for more.",
             move |tenant: TenantContext, principal: Principal, input: ListMessagesInput| {

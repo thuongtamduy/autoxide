@@ -150,6 +150,9 @@ const PRIVATE_RECIPIENT_KEY: &str = "autoxide/mail/recipient-private/v1";
 /// Mục đích của khoá dựng ID dấu chặn thư riêng tư (`crate::private::block`): khác hai khoá trên.
 const PRIVATE_BLOCK_KEY: &str = "autoxide/mail/private-block/v1";
 
+/// Mục đích của khoá băm khoá chống trùng của thư riêng tư (`unique_key` của job): khác các khoá trên.
+const PRIVATE_DEDUPE_KEY: &str = "autoxide/mail/private-dedupe/v1";
+
 /// Mỗi lô xoá của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
 
@@ -224,6 +227,13 @@ fn v7_bound(at: Timestamp, upper: bool) -> Uuid {
     Uuid::from_u128(head | tail)
 }
 
+impl Entry {
+    /// Tài khoản nhận của dòng (chỉ bản `to`).
+    pub(crate) fn user_id(&self) -> Option<Uuid> {
+        self.user_id
+    }
+}
+
 impl MessageLog {
     pub(crate) fn new(secrets: Arc<SecretKey>) -> Self {
         MessageLog { secrets }
@@ -265,6 +275,17 @@ impl MessageLog {
         let mut bytes = [0u8; 16];
         bytes.copy_from_slice(&digest[..16]);
         Ok(Uuid::from_bytes(bytes))
+    }
+
+    /// Khoá chống trùng `key` của bên gửi cho thư riêng tư, dạng HMAC theo khoá riêng của khách: bảng job giữ nó 7 ngày
+    /// sau khi xong; băm trần thì ai đoán được khoá (vd `privacy:<mã yêu cầu>`) thử là ra.
+    pub(crate) async fn private_dedupe(
+        &self,
+        tenant: &TenantContext,
+        key: &str,
+    ) -> Result<String, Error> {
+        let secret = self.secrets.derive_for(tenant.id(), PRIVATE_DEDUPE_KEY).await?;
+        Ok(format!("#p{}", hash_with(&secret, key)?))
     }
 
     /// Khoá băm người nhận của khách `tenant` (dẫn xuất từ khoá gốc): lệnh sinh dữ liệu đo băm hàng triệu dòng bằng
@@ -558,7 +579,9 @@ impl MessageLog {
             return Err(Error::validation(problems));
         }
         let read = tenant.db().read();
-        let mut query = read.find::<Row>();
+        // Thư có người nhận riêng tư không hiện (`crate::private`): một dòng mới không người nhận ngay sau khi ai đó gửi
+        // yêu cầu về dữ liệu của địa chỉ X (API công khai) cho biết X có trong hệ thống.
+        let mut query = read.find::<Row>().filter(Row::RECIPIENT.ne(String::new()));
         if let Some(status) = status {
             query = query.filter(Row::STATUS.eq(status.as_str().to_owned()));
         }
@@ -588,6 +611,8 @@ impl MessageLog {
             .read()
             .find::<Row>()
             .filter(Row::ID.eq(id))
+            // Thư có người nhận riêng tư: như không có (xem `list`).
+            .filter(Row::RECIPIENT.ne(String::new()))
             .one()
             .await?
             .ok_or_else(|| not_found(id))

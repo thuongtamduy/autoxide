@@ -42,6 +42,8 @@ mod messages_tests;
 #[cfg(test)]
 mod personal_tests;
 #[cfg(test)]
+mod private_admin_tests;
+#[cfg(test)]
 mod private_tests;
 #[cfg(test)]
 mod rate_tests;
@@ -150,10 +152,9 @@ impl Module for MailModule {
         .setting(config::MESSAGE_RETENTION_DAYS.name),
         RetentionPolicy::new(
             "mail.private_blocks",
-            "A keyed hash of an address that a mail with a private recipient hard-bounced at or drew a spam complaint \
-             from: later mail with a private recipient to it is not sent. Never listed by any API; deleted when the \
-             address is released or deleted from the bounce list (suppress it by hand, then release it), and after \
-             the bounce keep time unless it came from a complaint.",
+            "A keyed hash of an address that a mail with a private recipient hard-bounced at: later mail with a \
+             private recipient to it is not sent. Never listed by any API; deleted when the address is released or \
+             deleted from the bounce list (suppress it by hand, then release it), and after the bounce keep time.",
             DataCategory::Basic,
             Keep::Days(days),
         )

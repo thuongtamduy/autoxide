@@ -175,13 +175,16 @@ impl Bounces {
             FeedbackKind::HardBounce => crate::messages::Status::Bounced,
             FeedbackKind::Complaint => crate::messages::Status::Complained,
         };
-        // Phản hồi về thư riêng tư: dấu chặn theo HMAC thay cho sổ dội (giờ ghi trên sổ trùng giờ dòng nhật ký đổi
-        // trạng thái là lộ địa chỉ của dòng đó); dòng nhật ký vẫn đổi trạng thái.
-        if let (Some(messages), Some((id, true))) = (&self.messages, copy) {
+        // Dội cứng của thư riêng tư: dấu chặn theo HMAC thay cho sổ dội (dội báo về ít phút sau khi gửi, giờ ghi trên sổ
+        // khớp giờ một yêu cầu qua API công khai là lộ địa chỉ); dòng nhật ký (API không trả) vẫn đổi trạng thái.
+        // Khiếu nại thì vào sổ dội như mọi khiếu nại (bên dưới): phải chặn mọi thư, kể cả quảng cáo (NĐ 91/2020/NĐ-CP
+        // Điều 13 khoản 4); giờ khiếu nại do chủ địa chỉ quyết, và khiếu nại cũng đến với thư thường.
+        if let (Some(messages), Some((id, true)), FeedbackKind::HardBounce) =
+            (&self.messages, copy, &feedback.kind)
+        {
             let block = messages.private_block(tenant, address).await?;
             let transaction = tenant.db().begin_write().await?;
-            let complaint = feedback.kind == FeedbackKind::Complaint;
-            crate::private::block(&transaction, tenant, block, complaint).await?;
+            crate::private::block(&transaction, tenant, block).await?;
             messages.reported_copy(&transaction, id, status, code).await?;
             transaction.commit().await?;
             // Luôn `true` (địa chỉ đang bị chặn cho thư riêng tư): trả "vừa chặn" / "đã chặn từ trước" thì người gọi

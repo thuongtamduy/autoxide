@@ -350,15 +350,10 @@ impl Mailer for MailService {
             let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
             if let Some(key) = dedupe {
                 let address = crate::bounces::address_of(&recipient).unwrap_or_default();
-                // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng băm trong bảng job (giữ 7 ngày sau khi
-                // xong) — cùng khoá vẫn ra cùng băm, chống trùng như thường.
+                // Thư riêng tư: khoá của bên gửi (vd mã yêu cầu) chỉ còn dạng HMAC theo khoá của khách trong bảng job
+                // (giữ 7 ngày sau khi xong) — cùng khoá vẫn ra cùng mã, chống trùng như thường.
                 let key = if mail.private_recipient {
-                    use sha2::Digest as _;
-                    let digest = sha2::Sha256::digest(key.as_bytes());
-                    format!(
-                        "#p{}",
-                        digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
-                    )
+                    self.messages.private_dedupe(tenant, key).await?
                 } else {
                     key.to_owned()
                 };
@@ -420,12 +415,14 @@ impl Mailer for MailService {
         let transaction = tenant.db().begin_write().await?;
         let mut ids = Vec::new();
         for (job, options, entry, private) in jobs {
+            // Tài khoản nhận (chỉ bản `to`): xoá tài khoản thì xoá cả thư riêng tư đang chờ (`erasure.rs`).
+            let user = entry.user_id();
             let id = self.queue.enqueue(&transaction, tenant, &job, options).await?;
             // Nhật ký: dòng của thư mang ID của job, cùng transaction (không có thư mà thiếu dòng, hay ngược lại). Khoá
             // chống trùng đã có thư: không job mới, không dòng mới.
             if let Some(id) = id {
                 if let Some(mail) = &private {
-                    crate::private::keep(&transaction, tenant, id, mail).await?;
+                    crate::private::keep(&transaction, tenant, id, user, mail).await?;
                 }
                 self.messages.record(&transaction, tenant, id, entry).await?;
                 ids.push(id);

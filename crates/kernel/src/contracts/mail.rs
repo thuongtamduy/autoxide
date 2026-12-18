@@ -70,13 +70,15 @@ pub struct Mail {
     /// ([`USER_DELETED`](crate::privacy::USER_DELETED)); `cc` / `bcc` copies never are. Set with the `to_user` method;
     /// without it the mail is linked to no account, as before.
     pub to_user: Option<Uuid>,
-    /// The `to` recipient must not be identifiable from the mail log, e.g. a mail to a raw address of a person
-    /// without an account about a request on their personal data. The log entry shows no address (not even masked),
-    /// filtering the log by address never finds it, and the raw address is kept only until the mail is sent or given
-    /// up on. A mail still unsent after 7 days (a day more at most, the clean-up runs daily), e.g. held that long by the
-    /// tenant's sending limit, is then dropped unsent. Such a mail takes no `cc` / `bcc` (`validation_failed`). The
-    /// subject and bodies are kept with the queued mail until 7 days after it is sent, like any mail: do not write the
-    /// recipient's address into them. Set with the `private_recipient` method.
+    /// The `to` recipient must not be identifiable by the tenant's administrators, e.g. a mail to a raw address of a
+    /// person without an account about a request on their personal data. The mail never shows in the mail log API
+    /// (list, filters, single mail), records no use of the mail connection and emits no `mail.delivery_failed`; a
+    /// hard bounce reported with the mail (at sending, or with its `Message-ID`) does not enter the bounce list (it
+    /// blocks later private mail to that address only), while a spam complaint does, like any complaint. It goes
+    /// through the server's shared SMTP server when one is configured, even if the tenant set its own, and then does
+    /// not count toward the tenant's sending limit. Recipient, subject and bodies are kept apart from the job queue and
+    /// deleted once the mail is sent or given up on. Such a mail takes no `cc` / `bcc` (`validation_failed`). Set with
+    /// the `private_recipient` method.
     pub private_recipient: bool,
 }
 
