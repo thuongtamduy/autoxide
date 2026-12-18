@@ -27,6 +27,14 @@ async fn app_step_up(test: &TestDatabase) -> TestApp {
             )),
         )
         .principal_in("acme", "key", person(13).via_api_key(Uuid::from_u128(0x6b)))
+        // Agent chạy bằng API key: tạo link tải chờ người duyệt.
+        .principal_in(
+            "acme",
+            "agent_key",
+            person(14)
+                .with_actor_kind(autoxide_kernel::access::ActorKind::Agent)
+                .via_api_key(Uuid::from_u128(0x6c)),
+        )
         .build()
         .await
         .unwrap()
@@ -110,6 +118,50 @@ async fn xuat_du_lieu_doi_xac_nhan_lai_va_api_key_khong_lam_duoc() {
             .await
             .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+// Agent chạy bằng API key xin link tải → 202 chờ duyệt; người vừa xác nhận lại duyệt; agent gửi lại kèm
+// `Autoxide-Approval` → 200 (lệnh đã có người duyệt qua được bước xác nhận lại); gửi lần nữa bằng cùng phiếu → từ chối.
+#[tokio::test]
+async fn agent_xin_link_xuat_qua_nguoi_duyet_mot_lan() {
+    TestDatabase::run(async |test| {
+        let app = app_step_up(test).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+        let (status, export) = call(&app, Method::POST, &base, "fresh", None).await;
+        assert_eq!(status, StatusCode::CREATED, "{export}");
+        let id = export["data"]["id"].as_str().unwrap().to_owned();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let link = format!("{base}/{id}/link");
+
+        let (status, asked) = call(&app, Method::POST, &link, "agent_key", None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+        let approval = asked["data"]["id"].as_str().unwrap().to_owned();
+        let approved = app
+            .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
+            .token("fresh")
+            .json(serde_json::json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.json());
+
+        let resend = || {
+            app.request(Method::POST, &link)
+                .token("agent_key")
+                .header("Autoxide-Approval", approval.as_str())
+                .send()
+        };
+        let used = resend().await.unwrap();
+        assert_eq!(used.status_code(), StatusCode::OK, "{}", used.json());
+        assert!(used.json()["data"]["url"].is_string(), "{}", used.json());
+        let again = resend().await.unwrap();
+        assert_eq!(again.status_code(), StatusCode::CONFLICT, "{}", again.json());
+        assert_eq!(again.json()["code"], "kernel.approval_invalid");
     })
     .await
     .unwrap();
