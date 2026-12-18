@@ -264,8 +264,67 @@ pub(crate) fn totp_code(secret: &str, unix: u64) -> String {
     Builder::new().with_secret(bytes).build().unwrap().generate(unix).to_string()
 }
 
-pub(crate) fn unix_now() -> u64 {
+fn unix_now() -> u64 {
     u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap()
+}
+
+/// Bước thời gian TOTP (30 giây) của đồng hồ thật — cùng đồng hồ máy chủ dùng khi kiểm mã.
+fn step_now() -> u64 {
+    unix_now() / 30
+}
+
+/// Secret TOTP của một người dùng, kèm bước 30 giây của mã vừa dùng — như ứng dụng authenticator trên điện thoại.
+///
+/// Máy chủ nhận mã của bước S−1, S, S+1 (S: bước lúc nó kiểm) và không nhận lại bước đã dùng hay cũ hơn. Mã luôn lấy ở
+/// bước `max(bước hiện tại, bước vừa dùng + 1)`, không bao giờ ở bước trước bước hiện tại: giữa lúc tính mã và lúc
+/// máy chủ kiểm, đồng hồ có thể qua mốc 30 giây (máy tải nặng), khi đó S = bước hiện tại + 1 và mã của bước trước rơi
+/// khỏi cửa sổ. Mã ở bước hiện tại hay bước kế thì vẫn trong cửa sổ, miễn một request xong dưới 30 giây. Vì vậy trong
+/// một bước chỉ dùng được hai mã; mã thứ ba chờ sang bước sau ([`wait_for`](Self::wait_for)), như người thật chờ ứng
+/// dụng ra mã mới — không phải thử lại.
+pub(crate) struct Totp {
+    secret: String,
+    // `Mutex` chứ không `Cell`: future của test có thể phải `Send`, mà `Cell` không `Sync`.
+    last_step: std::sync::Mutex<u64>,
+}
+
+impl Totp {
+    /// Secret vừa nhận từ `POST /me/mfa/totp`, chưa dùng mã nào.
+    pub(crate) fn new(secret: String) -> Self {
+        Totp { secret, last_step: std::sync::Mutex::new(step_now() - 1) }
+    }
+
+    /// Secret (base32).
+    pub(crate) fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    /// Chờ tới khi lấy được `codes` mã liền nhau mà mã nào cũng ở bước hiện tại hay bước kế.
+    pub(crate) async fn wait_for(&self, codes: u64) {
+        while *self.last_step.lock().unwrap() + codes > step_now() + 1 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+    }
+
+    /// Mã cho lần dùng kế tiếp; lỗi nếu bước này đã dùng hết hai mã (gọi [`wait_for`](Self::wait_for) trước).
+    pub(crate) fn code(&self) -> Result<String, String> {
+        let now = step_now();
+        let mut last = self.last_step.lock().unwrap();
+        let step = now.max(*last + 1);
+        if step > now + 1 {
+            return Err(
+                "more than two TOTP codes within 30 seconds; the server takes one per step"
+                    .to_owned(),
+            );
+        }
+        *last = step;
+        Ok(totp_code(&self.secret, step * 30))
+    }
+
+    /// Mã cho lần dùng kế tiếp, chờ sang bước sau nếu cần.
+    pub(crate) async fn next_code(&self) -> String {
+        self.wait_for(1).await;
+        self.code().unwrap()
+    }
 }
 
 /// Quản trị viên vừa tạo (role `admin` đòi MFA) của khách `slug`, qua [`admin_sign_in`]; trả access token.
@@ -289,26 +348,23 @@ pub(crate) async fn admin_login_in(
 /// Quản trị viên vừa tạo làm như người thật: đăng nhập bằng mật khẩu, bật TOTP (`POST /me/mfa/totp` rồi `/confirm`),
 /// đăng nhập lại qua `POST /login/mfa`. `post(đường dẫn, access token, thân)` gửi một `POST` (trả mã trạng thái và thân
 /// JSON) — cùng một luồng cho `TestApp` lẫn máy chủ dựng bằng `runtime::start`. Trả access token của phiên đã qua MFA
-/// và secret TOTP (cho lần đăng nhập sau: [`totp_sign_in`]).
-// Mã xác nhận lấy ở bước 30 giây TRƯỚC (máy chủ nhận lệch một bước), mã đăng nhập ở bước hiện tại: mã đã dùng không
-// dùng lại được, nên hai mã phải khác bước.
+/// và TOTP của họ (cho lần đăng nhập sau: [`totp_sign_in`]).
 pub(crate) async fn admin_sign_in(
     post: impl AsyncFn(&str, Option<&str>, serde_json::Value) -> (u16, serde_json::Value),
     email: &str,
     password: &str,
-) -> (String, String) {
-    let secret = turn_on_totp(&post, email, password).await;
-    let token = totp_sign_in(post, email, password, &secret, unix_now()).await;
-    (token, secret)
+) -> (String, Totp) {
+    let totp = turn_on_totp(&post, email, password).await;
+    let token = totp_sign_in(post, email, password, &totp).await;
+    (token, totp)
 }
 
-/// Đăng nhập `email` bằng mật khẩu (tài khoản chưa có MFA) rồi bật TOTP; trả secret. Mã xác nhận ở bước 30 giây trước:
-/// lần đăng nhập ngay sau đó dùng được mã của bước hiện tại.
+/// Đăng nhập `email` bằng mật khẩu (tài khoản chưa có MFA) rồi bật TOTP; trả [`Totp`] (đã dùng mã xác nhận).
 pub(crate) async fn turn_on_totp(
     post: &impl AsyncFn(&str, Option<&str>, serde_json::Value) -> (u16, serde_json::Value),
     email: &str,
     password: &str,
-) -> String {
+) -> Totp {
     let body = serde_json::json!({"email": email, "password": password});
     let (status, signed_in) = post("/api/v1/auth/login", None, body).await;
     assert_eq!(status, 200, "login {email}: {signed_in}");
@@ -316,28 +372,27 @@ pub(crate) async fn turn_on_totp(
     let body = serde_json::json!({"current_password": password});
     let (status, setup) = post("/api/v1/auth/me/mfa/totp", Some(&token), body).await;
     assert_eq!(status, 200, "turn on TOTP for {email}: {setup}");
-    let secret = setup["data"]["secret"].as_str().unwrap().to_owned();
-    let body = serde_json::json!({"code": totp_code(&secret, unix_now() - 30)});
+    let totp = Totp::new(setup["data"]["secret"].as_str().unwrap().to_owned());
+    let body = serde_json::json!({"code": totp.next_code().await});
     let (status, on) = post("/api/v1/auth/me/mfa/totp/confirm", Some(&token), body).await;
     assert_eq!(status, 200, "confirm TOTP for {email}: {on}");
-    secret
+    totp
 }
 
-/// Đăng nhập tài khoản đã bật TOTP: `POST /login` (202, `mfa_token`) rồi `POST /login/mfa` với mã ở thời điểm `unix`
-/// (lần đăng nhập sau trong cùng 30 giây: `unix_now() + 30`, máy chủ nhận lệch một bước). Trả access token.
+/// Đăng nhập tài khoản đã bật TOTP: `POST /login` (202, `mfa_token`) rồi `POST /login/mfa` với mã kế tiếp của `totp`.
+/// Trả access token.
 pub(crate) async fn totp_sign_in(
     post: impl AsyncFn(&str, Option<&str>, serde_json::Value) -> (u16, serde_json::Value),
     email: &str,
     password: &str,
-    secret: &str,
-    unix: u64,
+    totp: &Totp,
 ) -> String {
     let body = serde_json::json!({"email": email, "password": password});
     let (status, challenge) = post("/api/v1/auth/login", None, body).await;
     assert_eq!(status, 202, "login {email}: {challenge}");
     let body = serde_json::json!({
         "mfa_token": challenge["data"]["mfa_token"],
-        "code": totp_code(secret, unix),
+        "code": totp.next_code().await,
     });
     let (status, signed_in) = post("/api/v1/auth/login/mfa", None, body).await;
     assert_eq!(status, 200, "login {email} with TOTP: {signed_in}");

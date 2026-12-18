@@ -33,7 +33,7 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
         // 1. Dữ liệu thật qua REST: quản trị viên, một webhook, một ảnh.
         let runtime =
             start(test.url(), &[("AUTOXIDE_FILES_DIR", files_a.display().to_string())]).await;
-        let (token, secret) = admin_session(&runtime, "drill@example.com").await;
+        let (token, totp) = admin_session(&runtime, "drill@example.com").await;
         let auth = format!("Bearer {token}");
         let json_headers = [("authorization", auth.as_str()), ("content-type", "application/json")];
         let hook = json!({"url": "https://example.com/drill", "events": ["*"]}).to_string();
@@ -66,14 +66,12 @@ async fn dien_tap_backup_restore_roi_khoi_dong() {
             .unwrap();
         let (status, _, ready) = call(&runtime, "GET", "/health/ready", &[], Vec::new()).await;
         assert_eq!(status, StatusCode::OK, "{ready}");
-        // Bản khôi phục giữ TOTP của quản trị viên; mã lần đăng nhập trước đã dùng nên lấy bước kế tiếp.
-        let later = super::usable::kit::unix_now() + 30;
+        // Bản khôi phục giữ TOTP của quản trị viên (và bước mã đã dùng: `Totp` lấy bước sau đó).
         let token = super::usable::kit::totp_sign_in(
             runtime_post(&runtime),
             "drill@example.com",
             PASSWORD,
-            &secret,
-            later,
+            &totp,
         )
         .await;
         let auth = format!("Bearer {token}");
