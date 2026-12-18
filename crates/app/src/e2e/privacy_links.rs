@@ -129,7 +129,8 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
             .execute()
             .await
             .unwrap();
-        assert_eq!(reset, 1, "đúng một event xin link để giao lại");
+        // Mọi lần xin đều có event (khớp hay không): hai lần xin trong test này.
+        assert_eq!(reset, 2, "mọi event xin link được giao lại");
         transaction.commit().await.unwrap();
         settle(&app).await;
         let delivered: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
@@ -138,7 +139,7 @@ async fn xin_link_bang_email_thu_toi_dung_nguoi_mot_lan() {
             .all()
             .await
             .unwrap();
-        assert_eq!(delivered, [(1,)], "event đã được giao lại");
+        assert_eq!(delivered, [(2,)], "event đã được giao lại");
         assert_eq!(mails_to(&dir, "guest@example.com").len(), 1, "{:?}", mails(&dir));
 
         // Khách đặt trang nhận link: thư mang trang đó, đã điền token.

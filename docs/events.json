@@ -13553,29 +13553,23 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A person without an account asked for a new request link by email and the address matched a data subject. Carries no address and no token: the mailing module gets both from `RequestLinks`.",
+      "description": "Someone asked for a new request link by email. Recorded for every ask, whether or not the address matched a data subject, so receivers cannot tell who is in the records. Carries only `link_id`: the mailing module gets the address and a token from `RequestLinks` (`None` when there is nothing to send).",
       "hashed": [],
       "module": "privacy",
       "name": "privacy.request_link_requested",
       "payload": {
         "$defs": {
           "RequestLinkAsk": {
-            "description": "A person without an account asked for a new request link by email, and the address matched this subject.",
+            "description": "Someone asked for a new request link by email (whether or not the address matched a data subject).",
             "properties": {
               "link_id": {
-                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "subject_id": {
-                "description": "The data subject the address belongs to.",
+                "description": "Id of the ask: the mailing module passes it to `RequestLinks::request_link_mail`, which answers `None` when the\naddress matched no data subject.",
                 "format": "uuid",
                 "type": "string"
               }
             },
             "required": [
-              "link_id",
-              "subject_id"
+              "link_id"
             ],
             "type": "object"
           }

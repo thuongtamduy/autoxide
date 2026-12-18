@@ -2558,8 +2558,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   giờ, quá thì 429 — không phụ thuộc email) và theo email (3 / ngày, quá thì im lặng bỏ), rồi ghi lần xin vào
   `privacy_request_link` (email thô, ngôn ngữ, chưa biết chủ thể) và xếp job `privacy.send_request_link` mang ID của nó
   — không tra gì, nên câu trả lời và thời gian như nhau. Job so HMAC; không khớp chủ thể loại `email` còn sống thì xoá
-  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai) và ghi event
-  `privacy.request_link_requested` (chỉ `link_id`, `subject_id`) cùng transaction. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
+  dòng ngay, khớp thì gắn `subject_id` (cập nhật có điều kiện: job chạy lại không ghi lần hai); cả hai trường hợp ghi event
+  `privacy.request_link_requested` (chỉ `link_id`) cùng transaction — event chỉ khi khớp thì audit log / webhook (mọi
+  event, có giờ) thấy địa chỉ vừa gõ có trong sổ; bên gửi thư hỏi lại thì nhận `None` khi không khớp. `notifications` nghe event, gọi trait `api::RequestLinks` lấy địa chỉ + token
   sinh lúc đó, gửi loại `notifications.privacy_request_link` (trang `privacy.link.subject_request` của khách) hay
   `…_request_token` (chưa đặt trang); khoá chống trùng theo `link_id`. `privacy` vẫn không phụ thuộc `mail` /
   `notifications`.
