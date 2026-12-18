@@ -154,8 +154,12 @@ impl TenantRelocations {
         let (tables, mut resolved) = self.resolve(&prepared, &source, &target, true).await?;
         let mut context =
             self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
-        // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm, không dọn riêng.
-        self.setup.policies()?.apply_remaps(&tables, &mut resolved, &mut context).await?;
+        // Lượt gộp: dòng module ánh xạ sang dòng sẵn có của khách nhận không chép, không kiểm. Chỉ hỏi khi hai khách còn
+        // đóng băng (chép, kiểm): sau bước chuyển khách nhận phục vụ lại, câu trả lời có thể đổi (role bị xoá…) mà bước
+        // dọn của lượt gộp xoá hết dòng của khách bị gộp, không cần bản đồ.
+        if [store::FROZEN, store::COPIED].contains(&row.state.as_str()) {
+            self.setup.policies()?.apply_remaps(&tables, &mut resolved, &mut context).await?;
+        }
         Ok((prepared, tables, resolved, context))
     }
 
@@ -553,8 +557,9 @@ fn rewrite(
     let failed = |error: Error| TransferError::new(format!("`{}`: {error}", table.table));
     row.set("tenant_id", Value::Uuid(Some(context.target_tenant().as_uuid())));
     // Lượt gộp: tham chiếu tới dòng được ánh xạ trỏ sang dòng tương ứng của khách nhận.
-    for (column, _, map) in context.remaps().columns(&table.table) {
-        if let Some(to) = row.uuid(column).and_then(|from| map.get(&from)) {
+    for rewritten in context.remaps().columns(&table.table) {
+        let column = rewritten.column.as_str();
+        if let Some(to) = row.uuid(column).and_then(|from| rewritten.map.get(&from)) {
             row.set(column, Value::Uuid(Some(*to)));
         }
     }

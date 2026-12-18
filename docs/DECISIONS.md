@@ -1705,8 +1705,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thêm vào lựa chọn của từng bảng nên chép, kiểm, dọn cùng một tập), viết lại cột tham chiếu khai trong `references` và
   cột `by_column` của bảng `referenced` trên nó khi chép; kế hoạch không báo `unique` cho dòng được ánh xạ, không báo
   `reference` cho tham chiếu được viết lại, cảnh báo `relocation_merge_remap`. Hook hỏi ở kế hoạch, cuối bước đóng băng
-  (như `RelocationCheck`) và mỗi bước sau đó (khách đã đứng yên nên cùng câu trả lời); dòng đích không có thì chặn
-  (`tenancy.relocation_remap_missing`). Vì: đổi tên một bên bằng tay làm mất ý nghĩa "role hệ thống"; ánh xạ giữ dòng
+  (như `RelocationCheck`), ở bước chép và kiểm (hai khách còn đóng băng nên cùng câu trả lời); sau bước chuyển thì không
+  (khách nhận phục vụ lại, câu trả lời có thể đổi; bước dọn của lượt gộp xoá hết dòng của khách bị gộp). Dòng đích không
+  có thì chặn (`tenancy.relocation_remap_missing`). Ánh xạ phải một-một (nhiều-một thì tham chiếu viết lại có thể trùng
+  unique ở đích, lượt kẹt ở bước kiểm); cột tham chiếu chỉ ở bảng kernel tự chép; module khác không được giữ ID của
+  bảng có ánh xạ (không ai viết lại cho nó). Vì: đổi tên một bên bằng tay làm mất ý nghĩa "role hệ thống"; ánh xạ giữ dòng
   của khách nhận, quyền của dòng bị gộp không sang (khách nhận quyết). Tách không dùng (bản sao giữ nguyên ID).
 - **Tách / gộp đếm lại sổ dùng hạn mức** (`Entitlements::recount`; gói của kernel gọi đối soát của khách đó): khách
   nhận ngay sau bước chuyển (nó phục vụ từ đó; bước dọn có thể lâu) và lần nữa trước `done`; khách nguồn của lượt tách

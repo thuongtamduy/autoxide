@@ -278,10 +278,12 @@ async fn reference_conflicts(
                 orphans = orphans.add(parent_rows(parent_condition.clone()).not());
             }
             // Tham chiếu được viết lại sang dòng của khách nhận (`merge_remap`): không mồ côi.
-            for (column, remapped, map) in context.remaps().columns(name) {
-                if *column == key.column && *remapped == key.parent {
-                    orphans = orphans
-                        .add(Expr::col(Alias::new(column.as_str())).is_not_in(map.keys().copied()));
+            for rewritten in context.remaps().columns(name) {
+                if rewritten.column == key.column && rewritten.points_to == key.parent {
+                    orphans = orphans.add(
+                        Expr::col(Alias::new(rewritten.column.as_str()))
+                            .is_not_in(rewritten.map.keys().copied()),
+                    );
                 }
             }
             let rows = tables.values(source.write(), name, &pk, orphans).await.map_err(transfer)?;
