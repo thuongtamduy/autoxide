@@ -30,6 +30,8 @@ mod grants;
 mod holders;
 pub(crate) use holders::holders;
 mod member_limit;
+mod mfa_rules;
+pub(crate) use mfa_rules::*;
 mod members;
 pub(crate) use members::MembershipWrite;
 mod principal;
