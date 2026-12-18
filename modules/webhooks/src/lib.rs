@@ -214,6 +214,11 @@ impl Module for WebhooksModule {
         // Lịch sử gửi (thân event, có thể chứa dữ liệu cá nhân) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
         // `webhooks.cleanup`, chỉ ở database có bảng của `webhooks`. Việc gửi webhook không chạy.
         let config = self.config.clone().unwrap_or_default();
+        // Endpoint vẫn đi theo khi gộp khách lúc module tắt: trần của khách nhận vẫn phải giữ.
+        context.relocation_check(Arc::new(merge_cap::MergeCap {
+            max: config.max_endpoints,
+            entitlements: context.entitlements(),
+        }));
         context.retention_job(JobRegistration::new(
             CLEANUP_KIND,
             Arc::new(Cleanup {

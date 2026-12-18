@@ -50,6 +50,8 @@ pub struct DormantContext<'a> {
     pub(super) storage: &'a mut Option<SharedStorage>,
     pub(super) erase_hooks: &'a mut Vec<crate::tenancy::erasure::NamedEraseHook>,
     pub(super) jobs: &'a mut Vec<(&'static str, crate::job::JobRegistration)>,
+    pub(super) checks: &'a mut Vec<Arc<dyn crate::tenancy::RelocationCheck>>,
+    pub(super) entitlements: crate::entitlement::EntitlementsHandle,
 }
 
 /// What setting up the turned-off modules gives back.
@@ -63,6 +65,8 @@ pub(super) struct Started {
     pub erase_hooks: Vec<crate::tenancy::erasure::NamedEraseHook>,
     /// Their retention jobs.
     pub jobs: Vec<(&'static str, crate::job::JobRegistration)>,
+    /// Their checks of split / merge runs.
+    pub checks: Vec<Arc<dyn crate::tenancy::RelocationCheck>>,
 }
 
 /// The file store a turned-off module opened itself, with its opener of placement stores.
@@ -186,6 +190,22 @@ impl DormantContext<'_> {
         Ok(())
     }
 
+    /// The tenants' plans and usage (the same handle as `StartContext::kernel::<EntitlementsHandle>()`), e.g. for a
+    /// [`relocation_check`](Self::relocation_check) about a plan limit.
+    #[autoxide_macros::unstable_pub]
+    pub fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
+        self.entitlements.clone()
+    }
+
+    /// Registers a check of split / merge runs (the same
+    /// [`RelocationCheck`](crate::tenancy::RelocationCheck) it contributes in `start`): the module's rows still
+    /// move while it is off, so a rule about them still holds. Asked only when the source database has the module's
+    /// tables; the target may lack them.
+    #[autoxide_macros::unstable_pub]
+    pub fn relocation_check(&mut self, check: Arc<dyn crate::tenancy::RelocationCheck>) {
+        self.checks.push(Arc::new(CheckWhenInstalled { module: self.module, inner: check }));
+    }
+
     /// Registers what the module does before a tenant is erased for good (the same
     /// [`BeforeTenantErased`](crate::tenancy::BeforeTenantErased) it contributes in `start`), e.g. deleting call
     /// recordings still held by a provider. Called only for tenants whose database has the module's tables.
@@ -215,6 +235,7 @@ pub(super) fn start(
     translations: &Translations,
     personal_data: &PersonalDataExport,
     sync_keep: jiff::SignedDuration,
+    entitlements: &crate::entitlement::EntitlementsHandle,
 ) -> Result<Started, ModuleError> {
     let mut started = Started::default();
     for module in dormant {
@@ -231,6 +252,8 @@ pub(super) fn start(
             storage: &mut started.storage,
             erase_hooks: &mut started.erase_hooks,
             jobs: &mut started.jobs,
+            checks: &mut started.checks,
+            entitlements: entitlements.clone(),
         };
         module.module().dormant(&mut context).map_err(|error| {
             ModuleError::new(format!(
@@ -285,6 +308,31 @@ struct WhenInstalled {
 struct EraseWhenInstalled {
     module: &'static str,
     inner: Arc<dyn crate::tenancy::BeforeTenantErased>,
+}
+
+/// Asks a turned-off module's check only when the source database has the module's tables: otherwise none of its
+/// rows move.
+struct CheckWhenInstalled {
+    module: &'static str,
+    inner: Arc<dyn crate::tenancy::RelocationCheck>,
+}
+
+#[async_trait::async_trait]
+impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
+    fn applies(&self, kind: crate::tenancy::relocate::RelocationKind) -> bool {
+        self.inner.applies(kind)
+    }
+
+    async fn refusals(
+        &self,
+        context: &crate::tenancy::relocate::RelocationContext,
+    ) -> Result<Vec<Error>, Error> {
+        if context.source_has_module(self.module).await? {
+            self.inner.refusals(context).await
+        } else {
+            Ok(Vec::new())
+        }
+    }
 }
 
 #[async_trait::async_trait]

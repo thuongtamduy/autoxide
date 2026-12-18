@@ -47,9 +47,8 @@ impl TenantRelocations {
                     break;
                 }
                 if waited() > self.drain {
-                    return self
-                        .fail(row, runner, &spec.kind, errors::drain_timeout(waiting))
-                        .await;
+                    let error = errors::drain_timeout(waiting);
+                    return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
@@ -74,35 +73,33 @@ impl TenantRelocations {
             }
             tracing::warn!(relocation_id = %row.id, late, "work for the tenant arrived after its queues drained; draining again");
             if waited() > self.drain {
-                return self.fail(row, runner, &spec.kind, errors::drain_timeout(late)).await;
+                let error = errors::drain_timeout(late);
+                return self.fail(row, runner, &spec.kind, (&tables, &source), error).await;
             }
         }
         // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
         // chép gì, các khách phục vụ lại. Lúc lập kế hoạch đã kiểm, nhưng khách nhận của lượt gộp còn ghi được tới lúc đóng
         // băng.
         if policies.has_checks(spec.kind) {
-            let (source, target) = databases(&prepared)?;
+            let (from, target) = databases(&prepared)?;
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
-            let (tables, resolved) = self.resolve(&prepared, &source, &target, false).await?;
-            let context =
-                self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
+            let (both, resolved) = self.resolve(&prepared, &from, &target, false).await?;
+            let context = self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
-                return self.fail(row, runner, &spec.kind, refusal).await;
+                return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
             }
         }
         // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
         // (dead-letter queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi. Làm SAU kiểm của
-        // module: lượt bị từ chối thì không để lại gì, việc đó vẫn chờ module bật lại.
+        // module: lượt bị từ chối thì không để lại gì, việc đó vẫn chờ module bật lại. Lý do ghi ID lượt: tiến trình chết
+        // sau lúc đánh dấu mà lần chạy lại bị từ chối thì `fail` gỡ đúng dấu của lượt này.
+        let note = super::super::policy::left_behind_note(row.id);
         for (table, kind) in tables.queues() {
             if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
                 let update = sea_orm::sea_query::Query::update()
                     .table(sea_orm::sea_query::Alias::new(table))
                     .value(sea_orm::sea_query::Alias::new("failed_at"), now())
-                    .value(
-                        sea_orm::sea_query::Alias::new("last_error"),
-                        "the tenant was split or merged while this module was turned off; this work was \
-                         left behind and never ran",
-                    )
+                    .value(sea_orm::sea_query::Alias::new("last_error"), note.as_str())
                     .cond_where(condition)
                     .to_owned();
                 sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
@@ -114,16 +111,38 @@ impl TenantRelocations {
         self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await
     }
 
-    /// Stops the run before anything changes: the tenant is served again, the run is `failed`.
+    /// Stops the run before anything changes: the tenant is served again, the run is `failed`. Work of turned-off
+    /// modules this run marked failed at `queues` (tables, source database) — an earlier attempt that died after
+    /// marking — waits again for its module.
     async fn fail(
         &self,
         row: &Model,
         runner: &str,
         kind: &RelocationKind,
+        queues: (&TenantTables, &crate::database::Database),
         error: Error,
     ) -> Result<(), Error> {
         let ids = Self::frozen_tenants(row, *kind);
         let message = crate::tenancy::moves::describe(&error);
+        // Gỡ dấu TRƯỚC khi lượt thành `failed`: chết giữa chừng thì lần chạy lại vẫn ở bước đóng băng và gỡ lại.
+        // Chỉ gỡ khi bên này còn giữ lease: bên chạy cũ đã mất lease mà gỡ thì bên đang chạy tiếp (đã giữ các dấu
+        // đó) sẽ chép dữ liệu đi trong khi việc của module tắt lại chờ ở khách nguồn.
+        self.hold_lease(row, runner).await?;
+        let (tables, source) = queues;
+        let note = super::super::policy::left_behind_note(row.id);
+        let source_tenant = TenantId::from_uuid(row.source_tenant_id);
+        for (table, _) in tables.queues() {
+            let update = sea_orm::sea_query::Query::update()
+                .table(sea_orm::sea_query::Alias::new(table))
+                .value(
+                    sea_orm::sea_query::Alias::new("failed_at"),
+                    Option::<crate::time::Timestamp>::None,
+                )
+                .value(sea_orm::sea_query::Alias::new("last_error"), Option::<String>::None)
+                .cond_where(crate::tenancy::relocate::Policies::marked_by(source_tenant, &note))
+                .to_owned();
+            sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
+        }
         let control = self.begin_control().await?;
         self.set_status(
             &control,
