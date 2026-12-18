@@ -623,7 +623,12 @@ pub(crate) async fn delegated_mfa_pending(
                 .await
             {
                 Ok(child) => policy.all_staff(&child).await?,
-                Err(_) => continue,
+                // Khách con đã xoá: uỷ quyền ở đó không dùng được nữa. Lỗi khác (database tạm hỏng) trả về, không
+                // coi là "không cần hộp thư" — bỏ qua thì người chỉ biết mật khẩu lọt bước chứng minh hộp thư.
+                Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => {
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
         if !crate::role::roles_blocked_by_mfa(home, user_id, &roles, all_staff).await?.is_empty() {
             return Ok(true);

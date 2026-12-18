@@ -24,8 +24,8 @@
 //! nhận thêm một tin (thừa còn hơn mất hạn). Tối đa [`MAX_HOLDERS`] người (hay
 //! `AUTOXIDE_NOTIFICATIONS_GROUP_MAX_RECIPIENTS` nếu nhỏ hơn).
 //!
-//! Yêu cầu hỗ trợ (`auth.support_access_requested`) vẫn gửi mọi quản trị viên của khách: người duyệt được là người giữ
-//! role mang mọi permission.
+//! Yêu cầu hỗ trợ (`auth.support_access_requested`) gửi người giữ `auth.support_access.approve` ở gốc khách (người
+//! duyệt được), theo cùng đường người giữ quyền ở trên; không ai giữ thì về mọi quản trị viên của khách.
 
 use std::sync::Arc;
 

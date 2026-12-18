@@ -725,11 +725,12 @@ fn clip(raw: &str, max: usize) -> String {
 /// Số chữ số ít nhất của một dãy bị coi là số điện thoại (số cố định Việt Nam ngắn nhất không mã vùng: 7 chữ số).
 const PHONE_DIGITS: usize = 7;
 
-/// Che phần giữa mọi dãy có từ [`PHONE_DIGITS`] chữ số trở lên (xen dấu cách, `-`, `.`, `(`, `)`, `+` vẫn tính một
+/// Che phần giữa mọi dãy có từ [`PHONE_DIGITS`] chữ số trở lên (xen dấu cách, `-`, `.`, `(`, `)`, `+`, `/`, `_` vẫn tính một
 /// dãy): giữ hai chữ số đầu và hai chữ số cuối, còn lại thành `*` — trình đọc thư không nhận số có `*` là số gọi được.
 fn mask_numbers(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
-    let joins = |c: char| c.is_ascii_digit() || matches!(c, ' ' | '-' | '.' | '(' | ')' | '+');
+    let joins =
+        |c: char| c.is_ascii_digit() || matches!(c, ' ' | '-' | '.' | '(' | ')' | '+' | '/' | '_');
     let mut out = String::with_capacity(line.len());
     let mut start = 0;
     while let Some(first) = chars.get(start) {
@@ -762,6 +763,8 @@ fn ascii_lookalike(c: char) -> char {
         '\u{FF20}' | '\u{FE6B}' => '@',
         '\u{FF1A}' => ':',
         '\u{FF0F}' => '/',
+        // Chữ số rộng (`０`–`９`): về chữ số thường để bước che số điện thoại thấy.
+        '\u{FF10}'..='\u{FF19}' => char::from_u32(c as u32 - 0xFF10 + u32::from(b'0')).unwrap_or(c),
         other => other,
     }
 }
@@ -811,5 +814,9 @@ mod tests {
         // Số điện thoại (kể cả xen dấu) bị che phần giữa; số ngắn giữ nguyên.
         let phone = serde_json::json!("Call +84 912-345-678 or (028) 3822 1234, key v2 2024");
         assert_eq!(super::one_line(&phone), "Call +84 ***-***-*78 or (02*) **** **34, key v2 2024");
+        assert_eq!(
+            super::one_line(&serde_json::json!("091/234/5678 or ０９１２３４５６７８")),
+            "09*/***/**78 or 09******78"
+        );
     }
 }

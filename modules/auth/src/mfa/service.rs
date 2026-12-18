@@ -88,7 +88,11 @@ impl MfaService {
                     && recovery::looks_like_code(code) =>
             {
                 if self.verify_second_factor(tenant, user_id, code).await? {
-                    super::guard::clear(tenant, user_id).await?;
+                    // Code đã dùng (đã commit): gỡ khoá hỏng thì chỉ ghi log, không trả lỗi — trả lỗi là mất code mà
+                    // vẫn không vào được. Khoá còn lại tự hết hạn.
+                    if let Err(error) = super::guard::clear(tenant, user_id).await {
+                        tracing::warn!(error = %error, "could not clear the MFA lock after a recovery code");
+                    }
                     return Ok(true);
                 }
                 return Err(locked);

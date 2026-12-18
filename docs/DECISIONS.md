@@ -1037,7 +1037,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   khoá dòng; 5 lần sai liền thì ngừng kiểm 5 phút, mỗi lần sai sau gấp đôi tới 24 giờ (429 `auth.mfa_locked`, event
   `auth.mfa_locked` mỗi lần khoá); đúng thì về 0; quản trị viên xoá MFA thì hết khoá.
   Vì: giới hạn theo cửa sổ / theo lượt đăng nhập bị lách bằng lượt mới hay xen kẽ đường.
-  Đang khoá vẫn nhận recovery code ở đường cho phép nó (bước hai của đăng nhập, xác nhận lại bằng mã): không đếm, đúng
+  Đang khoá vẫn nhận recovery code ở đường cho phép nó (bước hai của đăng nhập, xác nhận lại bằng mã, tắt TOTP): không đếm, đúng
   thì về 0, sai thì vẫn 429 `auth.mfa_locked` (không lộ đúng / sai). Vì: mỗi mã 80 bit ngẫu nhiên nên trần lần sai
   không cần cho nó, và người chỉ biết mật khẩu không khoá được chủ khỏi chính tài khoản. Ô mã TOTP vẫn khoá được tới 24
   giờ: chủ vào bằng recovery code hay passkey (passkey không qua bộ đếm này); đặt lại mật khẩu không gỡ khoá (không thì
@@ -1065,9 +1065,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
-  bỏ `://`; dãy từ 7 chữ số trở lên — số điện thoại, kể cả xen dấu cách / `-` / `.` / `()` / `+` — che phần giữa bằng
-  `*`, giữ hai chữ số đầu và cuối, để trình đọc thư không biến thành link gọi), vì người đã chiếm phiên đặt được tên đó
-  trong một thư bảo mật thật.
+  bỏ `://`; dãy từ 7 chữ số trở lên — số điện thoại, kể cả xen dấu cách / `-` / `.` / `()` / `+` / `/` / `_`, chữ số
+  rộng `０`–`９` — che phần giữa bằng `*`, giữ hai chữ số đầu và cuối, để trình đọc thư không biến thành link gọi), vì
+  người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật.
   `User-Agent` không vào thư (client tự khai); chỉ mã quốc gia hai chữ. Không thư cho tài khoản bị khoá, đã xoá, tài
   khoản dịch vụ, và tài khoản tự đăng ký chưa xác minh email (không thì ai cũng dùng địa chỉ người khác để bắn thư
   "cảnh báo" tới đó). Người nhận đọc `read_latest`.
@@ -1489,6 +1489,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hồi thì ghi thẳng ở khách (một transaction). Vì: database khách có thể khác database nền tảng, không chung được
   transaction; ghi thẳng sau commit thì lỗi lúc đó mất event. Dispatcher giao ít nhất một lần: khách có thể nhận trùng
   (bên nhận chịu được nhận lại), không mất.
+  Giới hạn (cần kernel): bản ở khách mang `occurred_at` lúc chuyển và không có nguồn request (IP, request id) — bản ở
+  khách nền tảng giữ đủ; giao lại sau khi khách đã commit tạo bản trùng với id event mới. Sửa cần `Outbox` cho subscriber
+  ghi kèm nguồn / thời điểm của event gốc và id cố định (`record_once` đang `pub(crate)`) — đã báo điều phối.
 - **"Đăng nhập thay" chỉ là "xem như", chỉ đọc** (`POST /auth/view-as`, step-up), người dùng cấp phép: người mua tạo mã
   đồng ý; nhân viên — người xem bao trùm mọi quyền, không ai xem chủ khách; nhân sự nền tảng chỉ qua `support`. Token
   ký bằng khoá dẫn riêng `auth.view_as_token`, để bản cũ chạy song song lúc nâng cấp không đọc thành access token
