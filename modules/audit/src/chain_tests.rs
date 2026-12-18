@@ -615,6 +615,14 @@ async fn sua_tay_trang_thai_nghi_cua_khoa_chuoi_thi_khoa_khong_mo() {
         // nên không ai ký hay kiểm được bằng nó — sửa trạng thái khoá bị lộ, không thành "khoá nghỉ hợp lệ".
         edit("UPDATE kernel_data_keys SET retired_at = created_at WHERE retired_at IS NULL").await;
         assert!(keys_of(&tenant_keys(&database)).await.is_err());
+        // Bước kiểm của doctor báo chuỗi hỏng kèm lý do (khoá bị sửa), không thành lỗi "không mở được khoá".
+        assert_eq!(
+            crate::chain::keys_to_verify(&tenant_keys(&database)).await.unwrap().unwrap_err(),
+            crate::chain::KEY_TAMPERED
+        );
+        let finding = probe_with(&database, None).probe().await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains(crate::chain::KEY_TAMPERED), "{}", finding.message);
     })
     .await
     .unwrap();

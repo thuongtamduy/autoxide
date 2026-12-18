@@ -183,6 +183,7 @@
   "kernel.approval_not_found": "Không có yêu cầu duyệt `{id}` nào cho bạn.",
   "kernel.approval_out_of_scope": "Agent xin chạy lệnh với {permissions}: bạn thiếu một permission trong đó, hoặc giữ nó trên phần tổ chức hẹp hơn agent; người giữ đủ mọi permission ở phạm vi ít nhất bằng vậy mới duyệt được.",
   "kernel.data_key_changed": "Một khoá dữ liệu đã đổi trong lúc đang cho nghỉ hay bọc lại (máy chủ khác hoặc `autoxide keys rotate-kek`); hãy thử lại.",
+  "kernel.data_key_unreadable": "Không mở được một khoá dữ liệu đã lưu: dòng của nó bị sửa, chép từ khách khác hay bọc bằng khoá khác. Khôi phục dòng đó từ bản sao lưu.",
   "kernel.key_store_not_configured": "Khoá của khách cần một kho khoá: đặt AUTOXIDE_KEY_STORE là một thư mục nằm ngoài database và ngoài bản sao lưu của database, rồi chạy `autoxide keys init`.",
   "kernel.setting_secret_rest_only": "Cài đặt `{name}` là bí mật: đặt bằng `PUT /api/v1/kernel/settings/{name}`, không đặt qua tool.",
   "kernel.tenant_key_not_initialized": "Khách {tenant} chưa có khoá. Hãy chạy `autoxide keys init`.",

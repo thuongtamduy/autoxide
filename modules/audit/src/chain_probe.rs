@@ -97,8 +97,20 @@ impl ChainProbe {
             {
                 continue;
             }
-            let keys =
-                keys_of(&self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid()))).await?;
+            let keys = match crate::chain::keys_to_verify(
+                &self.keys.in_sweep(&all, TenantId::from_uuid(tenant.as_uuid())),
+            )
+            .await?
+            {
+                Ok(keys) => keys,
+                // Khoá chuỗi bị sửa tay: báo hỏng kèm lý do, không thành lỗi của bước kiểm.
+                Err(reason) => {
+                    let tenant = tenant.as_uuid();
+                    snapshot.finish().await?;
+                    checked.broken = Some(format!("tenant {tenant}: {reason}"));
+                    return Ok(checked);
+                }
+            };
             // Mốc neo của đoạn đã xoá theo thời hạn lưu: số dòng đếm chỉ phần còn giữ; dòng chưa neo tìm sau mốc.
             let pruned = snapshot
                 .find::<ChainHead>()

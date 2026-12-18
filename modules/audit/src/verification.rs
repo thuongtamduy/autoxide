@@ -235,7 +235,6 @@ impl AuditService {
             .chain
             .as_ref()
             .ok_or_else(|| Error::internal("the audit chain keys are not set up"))?;
-        let known = crate::chain::keys_of(&chain.keys.for_tenant(tenant)).await?;
         let id = TenantKey::new(tenant.id());
         let blank_result = |answer: &mut VerificationResponse, status: &str, reason: &str| {
             answer.status = status.to_owned();
@@ -243,6 +242,14 @@ impl AuditService {
             answer.entries = 0;
             answer.broken_sequence = None;
             answer.broken_entry_id = None;
+        };
+        // Khoá chuỗi bị sửa tay: kết quả đã lưu không chứng minh được, và chính khoá là bằng chứng bị sửa.
+        let known = match crate::chain::keys_to_verify(&chain.keys.for_tenant(tenant)).await? {
+            Ok(known) => known,
+            Err(reason) => {
+                blank_result(&mut answer, "broken", reason);
+                return Ok(answer);
+            }
         };
         match (row.key_id, &row.mac) {
             (Some(key_id), Some(stored)) => match known.get(&key_id) {
@@ -430,8 +437,18 @@ impl AuditService {
             };
             return Ok((broken, None, removed));
         }
-        // Khoá đọc SAU khi mở snapshot: có đủ khoá của mọi dòng snapshot thấy.
-        let known = crate::chain::keys_of(keys).await?;
+        // Khoá đọc SAU khi mở snapshot: có đủ khoá của mọi dòng snapshot thấy. Khoá bị sửa tay: chuỗi hỏng, có lý do.
+        let known = match crate::chain::keys_to_verify(keys).await? {
+            Ok(known) => known,
+            Err(reason) => {
+                let broken = crate::chain::Verdict::Broken {
+                    sequence: removed.map_or(1, |pruned| pruned + 1),
+                    id: None,
+                    reason,
+                };
+                return Ok((broken, None, removed));
+            }
+        };
         let verdict = crate::chain::verify(snapshot, tenant, &known).await?;
         let Some(checkpoint) = latest else { return Ok((verdict, None, removed)) };
         let seen = match verdict {

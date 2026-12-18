@@ -71,6 +71,23 @@ pub(crate) async fn keys_of(keys: &DataKeysOn) -> Result<ChainKeys, Error> {
     Ok(all.into_iter().map(|key| (key.id(), key)).collect())
 }
 
+/// Lý do "chuỗi hỏng" khi một khoá chuỗi không mở được: dòng khoá bị sửa tay trong database (mốc nghỉ, trạng thái
+/// nghỉ, giá trị bọc) — bằng chứng bị sửa, không phải lỗi của bước kiểm.
+pub(crate) const KEY_TAMPERED: &str =
+    "an audit chain key was changed in the database and no longer opens; restore its row from a backup";
+
+/// [`keys_of`] cho bước kiểm: khoá không mở được (`kernel.data_key_unreadable`) thành `Err(lý do)` để báo chuỗi hỏng; lỗi
+/// khác (database, kho khoá) vẫn là lỗi.
+pub(crate) async fn keys_to_verify(
+    keys: &DataKeysOn,
+) -> Result<std::result::Result<ChainKeys, &'static str>, Error> {
+    match keys_of(keys).await {
+        Ok(known) => Ok(Ok(known)),
+        Err(error) if error.code() == "kernel.data_key_unreadable" => Ok(Err(KEY_TAMPERED)),
+        Err(error) => Err(error),
+    }
+}
+
 /// Khoá ký đầu chuỗi, dòng và bằng chứng: khoá đang hoạt động trong danh sách `known` vừa nạp — bản nhớ đệm của
 /// [`active_key`] có thể vẫn là khoá vừa nghỉ (ký bằng nó thì đầu chuỗi thành "ký bằng khoá đã nghỉ"). Không có khoá
 /// đang hoạt động nào thì tạo (qua [`active_key`]).
