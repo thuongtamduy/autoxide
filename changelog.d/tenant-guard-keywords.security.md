@@ -11,3 +11,6 @@
   inside a comment or string, a keyword used as a column after `.` (`v.end`, `v.and`, `g.where`), a column named
   `within` before `GROUP BY`, `tenant_id` listed twice in an `INSERT`, and SQLite parameters such as `$$` or `:$`.
   Postgres tenant tables whose names hold capital letters are now guarded.
+- Kernel: a tenant filter in a join's `ON`, or inside the brackets of a `FROM` item, now counts only for the tables of
+  that join: the databases resolve its names there, so it never filtered a table listed before a comma, outside the
+  brackets, or in an outer query.

@@ -546,3 +546,86 @@ fn matching_open(tokens: &[Token], close: usize) -> Option<usize> {
     }
     None
 }
+
+/// The tables a filter at `place` can see when it stands in the `ON` of a join (or in the brackets of a `FROM` item):
+/// only tables used strictly between the returned bounds. `None`: the filter stands in `WHERE` / `HAVING`, where every
+/// table of its block is visible.
+///
+/// The databases resolve a name in `ON` against the two sides of that join only (Postgres: a comma binds looser than
+/// `JOIN`, so `FROM x, n JOIN p ON …` does not see `x`; a name not found there is taken from an outer query), and names
+/// inside a `FROM` item in brackets only against what that bracket holds. The guard reads the narrower of the two
+/// databases: from the start of the `FROM` item (`FROM`, a comma, an opening bracket) up to the `ON`.
+pub(super) fn on_reach(tokens: &[Token], place: usize) -> Option<(Option<usize>, usize)> {
+    let name = |at: usize| match tokens.get(at) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    // Tìm `ON` chứa vế lọc: lùi qua ngoặc nhóm biểu thức; ra khỏi ngoặc khối là hết (vế ở `WHERE` / `HAVING` của khối
+    // trong); ra khỏi ngoặc mục `FROM` mà chưa gặp `ON`: chỉ thấy bảng trong ngoặc đó.
+    let mut depth = 0_usize;
+    let mut at = place;
+    let on = loop {
+        at = at.checked_sub(1)?;
+        match &tokens[at] {
+            Token::Close => depth += 1,
+            Token::Open if depth > 0 => depth -= 1,
+            Token::Open => {
+                if name(at + 1).is_some_and(|word| BLOCK.contains(&word)) {
+                    return None;
+                }
+                if from_item_paren(tokens, at) {
+                    let close = matching_close(tokens, at)?;
+                    return Some((Some(at), close));
+                }
+            }
+            Token::Name(word) if depth == 0 && opens_clause(tokens, at) => {
+                if word == "on" {
+                    break at;
+                }
+                return None;
+            }
+            _ => {}
+        }
+    };
+    // Đầu mục `FROM` của phép nối: lùi qua các phép nối trước (`JOIN`, `ON` của chúng) tới `FROM`, dấu phẩy, ngoặc mở,
+    // hay mệnh đề khác cùng tầng.
+    let mut depth = 0_usize;
+    let mut at = on;
+    let start = loop {
+        let Some(previous) = at.checked_sub(1) else { break None };
+        at = previous;
+        match &tokens[at] {
+            Token::Close => depth += 1,
+            Token::Open if depth > 0 => depth -= 1,
+            Token::Open | Token::Comma if depth == 0 => break Some(at),
+            Token::Name(word)
+                if depth == 0
+                    && opens_clause(tokens, at)
+                    && !matches!(word.as_str(), "on" | "join")
+                    && !JOIN_WORDS.contains(&word.as_str()) =>
+            {
+                break Some(at);
+            }
+            _ => {}
+        }
+    };
+    Some((start, on))
+}
+
+/// The closing bracket that matches the opening bracket at `open`.
+fn matching_close(tokens: &[Token], open: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    for (at, token) in tokens.iter().enumerate().skip(open) {
+        match token {
+            Token::Open => depth += 1,
+            Token::Close => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}

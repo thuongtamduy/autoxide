@@ -150,6 +150,27 @@ const POSTGRES_LEAKS: &[Leak] = &[
     leak(
         "SELECT values.title FROM kernel_t_gsql_note values (a, x, title), kernel_t_gsql_note WHERE kernel_t_gsql_note.tenant_id = :tenant AND kernel_t_gsql_note.tenant_id = :tenant",
     ),
+    leak(
+        "SELECT x.title FROM kernel_t_gsql_note x, (kernel_t_gsql_note n JOIN (SELECT 1 AS one) p ON tenant_id = :tenant AND n.tenant_id = :tenant)",
+    ),
+    leak(
+        "SELECT x.title FROM kernel_t_gsql_note x JOIN (kernel_t_gsql_note n JOIN (SELECT 1 AS one) p ON tenant_id = :tenant AND n.tenant_id = :tenant) ON 1 = 1",
+    ),
+    leak(
+        "SELECT kernel_t_gsql_note.title FROM kernel_t_gsql_note, (kernel_t_gsql_note n JOIN (SELECT 1 AS one) o ON tenant_id = :tenant AND n.tenant_id = :tenant) j",
+    ),
+    leak(
+        "SELECT (SELECT max(n.title) FROM kernel_t_gsql_note n JOIN ((SELECT 1 AS a) p JOIN (SELECT 1 AS b) q ON n.tenant_id = :tenant) ON 1 = 1) FROM kernel_t_gsql_note n WHERE n.tenant_id = :tenant",
+    ),
+    refused(
+        "UPDATE kernel_t_gsql_note SET title = 'pwned' FROM (kernel_t_gsql_tag g JOIN (SELECT 1 AS one) o ON tenant_id = :tenant AND g.tenant_id = :tenant) j WHERE j.one = 1",
+    ),
+    leak(
+        "SELECT x.title FROM kernel_t_gsql_note x, kernel_t_gsql_note n JOIN (SELECT 1 AS one) p ON tenant_id = :tenant AND n.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT (SELECT max(n.title) FROM kernel_t_gsql_note n, (SELECT 1 AS a) p JOIN (SELECT 1 AS b) q ON n.tenant_id = :tenant) FROM kernel_t_gsql_note n WHERE n.tenant_id = :tenant",
+    ),
 ];
 
 const SQLITE_LEAKS: &[Leak] = &[
@@ -213,6 +234,21 @@ const SQLITE_LEAKS: &[Leak] = &[
     ),
     refused(
         "UPDATE kernel_t_gsql_note AS for NOT INDEXED SET title = 'x' FROM kernel_t_gsql_note WHERE kernel_t_gsql_note.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT x.title FROM kernel_t_gsql_note x, (kernel_t_gsql_note n JOIN (SELECT 1 AS one) p ON tenant_id = :tenant AND n.tenant_id = :tenant)",
+    ),
+    leak(
+        "SELECT x.title FROM kernel_t_gsql_note x JOIN (kernel_t_gsql_note n JOIN (SELECT 1 AS one) p ON tenant_id = :tenant AND n.tenant_id = :tenant) ON 1 = 1",
+    ),
+    leak(
+        "SELECT kernel_t_gsql_note.title FROM kernel_t_gsql_note, (kernel_t_gsql_note n JOIN (SELECT 1 AS one) o ON tenant_id = :tenant AND n.tenant_id = :tenant) j",
+    ),
+    leak(
+        "SELECT (SELECT max(n.title) FROM kernel_t_gsql_note n JOIN ((SELECT 1 AS a) p JOIN (SELECT 1 AS b) q ON n.tenant_id = :tenant) ON 1 = 1) FROM kernel_t_gsql_note n WHERE n.tenant_id = :tenant",
+    ),
+    refused(
+        "UPDATE kernel_t_gsql_note SET title = 'pwned' FROM (kernel_t_gsql_tag g JOIN (SELECT 1 AS one) o ON tenant_id = :tenant AND g.tenant_id = :tenant) j WHERE j.one = 1",
     ),
 ];
 

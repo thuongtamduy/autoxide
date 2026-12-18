@@ -10,7 +10,9 @@
 //!
 //! What the guard catches: a forgotten or misplaced filter (the bug class the source lint `tenant-scope` looks for),
 //! on both databases, at run time, whatever way the statement was built. A filter counts only in the `WHERE` / `ON`
-//! of the same query block (a subquery, a CTE body and each `UNION` part are blocks of their own), standing alone:
+//! of the same query block (a subquery, a CTE body and each `UNION` part are blocks of their own; a filter in an `ON`
+//! or inside the brackets of a `FROM` item counts only for the tables of that join, from the start of its `FROM` item
+//! up to the `ON`, since the databases do not let it see the others), standing alone:
 //! not beside an unbracketed `OR`, not under `NOT`, not inside a larger expression (a `CASE … END`, the bounds of a
 //! `BETWEEN`), not cast to a type other than `uuid`; in an outer join's `ON` only for the table whose rows are not kept
 //! (`LEFT JOIN`: the joined table; `RIGHT JOIN`: the single table on its left; `FULL JOIN`: none); in `HAVING` only
@@ -58,7 +60,7 @@ mod scopes;
 mod tokens;
 mod writes;
 use operands::Operands;
-use scopes::{BLOCK, Scopes, ends_filter, from_item_paren, scopes};
+use scopes::{BLOCK, Scopes, ends_filter, from_item_paren, on_reach, scopes};
 use tokens::{Token, tokens};
 use writes::{assignments, insert_select_fits, insert_tenant_values, set_problem, single_upsert};
 
@@ -320,6 +322,26 @@ fn readable_after(tokens: &[Token], at: usize, into: bool) -> bool {
     }
 }
 
+// Tên ở `index` nằm trong danh sách `OF` của `FOR UPDATE` / `FOR SHARE` (cả `NO KEY UPDATE`, `KEY SHARE`).
+fn lock_target(tokens: &[Token], index: usize) -> bool {
+    let name_at = |at: usize| match tokens.get(at) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    let mut at = index;
+    // Lùi qua `, tên` của danh sách.
+    while at >= 2
+        && tokens[at - 1] == Token::Comma
+        && tokens.get(at - 2).and_then(identifier).is_some()
+    {
+        at -= 2;
+    }
+    at >= 3
+        && name_at(at - 1) == Some("of")
+        && matches!(name_at(at - 2), Some("update" | "share"))
+        && (name_at(at - 3) == Some("for") || matches!(name_at(at - 3), Some("key" | "no")))
+}
+
 // Ngoặc đóng khớp ngoặc mở ở `open`.
 fn close_of(tokens: &[Token], open: usize) -> Option<usize> {
     let mut depth = 0_usize;
@@ -415,6 +437,10 @@ fn problem(
             return Some(name.clone());
         }
         let Token::Name(name) = token else { continue };
+        // `FOR UPDATE | SHARE OF a, b` (khoá dòng): tên bảng ở đó trỏ tới một lần dùng bảng đã có, không đọc bảng lần nữa.
+        if lock_target(&tokens, index) {
+            continue;
+        }
         // `"t"."cột"`: tên bảng làm tiền tố của cột, không phải một lần dùng bảng.
         if !registered.contains(name.as_str()) || tokens.get(index + 1) == Some(&Token::Dot) {
             continue;
@@ -534,6 +560,11 @@ fn problem(
     // (tên gắn, khối, vị trí của `=`) / (khối, vị trí của `=`).
     let mut qualified: Vec<(String, usize, usize)> = Vec::new();
     let mut unqualified: Vec<(usize, usize)> = Vec::new();
+    // Bảng mà vế lọc ở `place` thấy được (vế trong `ON` / ngoặc mục `FROM`: chỉ bảng của chính phép nối đó).
+    let sees = |place: usize, at: usize| match on_reach(&tokens, place) {
+        None => true,
+        Some((start, on)) => start.is_none_or(|start| start < at) && at < on,
+    };
     // Phép nối không đọc chắc được (nối lồng không ngoặc, RIGHT JOIN mà vế trái không phải một bảng): từ chối.
     if scope.right_or_full {
         return references.first().map(|reference| reference.table.clone());
@@ -679,13 +710,16 @@ fn problem(
             reference.within.is_none_or(|(open, close)| open < place && place < close)
         };
         if let Some(found) = qualified.iter().position(|(qualifier, at, place)| {
-            *qualifier == reference.binding && *at == block && side(*place) && inside(*place)
+            *qualifier == reference.binding
+                && *at == block
+                && side(*place)
+                && inside(*place)
+                && sees(*place, reference.at)
         }) {
             qualified.swap_remove(found);
-        } else if let Some(found) = unqualified
-            .iter()
-            .position(|(at, place)| *at == block && side(*place) && inside(*place))
-        {
+        } else if let Some(found) = unqualified.iter().position(|(at, place)| {
+            *at == block && side(*place) && inside(*place) && sees(*place, reference.at)
+        }) {
             unqualified.swap_remove(found);
         } else {
             return Some(reference.table.clone());

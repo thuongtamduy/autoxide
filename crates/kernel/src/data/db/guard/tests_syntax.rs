@@ -441,3 +441,57 @@ fn tham_so_co_ten_la_cua_sqlite() {
         ],
     );
 }
+
+// Lỗ do kiểm độc lập vòng 4 tìm ra: vế lọc trong `ON` hay trong ngoặc mục `FROM` chỉ lọc bảng của chính phép nối đó
+// (database không cho nó thấy bảng ngoài: `x` trước dấu phẩy, bảng ngoài ngoặc, bảng của truy vấn ngoài).
+#[test]
+fn ve_loc_trong_on_chi_thay_bang_cua_phep_noi() {
+    for backend in [DbBackend::Postgres, DbBackend::Sqlite] {
+        let statements: Vec<String> = [
+            "SELECT x.title FROM notes_note x, (notes_note n JOIN plain p ON tenant_id = $1 AND n.tenant_id = $1)",
+            "SELECT x.title FROM notes_note x JOIN (notes_note n JOIN plain p ON tenant_id = $1 AND n.tenant_id = $1) ON true",
+            "SELECT x.title FROM notes_note x, notes_note n JOIN plain p ON tenant_id = $1 AND n.tenant_id = $1",
+            "SELECT n.title FROM notes_note n, (notes_note n JOIN (SELECT 1 AS one) o ON n.tenant_id = $1 AND n.tenant_id = $1) j",
+            "SELECT notes_note.title FROM notes_note, (notes_note n JOIN (SELECT 1 AS one) o ON tenant_id = $1 AND n.tenant_id = $1) j",
+            "UPDATE notes_note SET title = 'x' FROM (notes_tag g JOIN (SELECT 1 AS one) o ON tenant_id = $1 AND g.tenant_id = $1) j WHERE j.one = 1",
+            "INSERT INTO notes_tag (id, tenant_id) SELECT x.id, x.tenant_id FROM notes_note x, (notes_note n JOIN (SELECT 1 AS one) o ON tenant_id = $1 AND n.tenant_id = $1) j",
+            "SELECT (SELECT max(n.title) FROM notes_note n, plain p JOIN plain q ON n.tenant_id = $1) FROM notes_note n WHERE n.tenant_id = $1",
+            "SELECT (SELECT max(n.title) FROM notes_note n JOIN (plain p JOIN plain q ON n.tenant_id = $1) ON true) FROM notes_note n WHERE n.tenant_id = $1",
+        ]
+        .into_iter()
+        .map(|sql| match backend {
+            DbBackend::Sqlite => sql.replace("$1", "?"),
+            _ => sql.to_owned(),
+        })
+        .collect();
+        blocked(backend, &statements.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n JOIN notes_tag g ON g.note_id = n.id AND g.tenant_id = $1 AND n.tenant_id = $1",
+            "SELECT n.title FROM notes_note n LEFT JOIN notes_tag g ON g.note_id = n.id AND g.tenant_id = $1 JOIN plain p ON p.id = g.id WHERE n.tenant_id = $1",
+            "SELECT n.title FROM plain p, notes_note n JOIN notes_tag g ON g.tenant_id = $1 AND n.tenant_id = $1",
+            "SELECT n.title FROM (notes_note n JOIN notes_tag g ON g.note_id = n.id AND g.tenant_id = $1) WHERE n.tenant_id = $1",
+        ],
+    );
+}
+
+// `FOR UPDATE OF bảng`: tên bảng trong danh sách khoá không phải một lần đọc bảng nữa.
+#[test]
+fn khoa_dong_for_update_of() {
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.id FROM notes_note n WHERE n.tenant_id = $1 FOR UPDATE OF n",
+            "SELECT id FROM notes_note WHERE tenant_id = $1 FOR UPDATE OF notes_note NOWAIT",
+            "SELECT n.id FROM notes_note n JOIN notes_tag g ON g.tenant_id = $1 WHERE n.tenant_id = $1 FOR NO KEY UPDATE OF n, notes_tag SKIP LOCKED",
+        ],
+    );
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.id FROM plain n WHERE n.id = $1 FOR UPDATE OF notes_note, (SELECT 1 FROM notes_note)",
+        ],
+    );
+}

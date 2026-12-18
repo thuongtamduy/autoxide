@@ -1622,7 +1622,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `scope = global` là lỗi biên dịch); mọi câu qua handle khách phải có vế `<alias>.tenant_id = <tham số đúng khách>` cho
   mỗi bảng cấp khách, `INSERT` đúng khách, câu không tham số bị từ chối → `internal_error`; SQL tay có `tenant_id = :tenant`.
   Chốt đọc chữ câu (`data/db/guard.rs`, không phải bộ phân tích SQL): vế lọc chỉ tính trong `WHERE` / `ON` của đúng
-  khối (subquery, CTE, vế UNION là khối riêng), đứng một mình: không cạnh `OR` ngoài ngoặc, không dưới `NOT`, không
+  khối (subquery, CTE, vế UNION là khối riêng; vế trong `ON` hay trong ngoặc mục `FROM` chỉ lọc bảng của chính phép
+  nối / ngoặc đó, từ đầu mục `FROM` tới `ON` — database không cho nó thấy bảng ngoài), đứng một mình: không cạnh `OR` ngoài ngoặc, không dưới `NOT`, không
   trong `CASE … END` hay làm cận của `BETWEEN … AND`; `ON` của phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT
   JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN: không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id
   = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng đang có bằng `t.tenant_id = excluded.tenant_id` khi
@@ -1661,7 +1662,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   định được); tham số có tên SQLite, `?NNN` trộn `?`, nhiều lệnh, `U&"…"`, `DO`, `REPLACE INTO`, NUL ở bất kỳ đâu (cả
   comment, chuỗi: SQLite dừng đọc câu ở đó); cột `tenant_id` ghi hai lần trong `INSERT` (SQLite ghi giá trị đầu); tên
   bảng khách sau `.`. Sổ bảng khách giữ đúng chữ hoa / thường của tên trên Postgres. Mọi tên sau `.` là tên, không phải
-  từ khoá (`v.end`, `v.and`, `g.where`); `WITHIN GROUP` chỉ khi có `(` theo sau. `[…]` của Postgres (`ARRAY[…]`, chỉ số) đọc như ngoặc;
+  từ khoá (`v.end`, `v.and`, `g.where`); `WITHIN GROUP` chỉ khi có `(` theo sau; tên bảng trong `FOR UPDATE | SHARE
+  OF …` không phải một lần đọc bảng. `[…]` của Postgres (`ARRAY[…]`, chỉ số) đọc như ngoặc;
   `WITHIN GROUP` không mở `GROUP BY`.
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
