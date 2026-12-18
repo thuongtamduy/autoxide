@@ -1364,7 +1364,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   secrets reseal`. Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường) vẫn mở
   (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, định danh webhook nhà cung cấp) tới
   khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến trình (đường nóng không thêm truy vấn).
-  Giới hạn: đổi khoá gốc làm link tải bản xuất mất hiệu lực sớm; dấu IP, bộ đếm throttle bắt đầu lại.
+  Link ký (tải lên / tải xuống của `files`) kiểm bằng mọi khoá còn giữ, nên dùng được tới hạn; link bản xuất là token
+  ngẫu nhiên lưu mã băm, không phụ thuộc khoá gốc.
+  Giới hạn: đổi khoá gốc làm dấu IP, bộ đếm throttle bắt đầu lại.
 - **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: cuối `autoxide secrets reseal` và `autoxide
   keys rotate-kek` (không lệnh riêng), qua `SecretKey::retire_stored_key`. Chỉ xoá khi kiểm được không còn gì cần nó:
   quét mọi cột chữ của mọi database (điều khiển + mọi placement có URL riêng, cả giá trị lồng JSON) tìm

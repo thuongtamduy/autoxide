@@ -4,7 +4,8 @@
 //!
 //! Token = `<hạn, giây Unix>-<HMAC-SHA256, hex>`, và tiền tố khách của kernel (`t<khách>.`, `link_token`) cho khách
 //! khác khách mặc định: link mở từ đâu cũng tìm ra khách. HMAC ký (lượt, số phần, cỡ đúng của phần, hạn) bằng khoá
-//! RIÊNG của khách cho việc này (`SecretKey::derive_for`): token không đổi sang lượt, phần, cỡ, hạn khác được, và token
+//! RIÊNG của khách cho việc này (`SecretKey::derive_for`; kiểm bằng mọi khoá còn giữ, `verification_keys_for`, nên link
+//! cấp trước khi đổi khoá gốc vẫn dùng được tới hạn): token không đổi sang lượt, phần, cỡ, hạn khác được, và token
 //! của khách A ghép tiền tố khách B thì không mở được ở B. Sai hay hết hạn đều trả `403` như S3.
 
 use std::sync::Arc;
@@ -87,9 +88,10 @@ impl FileService {
         let expires: i64 = expires.parse().map_err(|_| link_invalid(id))?;
         let signature = super::parse_sha256(signature).ok_or_else(|| link_invalid(id))?;
         let size = part_length(upload, number);
-        let mut mac = self.mac(tenant).await?;
-        mac.update(&message(upload, number, size, expires));
-        mac.verify_slice(&signature).map_err(|_| link_invalid(id))?;
+        let signed = message(upload, number, size, expires);
+        if !self.verify_keyed(tenant, PURPOSE, &signed, &signature).await? {
+            return Err(link_invalid(id));
+        }
         if Timestamp::now().as_unix_seconds() > expires {
             return Err(link_expired(id));
         }
@@ -118,29 +120,52 @@ impl FileService {
         size: u64,
         expires: i64,
     ) -> Result<[u8; 32], Error> {
-        let mut mac = self.mac(tenant).await?;
+        let mut mac = self.keyed_mac(tenant, PURPOSE).await?;
         mac.update(&message(upload, number, size, expires));
         Ok(mac.finalize().into_bytes().into())
     }
 
-    async fn mac(&self, tenant: &TenantContext) -> Result<Hmac<Sha256>, Error> {
-        self.keyed_mac(tenant, PURPOSE).await
-    }
-
-    /// HMAC-SHA256 theo khoá riêng của khách `tenant` cho việc `purpose` (link tải lên, link tải xuống).
+    /// HMAC-SHA256 theo khoá HIỆN TẠI riêng của khách `tenant` cho việc `purpose` (link tải lên, link tải xuống): để ký.
     pub(crate) async fn keyed_mac(
         &self,
         tenant: &TenantContext,
         purpose: &str,
     ) -> Result<Hmac<Sha256>, Error> {
-        let secrets =
-            self.links.secrets.as_ref().ok_or_else(|| {
-                Error::internal("links to this server need the kernel's secret key")
-            })?;
-        let key = secrets.derive_for(tenant.id(), purpose).await?;
-        <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
-            .map_err(|error| Error::internal(format!("hmac key: {error}")))
+        let key = self.secrets()?.derive_for(tenant.id(), purpose).await?;
+        hmac(&key)
     }
+
+    /// `signature` có phải HMAC-SHA256 của `message` theo một khoá của khách `tenant` cho việc `purpose` không: khoá
+    /// hiện tại, rồi khoá dẫn từ khoá gốc cũ (`AUTOXIDE_SECRET_KEY_PREVIOUS`, khoá tự sinh còn trong database) — link
+    /// cấp trước khi đổi khoá gốc vẫn dùng được tới hạn của nó, trong lúc khoá cũ còn được giữ. So sánh thời gian hằng.
+    pub(crate) async fn verify_keyed(
+        &self,
+        tenant: &TenantContext,
+        purpose: &str,
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<bool, Error> {
+        for key in self.secrets()?.verification_keys_for(tenant.id(), purpose).await? {
+            let mut mac = hmac(&key)?;
+            mac.update(message);
+            if mac.verify_slice(signature).is_ok() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn secrets(&self) -> Result<&SecretKey, Error> {
+        self.links
+            .secrets
+            .as_deref()
+            .ok_or_else(|| Error::internal("links to this server need the kernel's secret key"))
+    }
+}
+
+fn hmac(key: &[u8; 32]) -> Result<Hmac<Sha256>, Error> {
+    <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))
 }
 
 /// Thứ được ký: lượt, số phần, cỡ, hạn — ngăn bằng byte 0 để không ghép hai bộ khác nhau thành cùng một chuỗi.

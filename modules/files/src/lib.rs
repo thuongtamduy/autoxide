@@ -407,6 +407,14 @@ pub(crate) mod testing {
         let config = Config::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
+        // Bảng của kernel (`kernel_secrets`: khoá gốc cũ để kiểm link cấp trước khi đổi khoá gốc).
+        autoxide_kernel::unstable::module::Modules::new(Vec::new())
+            .unwrap()
+            .migrator()
+            .unwrap()
+            .up(&database)
+            .await
+            .unwrap();
         Migrator::new(vec![ModuleMigrations::new("files", crate::migration::all())])
             .unwrap()
             .up(&database)
