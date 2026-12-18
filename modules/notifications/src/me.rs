@@ -32,17 +32,29 @@ pub(crate) fn push_subscription_invalid() -> Error {
     )
 }
 
-/// Endpoint nằm trên một dịch vụ đẩy được phép (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`): host trùng một mục hay là host con
-/// của nó, cổng mặc định. Endpoint do người dùng gửi, bộ gửi sẽ gọi tới nó: chỉ "URL công khai" thì máy chủ thành công
-/// cụ gọi URL bất kỳ thay người dùng.
-pub(crate) fn push_host_allowed(endpoint: &str, hosts: &[String]) -> bool {
-    let Ok(url) = url::Url::parse(endpoint) else { return false };
-    let (Some(host), None) = (url.host_str(), url.port()) else { return false };
+/// Endpoint web push dùng được: `https`, không userinfo (`user:pass@`), host là tên miền (không IP) trùng một mục của
+/// `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS` hay là host con của nó (sau dấu chấm), cổng mặc định. Trả URL đã chuẩn hoá
+/// (`url`), là thứ được lưu và được gọi: kiểm một chuỗi mà lưu / gửi chuỗi khác thì bộ phân tích khác (của thư viện HTTP)
+/// có thể ra host khác (`https://fcm.googleapis.com\@evil.example/x`). Dùng chung lúc đăng ký và lúc gửi.
+///
+/// Endpoint do người dùng gửi, bộ gửi sẽ gọi tới nó: chỉ "URL công khai" thì máy chủ thành công cụ gọi URL bất kỳ thay
+/// người dùng.
+pub(crate) fn allowed_push_endpoint(endpoint: &str, hosts: &[String]) -> Option<String> {
+    let url = url::Url::parse(endpoint.trim()).ok()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return None;
+    }
+    let Some(url::Host::Domain(host)) = url.host() else { return None };
     let host = host.to_ascii_lowercase();
-    hosts.iter().any(|allowed| {
+    let allowed = hosts.iter().any(|allowed| {
         host == *allowed
             || host.strip_suffix(allowed.as_str()).is_some_and(|rest| rest.ends_with('.'))
-    })
+    });
+    allowed.then(|| url.as_str().to_owned())
 }
 
 pub(crate) fn push_subscription_not_found() -> Error {
@@ -209,13 +221,14 @@ impl NotificationsService {
         principal: &Principal,
         input: NewPushSubscription,
     ) -> Result<PushSubscription, Error> {
-        let endpoint = input.endpoint.trim().to_owned();
         // Địa chỉ do trình duyệt (tức người dùng) gửi; bộ gửi sẽ gọi tới nó: chỉ nhận máy chủ công khai
-        // (PT-10) — không `localhost`, IP nội bộ, link-local (metadata của cloud).
-        let valid = endpoint.to_ascii_lowercase().starts_with("https://")
+        // — không `localhost`, IP nội bộ, link-local (metadata của cloud). Lưu bản đã chuẩn hoá.
+        let raw = input.endpoint.trim();
+        let endpoint = allowed_push_endpoint(raw, &self.config.push_hosts).unwrap_or_default();
+        let valid = !endpoint.is_empty()
+            && !raw.chars().any(char::is_control)
             && autoxide_kernel::unstable::net::check_target_url(&endpoint, &["https"], false)
                 .is_ok()
-            && push_host_allowed(&endpoint, &self.config.push_hosts)
             && endpoint.len() <= 2000
             && !endpoint.chars().any(char::is_control)
             && base64url(&input.p256dh, 80, 100)
@@ -556,5 +569,51 @@ impl NotificationsService {
         }
         transaction.commit().await?;
         Ok(deleted > 0)
+    }
+}
+
+#[cfg(test)]
+mod push_endpoint_tests {
+    use super::allowed_push_endpoint;
+
+    fn hosts() -> Vec<String> {
+        ["fcm.googleapis.com", "push.apple.com"].map(str::to_owned).to_vec()
+    }
+
+    #[test]
+    fn nhan_dich_vu_va_host_con_tra_ban_chuan_hoa() {
+        let hosts = hosts();
+        assert_eq!(
+            allowed_push_endpoint(" https://FCM.googleapis.com/fcm/send/a ", &hosts).as_deref(),
+            Some("https://fcm.googleapis.com/fcm/send/a")
+        );
+        assert!(allowed_push_endpoint("https://web.push.apple.com/x", &hosts).is_some());
+        assert!(allowed_push_endpoint("https://fcm.googleapis.com:443/x", &hosts).is_some());
+        // `\` thành `/`: host là dịch vụ đẩy, phần `@evil` chỉ còn trong path.
+        assert_eq!(
+            allowed_push_endpoint("https://fcm.googleapis.com\\@evil.example/x", &hosts).as_deref(),
+            Some("https://fcm.googleapis.com/@evil.example/x")
+        );
+    }
+
+    #[test]
+    fn tu_choi_endpoint_khong_an_toan() {
+        let hosts = hosts();
+        for endpoint in [
+            "http://fcm.googleapis.com/x",
+            "https://user@fcm.googleapis.com/x",
+            "https://user:pass@fcm.googleapis.com/x",
+            "https://fcm.googleapis.com@evil.example/x",
+            "https://fcm.googleapis.com./x",
+            "https://142.250.0.1/x",
+            "https://[2001:db8::1]/x",
+            "https://evilfcm.googleapis.com/x",
+            "https://xpush.apple.com/x",
+            "https://fcm.googleapis.com.evil.example/x",
+            "https://fcm.googleapis.com:8443/x",
+            "not a url",
+        ] {
+            assert_eq!(allowed_push_endpoint(endpoint, &hosts), None, "{endpoint}");
+        }
     }
 }

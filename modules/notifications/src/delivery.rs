@@ -338,10 +338,12 @@ impl NotificationsService {
         for item in subscriptions {
             // Kiểm lại host lúc gửi: đăng ký lưu trước khi có danh sách, hay nhà vận hành vừa thu hẹp danh sách, không
             // được gọi nữa. Bỏ qua chứ không gỡ: nhà vận hành mở lại host thì trình duyệt đó nhận lại.
-            if !crate::me::push_host_allowed(&item.endpoint, &self.config.push_hosts) {
+            let Some(endpoint) =
+                crate::me::allowed_push_endpoint(&item.endpoint, &self.config.push_hosts)
+            else {
                 tracing::debug!(subscription_id = %item.id, "push subscription on a push service no longer allowed; skipped");
                 continue;
-            }
+            };
             // Một dòng không mở được (sửa tay, chép từ khách khác) chỉ bỏ qua thiết bị đó, không chặn cả lượt gửi.
             let auth = match sealer.open(
                 tenant.id(),
@@ -356,7 +358,7 @@ impl NotificationsService {
                 }
             };
             let auth = String::from_utf8_lossy(&auth).into_owned();
-            let target = WebPushSubscription::new(item.endpoint.clone(), item.p256dh.clone(), auth);
+            let target = WebPushSubscription::new(endpoint, item.p256dh.clone(), auth);
             match sender.send(tenant.id(), &target, &content).await {
                 Ok(PushDelivery::Sent { provider_reference }) => {
                     reference.get_or_insert(provider_reference);

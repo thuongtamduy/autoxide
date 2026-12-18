@@ -2277,11 +2277,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Tin `privacy` tới
   địa chỉ thô (kết quả, link / token yêu cầu, xác nhận địa chỉ) không ghi nhật ký gửi của `notifications`: đi thẳng
   sang `mail` dạng người nhận riêng tư (`notifications/src/private_mail.rs`); chống gửi trùng khi event giao lại bằng một
-  khoá một ngày trong bảng throttle (kernel lưu HMAC theo khoá khách). Lỗi đưa vào hàng đợi chỉ ghi log, không làm event
-  thử lại. Vì: dòng nhật ký mang địa chỉ, token, link còn hạn và khoá chống trùng chứa ID event — người đọc nhật ký lấy
+  khoá một ngày trong bảng throttle (kernel lưu HMAC theo khoá khách). Lỗi (lấy khoá, dựng nội dung, đưa vào hàng đợi)
+  trả khoá rồi: với link / token yêu cầu chỉ ghi log, không làm event thử lại; với kết quả và xác nhận địa chỉ thì trả
+  lỗi để event được giao lại. Dòng ghi trước thay đổi này bị migration `m0007_drop_private_address_messages` xoá.
+  Vì: dòng nhật ký mang địa chỉ, token, link còn hạn và khoá chống trùng chứa ID event — người đọc nhật ký lấy
   ID từ event (audit, webhook) rồi thấy dòng là biết địa chỉ có trong hồ sơ; bản xuất khách cũng chép dòng; event thử
-  lại chỉ ở nhánh địa chỉ khớp cũng lộ điều đó. Đổi lại: hàng đợi `mail` hỏng đúng lúc đó thì thư mất (người xin lại).
-  Dòng ghi trước thay đổi này bị job dọn xoá địa chỉ sau 2 ngày như trước.
+  lại chỉ ở nhánh địa chỉ khớp cũng lộ điều đó. Thông báo kết quả là nghĩa vụ luật định (không được mất lặng lẽ) và
+  người xử lý yêu cầu vốn biết yêu cầu có địa chỉ liên hệ, nên loại đó không cần giấu lỗi.
+  Giới hạn: link yêu cầu mất nếu hàng đợi `mail` hỏng đúng lúc đó (người xin lại); event giao lại sau hơn một ngày
+  (khoá throttle tối đa một ngày) có thể gửi thêm một thư — tin gia hạn / kết quả là thông báo, thư trùng vô hại hơn
+  thư mất.
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
   nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Mọi địa chỉ khác
   (người giám hộ, nhân sự ghi thay, người dùng gửi thay trẻ; trừ địa chỉ khớp chính chủ thể trong sổ khi không có người
@@ -2462,10 +2467,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ghi không đổi gì) nên hai đăng ký đồng thời không vượt trần trên Postgres. Job gửi đọc tới trần, mới tạo trước.
   Vì: endpoint web push do người dùng gửi (đường dẫn tuỳ ý trên dịch vụ đẩy) — không trần thì một người khiến máy chủ gọi hàng
   nghìn URL mỗi tin; và đọc có giới hạn mà không trần thì có thiết bị lặng lẽ không nhận.
-- **Endpoint web push chỉ trên dịch vụ đẩy được phép** (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`, mặc định FCM, Mozilla
-  autopush, WNS, Apple; host trùng hay host con, cổng mặc định), ngoài việc chặn mạng nội bộ; khác → 422
-  `notifications.push_subscription_invalid`. Vì: endpoint do người dùng gửi, chỉ đòi "URL công khai" thì máy chủ gọi URL
-  bất kỳ thay người dùng. Trình duyệt dùng dịch vụ khác: nhà vận hành thêm host.
+- **Endpoint web push chỉ trên dịch vụ đẩy được phép** (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`; host trùng hay host con
+  sau dấu chấm), ngoài việc chặn mạng nội bộ; khác → 422 `notifications.push_subscription_invalid`. Một hàm kiểm dùng
+  chung lúc đăng ký và lúc gửi (`me::allowed_push_endpoint`): `https`, không userinfo, host là tên miền (không IP, không
+  dấu chấm cuối), cổng mặc định; lưu và gửi URL đã chuẩn hoá, không lưu chuỗi gốc (`\` là `/` với URL https — kiểm một
+  chuỗi mà gửi chuỗi khác thì bộ phân tích khác ra host khác). Mục cấu hình phải có ít nhất hai nhãn, không IP, không
+  cổng; mô tả cảnh báo đuôi rộng (`googleapis.com`). Bộ gửi không theo redirect (hợp đồng `WebPushSender`). Đăng ký đã
+  lưu trên host không còn được phép không được gửi và bị gỡ trước tiên khi đủ trần thiết bị.
+  Mặc định `fcm.googleapis.com`, `jmt17.google.com`, `push.services.mozilla.com`, `notify.windows.com`, `push.apple.com`
+  (do AI rà 18/12/2026): Apple yêu cầu cho phép `*.push.apple.com` (developer.apple.com, "Sending web push notifications
+  in web apps and browsers"; WWDC22 phiên 10098); Firebase liệt kê `fcm.googleapis.com` (firebase.google.com/docs/
+  cloud-messaging, network configuration); Firefox dùng `updates.push.services.mozilla.com`; Edge dùng
+  `*.notify.windows.com`; danh sách dịch vụ đẩy đã biết của pushpad.xyz có thêm `jmt17.google.com` (Chrome còn cấp) và
+  `android.googleapis.com` (GCM cũ, Google đã tắt — không thêm).
+  Vì: endpoint do người dùng gửi, chỉ đòi "URL công khai" thì máy chủ gọi URL bất kỳ thay người dùng. Trình duyệt dùng
+  dịch vụ khác: nhà vận hành thêm host.
 - **Số điện thoại không đoán nước:** `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` (mã gọi, vd `84`) cho số dạng trong
   nước; không đặt thì chỉ nhận số quốc tế (`+…`, `00…`), số dạng trong nước → 422 `recipient.phone`. Vì: core trung lập,
   không gắn một nước. Địa chỉ đã lưu là E.164 nên lúc gửi đọc lại không cần mã nước.
@@ -2647,9 +2663,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   của Điều 4 khoản 1 Luật), khoản 2–3 (phản hồi 02 ngày làm việc, cung cấp đầy đủ thông tin về thủ tục). Văn bản sửa
   đổi: trang văn bản của NĐ 356 trên chinhphu.vn không liệt kê văn bản sửa đổi / thay thế; NĐ 392/2026/NĐ-CP (như mục
   "Căn cứ và phạm vi") không sửa Điều 5; tìm văn bản mới hơn không thấy.
-  Giới hạn: thư mang token và địa chỉ nằm ở chỗ cần để giao: cột `params` của tin `notifications` (không trả qua API,
-  xoá theo hạn lưu của `notifications`) và payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
-  hạn 30 ngày của token); xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
+  Giới hạn: thư mang token nằm ở payload job gửi của `mail` (job lỗi hẳn giữ ở hàng chết tới 90 ngày, lâu hơn
+  hạn 30 ngày của token; hàng job không vào bản xuất khách, API hàng chết không trả payload); địa chỉ ở
+  `mail_private_recipients` tới khi job xong; xoá chủ thể xoá luôn các lần xin của họ; chủ thể loại `phone` / `contact` không tự xin được (không gửi SMS); người cầm token thấy mọi yêu cầu
   của chủ thể, kể cả yêu cầu nhân sự ghi thay; quá 3 lần xin / ngày cho một email thì khoá email đó 24 giờ — người lạ
   xin 4 lần mỗi ngày là chặn được việc tự xin của chủ thể (người đó vẫn liên hệ nhân sự), và lần xin bị khoá trả nhanh
   hơn (chỉ lộ "email này vừa bị xin nhiều", không lộ có trong sổ); khách đặt / bỏ trang

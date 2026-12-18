@@ -404,3 +404,55 @@ async fn thu_xac_nhan_dia_chi_cua_yeu_cau() {
     .await
     .unwrap();
 }
+
+/// `m0007_drop_private_address_messages`: dòng nhật ký gửi cũ của loại riêng tư tới địa chỉ thô (không `user_id`) bị
+/// xoá lúc nâng cấp; dòng cùng loại gửi tới tài khoản giữ nguyên.
+#[tokio::test]
+async fn migration_xoa_dong_rieng_tu_cu() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let Setup { app, .. } = setup(test).await;
+        let tenant = app.default_tenant();
+        let request = Uuid::now_v7();
+        for name in ["extended", "completed"] {
+            record(&tenant, "privacy", None, &Raw::<5>(outcome(request, Some(2), name, None)))
+                .await;
+        }
+        deliver(&app).await;
+        let ids = || async {
+            autoxide_testkit::all_tenants(app.database())
+                .read()
+                .sql("SELECT id FROM notifications_messages ORDER BY id")
+                .all::<(Uuid,)>()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|(id,)| id)
+                .collect::<Vec<_>>()
+        };
+        let before = ids().await;
+        assert!(before.len() >= 2, "{before:?}");
+        // Dòng cũ: như tin ghi trước khi loại riêng tư thôi ghi nhật ký (địa chỉ thô, không tài khoản).
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE notifications_messages SET user_id = NULL, address = 'guardian@example.com' WHERE id = :id")
+            .bind("id", before[0])
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        let migrator = autoxide_kernel::unstable::migration::Migrator::new(vec![
+            autoxide_kernel::migration::ModuleMigrations::new(
+                "notifications",
+                crate::migration::all(),
+            ),
+        ])
+        .unwrap();
+        migrator.down(app.database(), "notifications", 1).await.unwrap();
+        migrator.up(app.database()).await.unwrap();
+        assert_eq!(ids().await, before[1..]);
+    })
+    .await
+    .unwrap();
+}

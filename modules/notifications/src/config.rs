@@ -39,10 +39,10 @@ pub(crate) const LINK_HOSTS: Setting = Setting::new(
 )
 .with_example("shop.example.com,pay.example.com");
 
-/// Dịch vụ đẩy của các trình duyệt lớn: Chrome / Edge / Opera / Samsung (FCM), Firefox (Mozilla autopush), Edge cũ
-/// (WNS), Safari (Apple).
-const DEFAULT_PUSH_HOSTS: &str =
-    "fcm.googleapis.com,push.services.mozilla.com,notify.windows.com,push.apple.com";
+/// Dịch vụ đẩy của các trình duyệt lớn: Chrome / Edge / Opera / Samsung (FCM, cả `jmt17.google.com` Chrome còn cấp
+/// cho một số đăng ký), Firefox (Mozilla autopush), Edge (WNS), Safari (Apple). Nguồn ghi ở `docs/DECISIONS.md`.
+const DEFAULT_PUSH_HOSTS: &str = "fcm.googleapis.com,jmt17.google.com,push.services.mozilla.com,\
+                                  notify.windows.com,push.apple.com";
 
 pub(crate) const PUSH_HOSTS: Setting = Setting::new(
     "AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS",
@@ -51,7 +51,8 @@ pub(crate) const PUSH_HOSTS: Setting = Setting::new(
      endpoint on one of them or on a subdomain of one is accepted, any other is refused \
      (`notifications.push_subscription_invalid`). The default covers the push services of Chrome, Edge, Firefox, \
      Opera, Samsung Internet and Safari. Setting it replaces the default: to also accept your own push server, list \
-     the default hosts plus yours.",
+     the default hosts plus yours. Each entry needs at least two labels and must not be an IP address; prefer the \
+     narrowest name — a broad suffix such as `googleapis.com` lets subscriptions point at every service under it.",
 )
 .with_default(DEFAULT_PUSH_HOSTS);
 
@@ -93,6 +94,27 @@ impl Default for NotificationsConfig {
     }
 }
 
+/// Một mục của `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`: tên miền có ít nhất hai nhãn, không cổng, không IP. Endpoint của
+/// dịch vụ đẩy luôn ở cổng https mặc định (`allowed_push_endpoint` từ chối cổng khác); một nhãn (`com`, `localhost`)
+/// hay IP thì "host con" khớp quá rộng hay trỏ thẳng vào một máy.
+fn parse_push_host(raw: &str) -> Result<String, String> {
+    let host = crate::link::parse_host(raw)?;
+    if host.contains(':') || host.starts_with('[') {
+        return Err(format!("`{raw}` must be a host name without a port"));
+    }
+    let is_ip = host.parse::<std::net::Ipv4Addr>().is_ok()
+        || host.rsplit('.').next().is_some_and(|last| last.chars().all(|c| c.is_ascii_digit()));
+    if is_ip {
+        return Err(format!("`{raw}` must be a host name, not an IP address"));
+    }
+    if host.trim_end_matches('.').split('.').count() < 2 || host.ends_with('.') {
+        return Err(format!(
+            "`{raw}` must be a full host name with at least two labels (`push.example.com`), without a trailing dot"
+        ));
+    }
+    Ok(host)
+}
+
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig, Invalid> {
     let retention = reader.get_with(&RETENTION_DAYS, |raw| parse_in_range(raw, 1i64, 3650));
     let inbox = reader.get_with(&INBOX_RETENTION_DAYS, |raw| parse_in_range(raw, 1i64, 3650));
@@ -112,13 +134,7 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
             .split(',')
             .map(str::trim)
             .filter(|host| !host.is_empty())
-            .map(|host| match crate::link::parse_host(host) {
-                // Endpoint của dịch vụ đẩy luôn ở cổng https mặc định (`push_host_allowed` từ chối cổng khác).
-                Ok(parsed) if parsed.contains(':') => {
-                    Err(format!("`{host}` must be a host name without a port"))
-                }
-                other => other,
-            })
+            .map(parse_push_host)
             .collect::<Result<Vec<_>, _>>()?;
         if hosts.is_empty() {
             return Err("must name at least one push service host".to_owned());
@@ -145,4 +161,25 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
         push_hosts: push_hosts?,
         phone_country_code: country?,
     })
+}
+
+#[cfg(test)]
+mod push_host_tests {
+    use super::parse_push_host;
+
+    #[test]
+    fn host_dich_vu_day_phai_la_ten_mien_day_du() {
+        assert_eq!(parse_push_host(" Push.Example.com ").as_deref(), Ok("push.example.com"));
+        for bad in [
+            "com",
+            "localhost",
+            "10.0.0.1",
+            "push.example.com:443",
+            "[::1]",
+            "push.example.com.",
+            "*.example.com",
+        ] {
+            assert!(parse_push_host(bad).is_err(), "{bad}");
+        }
+    }
 }

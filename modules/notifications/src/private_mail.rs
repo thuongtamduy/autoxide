@@ -10,9 +10,11 @@
 //! Chống gửi trùng khi event giao lại: một khoá trong bảng throttle của module (`kernel` lưu khoá dạng HMAC theo khoá
 //! của khách — đọc bảng không suy ra được ID event hay địa chỉ), giữ một ngày (link yêu cầu cũng hết hạn sau một ngày).
 //!
-//! Quan sát được như nhau dù địa chỉ có khớp hồ sơ hay không: lỗi đưa thư vào hàng đợi chỉ ghi log (không ghi địa
-//! chỉ), trả khoá, không làm event thất bại hay thử lại — thử lại gửi là việc của job `mail` (job riêng tư cũng ẩn).
-//! Đổi lại: hàng đợi `mail` hỏng đúng lúc đó thì thư đó mất; người xin bấm xin lại.
+//! Lỗi lấy khoá / dựng nội dung / đưa vào hàng đợi: trả khoá rồi
+//! - link yêu cầu (`PRIVACY_REQUEST_LINK` / `_TOKEN`): chỉ ghi log (không ghi địa chỉ), event không thất bại hay thử
+//!   lại — để event không khác nhau giữa địa chỉ khớp và không khớp; thư mất thì người xin bấm xin lại;
+//! - kết quả yêu cầu, xác nhận địa chỉ liên hệ: trả lỗi, event được giao lại (thông báo pháp luật bắt buộc không được
+//!   mất lặng lẽ; người xử lý yêu cầu vốn biết yêu cầu có địa chỉ liên hệ, không có gì để giấu).
 //!
 //! [`PRIVATE_ADDRESS_KINDS`]: crate::registry::PRIVATE_ADDRESS_KINDS
 
@@ -38,6 +40,23 @@ fn sent_key(kind: &NotificationKind, dedupe_key: &str) -> String {
     format!("private-sent:{}:{dedupe_key}", kind.key())
 }
 
+/// Lỗi của loại này chỉ ghi log (xem đầu file): link yêu cầu, nơi event không được khác nhau theo nhánh khớp địa chỉ.
+fn swallows_errors(kind: &NotificationKind) -> bool {
+    [crate::registry::PRIVACY_REQUEST_LINK, crate::registry::PRIVACY_REQUEST_TOKEN]
+        .iter()
+        .any(|link| link.key() == kind.key())
+}
+
+/// Ghi log lỗi (không địa chỉ); trả `Ok` với loại nuốt lỗi, còn lại trả lỗi để event được giao lại.
+fn failed(kind: &NotificationKind, error: Error) -> Result<Outcome, Error> {
+    tracing::warn!(
+        kind = kind.key(),
+        code = error.code(),
+        "private notification not queued for mail"
+    );
+    if swallows_errors(kind) { Ok(Outcome::default()) } else { Err(error) }
+}
+
 impl NotificationsService {
     /// Gửi tin riêng tư (xem đầu file). Kết quả luôn rỗng: không có dòng tin, không ID để trả.
     pub(crate) async fn notify_private(
@@ -59,15 +78,7 @@ impl NotificationsService {
             Ok(taken) if taken.granted > 0 => {}
             // Đã đưa vào hàng đợi ở lần giao trước.
             Ok(_) => return Ok(Outcome::default()),
-            // Không lấy được khoá: như lỗi hàng đợi bên dưới — chỉ log, để event không lộ nhánh "địa chỉ khớp".
-            Err(error) => {
-                tracing::warn!(
-                    kind = kind.key(),
-                    code = error.code(),
-                    "private notification not queued for mail"
-                );
-                return Ok(Outcome::default());
-            }
+            Err(error) => return failed(kind, error),
         }
         let locale = notification
             .locale
@@ -116,20 +127,15 @@ impl NotificationsService {
             mailer.send(tenant, mail).await
         }
         .await;
-        if let Err(error) = queued {
+        let Err(error) = queued else { return Ok(Outcome::default()) };
+        // Trả khoá trước: lần giao lại (hay lần xin lại) gửi được.
+        if let Err(error) = self.private_sent.clear(tenant, &key).await {
             tracing::warn!(
                 kind = kind.key(),
                 code = error.code(),
-                "private notification not queued for mail"
+                "private notification key not released"
             );
-            if let Err(error) = self.private_sent.clear(tenant, &key).await {
-                tracing::warn!(
-                    kind = kind.key(),
-                    code = error.code(),
-                    "private notification key not released"
-                );
-            }
         }
-        Ok(Outcome::default())
+        failed(kind, error)
     }
 }

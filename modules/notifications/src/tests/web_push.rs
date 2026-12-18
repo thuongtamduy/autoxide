@@ -177,7 +177,8 @@ async fn trinh_duyet_bi_tu_choi_han_khong_lam_hong_cac_trinh_duyet_khac() {
 }
 
 /// Endpoint chỉ nhận trên dịch vụ đẩy được phép (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`, mặc định FCM / Mozilla / WNS /
-/// Apple): host con của dịch vụ được; URL công khai khác, host chỉ trùng đuôi chữ (không qua dấu chấm), cổng lạ thì 422.
+/// Apple): host con của dịch vụ được; URL công khai khác, tên miền khác chỉ chứa tên dịch vụ, host chỉ trùng đuôi chữ
+/// (không qua dấu chấm), cổng lạ, `http`, userinfo, IP thì 422. Endpoint được lưu ở dạng đã chuẩn hoá.
 #[tokio::test]
 async fn endpoint_chi_tren_dich_vu_day_duoc_phep() {
     TestDatabase::run(async |test| {
@@ -190,6 +191,11 @@ async fn endpoint_chi_tren_dich_vu_day_duoc_phep() {
             "https://notpush.apple.com.evil/x",
             "https://xpush.apple.com/x",
             "https://fcm.googleapis.com:8443/fcm/send/x",
+            "https://evilfcm.googleapis.com/x",
+            "http://fcm.googleapis.com/fcm/send/x",
+            "https://user@fcm.googleapis.com/fcm/send/x",
+            "https://fcm.googleapis.com./fcm/send/x",
+            "https://142.250.0.1/fcm/send/x",
         ] {
             let body = json!({"endpoint": endpoint, "keys": {"p256dh": "B".repeat(87), "auth": "a".repeat(22)}});
             let (status, problem) =
@@ -198,6 +204,40 @@ async fn endpoint_chi_tren_dich_vu_day_duoc_phep() {
             assert_eq!(problem["code"], "notifications.push_subscription_invalid", "{endpoint}");
         }
         assert_eq!(endpoints(&fx).await.len(), 2);
+        // `\` là `/` với URL https: bộ gửi gọi đúng host đã kiểm, nên lưu bản chuẩn hoá chứ không lưu chuỗi gốc.
+        subscribe(&fx, "https://FCM.googleapis.com\\@evil.example/x").await;
+        assert!(endpoints(&fx).await.contains(&"https://fcm.googleapis.com/@evil.example/x".to_owned()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Đủ `MAX_DEVICES` mà có đăng ký trên dịch vụ không còn được phép: gỡ đăng ký đó trước, kể cả khi nó vừa dùng gần
+/// nhất — đăng ký không gửi được không chiếm chỗ của trình duyệt thật.
+#[tokio::test]
+async fn dang_ky_ngoai_danh_sach_bi_go_truoc_khi_qua_tran() {
+    use crate::entity::PushSubscription;
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        for n in 0..10 {
+            subscribe(&fx, &format!("https://fcm.googleapis.com/n{n}")).await;
+        }
+        let stale = "https://push.example/old";
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .update::<PushSubscription>()
+            .set(PushSubscription::ENDPOINT, stale.to_owned())
+            .set(PushSubscription::LAST_USED_AT, Some(Timestamp::now()))
+            .filter(PushSubscription::ENDPOINT.eq("https://fcm.googleapis.com/n9".to_owned()))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        subscribe(&fx, "https://fcm.googleapis.com/new").await;
+        let kept = endpoints(&fx).await;
+        assert_eq!(kept.len(), 10);
+        assert!(!kept.contains(&stale.to_owned()));
+        assert!(kept.contains(&"https://fcm.googleapis.com/n0".to_owned()));
     })
     .await
     .unwrap();
