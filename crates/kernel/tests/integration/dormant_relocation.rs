@@ -79,12 +79,13 @@ fn merge(root: OrgId) -> RelocationInput {
 }
 
 /// Giao hết event đang chờ (hàng đợi của khách phải rỗng) rồi chạy lượt `input` tới cuối.
-async fn run(app: &TestApp, service: &TenantRelocations, input: &RelocationInput) {
+async fn run(app: &TestApp, service: &TenantRelocations, input: &RelocationInput) -> Uuid {
     let dispatcher = app.modules().dispatcher().unwrap();
     while dispatcher.run_once().await.unwrap() > 0 {}
     let started = service.start(Actor::system(), input, None, false).await.unwrap();
     let done = service.run(started.id, "test").await.unwrap();
     assert_eq!(done.state, "done", "{done:?}");
+    started.id
 }
 
 /// Tách: module tắt chỉ có bảng ở nguồn. Kế hoạch đếm dòng của nó ở nguồn và không tạo bảng ở đích; lượt chạy
@@ -356,7 +357,7 @@ async fn job_cu_cua_module_nghi_khong_chan_buoc_rut_hang_doi() {
             .to_owned();
         app.database().write().execute(&delete).await.unwrap();
 
-        run(&app, &service, &split(north)).await;
+        let run_id = run(&app, &service, &split(north)).await;
         let left = Query::select()
             .column(Alias::new("kind"))
             .from(Alias::new("queued_jobs"))
@@ -374,7 +375,12 @@ async fn job_cu_cua_module_nghi_khong_chan_buoc_rut_hang_doi() {
         let rows = app.database().write().query_all(&failed).await.unwrap();
         assert_eq!(rows.len(), 1);
         let reason: Option<String> = rows[0].try_get("", "last_error").unwrap();
-        assert!(reason.is_some_and(|reason| reason.contains("turned off")));
+        // Đúng chuỗi mà `fail` dùng để gỡ dấu (khớp nguyên văn, kèm ID lượt): lệch là gỡ dấu không khớp gì.
+        let expected = format!(
+            "the tenant was split or merged (run {run_id}) while this module was turned off; this work was left \
+             behind and never ran"
+        );
+        assert_eq!(reason.as_deref(), Some(expected.as_str()));
     })
     .await
     .unwrap();

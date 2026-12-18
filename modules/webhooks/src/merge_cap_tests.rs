@@ -302,10 +302,17 @@ async fn gop_xong_so_dung_cua_khach_nhan_dem_lai_ngay() {
         let service = app.api::<TenantRelocations>().unwrap();
         settle(&app).await;
         let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
+        // Từng bước: ngay sau bước chuyển (chưa dọn nguồn) sổ đã đúng — khách nhận phục vụ lại từ lúc này.
+        let mut step = service.step(started.id, "test").await.unwrap();
+        while step.state != "switched" {
+            assert_ne!(step.state, "failed", "{step:?}");
+            step = service.step(started.id, "test").await.unwrap();
+        }
+        assert_eq!(ledger(&app).await, 5, "the merged tenant's endpoints count once switched");
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
         assert_eq!(urls(&app, TARGET).await.len(), 5);
-        assert_eq!(ledger(&app).await, 5, "the merged tenant's endpoints count at once");
+        assert_eq!(ledger(&app).await, 5, "still right once the run is done");
     })
     .await
     .unwrap();

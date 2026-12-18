@@ -54,10 +54,12 @@ pub trait RelocateTable: Send + Sync {
     async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error>;
 }
 
-// Bảng lịch sử migration của module có dòng: database đã chạy module (đọc bản vừa commit, không bản sao trễ).
+// Bảng lịch sử migration của module có dòng: database đã chạy module. Đọc qua pool đọc như `moves.rs`: lịch sử
+// migration chỉ đổi lúc triển khai, bản sao trễ vài giây không đổi kết quả; không chiếm kết nối ghi duy nhất của
+// SQLite (một check đang giữ transaction ghi gọi hàm này sẽ không tự chờ chính mình).
 async fn has_module(database: &Database, module: &str) -> Result<bool, Error> {
     let history = format!("{module}_migrations");
-    Ok(crate::migration::module_installed(database.write(), &history).await?)
+    Ok(crate::migration::module_installed(database.read(), &history).await?)
 }
 
 /// A check of a whole split / merge run that no single table answers, e.g. a cap the receiving tenant would exceed

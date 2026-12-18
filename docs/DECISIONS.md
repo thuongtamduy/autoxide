@@ -1703,7 +1703,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhận ngay sau bước chuyển (nó phục vụ từ đó; bước dọn có thể lâu) và lần nữa trước `done`; khách nguồn của lượt tách
   sau bước dọn; khách bị gộp thì không (sổ của khách `merged` bị dọn). Vì: lượt chuyển bản ghi (endpoint, người dùng…)
   mà không qua giữ / trả chỗ của module, sổ lệch tới lần job bảo trì kế. Chỉ đếm theo bộ đếm của module đang bật (module
-  tắt không đăng ký bộ đếm). Lỗi chỉ ghi log, job bảo trì sửa sau; lượt không dừng vì sổ.
+  tắt không đăng ký bộ đếm): hạn mức của module tắt giữ số cũ tới lần job bảo trì đầu sau khi module bật lại. Bộ đếm
+  của module đọc `read_latest()` (luật dữ liệu dẫn tới một lần ghi), không thì sổ có thể đếm thiếu bản ghi vừa chép.
+  Lỗi chỉ ghi log, job bảo trì sửa sau; lượt không dừng vì sổ.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không

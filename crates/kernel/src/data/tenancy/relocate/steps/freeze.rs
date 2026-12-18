@@ -125,6 +125,9 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, *kind);
         let message = crate::tenancy::moves::describe(&error);
         // Gỡ dấu TRƯỚC khi lượt thành `failed`: chết giữa chừng thì lần chạy lại vẫn ở bước đóng băng và gỡ lại.
+        // Chỉ gỡ khi bên này còn giữ lease: bên chạy cũ đã mất lease mà gỡ thì bên đang chạy tiếp (đã giữ các dấu
+        // đó) sẽ chép dữ liệu đi trong khi việc của module tắt lại chờ ở khách nguồn.
+        self.hold_lease(row, runner).await?;
         let (tables, source) = queues;
         let note = super::super::policy::left_behind_note(row.id);
         let source_tenant = TenantId::from_uuid(row.source_tenant_id);
