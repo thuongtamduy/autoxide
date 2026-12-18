@@ -305,7 +305,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gộp migration trước bản phát hành đầu**: mỗi module một `m0001_create_<module>` (không có database cũ cần nâng); từ
   bản phát hành đầu, migration đã phát hành không sửa — thêm migration mới (chủ dự án, 09/12/2026). `audit` thêm
   `u0001_sign_chain_heads` vì ký đầu chuỗi cần khoá chương trình. Bảng phụ của kernel tạo bằng hàm ghi vào `Plan` ở dạng
-  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`, `distribution::create_tables`).
+  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`).
 - **"Đã phát hành"** = có trong `crates/app/migration-releases.json` (nhúng binary; phát hành chạy
   `cargo xtask migration-releases record X.Y.Z`). Bản đang cài suy từ migration đã áp, không có cột phiên bản.
 - **Khoá migration** `MigrationLock` cho mọi đường migrate; placement có khoá riêng + một lượt `active` trong
