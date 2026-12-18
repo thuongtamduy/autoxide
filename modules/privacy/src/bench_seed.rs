@@ -412,6 +412,8 @@ async fn write_requests(
             contact_locale: None,
             contact_confirm_by: None,
             contact_confirmed_at: None,
+            contact_confirmed_by: None,
+            contact_confirm_reason: None,
             contact_counted_at: None,
         };
         if open {

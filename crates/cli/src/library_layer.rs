@@ -18,7 +18,7 @@ use crate::workspace::{DepKind, Role, Workspace};
 
 /// Thư viện module không khai trực tiếp (đường hiển thị trong thông báo; nội dung nhúng sẵn, xem [`wrapped_libraries`]).
 pub const LIBRARIES: &str = "crates/cli/wrapped-libraries.txt";
-/// Chỗ cũ chờ chuyển của `wrapped-libraries` và `raw-sql` (cùng định dạng `security-baseline.txt`).
+/// Chỗ cũ chờ chuyển của `wrapped-libraries` và `raw-sql` (định dạng ở `xtask/src/baseline.rs`).
 pub const BASELINE: &str = "xtask/library-baseline.txt";
 
 // Nhúng lúc biên dịch: `cargo autoxide check` (cài từ crates.io, không có mã nguồn core) dùng cùng danh sách với

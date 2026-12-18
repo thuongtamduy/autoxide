@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use crate::api_diff::git;
-use crate::{affected, baseline, stable_surface, workspace};
+use crate::{affected, stable_surface, workspace};
 
 /// `stable-signatures --needed-since <base>`: in `true` / `false` — gate nhanh có cần chạy `stable-signatures` cho
 /// thay đổi kể từ chỗ rẽ nhánh với `base` (cộng thay đổi chưa commit) không; lý do ra stderr.
@@ -39,22 +39,12 @@ pub fn needed_since(base: &str) -> ExitCode {
 /// `stable-signatures`: chữ ký và phạm vi của phần ổn định — rustdoc JSON của kernel, testkit và `autoxide` với feature
 /// mặc định.
 pub fn run() -> ExitCode {
-    let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
-        let found = super::run(&workspace)?;
-        // Chỉ chữ ký (kiểu thư viện / thử nghiệm) có chỗ cũ; phạm vi (mục `pub` ngoài danh sách) không có: mọi mục
-        // `pub` của bản dựng mặc định đã được xếp hạng, mục mới thì xếp ngay.
-        let (surface, signatures): (Vec<_>, Vec<_>) =
-            found.into_iter().partition(|violation| violation.rule == "stable-surface");
-        let mut filtered = baseline::apply_file(&workspace.root, super::BASELINE, signatures)?;
-        filtered.violations.extend(surface);
-        Ok(filtered)
-    });
+    let result = workspace::load()
+        .map_err(|error| error.to_string())
+        .and_then(|workspace| super::run(&workspace));
     match result {
-        Ok(filtered) => {
-            for warning in &filtered.warnings {
-                eprintln!("{warning}");
-            }
-            if filtered.violations.is_empty() {
+        Ok(violations) => {
+            if violations.is_empty() {
                 println!(
                     "xtask stable-signatures: the stable Rust surface ({}) has no wrapped library or unstable type in its signatures, \
                      and no public item outside it",
@@ -62,10 +52,10 @@ pub fn run() -> ExitCode {
                 );
                 return ExitCode::SUCCESS;
             }
-            for violation in &filtered.violations {
+            for violation in &violations {
                 eprintln!("{violation}");
             }
-            eprintln!("xtask stable-signatures: {} violation(s)", filtered.violations.len());
+            eprintln!("xtask stable-signatures: {} violation(s)", violations.len());
             ExitCode::FAILURE
         }
         Err(error) => {

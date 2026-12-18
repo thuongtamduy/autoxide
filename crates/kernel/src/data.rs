@@ -9,9 +9,7 @@ pub mod database;
 pub mod db;
 pub mod migration;
 pub mod pagination;
-// Công khai chỉ khi bật feature `testing` (xem `lib.rs`).
-#[cfg_attr(not(feature = "testing"), allow(unreachable_pub, dead_code))]
-pub mod rows;
+pub(crate) mod rows;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod search;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

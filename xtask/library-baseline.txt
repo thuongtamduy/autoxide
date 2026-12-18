@@ -1,5 +1,5 @@
 # Chỗ cũ chờ chuyển sang lớp của kernel (`cargo xtask check`). Mỗi dòng:
-# `<luật> <số chỗ tối đa> <đường dẫn>` như `security-baseline.txt`. Chỉ được giảm: chuyển xong một module thì
+# `<luật> <số chỗ tối đa> <đường dẫn>` (`xtask/src/baseline.rs`). Chỉ được giảm: chuyển xong một module thì
 # xoá dòng của nó (gate chỉ cảnh báo khi số thật nhỏ hơn). Không thêm dòng cho code mới.
 #
 # - `wrapped-libraries`: module còn khai thư viện trong `wrapped-libraries.txt` ở `[dependencies]` (đếm theo số thư viện).

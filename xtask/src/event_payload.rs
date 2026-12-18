@@ -4,8 +4,8 @@
 //! (khai bằng `EventInfo::new`, chưa có kiểu) là vi phạm.
 //! - Event của kernel và module core / official (`stability: official`): luật `event-payload`, không có danh sách
 //!   miễn — khai bằng `EventInfo::of::<Kiểu>()`.
-//! - Event của module thử nghiệm: luật `event-payload-experimental`, chỗ cũ ở [`BASELINE`] (số event chưa có kiểu của
-//!   mỗi module, chỉ giảm). Module chuyển hết thì xoá dòng của nó.
+//! - Event của module thử nghiệm: luật `event-payload-experimental`, cũng không có danh sách miễn (tên riêng để
+//!   `cargo autoxide` in gợi ý riêng).
 
 use std::fs;
 use std::path::Path;
@@ -13,9 +13,6 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::boundaries::Violation;
-
-/// Event thử nghiệm chưa có schema payload, theo module (cùng định dạng `security-baseline.txt`).
-pub const BASELINE: &str = "xtask/event-payload-baseline.txt";
 
 const CATALOG: &str = "docs/events.json";
 

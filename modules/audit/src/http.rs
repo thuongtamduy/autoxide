@@ -314,6 +314,16 @@ pub(crate) enum ExportFormat {
     Csv,
 }
 
+impl ExportFormat {
+    /// Tên định dạng, cũng là đuôi file.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Ndjson => "ndjson",
+            Self::Csv => "csv",
+        }
+    }
+}
+
 /// How to export.
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
@@ -356,27 +366,17 @@ async fn export_entries(
     principal.may_attempt(&AUDIT_READ)?;
     let (filter, with_actor) = filter.into_filter();
     let format = export.format.unwrap_or_default();
-    let name = match format {
-        ExportFormat::Ndjson => "ndjson",
-        ExportFormat::Csv => "csv",
-    };
-    let rows = service.export(&tenant, &principal, filter, name).await?;
-    let page =
-        Page { data: rows, pagination: autoxide_kernel::pagination::Pagination::new(0, None) };
-    let entries = respond(&service, &tenant, page, with_actor).await?.data;
-    let stamp = Timestamp::now().format("%Y%m%dT%H%M%SZ");
-    Ok(match format {
-        ExportFormat::Ndjson => Download::new(
-            crate::export::ndjson(&entries)?,
-            "application/x-ndjson",
-            format!("audit-{stamp}.ndjson"),
-        ),
-        ExportFormat::Csv => Download::new(
-            crate::export::csv(&entries)?,
-            "text/csv; charset=utf-8",
-            format!("audit-{stamp}.csv"),
-        ),
-    })
+    let file = crate::export::run(
+        &service,
+        &tenant,
+        &principal,
+        filter,
+        with_actor,
+        format,
+        crate::service::ExportLimits::FILE,
+    )
+    .await?;
+    Ok(Download::new(file.content, file.media_type, file.file_name))
 }
 
 /// Result of the latest check of the audit log, and whether a check waits or runs.

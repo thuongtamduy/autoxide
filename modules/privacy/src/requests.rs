@@ -18,7 +18,6 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::pagination::{Order, Page, PageRequest, SortChoicePageQuery};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use serde_json::{Value, json};
@@ -89,22 +88,6 @@ pub(crate) struct RequestChanges {
     /// `true`: đã phản hồi chủ thể (trạng thái `in_progress`).
     pub responded: Option<bool>,
 }
-
-/// Bộ lọc và cách sắp danh sách của nhân sự (chưa kiểm: service kiểm, gom mọi lỗi một lần).
-#[derive(Debug, Clone, Default)]
-pub(crate) struct RequestFilter {
-    pub status: Option<String>,
-    pub user_id: Option<Uuid>,
-    pub kind: Option<String>,
-    pub assignee_id: Option<Uuid>,
-    /// Chỉ yêu cầu còn mở có hạn thực hiện trước mốc này (bây giờ: đã quá hạn; vài ngày tới: sắp quá hạn).
-    pub due_before: Option<Timestamp>,
-    /// `received` (mặc định, mới trước) hay `due` (hạn thực hiện, gần nhất trước).
-    pub sort: Option<String>,
-}
-
-/// Cách sắp danh sách yêu cầu của nhân sự.
-const SORTS: [&str; 2] = ["received", "due"];
 
 impl PrivacyService {
     /// Chính chủ gửi yêu cầu; nhận ngay bây giờ.
@@ -275,6 +258,8 @@ impl PrivacyService {
             contact_locale: None,
             contact_confirm_by: None,
             contact_confirmed_at: None,
+            contact_confirmed_by: None,
+            contact_confirm_reason: None,
             contact_counted_at: None,
         };
         // Địa chỉ chỉ giữ khi có ai cần nó: người gửi thay, hay chủ thể không có tài khoản (người dùng được báo qua tài
@@ -312,76 +297,6 @@ impl PrivacyService {
         transaction.commit().await?;
         tracing::info!(request_id = %request.id, kind = %request.kind, "data subject request received");
         Ok(request)
-    }
-
-    /// Một trang yêu cầu của mọi người: mới nhận trước theo mặc định, hay hạn gần nhất trước (`sort = due`). Cần
-    /// `privacy.requests.read` ở nút gốc. Mỗi cách lọc + sắp có index khớp (`m0012_request_lists`).
-    pub(crate) async fn list_requests(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        filter: RequestFilter,
-        page: SortChoicePageQuery,
-    ) -> Result<Page<Request>, Error> {
-        staff(principal, &REQUESTS_READ)?;
-        let mut problems = Vec::new();
-        if let Some(status) = &filter.status {
-            one_of(&mut problems, "status", status, &STATUSES);
-        }
-        if let Some(kind) = &filter.kind {
-            one_of(&mut problems, "kind", kind, &KINDS);
-        }
-        let sort = filter.sort.as_deref().unwrap_or("received");
-        one_of(&mut problems, "sort", sort, &SORTS);
-        // Hạn: gần nhất trước; lúc nhận (ID là UUIDv7): mới nhất trước.
-        let by_due = sort == "due";
-        let page = match page.into_request(if by_due { Order::Asc } else { Order::Desc }) {
-            Ok(page) => page,
-            Err(error) => {
-                return Err(problems
-                    .into_iter()
-                    .fold(error, |error, field| error.with_field(field)));
-            }
-        };
-        invalid(problems)?;
-        let read = tenant.db().read();
-        let mut find = read.find::<Request>();
-        if let Some(user) = filter.user_id {
-            find = find.filter(Request::USER_ID.eq(user));
-        }
-        if let Some(status) = filter.status {
-            find = find.filter(Request::STATUS.eq(status));
-        }
-        if let Some(kind) = filter.kind {
-            find = find.filter(Request::KIND.eq(kind));
-        }
-        if let Some(assignee) = filter.assignee_id {
-            find = find.filter(Request::ASSIGNEE_ID.eq(Some(assignee)));
-        }
-        if let Some(before) = filter.due_before {
-            find = find.filter(Request::CLOSED_AT.is_null()).filter(Request::DUE_AT.lt(before));
-        }
-        if by_due {
-            find.page_by(Request::DUE_AT, |request| request.due_at, Request::ID, &page).await
-        } else {
-            find.page(Request::ID, &page).await
-        }
-    }
-
-    /// Một trang yêu cầu của chính người gọi.
-    pub(crate) async fn list_own_requests(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        page: &PageRequest,
-    ) -> Result<Page<Request>, Error> {
-        tenant
-            .db()
-            .read()
-            .find::<Request>()
-            .filter(Request::USER_ID.eq(principal.user_id()))
-            .page(Request::ID, page)
-            .await
     }
 
     /// Yêu cầu `id`: của chính người gọi, hay mọi yêu cầu với `privacy.requests.read` ở nút gốc. Không được xem thì

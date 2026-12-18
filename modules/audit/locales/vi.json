@@ -2,6 +2,7 @@
   "audit.anchor_unavailable": "Không đọc hay ghi được nơi lưu checkpoint audit `{store}`; chưa xoá gì. Sửa nơi lưu (`AUTOXIDE_AUDIT_ANCHOR_DIR` hay module bộ nối cung cấp nó) rồi thử lại.",
   "audit.chain_broken": "Nhật ký audit của khách không khớp đầu chuỗi đã ký hay checkpoint ngoài gần nhất, nên không ký checkpoint mới (và không xoá được khách: chưa xoá gì). Chạy kiểm nhật ký audit (`POST /api/v1/audit/verification` dưới tên khách, hay `autoxide doctor`) để tìm dòng hỏng đầu tiên; lượt lùi phiên bản còn dở thì chạy lại rồi `autoxide migrate up`; nơi lưu checkpoint bị đổi thì khôi phục. Nhật ký bị sửa là chứng cứ: giữ lại và điều tra trước khi thử lại.",
   "audit.entry_not_found": "Không có dòng audit `{id}`.",
+  "audit.export_too_large_for_tool": "Bản xuất lớn hơn {limit} dòng hay {megabytes} MB, mức tối đa một tool trả về; thu hẹp bằng `from` và `to`, hay tải file qua `GET /api/v1/audit/export`.",
   "audit.export_too_large": "Bản xuất lớn hơn {limit} dòng hay {megabytes} MB dữ liệu; thu hẹp bằng `from` và `to`.",
   "audit.verify_selected_records_key": "API key chỉ dùng cho bản ghi đã chọn không kiểm được cả nhật ký audit; dùng key không có giới hạn đó.",
   "field:must be a module that records changes: the part before the dot of an `action` such as `auth.user_updated`": "phải là module có ghi thay đổi: phần trước dấu chấm của một `action` như `auth.user_updated`",

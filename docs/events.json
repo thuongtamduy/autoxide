@@ -13247,6 +13247,14 @@
                       "null"
                     ]
                   },
+                  "contact_status": {
+                    "description": "The email address left to tell how the request stands (never the address itself): `pending` (its owner has\nnot confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "due_at": {
                     "format": "date-time",
                     "type": "string"
@@ -13372,6 +13380,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "contact_status": {
+                    "description": "The email address left to tell how the request stands (never the address itself): `pending` (its owner has\nnot confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "due_at": {
                     "format": "date-time",
@@ -13688,6 +13704,14 @@
                       "null"
                     ]
                   },
+                  "contact_status": {
+                    "description": "The email address left to tell how the request stands (never the address itself): `pending` (its owner has\nnot confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "due_at": {
                     "format": "date-time",
                     "type": "string"
@@ -13813,6 +13837,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "contact_status": {
+                    "description": "The email address left to tell how the request stands (never the address itself): `pending` (its owner has\nnot confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "due_at": {
                     "format": "date-time",
@@ -13965,6 +13997,14 @@
                       "null"
                     ]
                   },
+                  "contact_status": {
+                    "description": "The email address left to tell how the request stands (never the address itself): `pending` (its owner has\nnot confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "due_at": {
                     "format": "date-time",
                     "type": "string"
@@ -14090,6 +14130,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "contact_status": {
+                    "description": "The email address left to tell how the request stands (never the address itself): `pending` (its owner has\nnot confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
                   },
                   "due_at": {
                     "format": "date-time",

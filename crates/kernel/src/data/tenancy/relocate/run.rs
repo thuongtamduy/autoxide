@@ -201,26 +201,28 @@ impl TenantRelocations {
         Ok(self.setup.policies()?.uncovered(&tables))
     }
 
-    /// The plan from the check result.
+    /// The plan from the check result, and the modules' refusals ([`super::RelocationCheck`]; blocking reasons of
+    /// the plan too).
     async fn plan_of(
         &self,
         prepared: &Prepared,
         language: Language,
-    ) -> Result<RelocationPlan, Error> {
+    ) -> Result<(RelocationPlan, Vec<Error>), Error> {
         let report = self.report(prepared).await?;
+        let (tables, conflicts, warnings, refusals) = match report {
+            Some(report) => (report.tables, report.conflicts, report.warnings, report.refusals),
+            None => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        };
         let blocking: Vec<RelocationBlocker> = prepared
             .blockers
             .iter()
+            .chain(&refusals)
             .map(|error| RelocationBlocker {
                 code: error.code().to_owned(),
                 message: self.translations.message(error, language),
             })
             .collect();
-        let (tables, conflicts, warnings) = match report {
-            Some(report) => (report.tables, report.conflicts, report.warnings),
-            None => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        Ok(RelocationPlan {
+        let plan = RelocationPlan {
             kind: prepared.kind,
             source_tenant_id: prepared.source.id,
             source: prepared.source.slug.clone(),
@@ -238,7 +240,8 @@ impl TenantRelocations {
                 .map(|table| table.rows)
                 .sum(),
             tables,
-        })
+        };
+        Ok((plan, refusals))
     }
 
     /// The plan for `input`, changing nothing: blocking reasons (sentences in `language`), conflicts, row
@@ -251,7 +254,7 @@ impl TenantRelocations {
         let spec = input.spec();
         spec.check(true)?;
         let prepared = self.prepare(&spec, None).await?;
-        self.plan_of(&prepared, language).await
+        Ok(self.plan_of(&prepared, language).await?.0)
     }
 
     /// Starts run `input` (or carries out the tenant's request `request` with the values of `input`):
@@ -271,7 +274,10 @@ impl TenantRelocations {
         if !prepared.blockers.is_empty() {
             return Err(prepared.blockers.swap_remove(0));
         }
-        let plan = self.plan_of(&prepared, Language::En).await?;
+        let (plan, mut refusals) = self.plan_of(&prepared, Language::En).await?;
+        if !refusals.is_empty() {
+            return Err(refusals.swap_remove(0));
+        }
         let at = now();
         let id = match request {
             Some(id) => {

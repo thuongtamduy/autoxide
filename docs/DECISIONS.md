@@ -305,7 +305,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gộp migration trước bản phát hành đầu**: mỗi module một `m0001_create_<module>` (không có database cũ cần nâng); từ
   bản phát hành đầu, migration đã phát hành không sửa — thêm migration mới (chủ dự án, 09/12/2026). `audit` thêm
   `u0001_sign_chain_heads` vì ký đầu chuỗi cần khoá chương trình. Bảng phụ của kernel tạo bằng hàm ghi vào `Plan` ở dạng
-  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`, `distribution::create_tables`).
+  cuối (`helper_tables`, `unstable::{throttle, tokens, antispam, sync}::create_table`).
 - **"Đã phát hành"** = có trong `crates/app/migration-releases.json` (nhúng binary; phát hành chạy
   `cargo xtask migration-releases record X.Y.Z`). Bản đang cài suy từ migration đã áp, không có cột phiên bản.
 - **Khoá migration** `MigrationLock` cho mọi đường migrate; placement có khoá riêng + một lượt `active` trong
@@ -383,8 +383,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã nêu `type`.
 - **Payload có kiểu**: `EventInfo::of::<Payload>(…)`, schema khai một lần cạnh kiểu; `Outbox::record` từ chối kiểu khác.
   `api-diff` coi thêm trường bắt buộc là phá vỡ, vì event bản cũ còn trong outbox được giao sau nâng cấp. Event của
-  kernel và module core / official bắt buộc có schema (`event-payload`); event thử nghiệm chưa có kiểu ghi ở
-  `xtask/event-payload-baseline.txt` (file chưa tạo = baseline rỗng, hiện không event nào thiếu schema).
+  kernel và mọi module bắt buộc có schema (`event-payload`, với module thử nghiệm là `event-payload-experimental`);
+  không có danh sách miễn.
 
 ### Audit
 - **Module `audit` nhận mọi event**, khoá chính = ID event, chỉ thêm. Mỗi khách một chuỗi HMAC có khoá (`audit-v2`; khoá
@@ -468,19 +468,27 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước khi kernel ghi gì ở đích (gộp không để khách nhận nửa chừng). Chuỗi đích kiểm trọn một lần ở `check`;
   `copy_into` chỉ kiểm dưới khoá đầu chuỗi (đầu chuỗi ký đúng, lượt xoay khoá dở) — nối thêm không che được chỗ sửa
   bên trong chuỗi. `clean_from` (gộp) chạy sau khi kernel commit phần dọn của nó, tự mở transaction mỗi lô
-  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` đếm bằng câu đếm (tách: audit lọc theo
-  ID nằm bất kỳ đâu trong `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành câu đếm — nên đọc qua
-  từng lô 10 000 dòng, chỉ hai cột `sequence`, `subject`). Đo 17/12/2026 (bản release, 50 000 dòng audit): phần audit
-  của `plan` tách 0,61 s SQLite / 0,82 s Postgres (đọc cả dòng: 1,56 s / 1,45 s); câu đếm của lượt gộp 2,4 ms / 10 ms.
-  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`, dựng lại bảng trên cả hai database): tách
-  ghi lại dòng với cùng `id` cho khách mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ
-  nhật ký ở cả hai khách; `down` từ chối khi đã có hai dòng cùng `id`.
-  Giới hạn: `plan` tách của khách rất lớn (2 triệu dòng audit) mất cỡ 25–35 s (đọc dòng qua lớp `db`, không có cách
-  đơn giản hơn); ghi ở `docs/OPERATIONS.md`.
+  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` gộp: một câu đếm. `plan` tách: ID thứ đi theo
+  nằm trong chữ `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành một câu đếm — nên database đếm số
+  dòng mỗi `subject` khác nhau (`GROUP BY subject` trên index (`tenant_id`, `subject`, `id`), lô 10 000 nhóm, keyset
+  `subject`), module lọc nhóm theo ID trong chữ rồi cộng. Đo 18/12/2026 (bản release, 4 CPU, 1 triệu dòng, phân bố của
+  `audit.bench_seed`, 192 000 `subject`): cả lượt `plan` tách 4,0 s → 1,05 s SQLite, 1,35 s → 0,47 s Postgres (bảng đã
+  vacuum; ngay sau khi nạp hàng loạt, trước autovacuum: 2,0 s). Không thêm cột / bảng ID chủ thể: đếm theo tập thứ đi
+  theo cần đưa tập đó (tới hàng trăm nghìn ID) vào câu lệnh, còn đếm theo nhóm vẫn quét cả index như bây giờ.
+  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`): tách ghi lại dòng với cùng `id` cho khách
+  mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ nhật ký ở cả hai khách; `down` từ
+  chối khi đã có hai dòng cùng `id`. Postgres đổi khoá tại chỗ (index unique mới + `ADD CONSTRAINT … PRIMARY KEY USING
+  INDEX`, khoá ACCESS EXCLUSIVE từ câu đầu — nâng khoá giữa chừng thì deadlock với bộ ghi đang chạy; 1 triệu dòng:
+  0,6 s, dựng lại bảng mất 13 s); SQLite không đổi được khoá chính bằng `ALTER` nên dựng lại bảng
+  (16–17 s / 1 triệu dòng); số đo ở ghi chú nâng cấp.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
-  `GET /audit/export` chỉ qua REST, CSV chặn công thức.
+  `GET /audit/export` (file tải, ≤ 20000 dòng / 32 MB) và tool MCP `audit.export_entries` (cùng service, cùng
+  `audit.read`, cùng ghi event `audit.log_exported`; nội dung nằm trong câu trả lời nên trần ≤ 2000 dòng và file đã
+  dựng ≤ 1 MiB, cỡ `files.read_file`, kiểm trước khi ghi event; lớn hơn thì `audit.export_too_large_for_tool`, thu hẹp
+  `from` / `to` hay tải REST; không cần người duyệt vì cùng dữ liệu, cùng che với
+  `audit.list_entries`). CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
   Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
@@ -1704,6 +1712,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tách / gộp**: chính sách theo bảng do module khai, bảng chưa khai bị test chặn; nguồn, đích là hai database khác nhau
   (giữ khoá chính); khách mới khi tách có ID = ID nút gốc nhánh, nên gộp ngược trả đúng chỗ cũ. Gộp xong khách nguồn
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
+- **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`), cho điều không bảng nào trả lời
+  một mình (trần của khách nhận). Kernel hỏi ở kế hoạch (lý do chặn, dịch theo ngôn ngữ người gọi), lúc bắt đầu (lý do
+  đầu thành lỗi), và cuối bước đóng băng (khách nhận của lượt gộp còn ghi được tới đó): từ chối thì lượt `failed` trước
+  khi chép, các khách phục vụ lại. Vì: lỗi sau khi đã đóng băng mà không có đường lùi thì khách kẹt 503. Việc của
+  module đang tắt chỉ bị đánh dấu thất bại SAU lần kiểm này, nên lượt bị từ chối không để lại gì. Giới hạn: tiến trình
+  chết giữa lúc đánh dấu và `frozen`, rồi lần kiểm lại khi chạy tiếp từ chối, thì lượt `failed` mà việc đã đánh dấu vẫn
+  thất bại (cửa sổ giữa hai câu lệnh; đóng hẳn cần ghi cờ "đã đánh dấu" vào lượt — chưa đáng). `applies(kind)`
+  bỏ hẳn check không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
@@ -2154,8 +2170,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
   Đếm-rồi-chèn trong transaction tạo, dưới khoá theo tên của khách (`lock_key("webhooks.endpoint_cap")`): tạo đồng
   thời không vượt trần trên cả hai database (Postgres READ COMMITTED không khoá thì các lần tạo cùng đếm số cũ).
-  Giới hạn: gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp sang, không xét trần — bỏ endpoint
-  của khách lặng lẽ tệ hơn; khách vượt trần sau gộp không tạo thêm được tới khi xoá bớt.
+  Gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp: tổng vượt trần máy chủ hay hạn mức gói của
+  khách nhận thì từ chối cả lượt (`RelocationCheck`; `webhooks.merge_endpoint_cap` / `webhooks.merge_endpoint_limit`, nói
+  số endpoint phải xoá) — ở kế hoạch, lúc bắt đầu, và lần cuối khi hai khách đã đóng băng; không bỏ endpoint lặng lẽ.
+  Khách bị gộp không có endpoint thì không chặn (khách nhận không nhiều thêm).
+  Giới hạn: module `webhooks` đang tắt không kiểm (không `start`); endpoint vẫn đi theo, bật lại thì chỉ không tạo thêm
+  được tới khi xoá bớt.
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật
@@ -2228,8 +2248,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`contact_confirmed_at`). Trang nhận token: cấu hình khách `privacy.link.contact_confirmation`, không đặt thì thư mang mã.
   Vì: gửi kết quả tới địa chỉ chưa ai chứng minh là của mình có thể báo cho người lạ rằng một đứa trẻ / một người vừa gửi
   yêu cầu về dữ liệu. Thư xác nhận chỉ nêu ID yêu cầu, không nội dung, không tên chủ thể.
-  Giới hạn: nhân sự không đánh dấu tay "đã xác nhận" được (người giám hộ đến tận nơi vẫn phải bấm link); nhân sự không
-  thấy qua API địa chỉ đã được xác nhận hay chưa.
+  Nhân sự đã tự kiểm địa chỉ là của người để lại nó (người giám hộ đến tận nơi, gọi lại) xác nhận thay: `POST
+  /privacy/requests/{id}/contact/confirm` / tool `confirm_privacy_request_contact`, `privacy.requests.manage` ở gốc, lý
+  do bắt buộc (1–1000 ký tự), AI agent cần người duyệt (vì từ đó tin về yêu cầu của một người — có thể là trẻ em — được
+  gửi tới địa chỉ đó); cùng đường ghi với token (báo lại kết quả đã lỡ), event `privacy.request_updated` mang trạng thái
+  địa chỉ (`contact_status`), không lý do, không địa chỉ; người xác nhận là actor của event (audit log giữ như mọi
+  việc của nhân sự). Xác nhận bằng token cũng phát event này (actor công khai). Cột người và lý do trên dòng yêu cầu
+  (`contact_confirmed_by`, `contact_confirm_reason`) xoá cùng địa chỉ (xoá chủ thể / tài khoản, cả ba nhánh của job
+  dọn). Vì: lý do là chữ tự do nhân sự viết về người giám hộ (giấy tờ, hoàn cảnh) — là dữ liệu cá nhân của người thứ
+  ba, chỉ cần khi còn địa chỉ để giải thích vì sao thư đi tới đó; audit log không xoá được dòng (chuỗi băm) nên không
+  nhận chữ tự do, còn "ai làm, lúc nào, trạng thái trước / sau" đủ để trả lời khi bị hỏi. Chính chủ thể
+  (`/me/requests`, tool `get_my_request` / `list_my_requests` / `submit_my_request`) thấy trạng thái và lúc xác nhận,
+  không thấy người và lý do (cùng lý do; chủ thể không cần ID nhân sự). Địa chỉ quá hạn xác nhận mà job dọn chưa chạy: không xác nhận thay được
+  (409 `privacy.request_contact_missing`), như token — thư đã hứa xoá địa chỉ khi không xác nhận kịp. Phản hồi yêu cầu
+  cho thấy `contact_status` (`pending` / `confirmed` / `on_record` / `null`) và các mốc, không bao giờ địa chỉ.
+  Đồng thời: xác nhận (token hay nhân sự) khoá dòng yêu cầu rồi kiểm lại; xoá chủ thể và job dọn ghi có điều kiện trên
+  chính các cột đó, nên thứ tự nào cũng cho dòng nhất quán (test `privacy/src/tests/contact_races.rs`, cả hai database);
+  dấu đếm thư chỉ ghi lên dòng còn địa chỉ.
 - **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
   `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
@@ -2633,8 +2668,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   thuộc có sẵn: `notifications` nghe event của `privacy`).
   Căn cứ: NĐ 356/2025 Điều 5 khoản 2–5 (gia hạn phải thông báo lý do cho chủ thể); Luật 91/2025 Điều 13 khoản 3, Điều 14
   khoản 5 (do AI rà 17/12/2026, nguồn ở mục "Căn cứ của module").
-  Giới hạn: người không có tài khoản không được báo chủ động (module không giữ email thô) — họ xem bằng link; yêu cầu
-  đóng vì tài khoản / chủ thể đã xoá không phát event (không còn ai để báo); `notifications` chưa nghe event này.
+  Người không có tài khoản và người gửi thay được báo qua địa chỉ để lại cùng yêu cầu (mục "Địa chỉ nhận tin của yêu
+  cầu", phần `notifications`), ngoài trang trạng thái theo link. Yêu cầu đóng vì tài khoản / chủ thể đã xoá không phát
+  event: không còn ai để báo (địa chỉ đã xoá cùng chủ thể).
 - **Rút đồng ý không nêu mục đích** đóng `completed` thì rút mọi đồng ý còn giữ của người đó mà đã có TRƯỚC lúc ghi
   yêu cầu, cùng transaction — đóng "đã làm" mà không rút gì là sai với điều họ xin; đồng ý đưa ra sau yêu cầu là ý chí
   mới hơn, giữ.
@@ -2708,7 +2744,6 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   áp cho xử lý trước đó); NĐ 356 Điều 5 khoản 2–3 (phản hồi 02 ngày làm việc, thực hiện 15 ngày cho rút đồng ý / hạn
   chế / phản đối); Điều 9 khoản 4 điểm c (đồng ý có hiệu lực tới khi chủ thể thay đổi — nên lần nói sau cùng của họ là
   ý chí đang có hiệu lực).
-  Giới hạn: gỡ một hạn chế đã hoàn tất chưa có endpoint riêng (người đó đồng ý lại thì gỡ cho mục đích ấy).
 - **Đóng yêu cầu xoá kèm bằng chứng** (cột `evidence`, trong event `privacy.request_updated` và bản xuất của chủ thể):
   xoá tài khoản đóng → ID event `auth.user_deleted` (audit log giữ event); nhân sự đóng `completed` → người xác nhận,
   lúc kiểm, và số mục bản xuất của người đó còn giữ ở từng module (trừ `privacy`: sổ đồng ý và yêu cầu là bằng chứng
@@ -3119,7 +3154,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
   (không baseline).
-- **Baseline bảo mật:** chỗ cũ vi phạm `tenant-scope` / `mcp-principal` ở `xtask/security-baseline.txt`, chỉ giảm.
+- **Luật bảo mật `tenant-scope` / `mcp-principal`:** không có danh sách miễn; chỗ cố ý ghi chú thích có lý do tại chỗ
+  (`// tenant-scope: …`, `// mcp-principal: …`). Luật độ dài file, hợp đồng tool MCP, chữ ký ổn định cũng không có danh
+  sách miễn; danh sách "chỉ giảm" về 0 thì gỡ cả file lẫn code đọc nó.
 - **`toolchain`:** `rust-toolchain.toml` gốc, của `examples/external-module` và `RUST_VERSION` của Dockerfile phải khớp.
 - **SDK TypeScript:** `cargo xtask sdk` (bộ sinh Rust) sinh `schema.ts`, `client.ts` viết tay không phụ thuộc; gate
   không cần Node; cam kết TypeScript ≥ 5.0.

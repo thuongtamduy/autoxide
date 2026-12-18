@@ -286,13 +286,6 @@ impl TraceConfig {
         self
     }
 
-    /// Trust the `traceparent` of incoming requests: it becomes the parent of the request's span.
-    #[must_use]
-    pub fn with_trusted_traceparent(mut self) -> Self {
-        self.trust_traceparent = true;
-        self
-    }
-
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
             let host = raw.strip_prefix("http://").unwrap_or_default();
