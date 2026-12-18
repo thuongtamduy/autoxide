@@ -143,7 +143,7 @@ impl Module for MailModule {
             "mail.private_recipients",
             "A mail whose sender marked its recipient private (raw address, subject, body), kept out of the job queue \
              while it waits to be sent: deleted once it is sent or given up on; the daily clean-up deletes any left \
-             over, and any whose mail log row is gone 7 days after it was queued.",
+             over, and any whose mail log row is gone (after the mail log keep time) 7 days after it was queued.",
             DataCategory::Basic,
             Keep::Days(message_days + crate::private::ORPHAN_DAYS),
         )
@@ -151,8 +151,9 @@ impl Module for MailModule {
         RetentionPolicy::new(
             "mail.private_blocks",
             "A keyed hash of an address that a mail with a private recipient hard-bounced at or drew a spam complaint \
-             from: later mail with a private recipient to it is not sent. Never listed by any API; deleted with the \
-             address's bounce record, or after the bounce keep time.",
+             from: later mail with a private recipient to it is not sent. Never listed by any API; deleted when the \
+             address is released or deleted from the bounce list (suppress it by hand, then release it), and after \
+             the bounce keep time unless it came from a complaint.",
             DataCategory::Basic,
             Keep::Days(days),
         )

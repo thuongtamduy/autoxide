@@ -331,18 +331,15 @@ impl Mailer for MailService {
                     .skip_if_suppressed(tenant, &address, dedupe, mail.private_recipient)
                     .await?
             {
+                // Thư riêng tư bị bỏ: không dòng nhật ký nào — dòng `skipped` không người nhận nói "người nhận nằm trong
+                // sổ chặn", mà sổ chặn đọc được (`mail.bounces.read`); khách ít địa chỉ bị chặn thì lộ thẳng địa chỉ.
+                if mail.private_recipient {
+                    continue;
+                }
                 // Lỗi chỉ ghi log: bên gọi không được nhận lỗi riêng cho địa chỉ bị chặn.
                 if let Err(error) = self
                     .messages
-                    .skipped(
-                        tenant,
-                        &recipient,
-                        dedupe,
-                        copy,
-                        mail.to_user,
-                        message_id,
-                        mail.private_recipient,
-                    )
+                    .skipped(tenant, &recipient, dedupe, copy, mail.to_user, message_id)
                     .await
                 {
                     tracing::warn!(error = %error, "mail log not updated for a skipped mail");

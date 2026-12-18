@@ -3,7 +3,7 @@
 //! - `mail_private_recipients`: cả thư (người nhận, tiêu đề, thân) ngoài payload job (bảng job giữ 7 ngày sau khi
 //!   xong), theo ID job (cũng là ID dòng nhật ký); xoá khi thư đi hay bỏ cuộc. Lịch dọn duyệt theo khoá chính.
 //! - `mail_private_blocks`: dấu chặn của thư riêng tư dội cứng / bị khiếu nại; ID là HMAC của địa chỉ, không mang giờ.
-//!   Index `created_at` cho lịch dọn theo hạn.
+//!   Dấu chặn do dội cứng hết theo hạn sổ dội (index `created_at`); do khiếu nại (`complaint`) giữ tới khi gỡ.
 //!
 //! Chạy trên cả SQLite và Postgres.
 
@@ -33,6 +33,8 @@ impl autoxide_kernel::migration::Migration for Migration {
             Table::new(BLOCKS)
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
+                // Do khiếu nại (lời từ chối nhận thư): không hết hạn.
+                .column(schema::boolean("complaint"))
                 .column(schema::timestamp_with_time_zone("created_at")),
         );
         plan.create_index(Index::new(BLOCKS_SWEEP).on(BLOCKS, ["created_at"]));

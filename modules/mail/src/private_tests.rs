@@ -226,7 +226,8 @@ async fn thu_rieng_tu_khong_lo_nguoi_nhan_qua_nhat_ky() {
         assert_eq!(blocks(&app).await, 1);
         // Thư riêng tư sau tới địa chỉ đó bị bỏ; thư thường vẫn đi (dấu chặn không lộ ra qua thư thường).
         mailer.send(&tenant, private("grace.hopper@example.com")).await.unwrap();
-        assert_eq!(list(&app, "?status=skipped").await["data"].as_array().unwrap().len(), 1);
+        assert_eq!(list(&app, "").await["data"].as_array().unwrap().len(), 2, "no row for it");
+        assert_eq!(kept(&app).await, 0);
         mailer.send(&tenant, Mail::new("grace.hopper@example.com", "Hi", "Again.")).await.unwrap();
         assert_eq!(list(&app, "?status=queued").await["data"].as_array().unwrap().len(), 1);
     })
@@ -314,7 +315,10 @@ async fn lich_don_giu_thu_rieng_tu_con_cho() {
         );
         let block = messages.private_block(&tenant, "dan@example.com").await.unwrap();
         let tx = tenant.db().begin_write().await.unwrap();
-        crate::private::block(&tx, &tenant, block).await.unwrap();
+        crate::private::block(&tx, &tenant, block, false).await.unwrap();
+        // Dấu chặn do khiếu nại (lời từ chối nhận thư): không hết hạn.
+        let lasting = messages.private_block(&tenant, "eve@example.com").await.unwrap();
+        crate::private::block(&tx, &tenant, lasting, true).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(sweep(1).await, 0);
         let tx = all_tenants(app.database()).begin_write().await.unwrap();
@@ -325,8 +329,12 @@ async fn lich_don_giu_thu_rieng_tu_con_cho() {
             .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(sweep(365).await, 0);
-        assert_eq!(sweep(1).await, 1);
-        assert_eq!(blocks(&app).await, 0);
+        let swept = sweep(1).await;
+        assert_eq!(
+            (blocks(&app).await, kept(&app).await, swept),
+            (1, 0, 1),
+            "the complaint block stays"
+        );
     })
     .await
     .unwrap();
@@ -369,9 +377,9 @@ async fn smtp_tu_choi_thu_rieng_tu() {
         // Không chỗ nào giữ địa chỉ thô của thư: chỉ dấu chặn theo HMAC.
         assert_eq!(blocks(&app).await, 1);
 
-        // Thư riêng tư sau tới địa chỉ dội: bỏ, không xếp hàng.
+        // Thư riêng tư sau tới địa chỉ dội: bỏ, không xếp hàng, không dòng nhật ký.
         mailer.send(&tenant, private("ghost@example.com")).await.unwrap();
-        assert_eq!(list(&app, "?status=skipped").await["data"].as_array().unwrap().len(), 1);
+        assert_eq!(list(&app, "").await["data"].as_array().unwrap().len(), 1);
         assert_eq!(kept(&app).await, 0);
 
         // Thư thường tới cùng địa chỉ vẫn xếp hàng (dấu chặn không lộ qua thư thường); phản hồi dội theo địa chỉ (không
@@ -402,8 +410,10 @@ async fn smtp_tu_choi_thu_rieng_tu() {
     .unwrap();
 }
 
-/// Địa chỉ đang chặn: thư riêng tư bị bỏ, dòng nhật ký `skipped` không có người nhận, sổ dội không ghi lúc bỏ / nguồn
-/// (khớp giờ với nhật ký là lộ địa chỉ). Phản hồi chỉ theo địa chỉ (không `Message-ID`) không đụng dòng riêng tư.
+/// Địa chỉ đang chặn: thư riêng tư bị bỏ mà không có dòng nhật ký (dòng `skipped` nói "người nhận nằm trong sổ chặn"),
+/// sổ dội không ghi lúc bỏ / nguồn. Phản hồi chỉ theo địa chỉ (không `Message-ID`) không đụng dòng riêng tư. Thư riêng
+/// tư đang chờ không bị bỏ khi quản trị chặn tay địa chỉ sau đó (chặn tay rồi xem thư thành `skipped` là dò ra người
+/// nhận); gỡ chặn thì gỡ cả dấu chặn ẩn.
 #[tokio::test]
 async fn thu_rieng_tu_bi_bo_va_phan_hoi_theo_dia_chi() {
     TestDatabase::run(async |test| {
@@ -425,10 +435,7 @@ async fn thu_rieng_tu_bi_bo_va_phan_hoi_theo_dia_chi() {
 
         // Thư riêng tư tiếp theo tới địa chỉ đang chặn: bỏ, không giữ địa chỉ, sổ dội không ghi gì về nó.
         mailer.send(&tenant, private("ada@example.com")).await.unwrap();
-        let skipped = list(&app, "?status=skipped").await;
-        let rows = skipped["data"].as_array().unwrap();
-        assert_eq!(rows.len(), 1, "{skipped}");
-        assert!(rows[0]["recipient"].is_null());
+        assert_eq!(list(&app, "").await["data"].as_array().unwrap().len(), 1, "no row for it");
         assert_eq!(kept(&app).await, 0);
         let bounce: Vec<(i32, Option<String>)> = all_tenants(app.database())
             .read_latest()
@@ -437,6 +444,39 @@ async fn thu_rieng_tu_bi_bo_va_phan_hoi_theo_dia_chi() {
             .await
             .unwrap();
         assert_eq!(bounce, [(0, None)]);
+
+        // Thư riêng tư đang chờ, quản trị chặn tay địa chỉ của nó: thư vẫn đi.
+        mailer.send(&tenant, private("bob@example.com")).await.unwrap();
+        let suppressed = app
+            .post("/api/v1/mail/bounces/suppress")
+            .token("admin")
+            .json(json!({"email": "bob@example.com"}))
+            .send()
+            .await
+            .unwrap();
+        assert!(suppressed.status_code().is_success(), "{}", suppressed.text());
+        drain(&app).await;
+        assert!(outbox.written().iter().filter(|eml| eml.contains("bob@example.com")).count() == 1);
+        assert_eq!(list(&app, "?status=skipped").await["data"].as_array().unwrap().len(), 0);
+
+        // Dấu chặn ẩn (khiếu nại có `Message-ID`) gỡ được bằng chặn tay rồi gỡ chặn địa chỉ đó.
+        let messages = crate::messages::MessageLog::new(
+            app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+        );
+        let block = messages.private_block(&tenant, "bob@example.com").await.unwrap();
+        let tx = tenant.db().begin_write().await.unwrap();
+        crate::private::block(&tx, &tenant, block, true).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(blocks(&app).await, 1);
+        let id = suppressed.json()["data"]["id"].as_str().unwrap().to_owned();
+        let released = app
+            .post(&format!("/api/v1/mail/bounces/{id}/release"))
+            .token("admin")
+            .send()
+            .await
+            .unwrap();
+        assert!(released.status_code().is_success(), "{}", released.text());
+        assert_eq!(blocks(&app).await, 0);
     })
     .await
     .unwrap();
@@ -550,6 +590,69 @@ async fn tach_khach_thu_rieng_tu_dang_cho_van_gui() {
         assert_eq!(written.len(), 1, "{written:?}");
         assert!(written[0].contains("ada@example.com"));
         assert_eq!(kept(&app).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai phản hồi về cùng địa chỉ của thư riêng tư cùng lúc (dội cứng và khiếu nại): một dấu chặn, có đánh dấu khiếu nại.
+#[tokio::test]
+async fn dau_chan_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app(test, &outbox).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let messages = crate::messages::MessageLog::new(
+            app.api::<autoxide_kernel::secret::SecretKey>().unwrap(),
+        );
+        let block = messages.private_block(&tenant, "ada@example.com").await.unwrap();
+        let write = async |complaint: bool| {
+            let tx = tenant.db().begin_write().await.unwrap();
+            crate::private::block(&tx, &tenant, block, complaint).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        tokio::join!(write(false), write(true), write(false));
+        let rows: Vec<(bool,)> = all_tenants(app.database())
+            .read_latest()
+            .sql("SELECT complaint FROM mail_private_blocks")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows, [(true,)]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Thư riêng tư chờ hạn mức của khách (đường thật: `Deferred`): thư còn giữ, lịch dọn không xoá dù đã lâu.
+#[tokio::test]
+async fn thu_rieng_tu_cho_han_muc_van_giu() {
+    TestDatabase::run(async |test| {
+        let outbox = Outbox::new();
+        let app = app_with(test, &outbox, &[("AUTOXIDE_MAIL_TENANT_PER_MINUTE", "1")]).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        mailer.send(&tenant, private("ada@example.com")).await.unwrap();
+        mailer.send(&tenant, private("bob@example.com")).await.unwrap();
+        // Mỗi lượt một job; thư hoãn chưa tới hạn nên vòng lặp dừng.
+        drain(&app).await;
+        assert_eq!(outbox.written().len(), 1, "{}", list(&app, "").await);
+        let page = list(&app, "?status=waiting").await;
+        assert_eq!(page["data"].as_array().unwrap().len(), 1, "{}", list(&app, "").await);
+        assert_eq!(kept(&app).await, 1);
+        let old = Timestamp::now() - Duration::from_hours(24 * 30);
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        tx.sql("UPDATE mail_private_recipients SET created_at = :at")
+            .bind("at", old)
+            .execute()
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let swept = crate::private::sweep(all_tenants(app.database()), Timestamp::now(), 365)
+            .await
+            .unwrap();
+        assert_eq!(swept, 0);
+        assert_eq!(kept(&app).await, 1);
     })
     .await
     .unwrap();

@@ -338,7 +338,6 @@ impl MessageLog {
 
     /// Thư bị bỏ vì địa chỉ đang chặn: một dòng `skipped` (transaction riêng — thư không vào hàng).
     // Bảy tham số: như [`entry`](Self::entry).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn skipped(
         &self,
         tenant: &TenantContext,
@@ -347,10 +346,10 @@ impl MessageLog {
         copy: crate::service::Role,
         user_id: Option<Uuid>,
         message_id: Uuid,
-        private: bool,
     ) -> Result<(), Error> {
+        // Thư riêng tư bị bỏ không có dòng (`MailService`).
         let entry = self
-            .entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id, private)
+            .entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id, false)
             .await?;
         let transaction = tenant.db().begin_write().await?;
         self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;

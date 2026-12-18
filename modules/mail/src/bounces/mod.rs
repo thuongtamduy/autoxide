@@ -441,6 +441,22 @@ impl Bounces {
         Ok(Bounce { row })
     }
 
+    /// `address` có dấu chặn thư riêng tư (`crate::private::block`) ở khách `tenant`. Đọc `read_latest()`: quyết định
+    /// gửi hay bỏ thư.
+    pub(crate) async fn private_blocked(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<bool, Error> {
+        let Some(messages) = &self.messages else { return Ok(false) };
+        let block = messages.private_block(tenant, address).await?;
+        let blocked = crate::private::blocked(tenant, block).await?;
+        if blocked {
+            metrics::counter!("mail_skipped_suppressed_total").increment(1);
+        }
+        Ok(blocked)
+    }
+
     /// `address` đang bị chặn ở khách `tenant`: ghi một thư bị bỏ (nguồn `dedupe_key`) và trả `true`. `private`: thư có
     /// người nhận riêng tư (`crate::private`) — bị chặn cả bởi dấu chặn riêng của địa chỉ, và không ghi gì lên dòng sổ
     /// dội (lúc bỏ và nguồn trùng với dòng nhật ký thì lộ ra địa chỉ của dòng đó), chỉ trả `true`.
@@ -452,12 +468,8 @@ impl Bounces {
         private: bool,
     ) -> Result<bool, Error> {
         // Thư riêng tư còn bị chặn bởi dấu chặn riêng (`crate::private::block`) của địa chỉ.
-        if private && let Some(messages) = &self.messages {
-            let block = messages.private_block(tenant, address).await?;
-            if crate::private::blocked(tenant, block).await? {
-                metrics::counter!("mail_skipped_suppressed_total").increment(1);
-                return Ok(true);
-            }
+        if private && self.private_blocked(tenant, address).await? {
+            return Ok(true);
         }
         // `read_latest()`: quyết định gửi hay bỏ thư dẫn tới một lần ghi (job gửi); bản sao đọc trễ có thể chưa thấy
         // một lệnh chặn vừa ghi (chặn tay theo yêu cầu của chủ địa chỉ, khiếu nại). Vẫn không chiếm kết nối ghi.

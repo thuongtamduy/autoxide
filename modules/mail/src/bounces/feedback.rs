@@ -180,10 +180,13 @@ impl Bounces {
         if let (Some(messages), Some((id, true))) = (&self.messages, copy) {
             let block = messages.private_block(tenant, address).await?;
             let transaction = tenant.db().begin_write().await?;
-            let suppressed = crate::private::block(&transaction, tenant, block).await?;
+            let complaint = feedback.kind == FeedbackKind::Complaint;
+            crate::private::block(&transaction, tenant, block, complaint).await?;
             messages.reported_copy(&transaction, id, status, code).await?;
             transaction.commit().await?;
-            return Ok(FeedbackOutcome { suppressed });
+            // Luôn `true` (địa chỉ đang bị chặn cho thư riêng tư): trả "vừa chặn" / "đã chặn từ trước" thì người gọi
+            // biết địa chỉ từng dội thư riêng tư.
+            return Ok(FeedbackOutcome { suppressed: true });
         }
         let copy = copy.map(|(id, _)| id);
         let transaction = tenant.db().begin_write().await?;

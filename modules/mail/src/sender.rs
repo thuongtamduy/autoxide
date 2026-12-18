@@ -242,13 +242,19 @@ impl Sender {
             Error::internal(format!("the recipient address is invalid: {error}"))
         })?;
         // Kiểm chặn lại lúc gửi: địa chỉ có thể bị chặn sau khi thư vào hàng đợi (đợt gửi hàng loạt mà các thư đầu
-        // dội cứng; thư chờ thử lại). Một câu đọc theo index của sổ dội.
-        if let Some(address) = crate::bounces::address_of(&recipient)
-            && self
-                .bounces
-                .skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref(), mail.private)
-                .await?
-        {
+        // dội cứng; thư chờ thử lại). Một câu đọc theo index của sổ dội. Thư riêng tư chỉ xét dấu chặn riêng: người giữ
+        // `mail.bounces.manage` chặn tay một địa chỉ rồi xem thư riêng tư đang chờ có thành `skipped` không là dò ra
+        // người nhận (sổ dội công khai đã xét lúc xếp hàng).
+        let skip = match crate::bounces::address_of(&recipient) {
+            Some(address) if mail.private => self.bounces.private_blocked(tenant, &address).await?,
+            Some(address) => {
+                self.bounces
+                    .skip_if_suppressed(tenant, &address, mail.dedupe_key.as_deref(), false)
+                    .await?
+            }
+            None => false,
+        };
+        if skip {
             self.note(tenant, job.id, Status::Skipped, None).await;
             return Ok(());
         }
@@ -345,7 +351,7 @@ impl Sender {
                         // Thư riêng tư: dấu chặn theo HMAC, không vào sổ dội (giờ trên sổ trùng giờ dòng nhật ký đổi
                         // sang `bounced` là lộ địa chỉ của dòng đó). Khoá tính sẵn ở trên, trước transaction.
                         if let Some(block) = block {
-                            crate::private::block(&transaction, tenant, block).await?;
+                            crate::private::block(&transaction, tenant, block, false).await?;
                         }
                     } else {
                         let label =

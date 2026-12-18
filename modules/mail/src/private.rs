@@ -9,15 +9,22 @@
 //! - **Nội dung thư** (người nhận, tiêu đề, thân, header): không nằm trong payload job (bảng job giữ 7 ngày sau khi
 //!   xong; payload chỉ còn cờ `private`), mà ở bảng `mail_private_recipients` theo ID job; xoá khi job xong (gửi, dội,
 //!   bỏ qua, lỗi vĩnh viễn) hay bỏ cuộc. Lịch dọn nhật ký hằng ngày xoá dòng mà thư không còn chờ gửi (dòng nhật ký đã
-//!   qua `queued` / `waiting`: job xong mà lần xoá lỗi), và dòng mà nhật ký đã dọn mất quá [`ORPHAN_DAYS`] ngày. Thư
-//!   chờ hạn mức bao lâu cũng giữ; job chạy khi dòng đã bị xoá thì thất bại với mã [`FORGOTTEN`], không gửi.
-//! - **Dấu chặn** (`mail_private_blocks`): dội cứng / khiếu nại của thư riêng tư KHÔNG vào sổ dội (giờ ghi trên sổ
-//!   trùng giờ dòng nhật ký đổi trạng thái là lộ địa chỉ của dòng đó), mà thành dấu chặn chỉ có ID là HMAC của địa chỉ
-//!   ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)) — không API nào liệt kê, không
-//!   đảo ra địa chỉ. Thư riêng tư sau tới địa chỉ đó bị bỏ; thư thường không bị dấu chặn ảnh hưởng (bỏ thư thường vì
-//!   nó là lộ "địa chỉ này từng nhận thư riêng tư"). Gỡ / xoá dòng sổ dội của địa chỉ thì gỡ cả dấu chặn; dấu chặn tự
-//!   hết sau `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS`.
-//! - Địa chỉ đang bị chặn: thư bị bỏ mà KHÔNG ghi lúc bỏ / nguồn lên dòng sổ dội (cùng lý do).
+//!   qua `queued` / `waiting`: job xong mà lần xoá lỗi), và dòng mà nhật ký đã dọn mất (theo
+//!   `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`, dòng chờ cũng vậy) quá [`ORPHAN_DAYS`] ngày từ lúc xếp hàng: thư chờ hạn
+//!   mức được giữ tới hạn nhật ký + 7 ngày. Job chạy khi dòng đã bị xoá thì thất bại với mã [`FORGOTTEN`], không gửi.
+//! - **Dấu chặn** (`mail_private_blocks`): dội cứng / khiếu nại của thư riêng tư (lúc gửi, hay phản hồi nêu
+//!   `Message-ID`) KHÔNG vào sổ dội (giờ ghi trên sổ trùng giờ dòng nhật ký đổi trạng thái là lộ địa chỉ của dòng đó),
+//!   mà thành dấu chặn chỉ có ID là HMAC của địa chỉ
+//!   ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)) — không API nào liệt kê, không đảo
+//!   ra địa chỉ. Thư riêng tư sau tới địa chỉ đó bị bỏ; thư thường không bị ảnh hưởng (bỏ thư thường là lộ "địa chỉ này
+//!   từng nhận thư riêng tư"). Do dội cứng: hết sau `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS`; do khiếu nại: giữ tới khi
+//!   gỡ. Gỡ chặn / xoá dòng sổ dội của địa chỉ (quản trị chặn tay rồi gỡ được, khi chủ địa chỉ yêu cầu) gỡ cả dấu chặn.
+//!   Phản hồi KHÔNG nêu `Message-ID` thì không biết nói về thư nào: vào sổ dội như thường (bộ nối nên gửi kèm
+//!   `Message-ID`; dòng nhật ký riêng tư không đổi trạng thái theo nó).
+//! - **Bị bỏ:** lúc xếp hàng, thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn) bị bỏ mà không có dòng nhật ký
+//!   và không ghi gì lên sổ dội — dòng `skipped` không người nhận nói "người nhận nằm trong sổ chặn", mà sổ chặn đọc
+//!   được. Lúc gửi, thư riêng tư chỉ xét dấu chặn riêng: xét sổ dội công khai thì người giữ `mail.bounces.manage` chặn
+//!   tay một địa chỉ rồi xem thư đang chờ có thành `skipped` không là dò ra người nhận.
 //! - Thư riêng tư không có cc / bcc (lỗi kiểm `cc`, `bcc`): header `Cc` sẽ lộ người nhận cho nhau.
 //! - Tách khách: job không đi theo (kernel chỉ chờ job tới hạn chạy xong), bảng này cũng ở lại khách nguồn — job chạy
 //!   tiếp ở đó, đủ địa chỉ. Gộp khách: kernel đưa mọi job chưa xong của khách bị gộp vào dead-letter, như mọi thư.
@@ -59,7 +66,9 @@ pub(crate) mod entity {
         #[record(primary_key)]
         pub id: Uuid,
         pub tenant_id: TenantKey,
-        /// Lần dội / khiếu nại cuối: hạn giữ tính từ đây. Không API nào đọc.
+        /// Có lần khiếu nại (lời từ chối nhận thư của chủ địa chỉ): giữ tới khi gỡ, không hết hạn.
+        pub complaint: bool,
+        /// Lần dội / khiếu nại cuối: hạn giữ (dấu chặn do dội cứng) tính từ đây. Không API nào đọc.
         pub created_at: Timestamp,
     }
 }
@@ -107,27 +116,29 @@ pub(crate) async fn forget(tenant: &TenantContext, id: Uuid) -> Result<(), Error
 }
 
 /// Đặt (hay làm mới) dấu chặn `block` ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)),
-/// trong `transaction` của lần dội / khiếu nại. Trả `true` khi dấu chặn mới có.
+/// trong `transaction` của lần dội / khiếu nại (`complaint`: dấu chặn không hết hạn).
 pub(crate) async fn block(
     transaction: &TenantTx,
     tenant: &TenantContext,
     block: Uuid,
-) -> Result<bool, Error> {
+    complaint: bool,
+) -> Result<(), Error> {
     let at = Timestamp::now();
-    let row = Block { id: block, tenant_id: TenantKey::new(tenant.id()), created_at: at };
-    // Hai lần dội cùng lúc: chỗ chèn không đụng nhau, bên sau chỉ làm mới giờ.
+    let row =
+        Block { id: block, tenant_id: TenantKey::new(tenant.id()), complaint, created_at: at };
+    // Hai lần dội cùng lúc: chỗ chèn không đụng nhau, bên sau chỉ làm mới giờ (và đánh dấu khiếu nại, không bỏ dấu).
     let inserted =
         transaction.insert(row).on_conflict_do_nothing([Block::ID.key()]).exec().await? > 0;
     if !inserted {
-        transaction
-            .update::<Block>()
-            .set(Block::CREATED_AT, at)
-            .filter(Block::ID.eq(block))
-            .exec()
-            .await?;
+        let mut update =
+            transaction.update::<Block>().set(Block::CREATED_AT, at).filter(Block::ID.eq(block));
+        if complaint {
+            update = update.set(Block::COMPLAINT, true);
+        }
+        update.exec().await?;
     }
     metrics::counter!("mail_private_blocks_total").increment(1);
-    Ok(inserted)
+    Ok(())
 }
 
 /// Có dấu chặn `block` ở khách `tenant`. Đọc `read_latest()`: quyết định gửi hay bỏ thư.
@@ -141,8 +152,8 @@ pub(crate) async fn unblock(transaction: &TenantTx, block: Uuid) -> Result<(), E
     Ok(())
 }
 
-/// Lịch dọn của mọi khách trên database của `sweep`: thư mà thư không còn chờ gửi (hay nhật ký đã dọn mất quá
-/// [`ORPHAN_DAYS`] ngày), dấu chặn quá `block_days` ngày. Trả số dòng đã xoá.
+/// Lịch dọn của mọi khách trên database của `sweep`: thư không còn chờ gửi (hay nhật ký đã dọn mất quá
+/// [`ORPHAN_DAYS`] ngày), dấu chặn do dội cứng quá `block_days` ngày. Trả số dòng đã xoá.
 pub(crate) async fn sweep(
     sweep: AllTenants<'_>,
     at: Timestamp,
@@ -199,8 +210,12 @@ pub(crate) async fn sweep(
     }
     let block_cutoff = at - Duration::from_hours(24 * i64::from(block_days));
     let transaction = sweep.begin_write().await?;
-    deleted +=
-        transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
+    deleted += transaction
+        .delete::<Block>()
+        .filter(Block::COMPLAINT.eq(false))
+        .filter(Block::CREATED_AT.lt(block_cutoff))
+        .exec()
+        .await?;
     transaction.commit().await?;
     Ok(deleted)
 }
