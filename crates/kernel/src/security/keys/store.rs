@@ -522,7 +522,7 @@ impl DataKeys {
             if !provider.needs_rewrap(with, &sealed) {
                 continue;
             }
-            // Giữ đúng AAD đã bọc (đang hoạt động / đã nghỉ, kể cả khoá nghỉ kiểu cũ).
+            // Giữ đúng AAD đã bọc (đang hoạt động / đã nghỉ).
             let sealing = Sealing::of_row(&row)?;
             let (key, aad) =
                 self.unseal(id, tenant, &purpose, kind, sealing, (with, &sealed)).await?;

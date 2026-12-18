@@ -244,9 +244,9 @@ impl FileService {
         let (expires, signature) = raw.split_once('-').ok_or_else(|| link_invalid(id))?;
         let expires: i64 = expires.parse().map_err(|_| link_invalid(id))?;
         let signature = crate::uploads::parse_sha256(signature).ok_or_else(|| link_invalid(id))?;
-        let mut mac = self.keyed_mac(tenant, PURPOSE).await?;
-        mac.update(&message(id, variant, expires));
-        mac.verify_slice(&signature).map_err(|_| link_invalid(id))?;
+        if !self.verify_keyed(tenant, PURPOSE, &message(id, variant, expires), &signature).await? {
+            return Err(link_invalid(id));
+        }
         if Timestamp::now().as_unix_seconds() > expires {
             return Err(link_expired(id));
         }

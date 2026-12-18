@@ -54,8 +54,19 @@ pub trait RelocateTable: Send + Sync {
     async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error>;
 }
 
+// Bảng lịch sử migration của module có dòng: database đã chạy module. Đọc qua pool đọc như `moves.rs`: lịch sử
+// migration chỉ đổi lúc triển khai, bản sao trễ vài giây không đổi kết quả; không chiếm kết nối ghi duy nhất của
+// SQLite (một check đang giữ transaction ghi gọi hàm này sẽ không tự chờ chính mình).
+async fn has_module(database: &Database, module: &str) -> Result<bool, Error> {
+    let history = format!("{module}_migrations");
+    Ok(crate::migration::module_installed(database.read(), &history).await?)
+}
+
 /// A check of a whole split / merge run that no single table answers, e.g. a cap the receiving tenant would exceed
-/// once the merged tenant's rows arrive. Contributed in `start` (`contribute::<dyn RelocationCheck>`). Read only.
+/// once the merged tenant's rows arrive. Contributed in `start` (`contribute::<dyn RelocationCheck>`), and by a
+/// turned-off module in `Module::dormant` (`DormantContext::relocation_check`): then the kernel asks it only when the
+/// source database has the module's tables, and the target may lack them
+/// ([`RelocationContext::target_has_module`]). Read only.
 ///
 /// The kernel asks it in the dry run and when the run starts (each refusal is a blocking reason of the plan, in the
 /// caller's language; the first one stops the start), then again at the end of the freeze step, when the tenants take
@@ -164,6 +175,17 @@ impl RelocationContext {
     /// Database of the target tenant.
     pub fn target(&self) -> &Database {
         &self.target
+    }
+
+    /// Whether the source database has the tables of module `module` (its migration history). A turned-off module's
+    /// tables may exist at one end of the run only: a database that never ran the module holds none of its rows.
+    pub async fn source_has_module(&self, module: &str) -> Result<bool, Error> {
+        has_module(&self.source, module).await
+    }
+
+    /// Like [`source_has_module`](Self::source_has_module), for the target database.
+    pub async fn target_has_module(&self, module: &str) -> Result<bool, Error> {
+        has_module(&self.target, module).await
     }
 
     /// A read-only `Snapshot` of the source database across every tenant that sees every

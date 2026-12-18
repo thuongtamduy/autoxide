@@ -118,6 +118,7 @@ impl Modules {
             &self.translations,
             &self.personal_data,
             self.sync_keep,
+            &self.entitlements,
         )?;
         self.dormant_subscriptions = dormant_started.subscriptions;
         self.dormant_jobs = dormant_started.jobs;
@@ -257,6 +258,8 @@ impl Modules {
         let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
         policies.add_switch_hooks(hooks);
         policies.add_checks(self.apis.contributions::<dyn crate::tenancy::RelocationCheck>());
+        // Module đang nghỉ: bảng của nó vẫn đi theo lượt tách / gộp, nên kiểm của nó vẫn được hỏi.
+        policies.add_checks(dormant_started.checks);
         // Luồng thay đổi của đồng bộ ngoại tuyến: tách / gộp ghi mốc "đồng bộ lại từ đầu" vào đó.
         policies.add_sync_tables(
             every()

@@ -192,6 +192,32 @@ async fn link_het_han_va_link_cua_noi_luu() {
     .unwrap();
 }
 
+/// Đổi khoá gốc (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`): link tải xuống cấp bằng khoá cũ vẫn tải được tới hạn; bỏ
+/// khoá cũ thì link đó thành sai.
+#[tokio::test]
+async fn link_tai_xuong_cap_truoc_khi_doi_khoa_goc() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service_on(test, no_limits(), Arc::new(MemoryStorage::new())).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let file = upload(&files, &tenant, &ada, "a.txt", "text/plain", b"hello").await;
+        let expires = autoxide_kernel::time::Timestamp::now().as_unix_seconds() + 600;
+        let raw = files.signed_download_raw(&tenant, file.id, None, expires).await.unwrap();
+        let whole = RangeRequest::default();
+        let mut files = files;
+        crate::uploads::tests::rekeyed(&mut files, &database, Vec::new());
+        let error =
+            files.download_by_link(&tenant, file.id, None, &raw, &whole, |_| false).await.err();
+        assert_eq!(error.unwrap().code(), "files.download_link_invalid");
+        crate::uploads::tests::rekeyed(&mut files, &database, vec![vec![7; 32]]);
+        let download =
+            files.download_by_link(&tenant, file.id, None, &raw, &whole, |_| false).await;
+        assert!(download.unwrap().unwrap().content.is_some());
+    })
+    .await
+    .unwrap();
+}
+
 /// Xoá mọi file thường dưới `dir` (nội dung đã lưu), giữ thư mục.
 fn wipe_contents(dir: &std::path::Path) {
     for entry in std::fs::read_dir(dir).unwrap() {
