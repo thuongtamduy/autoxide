@@ -442,8 +442,8 @@ impl Bounces {
     }
 
     /// `address` đang bị chặn ở khách `tenant`: ghi một thư bị bỏ (nguồn `dedupe_key`) và trả `true`. `private`: thư có
-    /// người nhận riêng tư (`crate::private`) — không ghi gì lên dòng sổ dội (lúc bỏ và nguồn trùng với dòng nhật ký thì
-    /// lộ ra địa chỉ của dòng đó), chỉ trả `true`.
+    /// người nhận riêng tư (`crate::private`) — bị chặn cả bởi dấu chặn riêng của địa chỉ, và không ghi gì lên dòng sổ
+    /// dội (lúc bỏ và nguồn trùng với dòng nhật ký thì lộ ra địa chỉ của dòng đó), chỉ trả `true`.
     pub(crate) async fn skip_if_suppressed(
         &self,
         tenant: &TenantContext,
@@ -451,6 +451,14 @@ impl Bounces {
         dedupe_key: Option<&str>,
         private: bool,
     ) -> Result<bool, Error> {
+        // Thư riêng tư còn bị chặn bởi dấu chặn riêng (`crate::private::block`) của địa chỉ.
+        if private && let Some(messages) = &self.messages {
+            let block = messages.private_block(tenant, address).await?;
+            if crate::private::blocked(tenant, block).await? {
+                metrics::counter!("mail_skipped_suppressed_total").increment(1);
+                return Ok(true);
+            }
+        }
         // `read_latest()`: quyết định gửi hay bỏ thư dẫn tới một lần ghi (job gửi); bản sao đọc trễ có thể chưa thấy
         // một lệnh chặn vừa ghi (chặn tay theo yêu cầu của chủ địa chỉ, khiếu nại). Vẫn không chiếm kết nối ghi.
         let suppressed = tenant
@@ -554,6 +562,7 @@ impl Bounces {
         id: Uuid,
     ) -> Result<Bounce, Error> {
         principal.require(&BOUNCES_MANAGE)?;
+        let block = self.block_of(tenant, id).await?;
         // Đọc trong transaction ghi: quyết định "có gỡ không, có ghi event không" không dựa trên bản sao đọc trễ.
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng (Postgres `FOR UPDATE`): hai lần gỡ cùng lúc, hay gỡ cùng lúc với một lần chặn, xét lần lượt —
@@ -565,7 +574,12 @@ impl Bounces {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
+        // Gỡ chặn địa chỉ thì gỡ cả dấu chặn thư riêng tư của nó (nếu có; người gỡ không biết, không thấy).
+        if let Some(block) = block {
+            crate::private::unblock(&transaction, block).await?;
+        }
         if before.suppressed_at.is_none() && before.strikes == 0 {
+            transaction.commit().await?;
             return Ok(Bounce { row: before });
         }
         let at = now();
@@ -611,13 +625,29 @@ impl Bounces {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&BOUNCES_MANAGE)?;
+        let block = self.block_of(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let deleted = transaction.delete::<Row>().filter(Row::ID.eq(id)).exec().await?;
+        // Xoá dấu vết của địa chỉ: cả dấu chặn thư riêng tư của nó.
+        if let Some(block) = block {
+            crate::private::unblock(&transaction, block).await?;
+        }
         transaction.commit().await?;
         if deleted == 0 {
             return Err(not_found(id));
         }
         Ok(())
+    }
+
+    /// ID dấu chặn thư riêng tư (`crate::private::block`) của địa chỉ ở dòng `id`; `None` khi không có dòng. Tính trước
+    /// khi mở transaction ghi (đọc khoá của khách).
+    async fn block_of(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Uuid>, Error> {
+        let Some(messages) = &self.messages else { return Ok(None) };
+        let row = tenant.db().read_latest().find::<Row>().filter(Row::ID.eq(id)).one().await?;
+        match row {
+            Some(row) => Ok(Some(messages.private_block(tenant, &row.address).await?)),
+            None => Ok(None),
+        }
     }
 
     /// Số liệu của khách: địa chỉ trong sổ, đang chặn, dội và bị bỏ trong 30 ngày.

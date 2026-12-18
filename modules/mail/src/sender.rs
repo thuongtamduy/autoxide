@@ -192,7 +192,7 @@ fn sender_missing() -> Error {
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Sender {
-    /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; địa chỉ riêng tư (nếu có) bị xoá.
+    /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; thư riêng tư (nếu có) bị xoá.
     async fn gave_up(&self, job: &JobContext, _error: &str) {
         if let Some(tenant) = &job.tenant {
             self.note(tenant, job.id, Status::Failed, None).await;
@@ -201,7 +201,7 @@ impl JobHandler for Sender {
     }
 
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let mut mail: SendMail =
+        let mail: SendMail =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
         let tenant = job
             .tenant
@@ -210,16 +210,14 @@ impl JobHandler for Sender {
         if !mail.private {
             return self.deliver(job, tenant, mail).await;
         }
-        // Người nhận riêng tư: địa chỉ ở bảng riêng. Đã bị xoá (job kẹt quá hạn giữ): thất bại có mã, không gửi.
-        let Some(address) = crate::private::address(tenant, job.id).await? else {
+        // Người nhận riêng tư: cả thư ở bảng riêng. Đã bị xoá: thất bại có mã, không gửi.
+        let Some(mail) = crate::private::mail(tenant, job.id).await? else {
             tracing::warn!(job_id = %job.id, "mail not sent: its private recipient was already deleted");
             self.fail(tenant, job.id, crate::private::FORGOTTEN).await;
             return Ok(());
         };
-        mail.to = address.clone();
-        mail.rcpt = Some(address);
         let done = self.deliver(job, tenant, mail).await;
-        // Job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn): địa chỉ không còn cần. Lỗi (job thử lại) thì giữ.
+        // Job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn): thư không còn cần. Lỗi (job thử lại) thì giữ.
         if done.is_ok() {
             self.forget_private(tenant, job.id).await;
         }
@@ -327,6 +325,13 @@ impl Sender {
             Delivery::Rejected { code, enhanced } => {
                 tracing::warn!(job_id = %job.id, code = %code, "mail rejected for good by the receiving server");
                 let address = crate::bounces::address_of(&recipient);
+                // ID dấu chặn của thư riêng tư: đọc khoá của khách TRƯỚC khi mở transaction ghi (SQLite một bên ghi).
+                let block = match (&address, mail.private) {
+                    (Some(address), true) => {
+                        Some(self.messages.private_block(tenant, address).await?)
+                    }
+                    _ => None,
+                };
                 let transaction = tenant.db().begin_write().await?;
                 // Sổ dội cùng transaction với event: không bao giờ có cái này mà thiếu cái kia.
                 // Chỉ mã chắc chắn về NGƯỜI NHẬN mới vào sổ dội (lỗi của bên gửi không làm chặn oan người nhận).
@@ -336,10 +341,19 @@ impl Sender {
                 if let Some(address) = &address
                     && hard
                 {
-                    let label = enhanced.as_deref().map_or(code.clone(), |e| format!("{code} {e}"));
-                    self.bounces.record_hard(&transaction, tenant, address, &label).await?;
-                    // Sổ dội gắn với tài khoản đó: xoá khi tài khoản bị xoá.
-                    self.bounces.link_user(&transaction, address, user).await?;
+                    if mail.private {
+                        // Thư riêng tư: dấu chặn theo HMAC, không vào sổ dội (giờ trên sổ trùng giờ dòng nhật ký đổi
+                        // sang `bounced` là lộ địa chỉ của dòng đó). Khoá tính sẵn ở trên, trước transaction.
+                        if let Some(block) = block {
+                            crate::private::block(&transaction, tenant, block).await?;
+                        }
+                    } else {
+                        let label =
+                            enhanced.as_deref().map_or(code.clone(), |e| format!("{code} {e}"));
+                        self.bounces.record_hard(&transaction, tenant, address, &label).await?;
+                        // Sổ dội gắn với tài khoản đó: xoá khi tài khoản bị xoá.
+                        self.bounces.link_user(&transaction, address, user).await?;
+                    }
                 }
                 // Event không mang địa chỉ: bảng event và webhook không giữ email sau khi tài khoản bị xoá. Ai cần
                 // địa chỉ (đã che) đọc nhật ký thư theo `message_id`.
@@ -391,7 +405,7 @@ impl Sender {
         self.attachments.load(tenant, snapshot, &mail.attachments).await
     }
 
-    /// Xoá địa chỉ riêng tư của job `id` (không có thì thôi). Lỗi chỉ ghi log: job đã gửi thư, chạy lại là gửi lần hai;
+    /// Xoá thư riêng tư của job `id` (không có thì thôi). Lỗi chỉ ghi log: job đã gửi thư, chạy lại là gửi lần hai;
     /// lịch dọn xoá dòng sót.
     async fn forget_private(&self, tenant: &TenantContext, id: uuid::Uuid) {
         let forgot = tokio::time::timeout(NOTE_LIMIT, crate::private::forget(tenant, id));

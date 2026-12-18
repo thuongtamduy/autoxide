@@ -141,13 +141,13 @@ impl Bounces {
         self.apply(&tenant, &address, &feedback, Some(copy)).await.map(Some)
     }
 
-    /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`.
+    /// Dòng nhật ký của bản thư `message` gửi tới `address` ở `tenant`, và có phải thư riêng tư không.
     async fn copy_of(
         &self,
         tenant: &TenantContext,
         message: Uuid,
         address: &str,
-    ) -> Result<Option<Uuid>, Error> {
+    ) -> Result<Option<(Uuid, bool)>, Error> {
         let messages = self
             .messages
             .as_ref()
@@ -162,7 +162,7 @@ impl Bounces {
         tenant: &TenantContext,
         address: &str,
         feedback: &Feedback,
-        copy: Option<Uuid>,
+        copy: Option<(Uuid, bool)>,
     ) -> Result<FeedbackOutcome, Error> {
         let at = now();
         // Mã băm người nhận của nhật ký thư: tính trước khi mở transaction (đọc khoá của khách).
@@ -170,18 +170,30 @@ impl Bounces {
             (Some(messages), None) => Some(messages.recipient_hash(tenant, address).await?),
             _ => None,
         };
-        let transaction = tenant.db().begin_write().await?;
         let code = feedback.code.as_deref().map(str::trim).filter(|code| !code.is_empty());
-        let (suppressed, status) = match feedback.kind {
+        let status = match feedback.kind {
+            FeedbackKind::HardBounce => crate::messages::Status::Bounced,
+            FeedbackKind::Complaint => crate::messages::Status::Complained,
+        };
+        // Phản hồi về thư riêng tư: dấu chặn theo HMAC thay cho sổ dội (giờ ghi trên sổ trùng giờ dòng nhật ký đổi
+        // trạng thái là lộ địa chỉ của dòng đó); dòng nhật ký vẫn đổi trạng thái.
+        if let (Some(messages), Some((id, true))) = (&self.messages, copy) {
+            let block = messages.private_block(tenant, address).await?;
+            let transaction = tenant.db().begin_write().await?;
+            let suppressed = crate::private::block(&transaction, tenant, block).await?;
+            messages.reported_copy(&transaction, id, status, code).await?;
+            transaction.commit().await?;
+            return Ok(FeedbackOutcome { suppressed });
+        }
+        let copy = copy.map(|(id, _)| id);
+        let transaction = tenant.db().begin_write().await?;
+        let suppressed = match feedback.kind {
             FeedbackKind::HardBounce => {
                 let label = code.unwrap_or("provider");
-                let suppressed =
-                    self.record_hard_at(&transaction, tenant, address, label, at).await?;
-                (suppressed, crate::messages::Status::Bounced)
+                self.record_hard_at(&transaction, tenant, address, label, at).await?
             }
             FeedbackKind::Complaint => {
-                let suppressed = self.record_complaint(&transaction, tenant, address, at).await?;
-                (suppressed, crate::messages::Status::Complained)
+                self.record_complaint(&transaction, tenant, address, at).await?
             }
         };
         // Nhật ký thư: thư được báo đổi trạng thái, cùng transaction với sổ dội; sổ dội gắn với tài khoản nhận của thư

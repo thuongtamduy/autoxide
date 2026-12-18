@@ -1877,14 +1877,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
 - **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
   phụ thuộc module gửi): dòng nhật ký không có người nhận (API `recipient: null`), mã băm theo khoá dẫn xuất khác và gồm
-  mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng; địa
-  chỉ thô không vào payload job (bảng job giữ 7 ngày sau khi xong) mà ở `mail_private_recipients`, xoá khi job xong hay
-  bỏ cuộc, lịch dọn nhật ký xoá dòng sót quá 7 ngày (job chạy sau đó thất bại `mail.recipient_forgotten`, không gửi);
-  không cc / bcc. Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả
-  `address: null`, xoá địa chỉ sau 2 ngày) — người giữ `mail.messages.read` không được dò ra ai đã gửi yêu cầu (Luật
-  91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn
-  lên sổ dội. Còn lại: dội cứng / khiếu nại vẫn vào sổ dội (cần để không gửi lại), giờ của nó trùng giờ đổi trạng thái
-  dòng nhật ký — chỉ người giữ thêm `mail.bounces.read` ghép được.
+  mã thư, nên `?email=` (REST, MCP, GraphQL) không bao giờ khớp mà phản hồi dội nêu `Message-ID` vẫn gán đúng dòng. Cả
+  thư (người nhận, tiêu đề, thân, header) không vào payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ cờ
+  `private`) mà ở `mail_private_recipients`, xoá khi job xong hay bỏ cuộc; lịch dọn xoá dòng mà dòng nhật ký đã qua
+  `queued` / `waiting`, hay nhật ký đã dọn mất quá 7 ngày — thư chờ hạn mức bao lâu cũng giữ. Dội cứng / khiếu nại của
+  thư riêng tư không vào sổ dội mà thành dấu chặn `mail_private_blocks` (ID = HMAC địa chỉ, không API nào đọc; hết theo
+  hạn sổ dội, gỡ / xoá dòng sổ của địa chỉ thì gỡ theo): chỉ chặn thư riêng tư — chặn cả thư thường là lộ "địa chỉ này
+  từng nhận thư riêng tư". Thư tới địa chỉ đang chặn bị bỏ mà không ghi lúc bỏ / nguồn lên sổ. Không cc / bcc.
+  Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả `address: null`,
+  xoá địa chỉ sau 2 ngày) — người giữ `mail.messages.read`, kể cả cùng `mail.bounces.read`, không được dò ra ai đã gửi
+  yêu cầu: dòng sổ dội ghi cùng lúc dòng nhật ký đổi sang `bounced` / `complained` thì ghép được theo giờ (Luật
+  91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Tách khách: job không đi theo (kernel chỉ chờ job tới hạn),
+  bảng cũng ở lại khách nguồn nên job chạy tiếp đủ thư; gộp: kernel đưa job chưa xong vào dead-letter như mọi thư.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤

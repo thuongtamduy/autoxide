@@ -147,6 +147,9 @@ const RECIPIENT_KEY: &str = "autoxide/mail/recipient/v1";
 /// Mục đích của khoá băm người nhận riêng tư: khoá khác hẳn [`RECIPIENT_KEY`], nên không địa chỉ nào lọc ra được nó.
 const PRIVATE_RECIPIENT_KEY: &str = "autoxide/mail/recipient-private/v1";
 
+/// Mục đích của khoá dựng ID dấu chặn thư riêng tư (`crate::private::block`): khác hai khoá trên.
+const PRIVATE_BLOCK_KEY: &str = "autoxide/mail/private-block/v1";
+
 /// Mỗi lô xoá của lịch dọn.
 const CLEANUP_BATCH: u64 = 500;
 
@@ -245,6 +248,23 @@ impl MessageLog {
     ) -> Result<String, Error> {
         let key = self.secrets.derive_for(tenant.id(), PRIVATE_RECIPIENT_KEY).await?;
         hash_with(&key, &format!("{message_id}\n{address}"))
+    }
+
+    /// ID dấu chặn thư riêng tư của `address` (đã chuẩn hoá) ở khách `tenant` (`crate::private::block`): 16 byte đầu
+    /// của HMAC theo khoá riêng — không đảo ngược được ra địa chỉ, cùng địa chỉ luôn cùng ID (ghi lại không thêm dòng).
+    pub(crate) async fn private_block(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Uuid, Error> {
+        let key = self.secrets.derive_for(tenant.id(), PRIVATE_BLOCK_KEY).await?;
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
+            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+        mac.update(address.as_bytes());
+        let digest = mac.finalize().into_bytes();
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        Ok(Uuid::from_bytes(bytes))
     }
 
     /// Khoá băm người nhận của khách `tenant` (dẫn xuất từ khoá gốc): lệnh sinh dữ liệu đo băm hàng triệu dòng bằng
@@ -433,13 +453,14 @@ impl MessageLog {
     /// Bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) của thư `message_id` (phần UUID của `Message-ID`) tới
     /// `address` (đã chuẩn hoá), ở khách `tenant`: ID dòng. Khớp cả dòng thường lẫn dòng người nhận riêng tư (mã băm
     /// gồm mã thư). Bản chưa gửi (`queued`, `skipped`…) không nhận phản hồi. Đọc `read_latest()` (dẫn tới một lần ghi
-    /// vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy.
+    /// vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy. Trả ID dòng, và `true` khi đó là thư có người
+    /// nhận riêng tư (dòng không có người nhận).
     pub(crate) async fn find_copy(
         &self,
         tenant: &TenantContext,
         message_id: Uuid,
         address: &str,
-    ) -> Result<Option<Uuid>, Error> {
+    ) -> Result<Option<(Uuid, bool)>, Error> {
         let hashes = [
             self.recipient_hash(tenant, address).await?,
             self.private_hash(tenant, message_id, address).await?,
@@ -457,7 +478,7 @@ impl MessageLog {
             .limit(1)
             .all()
             .await?;
-        Ok(row.into_iter().next().map(|row| row.id))
+        Ok(row.into_iter().next().map(|row| (row.id, row.recipient.is_empty())))
     }
 
     /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
@@ -610,20 +631,21 @@ pub(crate) const CLEANUP: &str = "mail.messages_cleanup";
 pub(crate) const SWEEP_RETENTION: autoxide_kernel::tenancy::CrossTenant =
     autoxide_kernel::tenancy::CrossTenant::new(
         "mail.messages_retention",
-        "Delete the mail log rows (masked recipients), and the raw addresses of mail with a private recipient, of \
-         every tenant past their keep time.",
+        "Delete the mail log rows (masked recipients), the left-over mail with a private recipient and its expired \
+         address blocks, of every tenant past their keep time.",
     );
 
-/// Job dọn nhật ký thư theo hạn giữ — lúc module bật, và lúc tắt (chỉ cần số ngày giữ).
-pub(crate) struct Cleanup(pub u32);
+/// Job dọn nhật ký thư theo hạn giữ — lúc module bật, và lúc tắt (chỉ cần số ngày giữ): ngày giữ nhật ký, ngày giữ
+/// sổ dội (cho dấu chặn thư riêng tư).
+pub(crate) struct Cleanup(pub u32, pub u32);
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
-        // Địa chỉ thô của thư riêng tư mà job không kịp xoá (job kẹt): cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
+        // Thư riêng tư mà job không kịp xoá, dấu chặn quá hạn: cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
         let forgotten =
-            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now()).await;
+            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now(), self.1).await;
         let deleted = cleanup(self.0, sweep, now()).await;
         let (forgotten, deleted) = (forgotten?, deleted?);
         tracing::info!(

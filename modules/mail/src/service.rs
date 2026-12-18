@@ -68,8 +68,8 @@ pub(crate) struct SendMail {
     /// Thư tài khoản (`MailPriority::Account`): ngân sách gửi riêng.
     #[serde(default)]
     pub(crate) account: bool,
-    /// Người nhận riêng tư (`crate::private`): `to` rỗng, `rcpt` không có — địa chỉ ở bảng `mail_private_recipients`
-    /// theo ID job, bộ chạy điền vào lúc gửi.
+    /// Người nhận riêng tư (`crate::private`): payload job chỉ có cờ này ([`SendMail::placeholder`]) — cả thư ở bảng
+    /// `mail_private_recipients` theo ID job, bộ chạy đọc lúc gửi.
     #[serde(default)]
     pub(crate) private: bool,
 }
@@ -79,6 +79,27 @@ impl Job for SendMail {
 }
 
 impl SendMail {
+    /// Payload job của thư có người nhận riêng tư: không người nhận, tiêu đề, thân hay header — chỉ cờ `private`.
+    pub(crate) fn placeholder() -> Self {
+        SendMail {
+            to: String::new(),
+            cc: Vec::new(),
+            rcpt: None,
+            copy: None,
+            attachments: Vec::new(),
+            on_behalf_of: None,
+            message_id: None,
+            subject: String::new(),
+            text: String::new(),
+            html: None,
+            reply_to: None,
+            headers: Vec::new(),
+            dedupe_key: None,
+            account: false,
+            private: true,
+        }
+    }
+
     /// Người nhận của job này.
     pub(crate) fn recipient(&self) -> &str {
         self.rcpt.as_deref().unwrap_or(&self.to)
@@ -348,16 +369,10 @@ impl Mailer for MailService {
                     mail.private_recipient,
                 )
                 .await?;
-            // Người nhận riêng tư: địa chỉ không vào payload (bảng job giữ 7 ngày sau khi xong), mà vào bảng riêng.
-            let (to, rcpt, private) = if mail.private_recipient {
-                (String::new(), None, Some(recipient))
-            } else {
-                (mail.to.trim().to_owned(), Some(recipient), None)
-            };
             let job = SendMail {
-                to,
+                to: mail.to.trim().to_owned(),
                 cc: cc_header.clone(),
-                rcpt,
+                rcpt: Some(recipient),
                 copy: Some(copy.as_str().to_owned()),
                 subject: mail.subject.clone(),
                 text: mail.text.clone(),
@@ -379,7 +394,14 @@ impl Mailer for MailService {
                 on_behalf_of: on_behalf_of.clone(),
                 message_id: Some(message_id),
                 account: mail.priority == MailPriority::Account,
-                private: private.is_some(),
+                private: mail.private_recipient,
+            };
+            // Người nhận riêng tư: cả thư (người nhận, tiêu đề, thân) không vào payload (bảng job giữ 7 ngày sau khi
+            // xong), mà vào bảng riêng, xoá khi job xong; payload chỉ còn cờ `private`.
+            let (job, private) = if mail.private_recipient {
+                (SendMail::placeholder(), Some(job))
+            } else {
+                (job, None)
             };
             jobs.push((job, options, entry, private));
         }
@@ -393,8 +415,8 @@ impl Mailer for MailService {
             // Nhật ký: dòng của thư mang ID của job, cùng transaction (không có thư mà thiếu dòng, hay ngược lại). Khoá
             // chống trùng đã có thư: không job mới, không dòng mới.
             if let Some(id) = id {
-                if let Some(address) = &private {
-                    crate::private::keep(&transaction, tenant, id, address).await?;
+                if let Some(mail) = &private {
+                    crate::private::keep(&transaction, tenant, id, mail).await?;
                 }
                 self.messages.record(&transaction, tenant, id, entry).await?;
                 ids.push(id);

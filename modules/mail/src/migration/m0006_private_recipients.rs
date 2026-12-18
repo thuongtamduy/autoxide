@@ -1,13 +1,17 @@
-//! Địa chỉ thô của thư có người nhận riêng tư (`Mail::private_recipient`): không nằm trong payload job (bảng job giữ 7
-//! ngày sau khi xong) mà ở bảng riêng, xoá ngay khi thư đi hay bỏ cuộc, lịch dọn hằng ngày xoá dòng sót quá 7 ngày.
+//! Thư có người nhận riêng tư (`Mail::private_recipient`, xem `crate::private`):
 //!
-//! - `mail_private_recipients.id`: ID của job gửi thư (cũng là ID dòng nhật ký).
-//! - Index `created_at` cho lịch dọn. Chạy trên cả SQLite và Postgres.
+//! - `mail_private_recipients`: cả thư (người nhận, tiêu đề, thân) ngoài payload job (bảng job giữ 7 ngày sau khi
+//!   xong), theo ID job (cũng là ID dòng nhật ký); xoá khi thư đi hay bỏ cuộc. Lịch dọn duyệt theo khoá chính.
+//! - `mail_private_blocks`: dấu chặn của thư riêng tư dội cứng / bị khiếu nại; ID là HMAC của địa chỉ, không mang giờ.
+//!   Index `created_at` cho lịch dọn theo hạn.
+//!
+//! Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::migration::prelude::*;
 
 const TABLE: &str = "mail_private_recipients";
-const SWEEP: &str = "mail_private_recipients_created_at_sweep_idx";
+const BLOCKS: &str = "mail_private_blocks";
+const BLOCKS_SWEEP: &str = "mail_private_blocks_created_at_sweep_idx";
 
 pub(crate) struct Migration;
 
@@ -21,15 +25,22 @@ impl autoxide_kernel::migration::Migration for Migration {
             Table::new(TABLE)
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
-                // Địa chỉ như bên gửi đưa (`Tên <địa chỉ>` được): header `To` của thư.
-                .column(schema::text("address"))
+                // JSON của thư như job gửi (có người nhận `Tên <địa chỉ>`).
+                .column(schema::text("mail"))
                 .column(schema::timestamp_with_time_zone("created_at")),
         );
-        plan.create_index(Index::new(SWEEP).on(TABLE, ["created_at"]));
+        plan.create_table(
+            Table::new(BLOCKS)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(Index::new(BLOCKS_SWEEP).on(BLOCKS, ["created_at"]));
     }
 
     fn down(&self, plan: &mut Plan) {
-        plan.drop_index(SWEEP, TABLE);
+        plan.drop_index(BLOCKS_SWEEP, BLOCKS);
+        plan.drop_table(BLOCKS);
         plan.drop_table(TABLE);
     }
 }

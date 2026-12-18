@@ -102,9 +102,11 @@ impl Module for MailModule {
             RecordInfo::of::<bounces::entity::MailBounce>(),
             RecordInfo::of::<messages::entity::MailMessage>(),
             RecordInfo::of::<private::entity::PrivateRecipient>(),
+            RecordInfo::of::<private::entity::PrivateBlock>(),
         ])
-        // `mail_private_recipients` cũng ở lại: job thư riêng tư đang chờ mà bị dời sang nơi khác thì thất bại
-        // `mail.recipient_forgotten`, không gửi — chấp nhận được cho thư hiếm, hạn ngắn.
+        // `mail_private_recipients` ở lại cùng job của nó: tách khách thì job không đi theo (kernel chỉ chờ job tới hạn
+        // chạy xong), chạy tiếp ở khách nguồn; gộp thì kernel đưa job chưa xong vào dead-letter. `mail_private_blocks`
+        // như sổ dội (HMAC theo khoá của khách nguồn).
         // Nhật ký thư như sổ dội: mã băm người nhận dùng khoá của khách nguồn, gộp sang khách khác thì không tra được nữa —
         // ở lại khách nguồn khi tách, bỏ khi gộp.
         .relocation(Relocation::new().ephemeral(&[
@@ -112,6 +114,7 @@ impl Module for MailModule {
             "mail_throttle",
             "mail_messages",
             "mail_private_recipients",
+            "mail_private_blocks",
         ]))
         .permissions([
             bounces::BOUNCES_READ,
@@ -138,11 +141,22 @@ impl Module for MailModule {
         .setting(config::MESSAGE_RETENTION_DAYS.name),
         RetentionPolicy::new(
             "mail.private_recipients",
-            "The raw address of a mail whose sender marked its recipient private, kept out of the job queue: deleted \
-             once the mail is sent or given up on; the daily clean-up deletes any left over after 7 days.",
+            "A mail whose sender marked its recipient private (raw address, subject, body), kept out of the job queue \
+             while it waits to be sent: deleted once it is sent or given up on; the daily clean-up deletes any left \
+             over, and any whose mail log row is gone 7 days after it was queued.",
             DataCategory::Basic,
-            Keep::Days(crate::private::KEEP_DAYS),
-        )])
+            Keep::Days(message_days + crate::private::ORPHAN_DAYS),
+        )
+        .setting(config::MESSAGE_RETENTION_DAYS.name),
+        RetentionPolicy::new(
+            "mail.private_blocks",
+            "A keyed hash of an address that a mail with a private recipient hard-bounced at or drew a spam complaint \
+             from: later mail with a private recipient to it is not sent. Never listed by any API; deleted with the \
+             address's bounce record, or after the bounce keep time.",
+            DataCategory::Basic,
+            Keep::Days(days),
+        )
+        .setting(config::BOUNCE_RETENTION_DAYS.name)])
         .schedules([
             Schedule::new(bounces::CLEANUP, bounces::CLEANUP, std::time::Duration::from_secs(24 * 3600)),
             Schedule::new(
@@ -229,7 +243,10 @@ impl Module for MailModule {
         ));
         context.job(JobRegistration::new(
             messages::CLEANUP,
-            Arc::new(messages::Cleanup(config.message_retention_days)),
+            Arc::new(messages::Cleanup(
+                config.message_retention_days,
+                config.bounce_retention_days,
+            )),
         ))?;
         context.routes(messages::http::routes(messages.clone()))?;
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
@@ -338,7 +355,10 @@ impl Module for MailModule {
         // Nhật ký thư (người nhận che bớt và băm) cũng được dọn theo hạn khi module tắt.
         context.retention_job(JobRegistration::new(
             messages::CLEANUP,
-            Arc::new(messages::Cleanup(config.message_retention_days)),
+            Arc::new(messages::Cleanup(
+                config.message_retention_days,
+                config.bounce_retention_days,
+            )),
         ))?;
         // Bản xuất dữ liệu cá nhân vẫn có phần của mail khi module tắt (như lúc bật).
         let Some(secrets) = context.api::<autoxide_kernel::secret::SecretKey>() else {
