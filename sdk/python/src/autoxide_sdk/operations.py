@@ -5231,7 +5231,8 @@ class Operations:
 
         An administrator of the tenant itself with `kernel.data.export`, or platform staff with
         `kernel.tenants.operate` who entered the tenant under a support access grant in force (header
-        `Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit
+        `Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in
+        (`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit
         events (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per
         record, `{"table": …, "row": {…}}`; password hashes and secrets left out; uploaded file contents
         are not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already

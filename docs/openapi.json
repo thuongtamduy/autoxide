@@ -67556,7 +67556,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`)."
+            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "409": {
             "content": {
@@ -67690,7 +67690,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`)."
+            "description": "Missing permission `kernel.settings.manage` (code `permission_denied`), or it is held only below the tenant's root unit (code `org_out_of_scope`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "422": {
             "content": {
@@ -69757,7 +69757,7 @@
         ]
       },
       "post": {
-        "description": "An administrator of the tenant itself with `kernel.data.export`, or platform staff with\n`kernel.tenants.operate` who entered the tenant under a support access grant in force (header\n`Autoxide-Tenant`). The request and every download are recorded in the tenant's own audit\nevents (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per\nrecord, `{\"table\": …, \"row\": {…}}`; password hashes and secrets left out; uploaded file contents\nare not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already\nrunning it is returned instead of starting another.",
+        "description": "An administrator of the tenant itself with `kernel.data.export`, or platform staff with\n`kernel.tenants.operate` who entered the tenant under a support access grant in force (header\n`Autoxide-Tenant`). Starting an export, downloading it and making a download link need a recent sign-in\n(`step_up_required`); an API key or OAuth client cannot do them. The request and every download are recorded in the tenant's own audit\nevents (`kernel.tenant_export_requested`, `kernel.tenant_export_accessed`). The export runs in the background into one JSON Lines file (one line per\nrecord, `{\"table\": …, \"row\": {…}}`; password hashes and secrets left out; uploaded file contents\nare not included). Poll `GET …/exports/{export_id}` until it is `ready`. If an export is already\nrunning it is returned instead of starting another.",
         "operationId": "kernel_request_tenant_export",
         "parameters": [
           {
@@ -69822,7 +69822,7 @@
                 }
               }
             },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -69832,7 +69832,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`."
           },
           "404": {
             "content": {
@@ -70184,7 +70184,7 @@
                 }
               }
             },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -70194,7 +70194,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`."
           },
           "404": {
             "content": {
@@ -70330,7 +70330,7 @@
                 }
               }
             },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -70340,7 +70340,7 @@
                 }
               }
             },
-            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`)."
+            "description": "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`."
           },
           "404": {
             "content": {
@@ -71576,7 +71576,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
+            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "404": {
             "content": {
@@ -71729,7 +71729,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
+            "description": "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422)."
           },
           "404": {
             "content": {
@@ -80411,7 +80411,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in, or the move changes the inherited value of a setting that needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
           },
           "403": {
             "content": {
@@ -80421,7 +80421,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`)."
+            "description": "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access (`organizations.move_widens_access`), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`)."
           },
           "404": {
             "content": {
@@ -80705,7 +80705,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
           },
           "403": {
             "content": {
@@ -80715,7 +80715,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`)."
           },
           "404": {
             "content": {
@@ -80859,7 +80859,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in, or the setting needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
           },
           "403": {
             "content": {
@@ -80869,7 +80869,7 @@
                 }
               }
             },
-            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), or the unit is not active (`org_frozen`)."
+            "description": "Missing permission (`permission_denied`), it does not cover this unit (`org_out_of_scope`), the unit is not active (`org_frozen`), or the setting needs a recent sign-in that an API key or OAuth client cannot give (`step_up_not_delegable`) or an automation rule cannot give (`step_up_not_automatable`)."
           },
           "404": {
             "content": {
