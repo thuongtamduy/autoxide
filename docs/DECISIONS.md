@@ -1384,10 +1384,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền
   "other" → từ chối khởi động; bit nhóm chỉ `doctor` báo (Kubernetes `fsGroup`). Chi tiết: doc `security/keys*.rs`.
-- **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
+- **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
+  `retired_at` / `retired_sequence` thì khoá không mở). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
   chuỗi chỉ bằng `audit.rotate_chain_key` khi không máy chủ nào ghi (`ACTIVE_TTL` = 60 s).
-  Giới hạn (chỉ checkpoint neo ra ngoài bắt được): bỏ nghỉ bằng tay khoá nghỉ kiểu cũ; kẻ có khoá nghỉ bị lộ + quyền
-  ghi database cắt chuỗi về ≤ mốc, băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
+  Giới hạn (chỉ checkpoint neo ra ngoài bắt được): kẻ có khoá nghỉ bị lộ + quyền ghi database cắt chuỗi về ≤ mốc,
+  băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
 - **Xoá khách = crypto-shredding** (`TenantAdmin::erase` huỷ tenant key). Backup kho khoá giữ không lâu hơn hạn phải
   xoá; khôi phục cần backup kho khoá mới bằng hoặc hơn backup database. Xoá theo chủ thể: giá trị + blind index.
   **Khoá của bảng giữ lại**: module khai purpose bằng `Manifest::retained_keys` (phải có `retained_tables`; chỉ purpose

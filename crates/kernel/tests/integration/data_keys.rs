@@ -156,6 +156,50 @@ async fn khoa_chep_sang_khach_khac_khong_mo_duoc() {
     .unwrap();
 }
 
+// Kẻ ghi được database tự cho khoá nghỉ (đặt `retired_at`, `retired_sequence` để trống) hay bỏ nghỉ một khoá đã nghỉ:
+// AAD gắn trạng thái nghỉ nên dòng không mở được nữa — không có đường dự phòng thử AAD khác.
+#[tokio::test]
+async fn sua_tay_trang_thai_nghi_thi_khoa_khong_mo() {
+    TestDatabase::run(async |test| {
+        let (database, keys) = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await;
+        let backend = database.write().get_database_backend();
+        let write = async |sql: &str| {
+            database
+                .write()
+                .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
+                .await
+                .unwrap();
+        };
+        keys.active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap();
+        write("UPDATE kernel_data_keys SET retired_at = created_at").await;
+        let fresh = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await.1;
+        let error = fresh
+            .all(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("cannot be opened"), "{error}");
+
+        // Khoá nghỉ đúng cách (AAD có việc nghỉ) bị bỏ nghỉ bằng tay: cũng không mở.
+        keys.active(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign).await.unwrap();
+        keys.rotate(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign, None).await.unwrap();
+        // Bỏ khoá mới để khoá cũ thành khoá "đang hoạt động" duy nhất.
+        write("DELETE FROM kernel_data_keys WHERE purpose = 'audit.sign' AND retired_at IS NULL").await;
+        write(
+            "UPDATE kernel_data_keys SET retired_at = NULL, retired_sequence = NULL \
+             WHERE purpose = 'audit.sign' AND retired_at IS NOT NULL",
+        )
+        .await;
+        let fresh = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await.1;
+        let error = fresh
+            .all(&database, DEFAULT_TENANT, "audit.sign", KeyKind::Sign)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("cannot be opened"), "{error}");
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn khoa_cua_khach_ngoai_database_khong_bao_gio_sinh_lai() {
     TestDatabase::run(async |test| {
