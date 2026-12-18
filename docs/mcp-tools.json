@@ -1008,6 +1008,155 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Export the audit log as one file's content (NDJSON or CSV), oldest entry first: the same entries, filters and masking as `audit.list_entries`, the same answer as `GET /api/v1/audit/export`, and recorded the same way (event `audit.log_exported`). At most 2000 entries and 1 MB of content here; a larger result answers `audit.export_too_large_for_tool` — narrow it with `from` / `to`, or download the file with `GET /api/v1/audit/export` (up to 20000 entries).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which entries to export, and as what; every filter is optional.",
+        "maxProperties": 1000,
+        "properties": {
+          "action": {
+            "description": "Only this action (event name), e.g. `auth.user_updated`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_kind": {
+            "description": "Only changes made by these kinds of actor, comma-separated: `user`, `agent`, `service` (a service\naccount), `support`, `app`, `scim`, `system` or `public`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_user_id": {
+            "description": "Only changes made by this user.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "description": "`ndjson` (the default) or `csv`.",
+            "maxItems": 1000,
+            "maxProperties": 1000,
+            "oneOf": [
+              {
+                "description": "File format of an export.",
+                "enum": [
+                  "ndjson",
+                  "csv"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from": {
+            "description": "Only changes that happened at or after this time (RFC 3339).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "include_actor": {
+            "description": "`true` to add `actor_name`, the display name of who made each change.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "module": {
+            "description": "Only changes from this module, e.g. `auth`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_id": {
+            "description": "Only changes made by this request (its `x-request-id`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "description": "Only changes to this record, e.g. `auth.user:<id>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Only changes that happened before this time (RFC 3339); must be later than `from`.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "audit.export_entries",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "An exported part of the audit log.",
+            "properties": {
+              "content": {
+                "description": "The file's content (UTF-8 text), oldest entry first.",
+                "type": "string"
+              },
+              "entries": {
+                "description": "Number of entries in the file.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "file_name": {
+                "description": "The file name, e.g. `audit-20261218T020000Z.ndjson`.",
+                "type": "string"
+              },
+              "media_type": {
+                "description": "`application/x-ndjson` or `text/csv; charset=utf-8`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "file_name",
+              "media_type",
+              "entries",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "audit.read"
+      ],
+      "stability": "official",
+      "title": "Export entries"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get one audit log entry.",
       "input_schema": {
         "additionalProperties": false,
