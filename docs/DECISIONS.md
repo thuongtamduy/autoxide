@@ -2210,8 +2210,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   do bắt buộc (1–1000 ký tự), AI agent cần người duyệt (vì từ đó tin về yêu cầu của một người — có thể là trẻ em — được
   gửi tới địa chỉ đó); cùng đường ghi với token (báo lại kết quả đã lỡ), event `privacy.request_updated` mang trạng thái
   địa chỉ (`contact_status`), không lý do, không địa chỉ; người xác nhận là actor của event (audit log giữ như mọi
-  việc của nhân sự). Cột người và lý do trên dòng yêu cầu (`contact_confirmed_by`,
-  `contact_confirm_reason`) xoá cùng địa chỉ. Địa chỉ quá hạn xác nhận mà job dọn chưa chạy: không xác nhận thay được
+  việc của nhân sự). Xác nhận bằng token cũng phát event này (actor công khai). Cột người và lý do trên dòng yêu cầu
+  (`contact_confirmed_by`, `contact_confirm_reason`) xoá cùng địa chỉ (xoá chủ thể / tài khoản, cả ba nhánh của job
+  dọn). Vì: lý do là chữ tự do nhân sự viết về người giám hộ (giấy tờ, hoàn cảnh) — là dữ liệu cá nhân của người thứ
+  ba, chỉ cần khi còn địa chỉ để giải thích vì sao thư đi tới đó; audit log không xoá được dòng (chuỗi băm) nên không
+  nhận chữ tự do, còn "ai làm, lúc nào, trạng thái trước / sau" đủ để trả lời khi bị hỏi. Chính chủ thể
+  (`/me/requests`, tool `get_my_request` / `list_my_requests` / `submit_my_request`) thấy trạng thái và lúc xác nhận,
+  không thấy người và lý do (cùng lý do; chủ thể không cần ID nhân sự). Địa chỉ quá hạn xác nhận mà job dọn chưa chạy: không xác nhận thay được
   (409 `privacy.request_contact_missing`), như token — thư đã hứa xoá địa chỉ khi không xác nhận kịp. Phản hồi yêu cầu
   cho thấy `contact_status` (`pending` / `confirmed` / `on_record` / `null`) và các mốc, không bao giờ địa chỉ.
   Đồng thời: xác nhận (token hay nhân sự) khoá dòng yêu cầu rồi kiểm lại; xoá chủ thể và job dọn ghi có điều kiện trên

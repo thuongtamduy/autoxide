@@ -347,10 +347,23 @@ pub(crate) struct RequestResponse {
     pub contact_confirm_by: Option<Timestamp>,
     /// When the address was confirmed.
     pub contact_confirmed_at: Option<Timestamp>,
-    /// The staff member who confirmed it for its owner; `null` when the owner confirmed it.
+    /// The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+    /// requests (`/api/v1/privacy/me/requests`).
     pub contact_confirmed_by: Option<Uuid>,
-    /// Why staff confirmed it for its owner.
+    /// Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
     pub contact_confirm_reason: Option<String>,
+}
+
+impl RequestResponse {
+    /// Bản cho chính chủ thể (`/me/requests`, tool `*_my_request*`): bỏ nhân sự nào xác nhận thay địa chỉ và lý do —
+    /// lý do có thể nói về người giám hộ (giấy tờ, hoàn cảnh), và chủ thể không cần ID nhân sự.
+    pub(crate) fn for_subject(request: Request) -> Self {
+        RequestResponse {
+            contact_confirmed_by: None,
+            contact_confirm_reason: None,
+            ..request.into()
+        }
+    }
 }
 
 impl From<Request> for RequestResponse {

@@ -9467,7 +9467,7 @@
                 ]
               },
               "contact_confirm_reason": {
-                "description": "Why staff confirmed it for its owner.",
+                "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
                 "type": [
                   "string",
                   "null"
@@ -9483,7 +9483,7 @@
                 ]
               },
               "contact_confirmed_by": {
-                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24563,7 +24563,7 @@
                   ]
                 },
                 "contact_confirm_reason": {
-                  "description": "Why staff confirmed it for its owner.",
+                  "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
                   "type": [
                     "string",
                     "null"
@@ -24579,7 +24579,7 @@
                   ]
                 },
                 "contact_confirmed_by": {
-                  "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                  "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
                   "format": "uuid",
                   "type": [
                     "string",
@@ -29361,7 +29361,7 @@
             ]
           },
           "contact_confirm_reason": {
-            "description": "Why staff confirmed it for its owner.",
+            "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
             "type": [
               "string",
               "null"
@@ -29377,7 +29377,7 @@
             ]
           },
           "contact_confirmed_by": {
-            "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+            "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
             "format": "uuid",
             "type": [
               "string",

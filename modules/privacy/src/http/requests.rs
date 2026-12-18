@@ -207,7 +207,8 @@ pub(super) async fn submit_my_request(
     ValidJson(input): ValidJson<SubmitRequest>,
 ) -> Result<Created<RequestResponse>, Error> {
     let request = service.submit_own_request(&tenant, &principal, input.into_new(language)).await?;
-    Ok(Created::new(format!("/privacy/me/requests/{}", request.id), request.into()))
+    let location = format!("/privacy/me/requests/{}", request.id);
+    Ok(Created::new(location, RequestResponse::for_subject(request)))
 }
 
 /// List your requests.
@@ -232,7 +233,7 @@ pub(super) async fn list_my_requests(
 ) -> Result<Page<RequestResponse>, Error> {
     let page =
         service.list_own_requests(&tenant, &principal, &PageRequest::try_from(query)?).await?;
-    Ok(page.map(RequestResponse::from))
+    Ok(page.map(RequestResponse::for_subject))
 }
 
 /// Get one of your requests.
@@ -259,7 +260,7 @@ pub(super) async fn get_my_request(
     if request.user_id != principal.user_id() {
         return Err(crate::requests::request_not_found(id));
     }
-    Ok(Data { data: request.into() })
+    Ok(Data { data: RequestResponse::for_subject(request) })
 }
 
 /// Record a request a data subject made on another channel.

@@ -173,6 +173,10 @@ impl PrivacyService {
             .set(Request::CONTACT_EMAIL, None::<String>)
             .set(Request::CONTACT_LOCALE, None::<String>)
             .set(Request::CONTACT_CONFIRM_BY, None::<Timestamp>)
+            // Dòng chờ xác nhận chưa có ba cột dưới; xoá luôn để mọi nhánh xoá cùng một bộ cột.
+            .set(Request::CONTACT_CONFIRMED_AT, None::<Timestamp>)
+            .set(Request::CONTACT_CONFIRMED_BY, None::<Uuid>)
+            .set(Request::CONTACT_CONFIRM_REASON, None::<String>)
             .set(Request::CONTACT_COUNTED_AT, None::<Timestamp>)
             .filter(Request::CONTACT_CONFIRM_BY.lte(Some(at)))
             .exec()

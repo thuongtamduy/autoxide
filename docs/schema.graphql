@@ -16968,7 +16968,7 @@ type RequestResponse {
 	"""
 	contact_confirm_by: String
 	"""
-	Why staff confirmed it for its owner.
+	Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
 	"""
 	contact_confirm_reason: String
 	"""
@@ -16976,7 +16976,8 @@ type RequestResponse {
 	"""
 	contact_confirmed_at: String
 	"""
-	The staff member who confirmed it for its owner; `null` when the owner confirmed it.
+	The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+	requests (`/api/v1/privacy/me/requests`).
 	"""
 	contact_confirmed_by: ID
 	"""

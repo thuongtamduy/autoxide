@@ -241,3 +241,143 @@ async fn tool_mcp_xac_nhan_thay_dia_chi() {
     .await
     .unwrap();
 }
+
+/// Job dọn xoá địa chỉ đã được nhân sự xác nhận thay khi yêu cầu đóng quá một ngày: xoá cả người và lý do xác nhận.
+#[tokio::test]
+async fn job_don_xoa_nguoi_va_ly_do_xac_nhan_thay() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let sweep = autoxide_testkit::all_tenants(app.database());
+        let kid = child(&app, 0xc433).await;
+        let request = record_for_guardian(&app, kid, GUARDIAN).await;
+        let reason = json!({"reason": "Came in person."});
+        let uri = format!("/requests/{request}/contact/confirm");
+        let (status, _) = rest(&app, "POST", &uri, "dpo", Some(reason)).await;
+        assert_eq!(status, StatusCode::OK);
+        let close = json!({"outcome": "completed", "resolution": "Done."});
+        rest(&app, "POST", &format!("/requests/{request}/close"), "dpo", Some(close)).await;
+        assert_eq!(crate::service::PrivacyService::purge_contacts(&sweep).await.unwrap(), 0);
+        hours_ago(&app, request, "closed_at", 25).await;
+        hours_ago(&app, request, "contact_confirmed_at", 25).await;
+        assert_eq!(crate::service::PrivacyService::purge_contacts(&sweep).await.unwrap(), 1);
+        let gone = row(&app, request).await;
+        assert_eq!((gone.contact_email, gone.contact_confirm_by), (None, None));
+        assert_eq!((gone.contact_confirmed_at, gone.contact_confirmed_by), (None, None));
+        assert_eq!((gone.contact_confirm_reason, gone.contact_counted_at), (None, None));
+    })
+    .await
+    .unwrap();
+}
+
+/// Chính chủ thể (`/me/requests`, tool `get_my_request` / `list_my_requests`) thấy địa chỉ đã xác nhận, nhưng không
+/// thấy nhân sự nào xác nhận thay và lý do; nhân sự thì thấy.
+#[tokio::test]
+async fn chu_the_khong_thay_nguoi_va_ly_do_xac_nhan_thay() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let born = (autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(24 * 365 * 5))
+        .format("%Y-%m-%d");
+        let (status, _) =
+            rest(&app, "PUT", "/me/birth-date", "bob", Some(json!({"birth_date": born}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let body = json!({
+            "kind": "access", "contact_email": GUARDIAN,
+            "guardian": {"relation": "parent", "name": "A Parent"},
+        });
+        let (status, made) = rest(&app, "POST", "/me/requests", "bob", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["data"]["contact_status"], "pending");
+        let request = made["data"]["id"].as_str().unwrap().to_owned();
+        let reason = json!({"reason": "The mother came in person with her ID card."});
+        let uri = format!("/requests/{request}/contact/confirm");
+        let (status, staff) = rest(&app, "POST", &uri, "dpo", Some(reason)).await;
+        assert_eq!(status, StatusCode::OK, "{staff}");
+        let (_, staff) = rest(&app, "GET", &format!("/requests/{request}"), "dpo", None).await;
+        assert_eq!(staff["data"]["contact_confirmed_by"], Uuid::from_u128(DPO).to_string());
+        assert!(staff["data"]["contact_confirm_reason"].is_string());
+
+        let hidden = |data: &Value| {
+            assert_eq!(data["contact_status"], "confirmed", "{data}");
+            assert!(data["contact_confirmed_at"].is_string(), "{data}");
+            assert!(data["contact_confirmed_by"].is_null(), "{data}");
+            assert!(data["contact_confirm_reason"].is_null(), "{data}");
+        };
+        let (_, own) = rest(&app, "GET", &format!("/me/requests/{request}"), "bob", None).await;
+        hidden(&own["data"]);
+        let (_, list) = rest(&app, "GET", "/me/requests", "bob", None).await;
+        hidden(&list["data"][0]);
+        let client = app.mcp("bob").await.unwrap();
+        let got = client
+            .call_tool(tool("privacy.get_my_request", json!({"id": request})))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        hidden(&got["data"]);
+        let listed = client
+            .call_tool(tool("privacy.list_my_requests", json!({})))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        hidden(&listed["data"][0]);
+        client.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân sự khách A xác nhận thay yêu cầu của khách B (chung database): 404 như không có, qua REST và MCP; dòng của B
+/// không đổi.
+#[tokio::test]
+async fn xac_nhan_thay_cach_ly_giua_khach() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .tenant("one")
+            .tenant("two")
+            .user_in("one", "dpo-one", 0xd1, &ALL)
+            .user_in("two", "dpo-two", 0xd2, &ALL)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let one = app.tenant("one").await.unwrap();
+        let consents = app.api::<dyn crate::api::SubjectConsents>().unwrap();
+        let subject = crate::api::Subject::Contact(Uuid::from_u128(0xc434));
+        let kid = consents.subject_id(&one, &subject).await.unwrap();
+        let born = (autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(24 * 365 * 5))
+        .format("%Y-%m-%d");
+        let uri = format!("/subjects/{kid}/birth-date");
+        rest(&app, "PUT", &uri, "dpo-one", Some(json!({"birth_date": born}))).await;
+        let body = json!({
+            "user_id": kid, "kind": "access", "channel": "paper", "contact_email": GUARDIAN,
+            "guardian": {"relation": "parent", "name": "A Parent"},
+        });
+        let (status, recorded) = rest(&app, "POST", "/requests", "dpo-one", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{recorded}");
+        let request: Uuid = recorded["data"]["id"].as_str().unwrap().parse().unwrap();
+        let before = row(&app, request).await;
+
+        let uri = format!("/requests/{request}/contact/confirm");
+        let reason = json!({"reason": "Came in person."});
+        let (status, refused) = rest(&app, "POST", &uri, "dpo-two", Some(reason)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+        assert_eq!(refused["code"], "privacy.request_not_found");
+        let two = app.mcp("dpo-two").await.unwrap();
+        let input = json!({"id": request, "reason": "Came in person."});
+        let refused = two
+            .call_tool(tool("privacy.confirm_privacy_request_contact", input))
+            .await
+            .unwrap()
+            .structured_content
+            .unwrap();
+        assert_eq!(refused["code"], "privacy.request_not_found", "{refused}");
+        two.cancel().await.unwrap();
+        assert_eq!(row(&app, request).await, before, "dòng của khách kia bị đổi");
+        assert!(before.contact_confirm_by.is_some());
+    })
+    .await
+    .unwrap();
+}

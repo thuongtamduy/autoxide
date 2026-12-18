@@ -117,7 +117,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
                     if request.user_id != principal.user_id() {
                         return Err(crate::requests::request_not_found(input.id));
                     }
-                    Ok::<_, Error>(RequestResponse::from(request))
+                    Ok::<_, Error>(RequestResponse::for_subject(request))
                 }
             },
         )

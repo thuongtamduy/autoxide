@@ -3474,11 +3474,14 @@ export type Data_RequestResponse = {
     closed_at?: string | null;
     /** For a `pending` address: when it is removed unless confirmed. */
     contact_confirm_by?: string | null;
-    /** Why staff confirmed it for its owner. */
+    /** Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`). */
     contact_confirm_reason?: string | null;
     /** When the address was confirmed. */
     contact_confirmed_at?: string | null;
-    /** The staff member who confirmed it for its owner; `null` when the owner confirmed it. */
+    /**
+     * The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+     * requests (`/api/v1/privacy/me/requests`).
+     */
     contact_confirmed_by?: string | null;
     /**
      * The email address left to tell how the request stands; the address itself is never returned. `pending`: its
@@ -8736,11 +8739,14 @@ export type Page_RequestResponse = {
     closed_at?: string | null;
     /** For a `pending` address: when it is removed unless confirmed. */
     contact_confirm_by?: string | null;
-    /** Why staff confirmed it for its owner. */
+    /** Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`). */
     contact_confirm_reason?: string | null;
     /** When the address was confirmed. */
     contact_confirmed_at?: string | null;
-    /** The staff member who confirmed it for its owner; `null` when the owner confirmed it. */
+    /**
+     * The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+     * requests (`/api/v1/privacy/me/requests`).
+     */
     contact_confirmed_by?: string | null;
     /**
      * The email address left to tell how the request stands; the address itself is never returned. `pending`: its
@@ -10437,11 +10443,14 @@ export type RequestResponse = {
   closed_at?: string | null;
   /** For a `pending` address: when it is removed unless confirmed. */
   contact_confirm_by?: string | null;
-  /** Why staff confirmed it for its owner. */
+  /** Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`). */
   contact_confirm_reason?: string | null;
   /** When the address was confirmed. */
   contact_confirmed_at?: string | null;
-  /** The staff member who confirmed it for its owner; `null` when the owner confirmed it. */
+  /**
+   * The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+   * requests (`/api/v1/privacy/me/requests`).
+   */
   contact_confirmed_by?: string | null;
   /**
    * The email address left to tell how the request stands; the address itself is never returned. `pending`: its

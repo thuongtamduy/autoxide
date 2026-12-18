@@ -7173,13 +7173,14 @@ class RequestResponse(TypedDict):
     #: For a `pending` address: when it is removed unless confirmed.
     contact_confirm_by: NotRequired[str | None]
 
-    #: Why staff confirmed it for its owner.
+    #: Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).
     contact_confirm_reason: NotRequired[str | None]
 
     #: When the address was confirmed.
     contact_confirmed_at: NotRequired[str | None]
 
-    #: The staff member who confirmed it for its owner; `null` when the owner confirmed it.
+    #: The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+    #: requests (`/api/v1/privacy/me/requests`).
     contact_confirmed_by: NotRequired[str | None]
 
     #: The email address left to tell how the request stands; the address itself is never returned. `pending`: its
