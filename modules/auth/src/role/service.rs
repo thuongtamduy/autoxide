@@ -138,6 +138,17 @@ pub(crate) struct RoleService {
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
     mfa_policy: crate::mfa::MfaPolicy,
+    /// Hạn phiên theo khách (`auth.session_idle_minutes`, `auth.session_max_days`) và mức của máy chủ: "phiên còn sống"
+    /// mỗi request xét hạn HIỆN TẠI, khách siết thì có hiệu lực ngay. `None` (test dựng tay): chỉ xét hạn đã lưu.
+    session_limits: Option<SessionLimits>,
+}
+
+/// Hạn phiên: chính sách của khách và mức của máy chủ (hạn không hoạt động, hạn tuyệt đối).
+#[derive(Clone, Debug)]
+pub(crate) struct SessionLimits {
+    pub policy: crate::policy::TenantPolicy,
+    pub idle: autoxide_kernel::time::Duration,
+    pub max: autoxide_kernel::time::Duration,
 }
 
 impl RoleService {
@@ -148,7 +159,14 @@ impl RoleService {
             translations: Default::default(),
             entitlements: Default::default(),
             mfa_policy: Default::default(),
+            session_limits: None,
         }
+    }
+
+    /// Xét hạn phiên hiện tại của khách mỗi request (xem [`SessionLimits`]).
+    pub(crate) fn with_session_limits(mut self, limits: SessionLimits) -> Self {
+        self.session_limits = Some(limits);
+        self
     }
 
     /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).

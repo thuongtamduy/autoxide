@@ -17,6 +17,7 @@ fn handler(services: &Services, mailer: Arc<dyn Mailer>) -> crate::security_mail
         users: services.users.clone(),
         mailer,
         translations: services.verifications.translations.clone(),
+        orgs: None,
     }
 }
 

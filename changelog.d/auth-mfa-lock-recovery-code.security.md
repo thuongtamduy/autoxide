@@ -1,0 +1,1 @@
+- While two-step sign-in checks are paused after too many wrong codes (`auth.mfa_locked`), a valid recovery code is still accepted wherever recovery codes are, and resets the counter; someone who only knows the password can no longer lock the owner out for up to 24 hours. TOTP codes stay locked.

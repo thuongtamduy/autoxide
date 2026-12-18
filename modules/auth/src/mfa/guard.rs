@@ -5,7 +5,9 @@
 //! TOTP, sinh lại recovery code — đi qua CÙNG một bộ đếm: mở lượt đăng nhập mới hay xen kẽ các đường không mở thêm
 //! lượt đoán. Sai [`FREE_ATTEMPTS`] lần liên tiếp thì ngừng kiểm mã của tài khoản trong [`LOCK_BASE`], mỗi lần sai
 //! sau đó gấp đôi thời gian, tối đa [`LOCK_MAX`]; một lần đúng thì về 0. Quản trị viên xoá MFA (`MfaService::reset`)
-//! thì dòng và bộ đếm mất theo — đường khôi phục cho chủ tài khoản bị khoá.
+//! thì dòng và bộ đếm mất theo — đường khôi phục cho chủ tài khoản bị khoá. Đang khoá vẫn nhận recovery code (ở đường
+//! cho phép nó): mỗi mã 80 bit ngẫu nhiên nên trần lần sai không cần cho nó, và người chỉ biết mật khẩu không khoá
+//! được chủ tài khoản khỏi chính tài khoản đó.
 //!
 //! Đếm TRƯỚC khi kiểm ([`claim`]): lượt được đếm như một lần sai, đúng thì xoá ([`settle`]). Đọc rồi ghi dưới khoá
 //! dòng (`SELECT … FOR UPDATE` trên Postgres, SQLite ghi tuần tự sẵn), nên nhiều request cùng lúc không cùng lọt
@@ -104,6 +106,19 @@ pub(super) async fn settle(
     let transaction = tenant.db().begin_write().await?;
     let subject = events::user_subject(user_id);
     outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+    transaction.commit().await
+}
+
+/// Xoá bộ đếm của `user_id` (recovery code đúng lúc đang khoá, xem `MfaService::check_second_factor`).
+pub(super) async fn clear(tenant: &TenantContext, user_id: Uuid) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    transaction
+        .update::<TotpRow>()
+        .set(TotpRow::FAILED_ATTEMPTS, 0)
+        .set(TotpRow::LOCKED_UNTIL, None)
+        .filter(TotpRow::USER_ID.eq(user_id))
+        .exec()
+        .await?;
     transaction.commit().await
 }
 

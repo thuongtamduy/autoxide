@@ -7,9 +7,9 @@
 //! [`SupportService::enter`] mỗi request. Khách chọn chế độ ([`policy`]): `per_request`
 //! (mặc định) — lần cấp `support` chỉ sinh ra khi khách duyệt yêu cầu vào ([`requests`]); `standing` — cấp
 //! thẳng được; `disabled` — chỉ lần cấp `legal_request` còn hiệu lực. Lần cấp `read` chỉ giữ permission
-//! `risk = read`. Khách tự thu hồi lần cấp `support` còn hạn. Mọi việc (cấp, lần vào đầu, thu hồi, hết hạn)
-//! ghi event vào outbox CỦA KHÁCH để audit của khách thấy — trừ lần cấp `legal_request` giữ kín
-//! (`withhold_notice`) tới khi nền tảng gỡ cờ.
+//! `risk = read`. Khách tự thu hồi lần cấp `support` còn hạn. Mọi việc (cấp, lần vào đầu, thu hồi, hết hạn, gỡ cờ
+//! giữ kín) ghi event vào outbox khách nền tảng cùng transaction với việc đó; [`relay`] chuyển sang outbox CỦA KHÁCH
+//! để audit của khách thấy — trừ lần cấp `legal_request` giữ kín (`withhold_notice`) tới khi nền tảng gỡ cờ.
 //!
 //! Dòng nằm ở database của khách nền tảng (`tenant_id` = khách nền tảng, `target_tenant_id` = khách
 //! được vào): một chỗ tra cho mọi request vào, mọi danh sách.
@@ -19,7 +19,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Change, Event, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::tenancy::TenantDirectory;
@@ -84,6 +84,7 @@ pub(crate) struct NewSupportGrant {
 }
 
 pub(crate) mod policy;
+pub(crate) mod relay;
 pub(crate) mod requests;
 
 pub(crate) const SUPPORT: &str = "support";
@@ -118,21 +119,6 @@ impl SupportService {
     /// Khách nền tảng (khách của nhân sự nền tảng).
     pub(crate) fn platform_tenant(&self) -> Result<TenantContext, Error> {
         self.platform()
-    }
-
-    /// Ghi event vào outbox của khách được vào (audit của khách thấy). Database của khách có thể
-    /// khác database nền tảng: transaction riêng, sau khi việc chính đã commit.
-    async fn record_at_target<E: Event + Sync>(
-        &self,
-        target: &TenantContext,
-        actor: Actor,
-        id: Uuid,
-        event: &E,
-    ) -> Result<(), Error> {
-        let transaction = target.db().begin_write().await?;
-        self.outbox.record(&transaction, target, actor, subject(id), event).await?;
-        transaction.commit().await?;
-        Ok(())
     }
 
     /// Việc của nhân sự nền tảng: người gọi phải ở chính khách nền tảng (không qua header "vào"
@@ -286,9 +272,6 @@ impl SupportService {
             .record(&transaction, &platform, Actor::from(principal), subject(row.id), &event)
             .await?;
         transaction.commit().await?;
-        if !row.withhold_notice {
-            self.record_at_target(&target, Actor::from(principal), row.id, &event).await?;
-        }
         tracing::info!(grant_id = %row.id, tenant_id = %row.target_tenant_id, "support access granted");
         Ok(row)
     }
@@ -396,11 +379,6 @@ impl SupportService {
             .record(&transaction, &platform, Actor::from(principal), subject(id), &event)
             .await?;
         transaction.commit().await?;
-        if !after.withhold_notice {
-            let target =
-                self.tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await?;
-            self.record_at_target(&target, Actor::from(principal), id, &event).await?;
-        }
         Ok(after)
     }
 
@@ -433,11 +411,13 @@ impl SupportService {
             .filter(SupportGrantRow::ID.eq(id))
             .exec()
             .await?;
+        let after = SupportGrantRow { withhold_notice: false, ..current.clone() };
+        let event =
+            events::SupportAccessDisclosed(Change::updated(describe(&current), describe(&after)));
+        self.outbox
+            .record(&transaction, &platform, Actor::from(principal), subject(id), &event)
+            .await?;
         transaction.commit().await?;
-        let after = SupportGrantRow { withhold_notice: false, ..current };
-        let target = self.tenants.open_other_tenant(target, &crate::cross_tenant::SUPPORT).await?;
-        let event = events::SupportAccessGranted(Change::created(describe(&after)));
-        self.record_at_target(&target, Actor::from(principal), id, &event).await?;
         Ok(after)
     }
 
@@ -543,13 +523,16 @@ impl SupportService {
                 .filter(SupportGrantRow::FIRST_USED_AT.is_null())
                 .exec()
                 .await?;
-            transaction.commit().await?;
-            if claimed == 1 && !grant.withhold_notice {
+            // Ghi ở khách nền tảng cùng transaction với dấu "đã dùng"; `relay` chuyển sang khách (trừ lần cấp giữ kín).
+            if claimed == 1 {
                 let event = events::SupportAccessStarted(Change::created(describe(&grant)));
                 let actor =
                     Actor::from(&principal.clone().with_access(AccessPath::Support(grant.id)));
-                self.record_at_target(target, actor, grant.id, &event).await?;
+                self.outbox
+                    .record(&transaction, &platform, actor, subject(grant.id), &event)
+                    .await?;
             }
+            transaction.commit().await?;
         }
         let access = AccessPath::Support(grant.id);
         let granted = crate::role::role_grants(&platform, &[grant.role_id]).await?;
@@ -631,6 +614,7 @@ pub(super) fn describe(row: &SupportGrant) -> events::SupportGrantSnapshot {
         revoked_by_tenant: row.revoked_by_tenant,
         scope: row.scope.clone(),
         request_id: row.request_id,
+        withhold_notice: row.withhold_notice,
     }
 }
 

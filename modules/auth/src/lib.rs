@@ -142,6 +142,8 @@ mod step_up;
 mod step_up_tests;
 mod support;
 #[cfg(test)]
+mod support_relay_tests;
+#[cfg(test)]
 mod support_request_tests;
 #[cfg(test)]
 mod support_tests;
@@ -338,7 +340,8 @@ impl Module for AuthModule {
             RoleService::new(context.permissions().clone(), outbox.clone())
                 .with_translations(context.translations().clone())
                 .with_entitlements(entitlements.clone())
-                .with_mfa_policy(mfa_policy.clone()),
+                .with_mfa_policy(mfa_policy.clone())
+                .with_session_limits(sessions.limits()),
         );
         context.usage_counter(&crate::role::MEMBERS_LIMIT, Arc::new(crate::role::MemberCounter))?;
         let mut api_keys = ApiKeyService::new(
@@ -651,6 +654,13 @@ impl AuthModule {
         for subscription in support::requests::subscriptions(state.support.clone()) {
             context.subscribe(subscription)?;
         }
+        // Event hỗ trợ ghi ở khách nền tảng → bản cho khách được vào.
+        for subscription in support::relay::subscriptions(
+            state.support.tenants.clone(),
+            state.support.outbox.clone(),
+        ) {
+            context.subscribe(subscription)?;
+        }
         context
             .job(JobRegistration::new(reset::SEND_RESET, Arc::new(reset::ResetMailer(resets))))?;
         context.job(JobRegistration::new(
@@ -666,6 +676,7 @@ impl AuthModule {
             users: verifications.users.clone(),
             mailer: verifications.mailer.clone(),
             translations: verifications.translations.clone(),
+            orgs: state.orgs.clone(),
         };
         for subscription in security_mail::subscriptions(alerts) {
             context.subscribe(subscription)?;

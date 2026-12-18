@@ -330,6 +330,8 @@ pub(crate) struct SecurityMail {
     pub users: Arc<UserService>,
     pub mailer: Arc<dyn Mailer>,
     pub translations: Translations,
+    /// Cài đặt theo nút (`organizations`, nếu có): ngôn ngữ của khách cho người chưa chọn ngôn ngữ.
+    pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
 }
 
 /// Mỗi event ở [`LISTENED`] một subscription, cùng một bên xử lý.
@@ -624,7 +626,10 @@ impl SecurityMail {
         if crate::pending_registration::is_pending_in(&read, user.id).await? {
             return Ok(());
         }
-        let language = user.locale.as_deref().and_then(Language::from_tag).unwrap_or(Language::En);
+        let language = match user.locale.as_deref().and_then(Language::from_tag) {
+            Some(language) => language,
+            None => self.tenant_language(tenant).await,
+        };
         let at = event.occurred_at.format("%Y-%m-%d %H:%M").to_string();
         let mut params: Vec<(&str, &str)> = vec![("email", user.email.as_str()), ("at", &at)];
         params.extend(alert.params.iter().map(|(key, value)| (*key, value.as_str())));
@@ -651,6 +656,27 @@ impl SecurityMail {
             return Err(error);
         }
         Ok(())
+    }
+}
+
+impl SecurityMail {
+    /// Ngôn ngữ của khách (`organizations.language` ở nút gốc) cho người chưa chọn ngôn ngữ; chưa đặt, không có
+    /// `organizations` hay đọc lỗi thì tiếng Anh — thư cảnh báo không chờ cài đặt.
+    async fn tenant_language(&self, tenant: &TenantContext) -> Language {
+        let Some(orgs) = &self.orgs else { return Language::En };
+        let root = autoxide_kernel::tenancy::root_of(tenant.id());
+        match orgs.setting(tenant, root, "organizations.language").await {
+            Ok(found) => found
+                .and_then(|found| found.value)
+                .as_ref()
+                .and_then(Value::as_str)
+                .and_then(Language::from_tag)
+                .unwrap_or(Language::En),
+            Err(error) => {
+                tracing::warn!(error = %error, "could not read the tenant language for a security mail");
+                Language::En
+            }
+        }
     }
 }
 
@@ -682,6 +708,8 @@ fn one_line(value: &Value) -> String {
 /// không thành link lừa đảo bấm được trong thư bảo mật thật. Trình đọc thư nhận cả tên miền trần (`acct-help.com`),
 /// mọi kiểu hoa thường (`WWW.`), địa chỉ email: nên `.` thành `[.]`, `@` thành `[at]`, `://` bỏ. Ký tự định dạng
 /// (đảo chiều chữ U+202E, khoảng trắng không rộng…) bị bỏ: chúng làm chữ hiện khác với chữ thật.
+///
+/// Dãy từ [`PHONE_DIGITS`] chữ số trở lên (số điện thoại: trình đọc thư biến thành link gọi) bị che phần giữa bằng `*`.
 fn clip(raw: &str, max: usize) -> String {
     let visible: String = raw.chars().filter(|c| !is_format(*c)).map(ascii_lookalike).collect();
     let words: Vec<&str> = visible
@@ -689,8 +717,41 @@ fn clip(raw: &str, max: usize) -> String {
         .filter(|word| !word.is_empty())
         .collect();
     // Thay trước rồi mới cắt: kết quả không bao giờ quá `max` ký tự.
-    let line = words.join(" ").replace("://", " ").replace('.', "[.]").replace('@', "[at]");
+    let line = mask_numbers(&words.join(" "));
+    let line = line.replace("://", " ").replace('.', "[.]").replace('@', "[at]");
     line.chars().take(max).collect()
+}
+
+/// Số chữ số ít nhất của một dãy bị coi là số điện thoại (số cố định Việt Nam ngắn nhất không mã vùng: 7 chữ số).
+const PHONE_DIGITS: usize = 7;
+
+/// Che phần giữa mọi dãy có từ [`PHONE_DIGITS`] chữ số trở lên (xen dấu cách, `-`, `.`, `(`, `)`, `+` vẫn tính một
+/// dãy): giữ hai chữ số đầu và hai chữ số cuối, còn lại thành `*` — trình đọc thư không nhận số có `*` là số gọi được.
+fn mask_numbers(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let joins = |c: char| c.is_ascii_digit() || matches!(c, ' ' | '-' | '.' | '(' | ')' | '+');
+    let mut out = String::with_capacity(line.len());
+    let mut start = 0;
+    while let Some(first) = chars.get(start) {
+        let end = if joins(*first) {
+            chars[start..].iter().position(|c| !joins(*c)).map_or(chars.len(), |at| start + at)
+        } else {
+            start + 1
+        };
+        let run = &chars[start..end];
+        let digits = run.iter().filter(|c| c.is_ascii_digit()).count();
+        let mut seen = 0;
+        for c in run {
+            if c.is_ascii_digit() && digits >= PHONE_DIGITS {
+                seen += 1;
+                out.push(if seen > 2 && seen + 2 <= digits { '*' } else { *c });
+            } else {
+                out.push(*c);
+            }
+        }
+        start = end;
+    }
+    out
 }
 
 /// Dấu chấm và `@` dạng Unicode mà chuẩn tên miền (UTS 46) hay trình đọc thư (NFKC) coi như `.` / `@`: đưa về ASCII
@@ -747,5 +808,8 @@ mod tests {
         assert_eq!(super::one_line(&value), "Go https e[.]co WWW[.]e[.]co x[at]e[.]com moc");
         let long = serde_json::json!("x".repeat(500));
         assert_eq!(super::one_line(&long).chars().count(), super::NAME_MAX);
+        // Số điện thoại (kể cả xen dấu) bị che phần giữa; số ngắn giữ nguyên.
+        let phone = serde_json::json!("Call +84 912-345-678 or (028) 3822 1234, key v2 2024");
+        assert_eq!(super::one_line(&phone), "Call +84 ***-***-*78 or (02*) **** **34, key v2 2024");
     }
 }

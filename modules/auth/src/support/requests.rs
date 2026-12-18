@@ -467,7 +467,6 @@ impl SupportService {
         let event = events::SupportAccessGranted(Change::created(describe(&grant)));
         self.outbox.record(&transaction, &platform, actor, subject(grant.id), &event).await?;
         transaction.commit().await?;
-        self.record_at_target(tenant, actor, grant.id, &event).await?;
         tracing::info!(grant_id = %grant.id, request_id = %id, "support access approved");
         Ok(())
     }
@@ -569,19 +568,14 @@ impl SupportService {
                 .filter(SupportGrantRow::EXPIRY_RECORDED.eq(false))
                 .exec()
                 .await?;
-            claim.commit().await?;
-            if claimed != 1 || grant.withhold_notice {
-                continue;
+            // Ghi ở khách nền tảng cùng transaction với dấu "đã ghi hết hạn"; `relay` chuyển sang khách.
+            if claimed == 1 {
+                let event = events::SupportAccessExpired(Change::created(describe(&grant)));
+                self.outbox
+                    .record(&claim, &platform, Actor::system(), subject(grant.id), &event)
+                    .await?;
             }
-            let target = self
-                .tenants
-                .open_other_tenant(
-                    TenantId::from_uuid(grant.target_tenant_id),
-                    &crate::cross_tenant::SUPPORT,
-                )
-                .await?;
-            let event = events::SupportAccessExpired(Change::created(describe(&grant)));
-            self.record_at_target(&target, Actor::system(), grant.id, &event).await?;
+            claim.commit().await?;
         }
         Ok(())
     }

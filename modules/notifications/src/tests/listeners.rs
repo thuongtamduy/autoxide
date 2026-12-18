@@ -63,9 +63,15 @@ fn auth() -> Emitter {
             EventInfo::new("auth.support_access_requested", "Platform staff asked to enter.")
                 .about_tenant(),
         ],
-        permissions: Vec::new(),
+        permissions: vec![SUPPORT_APPROVE],
     }
 }
+
+// Cùng tên với permission thật của `auth` (người duyệt yêu cầu hỗ trợ); mô tả chép câu đã có bản dịch.
+pub(super) const SUPPORT_APPROVE: Permission = Permission::new(
+    "auth.support_access.approve",
+    "Send security and transactional notifications of a declared kind to people of the tenant.",
+);
 
 // Cùng tên với permission thật của `privacy` (module giả khai lại để danh mục permission có chúng). Mô tả chép câu
 // của permission `notifications` (đã có bản dịch): test không khai bản dịch riêng cho câu của module khác.

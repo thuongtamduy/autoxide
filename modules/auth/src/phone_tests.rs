@@ -499,6 +499,7 @@ async fn doi_hay_xoa_so_co_thu_bao_mat_chi_dang_che() {
             users: services.users.clone(),
             mailer: services.mails.clone(),
             translations: services.verifications.translations.clone(),
+            orgs: None,
         };
         let event = |name: &'static str, payload: serde_json::Value| {
             Delivered::new(services.tenant.clone(), "auth", name, payload)

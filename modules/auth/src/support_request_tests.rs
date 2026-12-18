@@ -5,24 +5,12 @@
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
 use crate::role::RoleInput;
-use crate::support_tests::{Setup, call, set_mode, setup_in};
-
-/// Chạy hết event và job đang chờ.
-async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
-    let dispatcher = app.modules().dispatcher().unwrap();
-    for _ in 0..10 {
-        let events = dispatcher.run_once().await.unwrap();
-        if worker.run_once().await.unwrap() + events == 0 {
-            break;
-        }
-    }
-}
+use crate::support_tests::{Setup, call, set_mode, settle, setup_in};
 
 fn request_body(setup: &Setup, scope: &str, hours: u32) -> Value {
     json!({
@@ -63,6 +51,7 @@ async fn decide(
 }
 
 async fn shop_events(setup: &Setup) -> Vec<String> {
+    settle(&setup.app).await;
     setup
         .shop
         .db()
@@ -357,7 +346,11 @@ async fn lan_cap_chi_doc_va_giu_kin_voi_khach() {
         assert_eq!(status, StatusCode::OK, "{disclosed}");
         let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
         assert_eq!(seen["data"][0]["id"], id.as_str(), "{seen}");
-        assert!(shop_events(&setup).await.contains(&"auth.support_access_granted".to_owned()));
+        // Đúng một event cấp (từ lần gỡ cờ); lần vào đầu lúc còn giữ kín không tới khách.
+        let events = shop_events(&setup).await;
+        let count = |name: &str| events.iter().filter(|seen| *seen == name).count();
+        assert_eq!(count("auth.support_access_granted"), 1, "{events:?}");
+        assert_eq!(count("auth.support_access_started"), 0, "{events:?}");
     })
     .await
     .unwrap();

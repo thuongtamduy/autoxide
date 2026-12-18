@@ -178,7 +178,25 @@ impl RoleService {
         lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
         let all_staff = self.mfa_policy.all_staff(tenant).await?;
-        principal_on(read, tenant, &self.catalog, user_id, session, facts, lasting, all_staff).await
+        // Hạn hiện tại của khách (qua cache cài đặt: thường không thêm câu nào), chỉ khi có phiên.
+        let limits = match (&self.session_limits, session) {
+            (Some(limits), Some(_)) => Some(tokio::try_join!(
+                limits.policy.session_ttl(tenant, limits.idle),
+                limits.policy.session_max(tenant, limits.max),
+            )?),
+            _ => None,
+        };
+        principal_on(
+            read,
+            tenant,
+            &self.catalog,
+            user_id,
+            (session, limits),
+            facts,
+            lasting,
+            all_staff,
+        )
+        .await
     }
 
     /// Quyền LÂU DÀI (như [`Self::lasting_principal`]) của người dùng `user_id`, đọc trên `connection` — transaction ghi
@@ -207,7 +225,8 @@ pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
     all_staff: bool,
 ) -> Result<Principal, Error> {
     let found =
-        principal_on(connection, tenant, catalog, user_id, None, None, true, all_staff).await?;
+        principal_on(connection, tenant, catalog, user_id, (None, None), None, true, all_staff)
+            .await?;
     Ok(found.map_or_else(
         || Principal::new(user_id, []).in_tenant(tenant.id()),
         |(_, principal, _)| principal,
@@ -221,7 +240,10 @@ async fn principal_on<H: Handle<Access = InTenant>>(
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
     user_id: Uuid,
-    session: Option<Uuid>,
+    (session, limits): (
+        Option<Uuid>,
+        Option<(autoxide_kernel::time::Duration, autoxide_kernel::time::Duration)>,
+    ),
     facts: Option<&RequestFacts>,
     lasting: bool,
     all_staff: bool,
@@ -235,12 +257,24 @@ async fn principal_on<H: Handle<Access = InTenant>>(
     // `'x'` khi còn, NULL khi không; không có phiên thì cờ luôn `'x'`.
     let live_flag = match session {
         Some(session) => {
-            let live = read
+            let now = autoxide_kernel::time::Timestamp::now();
+            let mut live = read
                 .sub(RefreshTokenRow::TENANT_ID)
                 .filter(RefreshTokenRow::FAMILY_ID.eq(session))
                 .filter(RefreshTokenRow::USED_AT.is_null())
                 .filter(RefreshTokenRow::REVOKED_AT.is_null())
-                .filter(RefreshTokenRow::EXPIRES_AT.gt(autoxide_kernel::time::Timestamp::now()));
+                .filter(RefreshTokenRow::EXPIRES_AT.gt(now));
+            // Hạn hiện tại của khách (siết giữa chừng thì có hiệu lực ngay, không chờ token hết hạn đã lưu): token cuối
+            // tạo trong hạn không hoạt động, phiên mở trong hạn tuyệt đối (dòng cũ không có mốc: tính từ chính dòng).
+            if let Some((idle, max)) = limits {
+                live = live.filter(RefreshTokenRow::CREATED_AT.gt(now - idle)).filter(
+                    Cond::any().with(RefreshTokenRow::SESSION_STARTED_AT.gt(Some(now - max))).with(
+                        Cond::all()
+                            .with(RefreshTokenRow::SESSION_STARTED_AT.is_null())
+                            .with(RefreshTokenRow::CREATED_AT.gt(now - max)),
+                    ),
+                );
+            }
             Expr::case_when(
                 UserRow::TENANT_ID.in_sub(live),
                 Expr::value(Some(LIVE.to_owned())),
