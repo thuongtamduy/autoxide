@@ -27,9 +27,22 @@ pub(crate) fn push_subscription_invalid() -> Error {
     Error::new(
         ErrorKind::Validation,
         "notifications.push_subscription_invalid",
-        "The push subscription is not valid: send the `endpoint` (https, on a public server) and the \
-         `p256dh` and `auth` keys of the browser's PushSubscription.",
+        "The push subscription is not valid: send the `endpoint` (https, on a push service this server allows) and \
+         the `p256dh` and `auth` keys of the browser's PushSubscription.",
     )
+}
+
+/// Endpoint nằm trên một dịch vụ đẩy được phép (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`): host trùng một mục hay là host con
+/// của nó, cổng mặc định. Endpoint do người dùng gửi, bộ gửi sẽ gọi tới nó: chỉ "URL công khai" thì máy chủ thành công
+/// cụ gọi URL bất kỳ thay người dùng.
+pub(crate) fn push_host_allowed(endpoint: &str, hosts: &[String]) -> bool {
+    let Ok(url) = url::Url::parse(endpoint) else { return false };
+    let (Some(host), None) = (url.host_str(), url.port()) else { return false };
+    let host = host.to_ascii_lowercase();
+    hosts.iter().any(|allowed| {
+        host == *allowed
+            || host.strip_suffix(allowed.as_str()).is_some_and(|rest| rest.ends_with('.'))
+    })
 }
 
 pub(crate) fn push_subscription_not_found() -> Error {
@@ -202,6 +215,7 @@ impl NotificationsService {
         let valid = endpoint.to_ascii_lowercase().starts_with("https://")
             && autoxide_kernel::unstable::net::check_target_url(&endpoint, &["https"], false)
                 .is_ok()
+            && push_host_allowed(&endpoint, &self.config.push_hosts)
             && endpoint.len() <= 2000
             && !endpoint.chars().any(char::is_control)
             && base64url(&input.p256dh, 80, 100)

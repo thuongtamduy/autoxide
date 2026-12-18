@@ -157,7 +157,7 @@ async fn day_bi_mat_thi_xoa_dang_ky() {
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
         let p256dh = "B".repeat(87);
-        let endpoint = "https://push.example/send/abc";
+        let endpoint = "https://fcm.googleapis.com/send/abc";
         let bad = json!({"endpoint": "http://insecure.example", "keys": {"p256dh": p256dh, "auth": "a".repeat(22)}});
         let (status, problem) = call(&fx.app, "POST", "/me/push-subscriptions", "alice", Some(bad)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

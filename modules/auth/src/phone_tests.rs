@@ -736,3 +736,44 @@ async fn tran_chung_dem_chung_giua_cac_khach_va_bo_qua_sandbox() {
     .await
     .unwrap();
 }
+
+/// Trần tổng của khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`): nhiều tài khoản xin mã cho nhiều số khác nhau (không
+/// chạm trần tài khoản, trần số) vẫn dừng ở trần của khách; khách khác không bị ảnh hưởng.
+#[tokio::test]
+async fn tran_tong_cua_khach_chan_nhieu_tai_khoan_nhieu_so() {
+    use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let sms = Arc::new(FakeSmsSender::new());
+        let mut phones = phones(&services, Some(sms.clone()), None);
+        phones.tenant_per_hour = 3;
+        let tenant = &services.tenant;
+        for round in 0..3 {
+            let user = person(&services, &format!("user{round}@example.com")).await;
+            phones.start(tenant, user, &format!("+8498765432{round}"), Language::En).await.unwrap();
+        }
+        let late = person(&services, "late@example.com").await;
+        let refused = phones.start(tenant, late, "+84987654329", Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.phone_code_throttled");
+        assert_eq!(sms.sent.lock().unwrap().len(), 3);
+        // Khách khác đếm riêng.
+        let other = TenantContext::new(
+            TenantId::from_uuid(Uuid::now_v7()),
+            "other",
+            "Other",
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            services.database.clone(),
+        );
+        let input = NewUser {
+            email: "bob@other.example".to_owned(),
+            name: "Bob".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let bob = services.users.create(&other, Actor::system(), input).await.unwrap().id;
+        phones.start(&other, bob, "+84987654329", Language::En).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

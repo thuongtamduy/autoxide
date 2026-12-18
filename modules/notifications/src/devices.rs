@@ -1,7 +1,7 @@
 //! Trần số thiết bị nhận push của một người: mỗi người tối đa [`MAX_DEVICES`] đăng ký web push và [`MAX_DEVICES`] token
 //! thiết bị di động. Đăng ký thứ `MAX_DEVICES + 1` gỡ cái lâu không dùng nhất, trong cùng transaction với lần đăng ký.
 //!
-//! Vì sao: endpoint web push do người dùng gửi lên (URL https công khai bất kỳ) — không trần thì một người đăng ký
+//! Vì sao: endpoint web push do người dùng gửi lên (URL trên dịch vụ đẩy được phép, đường dẫn tuỳ ý) — không trần thì một người đăng ký
 //! hàng nghìn URL và mỗi tin máy chủ gọi tới chúng; và job gửi chỉ đọc một số dòng có hạn, quá số đó thì có thiết bị
 //! lặng lẽ không nhận. Có trần thì job gửi đọc hết.
 

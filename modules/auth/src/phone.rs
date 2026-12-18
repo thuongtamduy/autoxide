@@ -11,7 +11,8 @@
 //! Hạn mức (đếm trong database, đúng khi chạy nhiều máy chủ — `Throttle` của kernel, khoá lưu dạng HMAC): mỗi tài
 //! khoản [`SENDS_PER_HOUR`] mã mỗi giờ, mỗi số [`SENDS_PER_NUMBER_PER_HOUR`] mã mỗi giờ trong khách và
 //! `AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER` mã mỗi giờ trên toàn máy chủ (không biến API thành công cụ nhắn tin hàng loạt
-//! tới số của người khác, kể cả bằng nhiều khách), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
+//! tới số của người khác, kể cả bằng nhiều khách), mỗi khách `AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT` mã mỗi giờ tới mọi
+//! số (nhiều tài khoản, nhiều số không đẩy được hoá đơn SMS), mỗi tài khoản [`CONFIRMS_PER_HOUR`] lần thử mã mỗi giờ (dò 6 chữ số
 //! không được). Số điện thoại là dữ liệu cá nhân: không ghi log (chỉ dạng che), event chỉ lưu bản băm ở audit.
 
 use std::sync::Arc;
@@ -121,6 +122,8 @@ pub(crate) struct PhoneService {
     pub tenants: autoxide_kernel::unstable::tenancy::TenantDirectory,
     /// Số mã gửi tới một số mỗi giờ trên toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`).
     pub server_per_number: u32,
+    /// Số mã một khách gửi mỗi giờ tới mọi số (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`).
+    pub tenant_per_hour: u32,
 }
 
 impl PhoneService {
@@ -409,6 +412,9 @@ impl PhoneService {
                 tenant.clone(),
                 format!("phone-code:number:{}", number.as_str()),
             ),
+            // Trần tổng của khách: nhiều tài khoản xin mã cho nhiều số khác nhau (mỗi số, mỗi tài khoản đều chưa chạm
+            // trần) vẫn không đẩy được hoá đơn SMS của nhà vận hành lên quá mức này mỗi giờ.
+            (self.tenant_per_hour, tenant.clone(), "phone-code:tenant".to_owned()),
         ];
         if !tenant.is_sandbox() {
             let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
@@ -421,7 +427,15 @@ impl PhoneService {
         let mut counted = Vec::new();
         for (limit, counted_in, key) in levels {
             let throttle = Throttle::new("auth", limit, HOUR)?;
-            if let Outcome::Limited { retry_after } = throttle.hit(&counted_in, &key).await? {
+            // Bộ đếm lỗi (vd database của khách nền tảng hỏng): không SMS nào đi, nên trả lượt các bậc đã đếm.
+            let outcome = match throttle.hit(&counted_in, &key).await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    refund(&counted).await;
+                    return Err(error);
+                }
+            };
+            if let Outcome::Limited { retry_after } = outcome {
                 // Bậc này từ chối: không gửi gì, nên trả lại lượt các bậc trước (người dùng của khách này không mất
                 // hạn mức tài khoản vì số đã hết trần chung do người khác).
                 refund(&counted).await;
@@ -592,8 +606,8 @@ async fn refund(counted: &[(Throttle, TenantContext, String)]) {
 fn send_throttled(retry_after: u64) -> Error {
     Error::too_many_requests(
         "auth.phone_code_throttled",
-        "Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, then \
-         try again.",
+        "Too many verification codes were sent for this account, to this number, or by this tenant. Wait {seconds} \
+         seconds, then try again.",
     )
     .with_param("seconds", retry_after)
     .with_retry_after(retry_after)

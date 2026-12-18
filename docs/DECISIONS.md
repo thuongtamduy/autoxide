@@ -896,10 +896,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
   `auth.platform`): nhiều khách không nhân được SMS tới một số; sandbox (SMS giả lập) không đếm bậc này. Bậc sau từ
   chối thì hoàn bậc trước. Gửi SMS lỗi thì bỏ số chờ; `Validation` (tin chắc không đi) hoàn mọi bậc, lỗi khác chỉ hoàn
-  bậc tài khoản (tin có thể đã đi và tính tiền).
-  Giới hạn: chưa có trần SMS tổng mỗi khách; người dùng ở khách này làm số hết trần chung thì số đó bị chặn ở mọi khách
-  tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số điện thoại của mọi khách (~25 giờ, không vào xuất /
-  xoá dữ liệu khách); database của khách nền tảng hỏng thì không khách nào gửi được mã.
+  bậc tài khoản (tin có thể đã đi và tính tiền). Trần tổng mỗi khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`, mặc định
+  200/giờ, tới mọi số): nhiều tài khoản xin mã cho nhiều số không đẩy được hoá đơn SMS.
+  Giới hạn (đánh đổi của trần chung, bỏ thì mất chính tác dụng chống SMS pumping): người dùng ở khách này làm số hết trần
+  chung thì số đó bị chặn ở mọi khách tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số của mọi khách
+  (~25 giờ, không vào xuất / xoá dữ liệu khách — không đọc ngược ra số); database của khách nền tảng hỏng thì không khách
+  nào gửi được mã (cố ý đóng: mở khi lỗi là bỏ trần đúng lúc không đếm được); ở khách cho tự đăng ký, ~40 tài khoản
+  giả dùng hết trần khách, người dùng thật của khách không xác minh được số tới hết giờ (đánh đổi để chặn hoá đơn SMS;
+  nhà vận hành nâng trần nếu cần).
   Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
   tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
   khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh
@@ -2353,9 +2357,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không dùng nhất (`last_used_at`, chưa dùng thì `created_at`; sắp trong Rust vì hai database xếp NULL khác nhau), cùng
   transaction, event `push_subscription_removed` lý do `limit`; đầu transaction đăng ký khoá các dòng của người đó (lệnh
   ghi không đổi gì) nên hai đăng ký đồng thời không vượt trần trên Postgres. Job gửi đọc tới trần, mới tạo trước.
-  Vì: endpoint web push do người dùng gửi (URL https công khai bất kỳ) — không trần thì một người khiến máy chủ gọi hàng
+  Vì: endpoint web push do người dùng gửi (đường dẫn tuỳ ý trên dịch vụ đẩy) — không trần thì một người khiến máy chủ gọi hàng
   nghìn URL mỗi tin; và đọc có giới hạn mà không trần thì có thiết bị lặng lẽ không nhận.
-  Giới hạn: chưa có danh sách host dịch vụ đẩy cho phép (endpoint vẫn là URL công khai bất kỳ, đã chặn mạng nội bộ).
+- **Endpoint web push chỉ trên dịch vụ đẩy được phép** (`AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`, mặc định FCM, Mozilla
+  autopush, WNS, Apple; host trùng hay host con, cổng mặc định), ngoài việc chặn mạng nội bộ; khác → 422
+  `notifications.push_subscription_invalid`. Vì: endpoint do người dùng gửi, chỉ đòi "URL công khai" thì máy chủ gọi URL
+  bất kỳ thay người dùng. Trình duyệt dùng dịch vụ khác: nhà vận hành thêm host.
 - **Số điện thoại không đoán nước:** `AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE` (mã gọi, vd `84`) cho số dạng trong
   nước; không đặt thì chỉ nhận số quốc tế (`+…`, `00…`), số dạng trong nước → 422 `recipient.phone`. Vì: core trung lập,
   không gắn một nước. Địa chỉ đã lưu là E.164 nên lúc gửi đọc lại không cần mã nước.

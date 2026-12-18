@@ -336,6 +336,12 @@ impl NotificationsService {
         let mut transient = None;
         let mut permanent = None;
         for item in subscriptions {
+            // Kiểm lại host lúc gửi: đăng ký lưu trước khi có danh sách, hay nhà vận hành vừa thu hẹp danh sách, không
+            // được gọi nữa. Bỏ qua chứ không gỡ: nhà vận hành mở lại host thì trình duyệt đó nhận lại.
+            if !crate::me::push_host_allowed(&item.endpoint, &self.config.push_hosts) {
+                tracing::info!(subscription_id = %item.id, "push subscription on a push service no longer allowed; skipped");
+                continue;
+            }
             // Một dòng không mở được (sửa tay, chép từ khách khác) chỉ bỏ qua thiết bị đó, không chặn cả lượt gửi.
             let auth = match sealer.open(
                 tenant.id(),

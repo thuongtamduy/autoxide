@@ -229,6 +229,8 @@ pub(crate) struct Extra {
     pub secret_key: &'static str,
     pub previous_key: Option<&'static str>,
     pub entitlements: Option<Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements>>,
+    /// `AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS`; `None`: mặc định.
+    pub push_hosts: Option<&'static str>,
 }
 
 impl Default for Extra {
@@ -237,6 +239,7 @@ impl Default for Extra {
             secret_key: "a-configured-secret-that-is-long-enough-0123",
             previous_key: None,
             entitlements: None,
+            push_hosts: None,
         }
     }
 }
@@ -284,6 +287,9 @@ async fn fixture_extra(
                 builder = builder.setting("AUTOXIDE_SECRET_KEY_PREVIOUS", previous);
             }
         }
+    }
+    if let Some(hosts) = extra.push_hosts {
+        builder = builder.setting("AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS", hosts);
     }
     if let Some(entitlements) = extra.entitlements {
         builder = builder

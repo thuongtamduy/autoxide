@@ -39,6 +39,22 @@ pub(crate) const LINK_HOSTS: Setting = Setting::new(
 )
 .with_example("shop.example.com,pay.example.com");
 
+/// Dịch vụ đẩy của các trình duyệt lớn: Chrome / Edge / Opera / Samsung (FCM), Firefox (Mozilla autopush), Edge cũ
+/// (WNS), Safari (Apple).
+const DEFAULT_PUSH_HOSTS: &str =
+    "fcm.googleapis.com,push.services.mozilla.com,notify.windows.com,push.apple.com";
+
+pub(crate) const PUSH_HOSTS: Setting = Setting::new(
+    "AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS",
+    "Push services a browser's web push subscription may point to, comma-separated host names (no port: endpoints \
+     use the default https port); a subscription \
+     endpoint on one of them or on a subdomain of one is accepted, any other is refused \
+     (`notifications.push_subscription_invalid`). The default covers the push services of Chrome, Edge, Firefox, \
+     Opera, Samsung Internet and Safari. Setting it replaces the default: to also accept your own push server, list \
+     the default hosts plus yours.",
+)
+.with_default(DEFAULT_PUSH_HOSTS);
+
 pub(crate) const PHONE_COUNTRY_CODE: Setting = Setting::new(
     "AUTOXIDE_NOTIFICATIONS_PHONE_COUNTRY_CODE",
     "Country calling code (1 to 3 digits, without `+`) for phone numbers written in national form (`0912 345 678`). \
@@ -57,6 +73,8 @@ pub(crate) struct NotificationsConfig {
     pub group_max_recipients: u32,
     /// Host (ngoài host của site) mà link tuyệt đối trong thông báo được trỏ tới.
     pub link_hosts: Vec<String>,
+    /// Host dịch vụ đẩy mà endpoint web push được trỏ tới (chính host hay host con của nó).
+    pub push_hosts: Vec<String>,
     /// Mã nước gọi (không `+`) cho số điện thoại viết dạng trong nước; `None`: chỉ nhận số quốc tế.
     pub phone_country_code: Option<String>,
 }
@@ -69,6 +87,7 @@ impl Default for NotificationsConfig {
             per_recipient_per_hour: 20,
             group_max_recipients: 1000,
             link_hosts: Vec::new(),
+            push_hosts: DEFAULT_PUSH_HOSTS.split(',').map(str::to_owned).collect(),
             phone_country_code: None,
         }
     }
@@ -88,6 +107,24 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
             .map(crate::link::parse_host)
             .collect::<Result<Vec<_>, _>>()
     });
+    let push_hosts = reader.get_with(&PUSH_HOSTS, |raw| {
+        let hosts = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|host| !host.is_empty())
+            .map(|host| match crate::link::parse_host(host) {
+                // Endpoint của dịch vụ đẩy luôn ở cổng https mặc định (`push_host_allowed` từ chối cổng khác).
+                Ok(parsed) if parsed.contains(':') => {
+                    Err(format!("`{host}` must be a host name without a port"))
+                }
+                other => other,
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if hosts.is_empty() {
+            return Err("must name at least one push service host".to_owned());
+        }
+        Ok(hosts)
+    });
     let country = reader.optional_with(&PHONE_COUNTRY_CODE, |raw| {
         let code = raw.trim().trim_start_matches('+');
         if (1..=3).contains(&code.len())
@@ -105,6 +142,7 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<NotificationsConfig,
         per_recipient_per_hour: per_hour?,
         group_max_recipients: group_max?,
         link_hosts: link_hosts?.unwrap_or_default(),
+        push_hosts: push_hosts?,
         phone_country_code: country?,
     })
 }

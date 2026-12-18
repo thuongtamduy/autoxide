@@ -95,6 +95,8 @@ mod permissions;
 mod personal_fields_tests;
 mod phone;
 #[cfg(test)]
+mod phone_placement_tests;
+#[cfg(test)]
 mod phone_tests;
 mod policy;
 mod privacy;
@@ -116,6 +118,8 @@ mod resource;
 mod revocation_reads_tests;
 mod role;
 mod sandbox;
+#[cfg(test)]
+mod sandbox_recipients_tests;
 mod scim;
 mod security_mail;
 #[cfg(test)]
@@ -281,6 +285,7 @@ impl Module for AuthModule {
             country: config.phone_country_code.clone(),
             tenants: tenants.clone(),
             server_per_number: config.phone_codes_per_number,
+            tenant_per_hour: config.phone_codes_per_tenant,
         });
         // Số điện thoại đã xác minh, cho module gửi SMS tới người dùng (`notifications`).
         context.provide::<dyn api::VerifiedPhones>(phones.clone())?;

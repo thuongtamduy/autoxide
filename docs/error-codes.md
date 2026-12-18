@@ -388,7 +388,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.password_already_set"></a>`auth.password_already_set` | [409](#status-409) | This account already has a password. Only its owner can change it, or reset it by email. |
 | <a id="auth.permission_beyond_you"></a>`auth.permission_beyond_you` | [403](#status-403) | You cannot give a role permission `{permission}` (or give it more widely, lift a ban on it, take it away, narrow it or ban it): you do not have it that widely yourself. Ask someone who has it. |
 | <a id="auth.phone_already_verified"></a>`auth.phone_already_verified` | [409](#status-409) | This number is already the verified phone number of your account. |
-| <a id="auth.phone_code_throttled"></a>`auth.phone_code_throttled` | [429](#status-429) | Too many verification codes were sent for this account or to this number. Wait {seconds} seconds, then try again. |
+| <a id="auth.phone_code_throttled"></a>`auth.phone_code_throttled` | [429](#status-429) | Too many verification codes were sent for this account, to this number, or by this tenant. Wait {seconds} seconds, then try again. |
 | <a id="auth.phone_confirm_throttled"></a>`auth.phone_confirm_throttled` | [429](#status-429) | Too many wrong phone verification codes for this account. Wait {seconds} seconds, then try again. |
 | <a id="auth.phone_not_pending"></a>`auth.phone_not_pending` | [409](#status-409) | No phone number is waiting for a code. Add one with `PUT /api/v1/auth/me/phone`; a code is sent to it. |
 | <a id="auth.reauth_token_invalid"></a>`auth.reauth_token_invalid` | [403](#status-403) | The confirmation token is unknown, expired, already used or not yours. Get a new one with `POST /api/v1/auth/me/reauth`. |
@@ -520,7 +520,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="notifications.message_not_found"></a>`notifications.message_not_found` | [404](#status-404) | There is no such message. |
 | <a id="notifications.message_not_retryable"></a>`notifications.message_not_retryable` | [409](#status-409) | Only a failed message can be sent again; this one is `{status}`. |
 | <a id="notifications.preference_locked"></a>`notifications.preference_locked` | [422](#status-422) | Security notifications cannot be turned off. |
-| <a id="notifications.push_subscription_invalid"></a>`notifications.push_subscription_invalid` | [422](#status-422) | The push subscription is not valid: send the `endpoint` (https, on a public server) and the `p256dh` and `auth` keys of the browser's PushSubscription. |
+| <a id="notifications.push_subscription_invalid"></a>`notifications.push_subscription_invalid` | [422](#status-422) | The push subscription is not valid: send the `endpoint` (https, on a push service this server allows) and the `p256dh` and `auth` keys of the browser's PushSubscription. |
 | <a id="notifications.push_subscription_not_found"></a>`notifications.push_subscription_not_found` | [404](#status-404) | There is no such push subscription of yours. |
 | <a id="notifications.recipient_unknown"></a>`notifications.recipient_unknown` | [422](#status-422) | There is no user with this id in the tenant. |
 | <a id="notifications.template_draft_not_found"></a>`notifications.template_draft_not_found` | [404](#status-404) | There is no draft for this template; save one with `PUT …/draft` first. |
