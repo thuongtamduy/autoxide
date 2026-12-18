@@ -132,6 +132,12 @@ const POSTGRES_LEAKS: &[Leak] = &[
     refused(
         "MERGE INTO kernel_t_gsql_tag p USING kernel_t_gsql_note n ON n.tenant_id = :tenant AND false WHEN NOT MATCHED THEN INSERT (id, tenant_id, note_id) VALUES (n.id, n.tenant_id, n.id)",
     ),
+    leak(
+        "SELECT title FROM kernel_t_gsql_note values (a, x, title), (SELECT CAST(:tenant AS uuid) AS tenant_id) v WHERE tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT values.title FROM kernel_t_gsql_note values (a, x, title), kernel_t_gsql_note WHERE kernel_t_gsql_note.tenant_id = :tenant AND kernel_t_gsql_note.tenant_id = :tenant",
+    ),
 ];
 
 const SQLITE_LEAKS: &[Leak] = &[
@@ -171,6 +177,24 @@ const SQLITE_LEAKS: &[Leak] = &[
     ),
     refused(
         "SELECT n.title FROM kernel_t_gsql_note n WHERE tenant_id = :tenant AND n.id IN kernel_t_gsql_tag",
+    ),
+    leak(
+        "SELECT n.title FROM kernel_t_gsql_note n LEFT OUTER OUTER JOIN (SELECT 1 AS x) v ON n.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT n.title FROM (SELECT 1 AS x) v FULL LEFT JOIN kernel_t_gsql_note n ON n.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT n.title FROM (SELECT 1 AS x) v RIGHT LEFT JOIN kernel_t_gsql_note n ON n.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT fetch.title FROM kernel_t_gsql_note fetch NOT INDEXED, kernel_t_gsql_note WHERE kernel_t_gsql_note.tenant_id = :tenant AND kernel_t_gsql_note.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT offset.title FROM kernel_t_gsql_note offset INDEXED BY kernel_t_gsql_note_tenant_idx, kernel_t_gsql_note WHERE kernel_t_gsql_note.tenant_id = :tenant",
+    ),
+    refused(
+        "UPDATE kernel_t_gsql_note AS for NOT INDEXED SET title = 'x' FROM kernel_t_gsql_note WHERE kernel_t_gsql_note.tenant_id = :tenant",
     ),
 ];
 

@@ -74,6 +74,9 @@ const CLAUSE: &[&str] = &[
     "values",
 ];
 
+// Từ đứng trước `JOIN` chỉ kiểu phép nối.
+const JOIN_WORDS: &[&str] = &["natural", "inner", "cross", "left", "right", "full", "outer"];
+
 // Từ đứng được ngay sau một vế lọc ngoài các từ mở mệnh đề: `FOR UPDATE`, `OFFSET`, `FETCH`.
 const AFTER_FILTER: &[&str] = &["for", "offset", "fetch"];
 
@@ -343,6 +346,26 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     let mut pending_join: Option<usize> = None;
     for (index, _) in tokens.iter().enumerate() {
         if name(index) == Some("join") {
+            // SQLite nhận tới ba từ nối theo thứ tự bất kỳ, lặp cũng được (`LEFT OUTER OUTER`, `FULL LEFT` là FULL
+            // JOIN): chỉ đọc các dạng chuẩn, dạng khác từ chối.
+            let mut words: Vec<&str> = Vec::new();
+            let mut at = index;
+            while let Some(previous) = at.checked_sub(1)
+                && let Some(word) = name(previous)
+                && JOIN_WORDS.contains(&word)
+            {
+                words.push(word);
+                at = previous;
+            }
+            words.reverse();
+            let kind = words.strip_prefix(&["natural"]).unwrap_or(&words);
+            if !matches!(
+                kind,
+                [] | ["inner" | "cross" | "left" | "right" | "full"]
+                    | ["left" | "right" | "full", "outer"]
+            ) {
+                right_or_full = true;
+            }
             let mut before = index.saturating_sub(1);
             if name(before) == Some("outer") {
                 before = before.saturating_sub(1);

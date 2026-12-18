@@ -346,3 +346,48 @@ fn mang_within_group_union_merge_va_upsert_kep() {
         ],
     );
 }
+
+// Lỗ do kiểm độc lập vòng 2 tìm ra: tên gắn `values (…)`, chuỗi từ nối lạ của SQLite, tên gắn `fetch` / `for` /
+// `offset` trước `NOT INDEXED` / `INDEXED BY`, NUL trong comment / chuỗi.
+#[test]
+fn ten_gan_values_tu_noi_la_va_nul() {
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "SELECT title FROM notes_note values (a, x, title), (SELECT CAST($1 AS uuid) AS tenant_id) v WHERE tenant_id = $1",
+            "SELECT values.title FROM notes_note values (a, x, title), notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1",
+            "SELECT title FROM ONLY (notes_note) values (a, x, title), (SELECT CAST($1 AS uuid) AS tenant_id) v WHERE tenant_id = $1",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 /* \0 */",
+        ],
+    );
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n LEFT OUTER OUTER JOIN (SELECT 1 AS x) v ON n.tenant_id = ?",
+            "SELECT n.title FROM (SELECT 1 AS x) v FULL LEFT JOIN notes_note n ON n.tenant_id = ?",
+            "SELECT n.title FROM (SELECT 1 AS x) v RIGHT LEFT JOIN notes_note n ON n.tenant_id = ?",
+            "SELECT g.id FROM notes_note n RIGHT OUTER OUTER JOIN notes_tag g ON n.tenant_id = ? AND g.tenant_id = ?",
+            "SELECT fetch.title FROM notes_note fetch NOT INDEXED, notes_note WHERE notes_note.tenant_id = ? AND notes_note.tenant_id = ?",
+            "SELECT for.title FROM notes_note AS for NOT INDEXED, notes_note WHERE notes_note.tenant_id = ?",
+            "SELECT offset.title FROM notes_note offset INDEXED BY i, notes_note WHERE notes_note.tenant_id = ?",
+            "UPDATE notes_note AS for NOT INDEXED SET title = 'x' FROM notes_note WHERE notes_note.tenant_id = ?",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.title <> 'a\0'",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? -- \0",
+        ],
+    );
+    accepted(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n LEFT OUTER JOIN notes_tag g ON g.tenant_id = ? WHERE n.tenant_id = ?",
+            "SELECT n.title FROM notes_note n NATURAL LEFT JOIN notes_tag g WHERE n.tenant_id = ? AND g.tenant_id = ?",
+            "SELECT n.title FROM notes_note n INDEXED BY i WHERE n.tenant_id = ?",
+        ],
+    );
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "INSERT INTO notes_note (id, tenant_id, title) VALUES ($1, $2, 'x')",
+            "SELECT n.title FROM notes_note n FULL OUTER JOIN notes_tag g ON g.note_id = n.id WHERE n.tenant_id = $1 AND g.tenant_id = $1",
+        ],
+    );
+}

@@ -32,10 +32,13 @@
 //! of a `FROM` item followed by an alias (`(a n) x`: the alias hides `n`), a string where a name goes, a string or
 //! dollar-quoted text naming a tenant table (SQL run dynamically), a Postgres string `'…'` holding `\` (read
 //! differently when the server sets `standard_conforming_strings = off`), SQLite named parameters or `?NNN` mixed with
-//! `?`, several statements, Postgres `U&"…"` and `DO` blocks, `REPLACE INTO` / `UPDATE OR REPLACE`, a NUL character, an
-//! unquoted keyword-named column where the guard cannot tell keyword from name (Postgres `set` outside `UPDATE … SET`:
-//! quote it), `ON conflict(…)` while a join waits for its `ON`, and anything unreadable right after a tenant table or
-//! its alias (`*`, a column list `AS n(…)`, an unknown keyword). It does not see SQL assembled at run time from several
+//! `?`, several statements, Postgres `U&"…"`, `DO` blocks and `MERGE`, `REPLACE INTO` / `UPDATE OR REPLACE`, a NUL
+//! character anywhere, an unquoted keyword-named column where the guard cannot tell keyword from name (Postgres `set`
+//! outside `UPDATE … SET`: quote it), `ON conflict(…)` while a join waits for its `ON`, join words in a form other than
+//! `[NATURAL] [INNER | CROSS | LEFT | RIGHT | FULL] [OUTER]`, `UNION` inside brackets that do not open a query block,
+//! two `DO UPDATE` in one block, a tenant table after `IN`, and anything unreadable right after a tenant table or its
+//! alias (`*`, a column list `AS n(…)` or `values (…)`, SQLite aliases `fetch` / `for` / `offset`, an unknown keyword).
+//! Postgres `[…]` is read as brackets. It does not see SQL assembled at run time from several
 //! strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
 //! Module code runs in the same process and is trusted; the guard stops mistakes, not a hostile module.
 
@@ -103,7 +106,13 @@ pub(crate) async fn register_live_tenant_tables(
     for row in &rows {
         let name = row.try_get::<String>("", "name").map_err(|error| error.to_string())?;
         if !super::check::is_control_plane(&name) {
-            tables.push(name.to_ascii_lowercase());
+            // Postgres phân biệt chữ hoa / thường ở tên trích dẫn (`"Bảng"`), chốt chặn cũng giữ đúng chữ như database;
+            // SQLite không phân biệt: hạ chữ như khi đọc câu.
+            tables.push(if backend == DbBackend::Postgres {
+                name
+            } else {
+                name.to_ascii_lowercase()
+            });
         }
     }
     register_tenant_tables(tables);
@@ -296,9 +305,11 @@ fn readable_after(tokens: &[Token], at: usize, into: bool) -> bool {
             let alias_like = matches!(word.as_str(), "fetch" | "for" | "offset" | "default")
                 && match tokens.get(at + 1) {
                     None | Some(Token::Comma | Token::Close) => true,
+                    // SQLite `FROM t fetch NOT INDEXED` / `fetch INDEXED BY i`: cũng là tên gắn.
                     Some(Token::Name(after)) => {
-                        AFTER_TABLE.contains(&after.as_str())
-                            && !(word == "default" && after == "values")
+                        (AFTER_TABLE.contains(&after.as_str())
+                            && !(word == "default" && after == "values"))
+                            || matches!(after.as_str(), "not" | "indexed")
                     }
                     _ => false,
                 };
@@ -468,6 +479,11 @@ fn problem(
             }
             _ => name.clone(),
         };
+        // `FROM t values (a, b, …)` (Postgres nhận `values` làm tên gắn kèm danh sách đổi tên cột): tên gắn và cột
+        // `tenant_id` đều đổi, không đọc chắc — từ chối. `INSERT INTO t VALUES …` là từ khoá thật.
+        if !into && name_at(next) == Some("values") {
+            return Some(name.clone());
+        }
         // Mệnh đề chọn mẫu / chọn index sau bảng không đổi bảng nào bị đọc: Postgres `TABLESAMPLE m (…) [REPEATABLE
         // (…)]`, SQLite `INDEXED BY i` / `NOT INDEXED`.
         if backend == DbBackend::Postgres && name_at(next) == Some("tablesample") {

@@ -4,3 +4,8 @@
   named `conflict` in a `LEFT JOIN`'s `ON`, a number glued to `or` (`0or`), a Postgres table name longer than
   63 bytes (Postgres cuts it to an existing table), and a Postgres `'…'` string holding a backslash (read differently
   when `standard_conforming_strings` is `off`).
+- Kernel: the runtime tenant guard also refuses: a filter inside Postgres `ARRAY[…]` or next to `WITHIN GROUP`,
+  `UNION` inside brackets that do not open a query block, Postgres `MERGE`, two `DO UPDATE` in one block, a tenant
+  table after `IN`, the Postgres alias `values (…)`, SQLite join words in a non-standard order (`LEFT OUTER OUTER`,
+  `FULL LEFT`), the SQLite aliases `fetch` / `for` / `offset` before `NOT INDEXED` / `INDEXED BY`, and a NUL character
+  inside a comment or string. Postgres tenant tables whose names hold capital letters are now guarded.

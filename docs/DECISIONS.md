@@ -1622,26 +1622,45 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `scope = global` là lỗi biên dịch); mọi câu qua handle khách phải có vế `<alias>.tenant_id = <tham số đúng khách>` cho
   mỗi bảng cấp khách, `INSERT` đúng khách, câu không tham số bị từ chối → `internal_error`; SQL tay có `tenant_id = :tenant`.
   Chốt đọc chữ câu (`data/db/guard.rs`, không phải bộ phân tích SQL): vế lọc chỉ tính trong `WHERE` / `ON` của đúng
-  khối (subquery, CTE, vế UNION là khối riêng), đứng một mình, không cạnh `OR` ngoài ngoặc, không dưới `NOT`; `ON` của
-  phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN:
-  không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng
-  đang có bằng `t.tenant_id = excluded.tenant_id` khi phần INSERT ghi đúng khách; vế ép kiểu khác `::uuid` không
-  tính (`::char` cắt uuid còn một ký tự); `ON` của `DISTINCT ON` không phải mệnh đề lọc; tên trong ngoặc kép giữ chữ
-  hoa / thường trên Postgres (hạ chữ trên SQLite, như database); chỉ được ghi đúng khách vào `tenant_id`; thứ không đọc chắc (RIGHT JOIN mà vế trái không phải một bảng, nối lồng không ngoặc, `schema.bảng`, chuỗi
-  ở chỗ tên, tham số có tên SQLite, nhiều lệnh, `REPLACE INTO`) bị từ chối — viết lại cho rõ. Qua chín lượt kiểm độc lập
-  (17/12/2026).
+  khối (subquery, CTE, vế UNION là khối riêng), đứng một mình: không cạnh `OR` ngoài ngoặc, không dưới `NOT`, không
+  trong `CASE … END` hay làm cận của `BETWEEN … AND`; `ON` của phép nối ngoài chỉ lọc bảng không được giữ dòng (LEFT
+  JOIN: bảng nối; RIGHT JOIN: bảng duy nhất bên trái; FULL JOIN: không bảng nào — lọc ở `WHERE`); `HAVING x.tenant_id
+  = ?` chỉ tính khi khối `GROUP BY x.tenant_id`; upsert lọc dòng đang có bằng `t.tenant_id = excluded.tenant_id` khi
+  phần INSERT ghi đúng khách; chỉ được ghi đúng khách vào `tenant_id`. Đọc tên và số như database: tên trong ngoặc
+  giữ chữ hoa / thường trên Postgres, Postgres cắt tên còn 63 byte, số dừng ở chữ số (`0or` là `0 or`), từ khoá mà
+  database cũng nhận làm tên (Postgres `set`, `values`; SQLite `do`, `left`, `window`, `end`…) chỉ là từ khoá ở chỗ từ
+  khoá đứng được (`guard/keywords.rs`). Nhận các cách viết không khớp được khách khác: `($1)`, Postgres `CAST($1 AS
+  uuid)` / `::uuid`, SQLite `==` và `COLLATE BINARY | NOCASE | RTRIM`, `TABLESAMPLE`, `INDEXED BY`, `ONLY (t) n`,
+  bảng trong ngoặc của mục `FROM` (có tên gắn sau ngoặc thì chỉ vế lọc trong ngoặc tính), `INSERT … WITH … SELECT`, tên
+  trích dẫn trùng từ khoá. Qua <N> lượt kiểm độc lập (18/12/2026).
   Vì (không đổi sang bộ phân tích SQL, do AI đo 17/12/2026, bản release, cùng máy): chốt đọc chữ tốn 2,9–10,6 µs/câu
   (UPDATE 148 ký tự … SELECT có JOIN + subquery 450 ký tự); riêng bước phân tích của `sqlparser` 0.64 (bản mới nhất)
   đã 9,9–35,6 µs/câu, gấp 2,7–3,6 lần, chưa kể phần duyệt cây để tìm vế lọc (vẫn phải viết, cỡ như phần đọc chữ) —
   thêm ngang một câu SELECT theo khoá trên SQLite vào mỗi câu. Thêm nữa: `sqlparser` còn 0.x (đổi cây cú pháp gần như mỗi
   bản), và cách nó đọc lệch với SQLite thật (chuỗi ở chỗ tên, `[tên]`, `?NNN`) mở đường lách mà phần đọc chữ đã chặn.
-  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá. Chưa đọc được (đã biết, chấp nhận): cột tên trùng từ khoá
-  mệnh đề không trích (`… AND set OR true`: `set` mở "mệnh đề" mới nên `OR` không bị thấy), số dính `or` (`0or`, chỉ
-  Postgres ≤ 14), tên bảng dài hơn 63 byte (Postgres cắt), `x BETWEEN a AND tenant_id = ?` (database báo lỗi / luôn
-  sai, không lộ), SQL ghép từ nhiều chuỗi lúc chạy; giả định Postgres `standard_conforming_strings = on`. Chặn nhầm
-  (viết lại câu): `INSERT … WITH … SELECT`, `CAST($1 AS uuid)`, `==`, `($1)`, `COLLATE` cạnh vế lọc, từ khoá lạ sau
-  bảng (`TABLESAMPLE`, SQLite `INDEXED BY`), bảng khách đứng ngay sau `(` (`FROM (bảng n) x`), tên trích dẫn trùng từ
-  khoá chốt chặn đọc (`"order"` cạnh bảng hay vế lọc).
+  Đo lại 18/12/2026 (bản release, cùng máy, giá trị nhỏ nhất của 5 lần chạy xen kẽ, 20 000 câu / lần): phần đọc từ
+  khoá, `CASE`, `BETWEEN`, ngoặc (`FROM`, Postgres `[…]`), `UNION` lạc ngoặc thêm 21–27% — UPDATE 2,27 → 2,89 µs,
+  SELECT keyset 5,34 → 6,48, upsert 4,32 → 5,37, SELECT JOIN + subquery + `CASE` 8,65 → 10,47, SELECT SQLite 2,16 →
+  2,63; vẫn nhỏ hơn nhiều một lượt hỏi database.
+  Giới hạn: bắt câu viết nhầm, không chống code cố tình phá; không thấy SQL ghép lúc chạy (`'notes_' || 'note'`,
+  `format(…)`, hàm PL/pgSQL `EXECUTE`) — tên bảng chỉ có khi câu chạy, đọc chữ không thể biết. Từ chối thay vì đọc (viết
+  lại câu): RIGHT JOIN mà vế trái không phải một bảng và nối lồng không ngoặc (`ON` thuộc phép nối nào phụ thuộc cách
+  database gắn — đọc sai thì vế lọc của bảng được giữ dòng bị tính); `schema.bảng`; bảng khách trong ngoặc khác ngoặc
+  mục `FROM` (`count(bảng)`: tham chiếu cả dòng, không phải lần đọc bảng); chuỗi Postgres `'…'` có `\` (máy chủ đặt
+  `standard_conforming_strings = off` thì chuỗi kết thúc chỗ khác — viết `E'…'` hay dùng tham số); cột tên trùng từ
+  khoá đứng ở chỗ không phân định được (Postgres `set` ngoài `UPDATE … SET`: viết `"set"`); `ON conflict(…)` khi phép nối
+  đang chờ `ON` (hàm `conflict` hay `ON CONFLICT`); SQLite `CAST(? AS uuid)` (kiểu `uuid` mang affinity NUMERIC, đổi
+  chuỗi uuid thành số — khớp được khách khác); Postgres `COLLATE` (không hợp lệ trên cột `uuid`) và SQLite collation
+  module tự đăng ký (có thể coi mọi chuỗi bằng nhau); Postgres `MERGE` (`ON` chọn nhánh, không lọc dòng nguồn: nhánh
+  `NOT MATCHED` chép dòng khách khác); `UNION` / `INTERSECT` / `EXCEPT` trong ngoặc không mở khối (`((SELECT …) UNION
+  SELECT …)`: vế sau không còn là khối riêng); hai `DO UPDATE` trong một khối (SQLite nhận nhiều `ON CONFLICT`, mỗi nhánh
+  cần vế lọc riêng); bảng khách sau `IN` (SQLite `x IN bảng`: đọc bảng trong biểu thức); tên gắn `values (…)` của
+  Postgres (danh sách cột đổi cả `tenant_id`); từ nối không theo dạng chuẩn (SQLite nhận `LEFT OUTER OUTER`, `FULL LEFT`
+  là FULL JOIN); tên gắn `fetch` / `for` / `offset` của SQLite; upsert không `WHERE` dù đích xung đột có `tenant_id`
+  (chốt chặn không biết index; bộ dựng câu tự thêm `WHERE`); Postgres `SEARCH … SET` của CTE đệ quy (`set` không phân
+  định được); tham số có tên SQLite, `?NNN` trộn `?`, nhiều lệnh, `U&"…"`, `DO`, `REPLACE INTO`, NUL ở bất kỳ đâu (cả
+  comment, chuỗi: SQLite dừng đọc câu ở đó). Sổ bảng khách giữ đúng chữ hoa / thường của tên trên Postgres. `[…]` của Postgres (`ARRAY[…]`, chỉ số) đọc như ngoặc;
+  `WITHIN GROUP` không mở `GROUP BY`.
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
 - **Control plane cấp khách**: bảng có `tenant_id` là record `scope = tenant`, đi qua `ControlPlane::tenant(id)`. Ghi

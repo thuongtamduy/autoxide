@@ -94,6 +94,10 @@ fn quoted_keyword(name: &str) -> bool {
 pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
     let characters: Vec<char> = sql.chars().collect();
     let mut tokens = Vec::new();
+    // NUL ở bất kỳ đâu (cả trong comment, chuỗi): SQLite dừng đọc câu ở đó, Postgres báo lỗi giao thức — từ chối.
+    if sql.contains('\0') {
+        tokens.push(Token::Unsafe);
+    }
     let mut question_marks = 0;
     let (mut numbered, mut bare) = (false, false);
     let mut index = 0;

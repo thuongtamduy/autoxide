@@ -22,23 +22,23 @@ async fn bang_khach_doc_tren_database_chinh_khi_co_ban_sao_doc() {
         let database =
             crate::database::Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
         let backend = database.write().get_database_backend();
-        let create =
-            "CREATE TABLE tmodguard_items (id INTEGER PRIMARY KEY, tenant_id uuid NOT NULL)";
         use sea_orm::ConnectionTrait as _;
-        database
-            .write()
-            .execute_raw(crate::database::statement(backend, create, Vec::<Value>::new()))
-            .await
-            .unwrap();
-
+        // Bảng tên có chữ hoa: Postgres giữ đúng chữ của `"Tmodguard_Upper"`, sổ cũng phải giữ.
+        for table in ["tmodguard_items", "\"Tmodguard_Upper\""] {
+            let create =
+                format!("CREATE TABLE {table} (id INTEGER PRIMARY KEY, tenant_id uuid NOT NULL)");
+            let statement = crate::database::statement(backend, &create, Vec::<Value>::new());
+            database.write().execute_raw(statement).await.unwrap();
+        }
         register_live_tenant_tables(&database).await.unwrap();
-
-        let unfiltered = crate::database::statement(
-            backend,
-            "SELECT id FROM tmodguard_items",
-            Vec::<Value>::new(),
-        );
-        assert!(check(Some(TENANT), &unfiltered).is_err(), "the new tenant table is guarded");
+        for table in ["tmodguard_items", "\"Tmodguard_Upper\""] {
+            let sql = format!("SELECT id FROM {table}");
+            let unfiltered = crate::database::statement(backend, &sql, Vec::<Value>::new());
+            assert!(
+                check(Some(TENANT), &unfiltered).is_err(),
+                "the new tenant table is guarded: {table}"
+            );
+        }
         let problems = super::super::check::problems(
             &database,
             "tmodguard",
