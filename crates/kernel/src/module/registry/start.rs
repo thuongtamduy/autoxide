@@ -243,6 +243,7 @@ impl Modules {
         // Hook của bước chuyển cần service nên đóng góp trong `start`; module đang nghỉ không `start` nên không có.
         let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
         policies.add_switch_hooks(hooks);
+        policies.add_checks(self.apis.contributions::<dyn crate::tenancy::RelocationCheck>());
         // Luồng thay đổi của đồng bộ ngoại tuyến: tách / gộp ghi mốc "đồng bộ lại từ đầu" vào đó.
         policies.add_sync_tables(
             every()

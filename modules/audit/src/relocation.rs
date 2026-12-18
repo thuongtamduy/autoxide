@@ -7,7 +7,9 @@
 //! không gãy. Gộp: mọi dòng của khách bị gộp được ghi lại vào chuỗi của khách nhận, trừ dòng mà khách
 //! nhận đã có (cùng `id` — bản đã ghi lại khi tách: cùng một lịch sử); sau đó dòng của khách bị gộp được dọn ở nguồn.
 
-use autoxide_kernel::db::{AcceptedBy, AllTenantsTx, Handle, Queries as _, Tenant, TenantKey};
+use autoxide_kernel::db::{
+    AcceptedBy, AllTenantsTx, Handle, Queries as _, Tenant, TenantKey, count,
+};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::unstable::security::{DataKey, DataKeys};
 use autoxide_kernel::unstable::tenancy::{
@@ -156,10 +158,12 @@ where
     }
 }
 
-/// Số dòng sẽ đi theo (gộp: một câu đếm; tách: lọc theo ID trong `subject` không viết được thành câu đếm — ID có thể
-/// nằm bất kỳ đâu trong chữ, tập thứ đi theo có thể tới hàng nghìn ID — nên đọc qua từng lô, nhưng chỉ hai cột
-/// `sequence`, `subject` của dòng có `subject`, không đọc cả dòng: đọc cả dòng (giá trị trước / sau) chậm gấp nhiều lần
-/// với khách lớn).
+/// Số dòng sẽ đi theo. Gộp: một câu đếm. Tách: ID của thứ đi theo nằm trong chữ `subject` (dạng `<loại>:<id>`), tập thứ
+/// đi theo có thể tới hàng nghìn ID, nên không viết được thành một câu đếm; thay vào đó database đếm số dòng của MỖI
+/// `subject` khác nhau (`GROUP BY subject` trên index (`tenant_id`, `subject`, `id`), không đọc dòng), module lọc các
+/// nhóm theo ID trong chữ và cộng. Một bản ghi thường có nhiều dòng audit nên số nhóm ít hơn số dòng nhiều lần; nhóm
+/// đọc theo lô (keyset trên `subject`), bộ nhớ có cận với khách lớn. Không lọc `sequence`: dòng ngoài chuỗi làm kiểm
+/// chuỗi ở `check` từ chối cả lượt, nên với nguồn chạy được hai cách đếm như nhau.
 async fn planned<H: Handle>(handle: &H, context: &RelocationContext) -> Result<u64, Error>
 where
     Tenant: AcceptedBy<H::Access>,
@@ -169,40 +173,40 @@ where
         return source.count().await;
     }
     let tenant = TenantKey::new(context.source_tenant());
-    let mut after: Option<i64> = None;
+    let mut after: Option<String> = None;
     let mut rows = 0;
     loop {
         let mut find = handle
             .find::<AuditEntry>()
             .filter(AuditEntry::TENANT_ID.eq(tenant))
-            .filter(AuditEntry::SEQUENCE.is_not_null())
             .filter(AuditEntry::SUBJECT.is_not_null());
-        if let Some(after) = after {
-            find = find.filter(AuditEntry::SEQUENCE.gt(Some(after)));
+        if let Some(after) = after.take() {
+            find = find.filter(AuditEntry::SUBJECT.gt(Some(after)));
         }
-        let batch: Vec<(Option<i64>, Option<String>)> = find
-            .order_asc(AuditEntry::SEQUENCE)
-            .select((AuditEntry::SEQUENCE, AuditEntry::SUBJECT))
+        let groups: Vec<(Option<String>, i64)> = find
+            .select((AuditEntry::SUBJECT, count()))
+            .group_by(AuditEntry::SUBJECT)
+            .order_asc(AuditEntry::SUBJECT)
             .limit(PLAN_BATCH)
             .all()
             .await?;
-        let done = (batch.len() as u64) < PLAN_BATCH;
-        after = batch.last().and_then(|(sequence, _)| *sequence);
-        rows += batch
-            .iter()
-            .filter(|(_, subject)| {
-                subject.as_deref().is_some_and(|subject| {
-                    uuids_in(subject).into_iter().any(|id| context.moved(id))
-                })
-            })
-            .count() as u64;
+        let done = (groups.len() as u64) < PLAN_BATCH;
+        for (subject, entries) in &groups {
+            if subject
+                .as_deref()
+                .is_some_and(|subject| uuids_in(subject).into_iter().any(|id| context.moved(id)))
+            {
+                rows += u64::try_from(*entries).unwrap_or_default();
+            }
+        }
+        after = groups.into_iter().last().and_then(|(subject, _)| subject);
         if done || after.is_none() {
             return Ok(rows);
         }
     }
 }
 
-// Số dòng mỗi lô khi đếm cho kế hoạch tách: chỉ hai cột ngắn, lô lớn hơn lô chép.
+// Số nhóm `subject` mỗi lô khi đếm cho kế hoạch tách: mỗi nhóm một chữ ngắn và một số, lô lớn hơn lô chép.
 const PLAN_BATCH: u64 = if cfg!(test) { 4 } else { 10_000 };
 
 #[autoxide_kernel::async_trait]

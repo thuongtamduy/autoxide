@@ -20,6 +20,9 @@ mod headers;
 mod health;
 mod http;
 mod load;
+mod merge_cap;
+#[cfg(test)]
+mod merge_cap_tests;
 mod migration;
 mod network;
 mod payload;
@@ -190,6 +193,10 @@ impl Module for WebhooksModule {
         ))?;
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::WebhookProcessors,
+        ))?;
+        // Gộp khách: kiểm trần endpoint của khách nhận trước khi kernel chép gì.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            merge_cap::MergeCap { max: config.max_endpoints, entitlements: context.kernel()? },
         ))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
