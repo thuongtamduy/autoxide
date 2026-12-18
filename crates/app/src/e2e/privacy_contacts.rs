@@ -285,3 +285,54 @@ async fn ket_qua_yeu_cau_toi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
     .await
     .unwrap();
 }
+
+/// Nhân sự xác nhận thay địa chỉ của người giám hộ (đến tận nơi): thư kết quả đã lỡ tới ngay, như khi chủ nhân bấm link;
+/// gọi lại không gửi thêm; API chỉ cho thấy trạng thái, không địa chỉ.
+#[tokio::test]
+async fn nhan_su_xac_nhan_thay_thi_thu_ket_qua_toi() {
+    TestDatabase::run(async |test| {
+        let dir =
+            std::env::temp_dir().join(format!("autoxide-privacy-contacts-{}", Uuid::now_v7()));
+        let app = app(test, &dir).await;
+        let carer = "carer@example.com";
+        let found = staff(
+            &app,
+            Method::POST,
+            "/privacy/subjects/resolve",
+            json!({"kind": "contact", "value": Uuid::from_u128(0xc41f).to_string()}),
+        )
+        .await;
+        let kid = found["data"]["id"].as_str().unwrap().to_owned();
+        let born = (Timestamp::now() - Duration::from_hours(24 * 365 * 5)).format("%Y-%m-%d");
+        let uri = format!("/privacy/subjects/{kid}/birth-date");
+        staff(&app, Method::PUT, &uri, json!({"birth_date": born})).await;
+        let record = json!({
+            "user_id": kid, "kind": "access", "channel": "paper", "contact_email": carer,
+            "guardian": {"relation": "guardian", "name": "A Carer"},
+        });
+        let recorded = staff(&app, Method::POST, "/privacy/requests", record).await;
+        let request = recorded["data"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(recorded["data"]["contact_status"], "pending");
+        let close = json!({"outcome": "completed", "resolution": "Handed over in person."});
+        staff(&app, Method::POST, &format!("/privacy/requests/{request}/close"), close).await;
+        settle(&app).await;
+        let sent = mails_to(&dir, carer);
+        assert_eq!(sent.len(), 1, "chỉ thư xác nhận: {:?}", mails(&dir));
+        assert!(sent[0].contains("Confirm your address"), "{}", sent[0]);
+
+        let uri = format!("/privacy/requests/{request}/contact/confirm");
+        for _ in 0..2 {
+            let body = json!({"reason": "The carer came in person with an ID card."});
+            let confirmed = staff(&app, Method::POST, &uri, body).await;
+            assert_eq!(confirmed["data"]["contact_status"], "confirmed");
+            assert!(!confirmed.to_string().contains(carer), "{confirmed}");
+            settle(&app).await;
+        }
+        let sent = mails_to(&dir, carer);
+        assert_eq!(sent.len(), 2, "{:?}", mails(&dir));
+        assert_eq!(sent.iter().filter(|mail| mail.contains("was carried out")).count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}

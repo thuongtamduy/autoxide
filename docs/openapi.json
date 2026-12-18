@@ -2417,6 +2417,21 @@
         },
         "type": "object"
       },
+      "ConfirmContactRequest": {
+        "additionalProperties": false,
+        "description": "Why staff confirm the address left with a request for its owner.",
+        "properties": {
+          "reason": {
+            "description": "How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "ConflictResponse": {
         "description": "Two permissions one person should not hold together.",
         "properties": {
@@ -9440,6 +9455,47 @@
                   "string",
                   "null"
                 ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "details": {
                 "type": "string",
@@ -24492,6 +24548,47 @@
                     "null"
                   ]
                 },
+                "contact_confirm_by": {
+                  "description": "For a `pending` address: when it is removed unless confirmed.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_confirm_reason": {
+                  "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "contact_confirmed_at": {
+                  "description": "When the address was confirmed.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_confirmed_by": {
+                  "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact_status": {
+                  "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                  "example": "pending",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "details": {
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -29248,6 +29345,47 @@
               "string",
               "null"
             ]
+          },
+          "contact_confirm_by": {
+            "description": "For a `pending` address: when it is removed unless confirmed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_confirm_reason": {
+            "description": "Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "contact_confirmed_at": {
+            "description": "When the address was confirmed.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_confirmed_by": {
+            "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own\nrequests (`/api/v1/privacy/me/requests`).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "contact_status": {
+            "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+            "example": "pending",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "details": {
             "type": "string",
@@ -85517,6 +85655,163 @@
           }
         ],
         "summary": "Close a request as completed or rejected.",
+        "tags": [
+          "privacy"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "privacy.requests.manage"
+        ]
+      }
+    },
+    "/api/v1/privacy/requests/{id}/contact/confirm": {
+      "post": {
+        "description": "For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent\nwho came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it\nfrom the mail: news of the request is mailed there, including an extension or closing told before. The address\nitself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires\n`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).",
+        "operationId": "privacy_confirm_privacy_request_contact",
+        "parameters": [
+          {
+            "description": "Id of the request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_RequestResponse"
+                }
+              }
+            },
+            "description": "The request, its address `confirmed`."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No request with this id; code `privacy.request_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No address waiting for confirmation: none was left, it was removed, or its time to confirm ran out; code `privacy.request_contact_missing`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`reason` is empty or too long; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The approval request of this command is changing (`kernel.approval_busy`): send the same request again."
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Confirm the email address left with a request, for its owner.",
         "tags": [
           "privacy"
         ],

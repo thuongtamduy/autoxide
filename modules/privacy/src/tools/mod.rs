@@ -28,7 +28,7 @@ use crate::http::{
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
 };
-use crate::requests::RequestFilter;
+use crate::request_lists::RequestFilter;
 use crate::service::PrivacyService;
 
 /// A request about your personal data (fields of `POST /api/v1/privacy/me/requests`, flat for MCP).
@@ -289,7 +289,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                             .map(|email| crate::request_contact::Contact { email, locale: None }),
                     };
                     let request = service.submit_own_request(&tenant, &principal, request).await?;
-                    Ok::<_, Error>(RequestResponse::from(request))
+                    Ok::<_, Error>(RequestResponse::for_subject(request))
                 }
             },
         )
@@ -301,7 +301,7 @@ pub(crate) fn all(service: &Arc<PrivacyService>) -> Vec<Tool> {
                 let service = mine.clone();
                 async move {
                     let page = service.list_own_requests(&tenant, &principal, &input.page()?).await?;
-                    Ok::<Page<RequestResponse>, Error>(page.map(RequestResponse::from))
+                    Ok::<Page<RequestResponse>, Error>(page.map(RequestResponse::for_subject))
                 }
             },
         )

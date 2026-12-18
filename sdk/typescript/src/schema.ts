@@ -877,6 +877,12 @@ export type Conditions = {
   } | null;
 };
 
+/** Why staff confirm the address left with a request for its owner. */
+export type ConfirmContactRequest = {
+  /** How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters. */
+  reason: string;
+};
+
 /** Two permissions one person should not hold together. */
 export type ConflictResponse = {
   first: string;
@@ -3464,6 +3470,25 @@ export type Data_RequestResponse = {
      */
     channel: string;
     closed_at?: string | null;
+    /** For a `pending` address: when it is removed unless confirmed. */
+    contact_confirm_by?: string | null;
+    /** Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`). */
+    contact_confirm_reason?: string | null;
+    /** When the address was confirmed. */
+    contact_confirmed_at?: string | null;
+    /**
+     * The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+     * requests (`/api/v1/privacy/me/requests`).
+     */
+    contact_confirmed_by?: string | null;
+    /**
+     * The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+     * owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+     * can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+     * owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+     * kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+     */
+    contact_status?: string | null;
     details: string;
     /** Deadline to carry out the request, extension included. */
     due_at: string;
@@ -8706,6 +8731,25 @@ export type Page_RequestResponse = {
      */
     channel: string;
     closed_at?: string | null;
+    /** For a `pending` address: when it is removed unless confirmed. */
+    contact_confirm_by?: string | null;
+    /** Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`). */
+    contact_confirm_reason?: string | null;
+    /** When the address was confirmed. */
+    contact_confirmed_at?: string | null;
+    /**
+     * The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+     * requests (`/api/v1/privacy/me/requests`).
+     */
+    contact_confirmed_by?: string | null;
+    /**
+     * The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+     * owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+     * can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+     * owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+     * kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+     */
+    contact_status?: string | null;
     details: string;
     /** Deadline to carry out the request, extension included. */
     due_at: string;
@@ -10391,6 +10435,25 @@ export type RequestResponse = {
    */
   channel: string;
   closed_at?: string | null;
+  /** For a `pending` address: when it is removed unless confirmed. */
+  contact_confirm_by?: string | null;
+  /** Why staff confirmed it for its owner. Always `null` on your own requests (`/api/v1/privacy/me/requests`). */
+  contact_confirm_reason?: string | null;
+  /** When the address was confirmed. */
+  contact_confirmed_at?: string | null;
+  /**
+   * The staff member who confirmed it for its owner; `null` when the owner confirmed it. Always `null` on your own
+   * requests (`/api/v1/privacy/me/requests`).
+   */
+  contact_confirmed_by?: string | null;
+  /**
+   * The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+   * owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+   * can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+   * owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+   * kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+   */
+  contact_status?: string | null;
   details: string;
   /** Deadline to carry out the request, extension included. */
   due_at: string;
@@ -18653,6 +18716,25 @@ export interface paths {
     post: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
       requestBody: CloseRequest;
+      responses: {
+        200: Data_RequestResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/privacy/requests/{id}/contact/confirm": {
+    /** Confirm the email address left with a request, for its owner. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: ConfirmContactRequest;
       responses: {
         200: Data_RequestResponse;
         202: Record<string, unknown>;
