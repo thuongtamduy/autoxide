@@ -4,8 +4,8 @@
 //!   khách. Không bao giờ thay khoá đã ghi nhận; chạy lại được.
 //! - `status`: mỗi khách một dòng — trạng thái khoá và số khoá dữ liệu.
 //! - `rotate-kek`: sau khi đổi `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), bọc lại mọi khoá
-//!   của khách và mọi khoá dữ liệu bọc bằng khoá của bản cài; không đổi khoá nào, không đổi dữ liệu. Xong thì gỡ
-//!   khoá gốc tự sinh còn lưu trong database nếu không còn gì cần nó (như `autoxide secrets reseal`).
+//!   của khách và mọi khoá dữ liệu bọc bằng khoá của bản cài; không đổi khoá nào, không đổi dữ liệu. Xong thì nhắc
+//!   `autoxide secrets remove-generated-key` khi khoá gốc tự sinh còn lưu trong database.
 
 use std::process::ExitCode;
 
@@ -35,8 +35,7 @@ enum Action {
     ///
     /// Run it after setting a new AUTOXIDE_SECRET_KEY (with the old one in
     /// AUTOXIDE_SECRET_KEY_PREVIOUS); then remove the old key. Back up the key store again
-    /// afterwards. Then removes the key generated earlier in the database once nothing needs it.
-    /// Safe to run again.
+    /// afterwards. Safe to run again.
     RotateKek,
 }
 
@@ -123,8 +122,8 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
                 let rows = keys.rewrap(&database).await.map_err(|error| error.message())?;
                 lines.push(format!("placement {name}: {rows} data key(s) wrapped again"));
             }
-            // Bước gỡ khoá lỗi thì vẫn in phần đã bọc lại.
-            match super::secrets::retire_stored_key(modules).await {
+            // Bước kiểm khoá tự sinh lỗi thì vẫn in phần đã bọc lại.
+            match super::secrets::generated_key_note(modules).await {
                 Ok(Some(note)) => lines.push(note),
                 Ok(None) => {}
                 Err(error) => {

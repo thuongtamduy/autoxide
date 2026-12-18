@@ -54,6 +54,9 @@ pub(crate) struct Policies {
     tables: HashMap<&'static str, TablePolicy>,
     sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
+    /// Checks of the whole run ([`super::RelocationCheck`]): contributed in `start`, or registered by turned-off
+    /// modules in `dormant`.
+    checks: Vec<std::sync::Arc<dyn super::RelocationCheck>>,
     /// Tables whose unit decides access ([`Relocation::access_scoped`]): never re-attached in bulk.
     access: HashSet<&'static str>,
     /// Job queues and outboxes of turned-off modules (dormant mode), with the job kinds that still run there (their
@@ -107,6 +110,29 @@ impl Policies {
     /// registration order; a dormant module does not start, so it contributes none.
     pub(crate) fn add_switch_hooks(&mut self, hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>) {
         self.switch_hooks.extend(hooks);
+    }
+
+    /// Adds run checks: those modules contributed in `start` (`contribute::<dyn RelocationCheck>`), in module
+    /// registration order, then those turned-off modules registered in `dormant` (`DormantContext::relocation_check`).
+    pub(crate) fn add_checks(&mut self, checks: Vec<std::sync::Arc<dyn super::RelocationCheck>>) {
+        self.checks.extend(checks);
+    }
+
+    /// Whether a module's run check applies to runs of `kind`.
+    pub(crate) fn has_checks(&self, kind: super::RelocationKind) -> bool {
+        self.checks.iter().any(|check| check.applies(kind))
+    }
+
+    /// Why run `context` cannot go, from every module's check, in registration order.
+    pub(crate) async fn refusals(
+        &self,
+        context: &super::RelocationContext,
+    ) -> Result<Vec<Error>, Error> {
+        let mut refusals = Vec::new();
+        for check in self.checks.iter().filter(|check| check.applies(context.kind())) {
+            refusals.extend(check.refusals(context).await?);
+        }
+        Ok(refusals)
     }
 
     /// Declares the change tables of offline sync (`<module>_changes`).
@@ -176,9 +202,23 @@ impl Policies {
         })
     }
 
+    /// The rows of tenant `tenant` in a queue that run `note` marked failed (see [`left_behind_note`]): a run that
+    /// fails at the freeze step gives them back, so work it marked before a crash and a later refusal is not lost.
+    /// Every queue, not only those of modules turned off now: the module may have been turned on since the mark.
+    pub(crate) fn marked_by(tenant: TenantId, note: &str) -> Condition {
+        tenant_is(tenant)
+            .add(Expr::col(Alias::new("failed_at")).is_not_null())
+            .add(Expr::col(Alias::new("last_error")).eq(note))
+    }
+
     /// Switch-step hooks, every module.
     pub(crate) fn switch_hooks(&self) -> &[std::sync::Arc<dyn super::SwitchHook>] {
         &self.switch_hooks
+    }
+
+    /// Every declared secret column, every module.
+    pub(crate) fn sealed_columns(&self) -> &[SealedColumn] {
+        &self.sealed
     }
 
     /// Secret columns of `table`.
@@ -394,5 +434,14 @@ fn follow(
                 .cond_where(condition)
                 .to_owned(),
         ),
+    )
+}
+
+/// The reason written on work of a turned-off module that split / merge run `run` left behind; it names the run, so
+/// the run gives back exactly what it marked if it fails ([`Policies::marked_by`]).
+pub(crate) fn left_behind_note(run: uuid::Uuid) -> String {
+    format!(
+        "the tenant was split or merged (run {run}) while this module was turned off; this work was left behind \
+         and never ran"
     )
 }

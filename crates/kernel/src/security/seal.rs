@@ -171,6 +171,13 @@ impl Sealer {
         Ok(Plaintext(data))
     }
 
+    /// Whether the key that sealed `sealed` (its `key_id`) is one of this sealer's keys.
+    pub(crate) fn has_key_of(&self, sealed: &str) -> bool {
+        let id =
+            sealed.strip_prefix(PREFIX).and_then(|rest| rest.split_once(':')).map(|(id, _)| id);
+        id.is_some_and(|id| self.keys.iter().any(|(known, _)| known == id))
+    }
+
     /// A value that needs re-encrypting with the current key: old plaintext, or encrypted with an old key.
     pub fn needs_reseal(&self, sealed: &str) -> bool {
         let current = format!("{PREFIX}{}:", self.current_key_id());

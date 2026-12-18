@@ -468,19 +468,27 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước khi kernel ghi gì ở đích (gộp không để khách nhận nửa chừng). Chuỗi đích kiểm trọn một lần ở `check`;
   `copy_into` chỉ kiểm dưới khoá đầu chuỗi (đầu chuỗi ký đúng, lượt xoay khoá dở) — nối thêm không che được chỗ sửa
   bên trong chuỗi. `clean_from` (gộp) chạy sau khi kernel commit phần dọn của nó, tự mở transaction mỗi lô
-  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` đếm bằng câu đếm (tách: audit lọc theo
-  ID nằm bất kỳ đâu trong `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành câu đếm — nên đọc qua
-  từng lô 10 000 dòng, chỉ hai cột `sequence`, `subject`). Đo 17/12/2026 (bản release, 50 000 dòng audit): phần audit
-  của `plan` tách 0,61 s SQLite / 0,82 s Postgres (đọc cả dòng: 1,56 s / 1,45 s); câu đếm của lượt gộp 2,4 ms / 10 ms.
-  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`, dựng lại bảng trên cả hai database): tách
-  ghi lại dòng với cùng `id` cho khách mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ
-  nhật ký ở cả hai khách; `down` từ chối khi đã có hai dòng cùng `id`.
-  Giới hạn: `plan` tách của khách rất lớn (2 triệu dòng audit) mất cỡ 25–35 s (đọc dòng qua lớp `db`, không có cách
-  đơn giản hơn); ghi ở `docs/OPERATIONS.md`.
+  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` gộp: một câu đếm. `plan` tách: ID thứ đi theo
+  nằm trong chữ `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành một câu đếm — nên database đếm số
+  dòng mỗi `subject` khác nhau (`GROUP BY subject` trên index (`tenant_id`, `subject`, `id`), lô 10 000 nhóm, keyset
+  `subject`), module lọc nhóm theo ID trong chữ rồi cộng. Đo 18/12/2026 (bản release, 4 CPU, 1 triệu dòng, phân bố của
+  `audit.bench_seed`, 192 000 `subject`): cả lượt `plan` tách 4,0 s → 1,05 s SQLite, 1,35 s → 0,47 s Postgres (bảng đã
+  vacuum; ngay sau khi nạp hàng loạt, trước autovacuum: 2,0 s). Không thêm cột / bảng ID chủ thể: đếm theo tập thứ đi
+  theo cần đưa tập đó (tới hàng trăm nghìn ID) vào câu lệnh, còn đếm theo nhóm vẫn quét cả index như bây giờ.
+  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`): tách ghi lại dòng với cùng `id` cho khách
+  mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ nhật ký ở cả hai khách; `down` từ
+  chối khi đã có hai dòng cùng `id`. Postgres đổi khoá tại chỗ (index unique mới + `ADD CONSTRAINT … PRIMARY KEY USING
+  INDEX`, khoá ACCESS EXCLUSIVE từ câu đầu — nâng khoá giữa chừng thì deadlock với bộ ghi đang chạy; 1 triệu dòng:
+  0,55 s lên, 0,7 s lùi, dựng lại bảng mất 13 s); SQLite không đổi được khoá chính bằng `ALTER` nên dựng lại bảng
+  (16–17 s / 1 triệu dòng); số đo ở ghi chú nâng cấp.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
-  `GET /audit/export` chỉ qua REST, CSV chặn công thức.
+  `GET /audit/export` (file tải, ≤ 20000 dòng / 32 MB) và tool MCP `audit.export_entries` (cùng service, cùng
+  `audit.read`, cùng ghi event `audit.log_exported`; nội dung nằm trong câu trả lời nên trần ≤ 2000 dòng và file đã
+  dựng ≤ 1 MiB, cỡ `files.read_file`, kiểm trước khi ghi event; lớn hơn thì `audit.export_too_large_for_tool`, thu hẹp
+  `from` / `to` hay tải REST; không cần người duyệt vì cùng dữ liệu, cùng che với
+  `audit.list_entries`). CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
   Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
@@ -911,8 +919,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
   tiên lúc khởi động có `email_verified_at` rỗng; chủ tài khoản tự xác minh mới nhận email thông báo. Vì: email gõ tay
   có thể sai, mà xác minh chỉ một lần.
-- **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`).
-  Giới hạn: chữ trông giống Latin (Cyrillic) vẫn hợp lệ.
+- **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`). Mỗi nhãn (phần giữa
+  dấu `.` trước `@`, nhãn tên miền dạng Unicode) một hệ chữ theo UTS #39 "Highly Restrictive" (`Script_Extensions` của
+  `icu_properties`; Latin + Nhật / Hàn / Trung được), lỗi ô `email_mixed_scripts`. Chọn "Highly" thay "Moderately
+  Restrictive": mức Moderately còn nhận Latin + một hệ chữ khác (Ả Rập, Thái…) trong một nhãn — vẫn giả mạo được, mà địa
+  chỉ thật hầu như không trộn như vậy. Phần trước `@` có chữ ngoài ASCII phải giữ nguyên qua NFKC (như tên miền qua
+  IDNA): chữ toán học / fullwidth / kiểu ký hiệu (`𝐚`, `ｐ`, `ℓ`) thuộc nhóm "chung mọi hệ chữ" nên phép kiểm hệ chữ
+  không bắt được.
+  Giới hạn: nhãn trọn một hệ chữ mà trông như chữ Latin (`аре` toàn Cyrillic, như `ape`) vẫn hợp lệ: chặn cần bảng
+  confusables (không có trong thư viện đang dùng) và sẽ chặn nhầm địa chỉ thật của người dùng hệ chữ đó.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
   không bắt đổi định kỳ, chặn danh sách phổ biến / đã lộ nhúng binary, kiểm offline (SecLists xato 10M, MIT, ghi ở
   `THIRD-PARTY-LICENSES`). Đổi `MIN_LENGTH` thì dựng lại danh sách theo cách ghi đầu `breached.rs`.
@@ -1388,34 +1403,49 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `AUTOXIDE_TENANCY_MODE=multi` (mô hình mối đe doạ 04/12); máy phát triển không đặt thì sinh, lưu `kernel_secrets`, cảnh
   báo. Module chỉ dùng `derive(purpose)`; tên module `kernel`, `antispam` dành riêng.
   Vì: khoá nằm trong database thì đi theo mọi backup.
-- **Secret lưu database** mã hoá AES-256-GCM qua `ring` (`Sealer`); xoay bằng `AUTOXIDE_SECRET_KEY_PREVIOUS` + `autoxide
-  secrets reseal`. Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường) vẫn mở
-  (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, định danh webhook nhà cung cấp) tới
-  khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến trình (đường nóng không thêm truy vấn).
-  Giới hạn: đổi khoá gốc làm link tải bản xuất mất hiệu lực sớm; dấu IP, bộ đếm throttle bắt đầu lại.
-- **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: cuối `autoxide secrets reseal` và `autoxide
-  keys rotate-kek` (không lệnh riêng), qua `SecretKey::retire_stored_key`. Chỉ xoá khi kiểm được không còn gì cần nó:
+- **Secret lưu database** mã hoá AES-256-GCM qua `ring` (`Sealer`), trong cột module khai bằng `Relocation::sealed`
+  (cả bảng ở lại khi tách / gộp). Khoá gốc cũ (`_PREVIOUS`, khoá tự sinh còn trong database khi đã đặt biến môi trường)
+  vẫn mở (`Sealer`, KEK) và vẫn kiểm (`SecretKey::verification_keys[_for]`: token form, link ký của `files`, định danh
+  webhook nhà cung cấp, blind index) tới khi bị bỏ; ký luôn bằng khoá hiện tại. Danh sách khoá cũ đọc một lần mỗi tiến
+  trình (đường nóng không thêm truy vấn). Link bản xuất là token ngẫu nhiên lưu mã băm, không phụ thuộc khoá gốc.
+  Giới hạn: đổi khoá gốc làm dấu IP, bộ đếm throttle bắt đầu lại.
+- **Xoay khoá gốc đi trọn bằng `autoxide secrets reseal`** (`SecretKey::reseal_stored`): kernel niêm phong lại mọi cột đã
+  khai (mọi module, cả cài đặt secret của khách) và URL placement, ở mọi database, lô 200 dòng chưa mang dấu khoá hiện
+  tại, mỗi dòng chỉ ghi khi giá trị chưa đổi từ lúc đọc (chạy lại / chạy song song / chạy khi máy chủ phục vụ đều an
+  toàn). Giá trị không khoá nào mở → dừng, `kernel.reseal_unknown_key` / `kernel.reseal_unreadable` nêu bảng.cột và dòng.
+  Rồi báo từng khoá `_PREVIOUS` còn được cần ở đâu (`SecretKey::previous_key_uses`, cùng cách quét dấu `key_id` với việc
+  gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
+  Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài
+  cột đã khai (payload token ngắn hạn, module quên khai).
+  Giới hạn: thứ dẫn từ khoá gốc mà không mang `key_id` không đếm được — blind index (`privacy` chủ thể / yêu cầu,
+  `recipient_hash` của `mail`), token huỷ nhận, URL webhook nhà cung cấp, link ký: module tra / kiểm bằng mọi khoá của
+  `verification_keys[_for]`, lệnh nêu rõ những thứ này, người vận hành giữ khoá cũ ít nhất bằng hạn chúng phải khớp.
+- **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: lệnh riêng `autoxide secrets
+  remove-generated-key`, qua `SecretKey::retire_stored_key`; `secrets reseal` / `keys rotate-kek` chỉ nhắc. Không tự gỡ
+  ở cuối lệnh khác: blind index, link huỷ nhận, URL webhook làm bằng khoá đó không đếm được, gỡ là chúng hết khớp —
+  người vận hành tự chọn lúc. Chỉ xoá khi kiểm được không còn gì cần nó:
   quét mọi cột chữ của mọi database (điều khiển + mọi placement có URL riêng, cả giá trị lồng JSON) tìm
   `sealed:v1:<id>:` / `kek:v1:<id>:` của khoá dẫn xuất từ khoá cũ, và mọi file trong kho khoá; còn thì
-  `kernel.stored_root_key_in_use` nêu bảng.cột / file và số lượng, lệnh vẫn thành công. Xoá thì ghi dấu
+  `kernel.stored_root_key_in_use` nêu bảng.cột / file và số lượng, khoá ở lại. Xoá thì ghi dấu
   `signing_key_retired` trước, xoá đúng giá trị vừa kiểm sau; có dấu mà thiếu biến môi trường thì không sinh khoá mới
   (`kernel.secret_key_required`). `doctor` cảnh báo khi khoá vẫn còn.
   Vì: khoá nằm trong database thì đi theo mọi backup và bản sao; kiểm theo dấu `key_id` không cần module khai gì
   (module ngoài repo cũng được tính). Quét toàn bộ chỉ chạy ở lệnh vận hành. Máy chủ chưa đặt biến môi trường mà vẫn
   chạy cùng lúc có thể mã hoá bằng khoá cũ đang giữ trong bộ nhớ — vì vậy yêu cầu đặt trên mọi máy chủ trước. Khoá
   của khách đã ghi nhận phải có file trong kho khoá của lệnh (thiếu kho / thư mục chưa gắn → từ chối); đang có lượt
-  chuyển / tách / gộp khách → `kernel.stored_root_key_busy`.
-  Giới hạn: giá trị niêm phong của module chỉ được mã hoá lại khi module khai task `reseal_secrets`; module chưa khai
-  thì giá trị của nó giữ khoá cũ lại (không mất dữ liệu). Giá trị băm có khoá không mang dấu `key_id` (định danh
-  webhook nhà cung cấp, `recipient_hash` của `mail`) không chặn việc gỡ: định danh webhook phải dán lại.
+  chuyển / tách / gộp khách (trước, hay chạy chen trong lúc quét: so số dòng và số dòng đã qua bước yêu cầu) →
+  `kernel.stored_root_key_busy`; `secrets reseal` cũng từ chối như vậy.
+  Giới hạn: giá trị băm có khoá không mang dấu `key_id` (định danh webhook nhà cung cấp, blind index của `privacy` /
+  `mail`) không chặn việc gỡ: lệnh nêu chúng, định danh webhook phải dán lại.
 - **Cây khoá dữ liệu lưu trữ** (`unstable::security`): KEK từ khoá gốc → tenant key ngoài database (`KeyProvider`,
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền
   "other" → từ chối khởi động; bit nhóm chỉ `doctor` báo (Kubernetes `fsGroup`). Chi tiết: doc `security/keys*.rs`.
-- **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
+- **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
+  `retired_at` / `retired_sequence` thì khoá không mở). Chuỗi audit từ chối chữ ký khoá nghỉ sau mốc. Xoay khoá
   chuỗi chỉ bằng `audit.rotate_chain_key` khi không máy chủ nào ghi (`ACTIVE_TTL` = 60 s).
-  Giới hạn (chỉ checkpoint neo ra ngoài bắt được): bỏ nghỉ bằng tay khoá nghỉ kiểu cũ; kẻ có khoá nghỉ bị lộ + quyền
-  ghi database cắt chuỗi về ≤ mốc, băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
+  Giới hạn (chỉ checkpoint neo ra ngoài bắt được): kẻ có khoá nghỉ bị lộ + quyền ghi database cắt chuỗi về ≤ mốc,
+  băm lại `v1`, ký đầu chuỗi với `v2_from` mới.
 - **Xoá khách = crypto-shredding** (`TenantAdmin::erase` huỷ tenant key). Backup kho khoá giữ không lâu hơn hạn phải
   xoá; khôi phục cần backup kho khoá mới bằng hoặc hơn backup database. Xoá theo chủ thể: giá trị + blind index.
   **Khoá của bảng giữ lại**: module khai purpose bằng `Manifest::retained_keys` (phải có `retained_tables`; chỉ purpose
@@ -1713,6 +1743,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tách / gộp**: chính sách theo bảng do module khai, bảng chưa khai bị test chặn; nguồn, đích là hai database khác nhau
   (giữ khoá chính); khách mới khi tách có ID = ID nút gốc nhánh, nên gộp ngược trả đúng chỗ cũ. Gộp xong khách nguồn
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
+- **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`; module đang tắt đăng ký cùng
+  check trong `dormant` bằng `DormantContext::relocation_check`, vì bảng của nó vẫn đi theo lượt), cho điều không bảng
+  nào trả lời một mình (trần của khách nhận). Kernel hỏi ở kế hoạch (lý do chặn, dịch theo ngôn ngữ người gọi), lúc bắt
+  đầu (lý do đầu thành lỗi), và cuối bước đóng băng (khách nhận của lượt gộp còn ghi được tới đó): từ chối thì lượt
+  `failed` trước khi chép, các khách phục vụ lại. Vì: lỗi sau khi đã đóng băng mà không có đường lùi thì khách kẹt 503.
+  Check của module tắt chỉ được hỏi khi database nguồn có bảng của module (không dòng nào đi thì không có gì để kiểm);
+  đích có thể chưa có (`RelocationContext::target_has_module`). Việc của module tắt chỉ bị đánh dấu thất bại SAU lần
+  kiểm này, lý do ghi ID lượt; lượt `failed` ở bước đóng băng gỡ đúng dấu của lượt đó trước khi đổi trạng thái — tiến
+  trình chết sau lúc đánh dấu mà lần chạy lại bị từ chối thì việc vẫn chờ module bật lại. `applies(kind)` bỏ hẳn check
+  không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
+- **Tách / gộp đếm lại sổ dùng hạn mức** (`Entitlements::recount`; gói của kernel gọi đối soát của khách đó): khách
+  nhận ngay sau bước chuyển (nó phục vụ từ đó; bước dọn có thể lâu) và lần nữa trước `done`; khách nguồn của lượt tách
+  sau bước dọn; khách bị gộp thì không (sổ của khách `merged` bị dọn). Vì: lượt chuyển bản ghi (endpoint, người dùng…)
+  mà không qua giữ / trả chỗ của module, sổ lệch tới lần job bảo trì kế. Chỉ đếm theo bộ đếm của module đang bật (module
+  tắt không đăng ký bộ đếm): hạn mức của module tắt giữ số cũ tới lần job bảo trì đầu sau khi module bật lại. Bộ đếm
+  của module đọc `read_latest()` (luật dữ liệu dẫn tới một lần ghi), không thì sổ có thể đếm thiếu bản ghi vừa chép.
+  Lỗi chỉ ghi log, job bảo trì sửa sau; lượt không dừng vì sổ.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
@@ -2169,8 +2216,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
   Đếm-rồi-chèn trong transaction tạo, dưới khoá theo tên của khách (`lock_key("webhooks.endpoint_cap")`): tạo đồng
   thời không vượt trần trên cả hai database (Postgres READ COMMITTED không khoá thì các lần tạo cùng đếm số cũ).
-  Giới hạn: gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp sang, không xét trần — bỏ endpoint
-  của khách lặng lẽ tệ hơn; khách vượt trần sau gộp không tạo thêm được tới khi xoá bớt.
+  Gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp: tổng vượt trần máy chủ hay hạn mức gói của
+  khách nhận thì từ chối cả lượt (`RelocationCheck`; `webhooks.merge_endpoint_cap` / `webhooks.merge_endpoint_limit`, nói
+  số endpoint phải xoá) — ở kế hoạch, lúc bắt đầu, và lần cuối khi hai khách đã đóng băng; không bỏ endpoint lặng lẽ.
+  Khách bị gộp không có endpoint thì không chặn (khách nhận không nhiều thêm). Module đang tắt vẫn kiểm (cùng check đăng
+  ký trong `dormant`; trần đọc từ cấu hình của nó, cấu hình đọc lỗi thì dùng mặc định — chỉ có cảnh báo lúc khởi động).
+  Module bật thì sổ dùng `webhooks.endpoints` của khách nhận được đếm lại ngay sau bước chuyển (mục tách / gộp của
+  kernel).
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật

@@ -54,6 +54,39 @@ pub trait RelocateTable: Send + Sync {
     async fn clean_from(&self, context: &RelocationContext) -> Result<u64, Error>;
 }
 
+// Bảng lịch sử migration của module có dòng: database đã chạy module. Đọc qua pool đọc như `moves.rs`: lịch sử
+// migration chỉ đổi lúc triển khai, bản sao trễ vài giây không đổi kết quả; không chiếm kết nối ghi duy nhất của
+// SQLite (một check đang giữ transaction ghi gọi hàm này sẽ không tự chờ chính mình).
+async fn has_module(database: &Database, module: &str) -> Result<bool, Error> {
+    let history = format!("{module}_migrations");
+    Ok(crate::migration::module_installed(database.read(), &history).await?)
+}
+
+/// A check of a whole split / merge run that no single table answers, e.g. a cap the receiving tenant would exceed
+/// once the merged tenant's rows arrive. Contributed in `start` (`contribute::<dyn RelocationCheck>`), and by a
+/// turned-off module in `Module::dormant` (`DormantContext::relocation_check`): then the kernel asks it only when the
+/// source database has the module's tables, and the target may lack them
+/// ([`RelocationContext::target_has_module`]). Read only.
+///
+/// The kernel asks it in the dry run and when the run starts (each refusal is a blocking reason of the plan, in the
+/// caller's language; the first one stops the start), then again at the end of the freeze step, when the tenants take
+/// no more writes: a refusal there ends the run as `failed` before anything is copied, and the tenants are served
+/// again.
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait RelocationCheck: Send + Sync {
+    /// Whether the check has anything to say about runs of `kind`; the kernel skips the work of preparing the
+    /// context (on a split: reading the IDs of every row that goes) when no check applies. Default: every kind.
+    fn applies(&self, _kind: RelocationKind) -> bool {
+        true
+    }
+
+    /// Why the run cannot go, each an error with the module's code and the numbers the operator needs to fix it
+    /// (translated like any error); empty when it can. `Err` only when the check itself fails (database error).
+    async fn refusals(&self, context: &RelocationContext) -> Result<Vec<Error>, Error>;
+}
+
 /// Plan of one `Custom` table.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -144,6 +177,17 @@ impl RelocationContext {
         &self.target
     }
 
+    /// Whether the source database has the tables of module `module` (its migration history). A turned-off module's
+    /// tables may exist at one end of the run only: a database that never ran the module holds none of its rows.
+    pub async fn source_has_module(&self, module: &str) -> Result<bool, Error> {
+        has_module(&self.source, module).await
+    }
+
+    /// Like [`source_has_module`](Self::source_has_module), for the target database.
+    pub async fn target_has_module(&self, module: &str) -> Result<bool, Error> {
+        has_module(&self.target, module).await
+    }
+
     /// A read-only `Snapshot` of the source database across every tenant that sees every
     /// committed change (never a lagging read replica), the way the kernel reads the source when it copies the
     /// tables it handles. It can be open while the target transaction is, even when source and target are the
@@ -151,6 +195,14 @@ impl RelocationContext {
     /// Filter by [`source_tenant`](Self::source_tenant) yourself.
     pub async fn source_snapshot(&self) -> Result<crate::db::AllTenantsSnapshot, Error> {
         crate::db::AllTenants::counted(&self.source, RELOCATION_METRIC, &RELOCATION)
+            .begin_fresh_snapshot()
+            .await
+    }
+
+    /// A read-only `Snapshot` of the target database across every tenant that sees every committed change, like
+    /// [`source_snapshot`](Self::source_snapshot). Filter by [`target_tenant`](Self::target_tenant) yourself.
+    pub async fn target_snapshot(&self) -> Result<crate::db::AllTenantsSnapshot, Error> {
+        crate::db::AllTenants::counted(&self.target, RELOCATION_METRIC, &RELOCATION)
             .begin_fresh_snapshot()
             .await
     }

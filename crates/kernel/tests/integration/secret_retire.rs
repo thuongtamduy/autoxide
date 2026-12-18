@@ -130,7 +130,7 @@ async fn go_khoa_luu_sau_khi_dat_khoa_env_va_ma_hoa_lai() {
             .unwrap();
         assert_eq!(reopened.bytes(), chain.bytes());
 
-        // Mã hoá lại (việc của task `reseal_secrets` của module và `keys rotate-kek`), rồi gỡ.
+        // Mã hoá lại (việc của `SecretKey::reseal_stored` và `keys rotate-kek`), rồi gỡ.
         let resealed = rotated.seal(DEFAULT_TENANT, "vault.secret", "row-1", &opened).unwrap();
         put(&server.database, "row-1", &resealed).await;
         assert_eq!(server.data_keys.rewrap(&server.database).await.unwrap(), 1);

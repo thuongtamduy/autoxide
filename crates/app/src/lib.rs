@@ -195,8 +195,10 @@ enum Command {
 
     /// Encrypt stored secrets again with the current key (after rotating AUTOXIDE_SECRET_KEY).
     ///
-    /// `autoxide secrets reseal` runs the `reseal_secrets` task of every module that keeps
-    /// encrypted secrets. Run `autoxide migrate up` first.
+    /// `autoxide secrets reseal` encrypts again every sealed column the modules declare, then
+    /// reports which old key of AUTOXIDE_SECRET_KEY_PREVIOUS stored values still need. `autoxide
+    /// secrets remove-generated-key` removes the root key generated earlier in the database once
+    /// AUTOXIDE_SECRET_KEY is set. Run `autoxide migrate up` first.
     Secrets(commands::secrets::Arguments),
 
     /// Manage the keys that encrypt data at rest: create tenant keys, show them, rotate the

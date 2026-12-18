@@ -33,6 +33,8 @@ mod run;
 mod steps;
 mod store;
 
+/// State of a split / merge only requested (nothing planned or copied yet).
+pub(crate) use store::REQUESTED as REQUESTED_STATE;
 /// States of a split / merge between planning and its end (rows may be travelling between databases).
 pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
 mod stray;
@@ -49,7 +51,7 @@ use crate::config::Setting;
 use crate::error::Error;
 use crate::event::EventInfo;
 
-pub use custom::{RelocateTable, RelocationContext, TableReport};
+pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport};
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
@@ -343,7 +345,8 @@ impl Relocation {
     }
 
     /// Column `table.column` holds a secret encrypted per tenant with `purpose`, rows identified by
-    /// `row_column`.
+    /// `row_column`. Also what `autoxide secrets reseal` encrypts again after a root key rotation: declare every
+    /// sealed column, even of a table that stays on split / merge.
     pub fn sealed(
         mut self,
         table: &'static str,

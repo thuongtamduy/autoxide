@@ -347,7 +347,7 @@ async fn copy_table<S: ConnectionTrait + StreamTrait, C: ConnectionTrait>(
 }
 
 /// Reads a value by the column type at the source.
-fn read(row: &QueryResult, column: &Column) -> Result<Value, TransferError> {
+pub(crate) fn read(row: &QueryResult, column: &Column) -> Result<Value, TransferError> {
     let name = column.name.as_str();
     Ok(match column.kind {
         Kind::Uuid => Value::Uuid(row.try_get::<Option<Uuid>>("", name)?),

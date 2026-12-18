@@ -3,10 +3,13 @@
 //! khách nguồn cũ thì dòng không ghi lại được nếu khoá chỉ là `id` — khách nhận sẽ thiếu nhật ký luật bắt giữ. Hai khách
 //! giữ hai bản của cùng một sự kiện là đúng: mỗi chuỗi của một khách.
 //!
-//! Đổi khoá chính bằng cách dựng lại bảng (SQLite không đổi được khoá chính bằng `ALTER`; một cách cho cả hai database):
-//! tạo bảng mới, chép mọi dòng, bỏ bảng cũ (cùng index của nó), đổi tên, tạo lại index. Bảng lớn thì migration lâu tương
-//! ứng (một câu `INSERT … SELECT`, trong transaction của migration). `down` từ chối khi đã có hai dòng cùng `id`.
+//! Postgres: đổi khoá chính tại chỗ — dựng index unique mới, rồi một câu `ALTER` bỏ khoá chính cũ, nhận index mới làm
+//! khoá chính (chỉ đổi metadata). Không chép dòng, không dựng lại 10 index: 1 triệu dòng 0,55 s thay vì 13 s khi dựng lại
+//! bảng (số đo ở `changelog.d/audit-entry-tenant-key.upgrade.md`). SQLite không đổi được khoá chính bằng `ALTER`: dựng lại bảng —
+//! tạo bảng mới, chép mọi dòng (một câu `INSERT … SELECT`), bỏ bảng cũ (cùng index của nó), đổi tên, tạo lại index;
+//! transaction của migration giữ quyền ghi duy nhất từ câu đầu. `down` từ chối khi đã có hai dòng cùng `id`.
 
+use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
@@ -27,29 +30,51 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 
     fn up(&self, plan: &mut Plan) {
-        lock(plan);
-        rebuild(plan, schema::uuid("id"), true);
+        match plan.backend() {
+            DatabaseBackend::Postgres => {
+                plan.sql(LOCK);
+                rekey(plan, "audit_entry_tenant_key", &["tenant_id", "id"]);
+            }
+            DatabaseBackend::Sqlite => rebuild(plan, schema::uuid("id"), true),
+        }
     }
 
     fn down(&self, plan: &mut Plan) {
-        lock(plan);
-        plan.data(NoSharedIds);
-        rebuild(plan, schema::pk_uuid("id"), false);
+        match plan.backend() {
+            // Khoá trước khi kiểm: không lượt tách / gộp nào chép thêm `id` trùng giữa lần kiểm và lúc tạo index.
+            DatabaseBackend::Postgres => {
+                plan.sql(LOCK);
+                plan.data(NoSharedIds);
+                rekey(plan, "audit_entry_id_key", &["id"]);
+            }
+            // SQLite chỉ một kết nối ghi: transaction của migration đã giữ nó từ đầu.
+            DatabaseBackend::Sqlite => {
+                plan.data(NoSharedIds);
+                rebuild(plan, schema::pk_uuid("id"), false);
+            }
+        }
     }
 }
 
-/// Postgres: chặn ghi vào bảng (vẫn cho đọc) tới hết transaction của migration. `INSERT … SELECT` chỉ thấy dữ liệu lúc
-/// câu bắt đầu; một máy chủ bản cũ ghi dòng audit sau lúc đó mà trước `DROP TABLE` thì dòng mất cùng bảng cũ trong khi
-/// đầu chuỗi đã trỏ tới nó. Lần ghi đó chờ rồi lỗi (bảng đã bị thay), event được giao lại. SQLite: transaction của
-/// migration đã giữ quyền ghi duy nhất từ câu đầu.
-fn lock(plan: &mut Plan) {
-    plan.sql_for(
-        autoxide_kernel::config::DatabaseBackend::Postgres,
-        "LOCK TABLE audit_entry IN SHARE ROW EXCLUSIVE MODE",
-    );
+/// Postgres: khoá cả bảng ngay câu đầu của migration, tới hết transaction (xem [`rekey`]). `LOCK` chờ mọi transaction
+/// đang chạm bảng (vd. một lần xuất audit dài) xong; trong lúc chờ, đọc / ghi mới cũng xếp hàng sau nó.
+const LOCK: &str = "LOCK TABLE audit_entry IN ACCESS EXCLUSIVE MODE";
+
+/// Postgres: khoá chính `audit_entry_pkey` thành `columns`, sau [`LOCK`]. Khoá ACCESS EXCLUSIVE ngay câu đầu:
+/// `CREATE UNIQUE INDEX` (không `CONCURRENTLY`: migration chạy trong transaction) chỉ cần SHARE, nhưng `ALTER` cần
+/// ACCESS EXCLUSIVE; nâng khoá giữa chừng thì một transaction của máy chủ đang chạy vừa đọc rồi ghi bảng (bộ ghi audit)
+/// chờ migration trong khi migration chờ nó — deadlock, Postgres huỷ migration. Lấy đủ khoá từ đầu thì mọi lần đọc / ghi
+/// bảng chỉ chờ (cỡ 0,55 s / 1 triệu dòng) rồi chạy tiếp. `ADD CONSTRAINT … USING INDEX` đổi tên index thành
+/// `audit_entry_pkey`, như bản cài mới.
+fn rekey(plan: &mut Plan, index: &str, columns: &[&str]) {
+    plan.sql(format!("CREATE UNIQUE INDEX {index} ON audit_entry ({})", columns.join(", ")));
+    plan.sql(format!(
+        "ALTER TABLE audit_entry DROP CONSTRAINT audit_entry_pkey, \
+         ADD CONSTRAINT audit_entry_pkey PRIMARY KEY USING INDEX {index}"
+    ));
 }
 
-/// Dựng lại `audit_entry` với cột `id` là `id`; `tenant_key`: khoá chính (`tenant_id`, `id`).
+/// SQLite: dựng lại `audit_entry` với cột `id` là `id`; `tenant_key`: khoá chính (`tenant_id`, `id`).
 fn rebuild(plan: &mut Plan, id: schema::Column, tenant_key: bool) {
     let table = Table::new(REKEYED)
         .column(schema::uuid("tenant_id"))
@@ -78,11 +103,6 @@ fn rebuild(plan: &mut Plan, id: schema::Column, tenant_key: bool) {
     plan.sql(format!("INSERT INTO {REKEYED} ({COLUMNS}) SELECT {COLUMNS} FROM audit_entry"));
     plan.drop_table("audit_entry");
     plan.rename_table(REKEYED, "audit_entry");
-    // Postgres đặt tên khoá chính theo tên bảng lúc tạo: đặt lại cho khớp bản cài mới (tên của bảng cũ đã trống).
-    plan.sql_for(
-        autoxide_kernel::config::DatabaseBackend::Postgres,
-        format!("ALTER INDEX {REKEYED}_pkey RENAME TO audit_entry_pkey"),
-    );
     for (name, columns) in [
         ("audit_entry_action_idx", &["tenant_id", "action", "id"][..]),
         ("audit_entry_actor_idx", &["tenant_id", "actor_user_id", "id"]),
