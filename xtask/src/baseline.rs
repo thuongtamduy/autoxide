@@ -1,12 +1,11 @@
-//! Danh sách vi phạm có sẵn của các luật bảo mật `tenant-scope` và `mcp-principal`:
-//! luật vào gate khi code còn chỗ chưa sửa, nên chỗ cũ được ghi vào
-//! [`FILE`] — giống `file-length-baseline.txt` — để gate chặn chỗ **mới** mà không đỏ vì chỗ cũ.
+//! Danh sách chỗ được phép của một luật (hiện chỉ `xtask/library-baseline.txt` của lớp kernel thay thư viện): gate
+//! chặn chỗ **mới** mà không đỏ vì chỗ đã ghi.
 //!
 //! Mỗi dòng: `<luật> <số chỗ tối đa> <đường dẫn>`, kèm `# dòng …` để người sửa tìm. Ghi theo số
 //! chỗ trong file chứ không theo số dòng: phiên khác sửa file làm dòng xê dịch thì danh sách không
 //! hỏng. File có nhiều chỗ hơn số ghi → mọi chỗ của file đó bị báo. Ít hơn (đã sửa bớt) → chỉ cảnh
 //! báo nhắc hạ số / xoá dòng, không làm gate đỏ — để phiên đang vá ở module không phải sửa file này.
-//! Không thêm dòng mới cho code mới: sửa code, hay ghi chú thích miễn trừ có lý do.
+//! Khi nào được thêm dòng: đầu file danh sách nói.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -14,19 +13,13 @@ use std::path::Path;
 
 use crate::boundaries::Violation;
 
-pub const FILE: &str = "xtask/security-baseline.txt";
-
 /// Vi phạm còn lại sau khi trừ danh sách, và cảnh báo (chỉ in).
 pub struct Filtered {
     pub violations: Vec<Violation>,
     pub warnings: Vec<String>,
 }
 
-pub fn apply(root: &Path, violations: Vec<Violation>) -> Result<Filtered, String> {
-    apply_file(root, FILE, violations)
-}
-
-/// Như [`apply`], với danh sách ở file `file` (luật khác dùng cùng cách: `library-baseline.txt`).
+/// Trừ các chỗ ghi ở file `file` khỏi `violations`.
 pub fn apply_file(root: &Path, file: &str, violations: Vec<Violation>) -> Result<Filtered, String> {
     let text = fs::read_to_string(root.join(file)).unwrap_or_default();
     Ok(filter_in(file, &parse_in(file, &text)?, violations))
@@ -35,8 +28,11 @@ pub fn apply_file(root: &Path, file: &str, violations: Vec<Violation>) -> Result
 type Key = (String, String);
 
 #[cfg(test)]
+const TEST_FILE: &str = "xtask/library-baseline.txt";
+
+#[cfg(test)]
 fn parse(text: &str) -> Result<BTreeMap<Key, usize>, String> {
-    parse_in(FILE, text)
+    parse_in(TEST_FILE, text)
 }
 
 fn parse_in(file: &str, text: &str) -> Result<BTreeMap<Key, usize>, String> {
@@ -61,10 +57,10 @@ fn parse_in(file: &str, text: &str) -> Result<BTreeMap<Key, usize>, String> {
     Ok(entries)
 }
 
-/// Phần không đọc đĩa của [`apply`], để test được.
+/// Phần không đọc đĩa của [`apply_file`], để test được.
 #[cfg(test)]
 fn filter(baseline: &BTreeMap<Key, usize>, violations: Vec<Violation>) -> Filtered {
-    filter_in(FILE, baseline, violations)
+    filter_in(TEST_FILE, baseline, violations)
 }
 
 fn filter_in(file: &str, baseline: &BTreeMap<Key, usize>, violations: Vec<Violation>) -> Filtered {
@@ -110,14 +106,14 @@ mod tests {
     use super::*;
 
     fn violation(location: &str) -> Violation {
-        Violation { rule: "tenant-scope", location: location.to_owned(), message: "m".to_owned() }
+        Violation { rule: "raw-sql", location: location.to_owned(), message: "m".to_owned() }
     }
 
     #[test]
     fn tru_cho_cu_chan_cho_moi_nhac_ha_so() {
         let baseline = parse(
-            "# chú thích\ntenant-scope 2 a.rs  # dòng 3, 9\ntenant-scope 1 b.rs\n\
-             tenant-scope 3 c.rs\ntenant-scope 1 gone.rs\n",
+            "# chú thích\nraw-sql 2 a.rs  # dòng 3, 9\nraw-sql 1 b.rs\n\
+             raw-sql 3 c.rs\nraw-sql 1 gone.rs\n",
         )
         .unwrap();
         let result = filter(
@@ -143,7 +139,7 @@ mod tests {
 
     #[test]
     fn dong_sai_dang_bi_tu_choi() {
-        assert!(parse("tenant-scope a.rs\n").is_err());
-        assert!(parse("tenant-scope x a.rs\n").is_err());
+        assert!(parse("raw-sql a.rs\n").is_err());
+        assert!(parse("raw-sql x a.rs\n").is_err());
     }
 }
