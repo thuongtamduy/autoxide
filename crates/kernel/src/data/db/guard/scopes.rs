@@ -104,7 +104,42 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     };
     // Ngoặc của một mục trong `FROM` (`FROM (a JOIN b ON …)`, lồng nhau): không phải nhóm biểu thức — `ON` bên trong là
     // mệnh đề của phép nối bên trong.
-    let from_item = |open: usize| from_item_paren(tokens, open);
+    // Tính một lượt cho mọi ngoặc (gọi `from_item_paren` cho từng token trong ngoặc quét ngược qua mọi dòng trước của
+    // `VALUES (…), (…)`: tốn theo bình phương số dòng). Mỗi tầng ngoặc nhớ từ mở mệnh đề gần nhất.
+    let mut from_items = vec![false; tokens.len()];
+    let mut last_clause: Vec<Option<&str>> = vec![None];
+    for (index, token) in tokens.iter().enumerate() {
+        match token {
+            Token::Open => {
+                let mut at = index;
+                while at > 0 && tokens[at - 1] == Token::Open {
+                    at -= 1;
+                }
+                from_items[index] = !block_open(index)
+                    && match at.checked_sub(1).map(|before| &tokens[before]) {
+                        Some(Token::Name(word)) => matches!(word.as_str(), "from" | "join"),
+                        // Tầng của dấu phẩy: ngoài các ngoặc mở liền nhau từ `at` tới đây.
+                        Some(Token::Comma) => last_clause
+                            .len()
+                            .checked_sub(1 + index - at)
+                            .and_then(|level| last_clause.get(level))
+                            .is_some_and(|word| *word == Some("from")),
+                        _ => false,
+                    };
+                last_clause.push(None);
+            }
+            Token::Close if last_clause.len() > 1 => {
+                last_clause.pop();
+            }
+            Token::Name(word) if opens_clause(index) => {
+                if let Some(last) = last_clause.last_mut() {
+                    *last = Some(word.as_str());
+                }
+            }
+            _ => {}
+        }
+    }
+    let from_item = |open: usize| from_items[open];
     let mut depth = Vec::with_capacity(tokens.len());
     let mut parent: Vec<Option<usize>> = Vec::with_capacity(tokens.len());
     let mut block = Vec::with_capacity(tokens.len());

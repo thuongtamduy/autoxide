@@ -1668,13 +1668,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   là FULL JOIN); tên gắn `fetch` / `for` / `offset` của SQLite; upsert không `WHERE` dù đích xung đột có `tenant_id`
   (chốt chặn không biết index; bộ dựng câu tự thêm `WHERE`); Postgres `SEARCH … SET` của CTE đệ quy (`set` không phân
   định được); tham số có tên SQLite, `?NNN` trộn `?`, nhiều lệnh, `U&"…"`, `DO`, `REPLACE INTO`, NUL ở bất kỳ đâu (cả
-  comment, chuỗi: SQLite dừng đọc câu ở đó); cột `tenant_id` ghi hai lần trong `INSERT` (SQLite ghi giá trị đầu); `*` / `v.*` / `(v).*` trong danh sách chọn
-  của `INSERT … SELECT` hay một dòng `VALUES` (bung thành nhiều cột, lệch vị trí `tenant_id`); tên
-  bảng khách sau `.`. Sổ bảng khách giữ đúng chữ hoa / thường của tên trên Postgres, có cả view (và materialized view
-  của Postgres) có cột `tenant_id`. Mọi tên sau `.` là tên, không phải
-  từ khoá (`v.end`, `v.and`, `g.where`); `WITHIN GROUP` chỉ khi có `(` theo sau; tên bảng trong `FOR UPDATE | SHARE
-  OF …` không phải một lần đọc bảng. `[…]` của Postgres (`ARRAY[…]`, chỉ số) đọc như ngoặc;
-  `WITHIN GROUP` không mở `GROUP BY`.
+  comment, chuỗi: SQLite dừng đọc câu ở đó); cột `tenant_id` ghi hai lần trong `INSERT` (SQLite ghi giá trị đầu); `*` /
+  `v.*` / `(v).*` trong danh sách chọn của `INSERT … SELECT` hay một dòng `VALUES` (bung thành nhiều cột, lệch vị trí
+  `tenant_id`); tên bảng khách sau `.`; Postgres `table_to_xml` / `schema_to_xml` / `database_to_xml` (cả bản
+  `*xmlschema`) và `pg_stats` / `pg_statistic` trên handle khách (đọc dòng mọi khách mà câu không ghi tên bảng). Sổ bảng
+  khách giữ đúng chữ hoa / thường của tên trên Postgres, có cả view (và materialized view của Postgres) có cột
+  `tenant_id`. Mọi tên sau `.` là tên, không phải từ khoá (`v.end`, `v.and`, `g.where`, phần giữa của `s.end.cột`);
+  `WITHIN GROUP` (không mở `GROUP BY`) chỉ khi có `(` theo sau; tên bảng trong `FOR UPDATE | SHARE OF …` không phải một
+  lần đọc bảng. `[…]` của Postgres (`ARRAY[…]`, chỉ số) đọc như ngoặc.
 - **RLS Postgres tuỳ chọn, chưa làm**; không thể là lớp duy nhất vì SQLite không có.
 - **Database và kết nối thô chỉ cho binary / testkit** (feature `host`, không `unstable`).
 - **Control plane cấp khách**: bảng có `tenant_id` là record `scope = tenant`, đi qua `ControlPlane::tenant(id)`. Ghi

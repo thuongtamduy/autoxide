@@ -42,7 +42,9 @@
 //! alias (`*`, a column list `AS n(…)` or `values (…)`, SQLite aliases `fetch` / `for` / `offset`, an unknown keyword).
 //! Postgres `[…]` is read as brackets; every word after `.` is a name, never a keyword (`v.end`, `g.where`); a column
 //! list naming `tenant_id` twice, and `*` / `v.*` / `(v).*` in the select list of `INSERT … SELECT` or in a `VALUES`
-//! row (they expand to several columns), are refused. Views with a `tenant_id` column are tenant tables too. It does not see SQL assembled at run time from several
+//! row (they expand to several columns), are refused, as are the Postgres functions and views that read every table
+//! without naming one (`table_to_xml`, `schema_to_xml`, `database_to_xml`, `pg_stats`, `pg_statistic`). Views with a
+//! `tenant_id` column are tenant tables too. It does not see SQL assembled at run time from several
 //! strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
 //! Module code runs in the same process and is trusted; the guard stops mistakes, not a hostile module.
 
@@ -79,6 +81,24 @@ pub(crate) fn register_tenant_tables<T: Into<String>>(tables: impl IntoIterator<
     let mut set = tenant_tables().write().unwrap_or_else(PoisonError::into_inner);
     set.extend(tables.into_iter().map(Into::into));
 }
+
+// Hàm và view Postgres đọc dữ liệu của mọi bảng mà không cần tên bảng trong câu.
+const DUMPS: &[&str] = &[
+    "table_to_xml",
+    "table_to_xmlschema",
+    "table_to_xml_and_xmlschema",
+    "schema_to_xml",
+    "schema_to_xmlschema",
+    "schema_to_xml_and_xmlschema",
+    "database_to_xml",
+    "database_to_xmlschema",
+    "database_to_xml_and_xmlschema",
+    "pg_stats",
+    "pg_stats_ext",
+    "pg_stats_ext_exprs",
+    "pg_statistic",
+    "pg_statistic_ext_data",
+];
 
 /// Registers every table of the live schema of `database` that has a `tenant_id` column as a tenant table, except
 /// the control-plane tables modules declare: the guard then covers the tables of modules not moved to `db` records
@@ -418,12 +438,17 @@ fn problem(
         // `MERGE INTO … USING … ON …` (Postgres): `ON` chọn nhánh `MATCHED` / `NOT MATCHED`, không lọc dòng nguồn — nhánh
         // `NOT MATCHED` chép dòng của khách khác. Chốt chặn không đọc lệnh này.
         let merge = name_at(index) == Some("merge") && name_at(index + 1) == Some("into");
+        // Postgres: hàm đổ cả bảng / schema / database ra XML, và thống kê cột (`pg_stats` giữ giá trị hay gặp của mọi
+        // khách): đọc dòng của mọi khách mà câu không ghi tên bảng nào — từ chối trên handle của khách.
+        let dump = backend == DbBackend::Postgres
+            && name_at(index).is_some_and(|word| DUMPS.contains(&word));
         if *token == Token::Unsafe
             || (text && table_position)
             || named
             || replace
             || anonymous_block
             || merge
+            || dump
         {
             return Some("(statement the tenant guard cannot read)".to_owned());
         }
@@ -433,9 +458,11 @@ fn problem(
     let mut scope: Option<Scopes> = None;
     for (index, token) in tokens.iter().enumerate() {
         // `x.bảng` đã thành tên ở `keywords::classify`: `schema.bảng` (hay cột trùng tên bảng khách) — từ chối.
+        // `schema.bảng.cột`: tiền tố của cột, không phải một lần dùng bảng.
         if let Token::Quoted(name) = token
             && registered.contains(name.as_str())
             && index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot))
+            && tokens.get(index + 1) != Some(&Token::Dot)
         {
             return Some(name.clone());
         }

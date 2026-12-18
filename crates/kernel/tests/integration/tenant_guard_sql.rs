@@ -180,6 +180,15 @@ const POSTGRES_LEAKS: &[Leak] = &[
     refused(
         "INSERT INTO kernel_t_gsql_tag (id, tenant_id, note_id) VALUES ((ROW(CAST(:tenant AS uuid), CAST(:tenant AS uuid))::kernel_t_gsql_tag).*, :tenant)",
     ),
+    refused(
+        r#"SELECT n.title FROM kernel_t_gsql_note n, s."end" WHERE CASE WHEN s.end.flag IS NOT NULL AND n.tenant_id = :tenant AND true THEN true ELSE true END"#,
+    ),
+    refused(
+        "SELECT substr(CAST(schema_to_xml('public', true, false, '') AS text), 1, 2000) WHERE CAST(:tenant AS uuid) IS NOT NULL",
+    ),
+    refused(
+        "SELECT CAST(most_common_vals AS text) FROM pg_stats WHERE CAST(:tenant AS uuid) IS NOT NULL",
+    ),
 ];
 
 const SQLITE_LEAKS: &[Leak] = &[

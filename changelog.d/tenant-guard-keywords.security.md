@@ -17,3 +17,7 @@
 - Kernel: the runtime tenant guard refuses `*`, `v.*` and Postgres `(v).*` in the select list of `INSERT … SELECT` or
   in a `VALUES` row (they expand to several columns, so the value written to `tenant_id` is not the one checked), and
   guards views (and Postgres materialized views) that have a `tenant_id` column.
+- Kernel: on a tenant handle the runtime tenant guard refuses the Postgres functions and views that read every table
+  without naming one (`table_to_xml`, `schema_to_xml`, `database_to_xml`, `pg_stats`, `pg_statistic`), reads the
+  middle part of a three-part name (`s.end.flag`) as a name, and checks an `INSERT` of many `VALUES` rows in time
+  linear in the number of rows.

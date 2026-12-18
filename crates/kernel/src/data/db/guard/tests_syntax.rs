@@ -534,3 +534,40 @@ fn sao_trong_insert_lam_lech_cot() {
         ],
     );
 }
+
+// Lỗ do kiểm độc lập vòng 6 tìm ra: từ khoá ở phần giữa tên ba phần (`s.end.cột`, `s.where.cột`), và hàm / view
+// Postgres đọc dữ liệu mọi bảng mà không cần tên bảng trong câu.
+#[test]
+fn ten_ba_phan_va_ham_do_ca_schema() {
+    blocked(
+        DbBackend::Postgres,
+        &[
+            r#"SELECT n.title FROM notes_note n, s."end" WHERE CASE WHEN s.end.flag IS NOT NULL AND n.tenant_id = $1 AND true THEN true ELSE true END"#,
+            r#"UPDATE notes_note SET title = s.where.label, tenant_id = h.tenant_id FROM s."where", (SELECT CAST($2 AS uuid) AS tenant_id) h WHERE notes_note.tenant_id = $1"#,
+            r#"SELECT n.title FROM notes_note n, s."and" WHERE false BETWEEN s.and.x AND (n.tenant_id = $1)"#,
+            "SELECT substr(CAST(schema_to_xml('public', true, false, '') AS text), 1, 2000) WHERE $1 IS NOT NULL",
+            "SELECT database_to_xml(true, false, '') WHERE $1 IS NOT NULL",
+            "SELECT table_to_xml(CAST(16384 AS regclass), true, false, '') WHERE $1 IS NOT NULL",
+            "SELECT most_common_vals FROM pg_stats WHERE $1 IS NOT NULL",
+        ],
+    );
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND public.notes_note.title IS NULL",
+            "SELECT $1 IS NOT NULL",
+        ],
+    );
+}
+
+// `INSERT` nhiều dòng `VALUES`: thời gian kiểm tăng theo số dòng, không theo bình phương.
+#[test]
+fn insert_nhieu_dong_kiem_nhanh() {
+    let rows: Vec<String> = (0..5000).map(|_| "(?, ?, 'x')".to_owned()).collect();
+    let sql = format!("INSERT INTO notes_note (id, tenant_id, title) VALUES {}", rows.join(", "));
+    let values: Vec<Value> = (0..10_000).map(|_| Value::Uuid(Some(TENANT))).collect();
+    let start = std::time::Instant::now();
+    assert_eq!(problem(&sql, &values, DbBackend::Sqlite, TENANT, &registered()), None);
+    // Bản debug: dưới 2 giây (trước khi tính sẵn ngoặc mục `FROM`: khoảng 6 giây).
+    assert!(start.elapsed() < std::time::Duration::from_secs(2), "{:?}", start.elapsed());
+}
