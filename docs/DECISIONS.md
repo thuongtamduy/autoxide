@@ -2205,8 +2205,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`contact_confirmed_at`). Trang nhận token: cấu hình khách `privacy.link.contact_confirmation`, không đặt thì thư mang mã.
   Vì: gửi kết quả tới địa chỉ chưa ai chứng minh là của mình có thể báo cho người lạ rằng một đứa trẻ / một người vừa gửi
   yêu cầu về dữ liệu. Thư xác nhận chỉ nêu ID yêu cầu, không nội dung, không tên chủ thể.
-  Giới hạn: nhân sự không đánh dấu tay "đã xác nhận" được (người giám hộ đến tận nơi vẫn phải bấm link); nhân sự không
-  thấy qua API địa chỉ đã được xác nhận hay chưa.
+  Nhân sự đã tự kiểm địa chỉ là của người để lại nó (người giám hộ đến tận nơi, gọi lại) xác nhận thay: `POST
+  /privacy/requests/{id}/contact/confirm` / tool `confirm_privacy_request_contact`, `privacy.requests.manage` ở gốc, lý
+  do bắt buộc (1–1000 ký tự), AI agent cần người duyệt (vì từ đó tin về yêu cầu của một người — có thể là trẻ em — được
+  gửi tới địa chỉ đó); cùng đường ghi với token (báo lại kết quả đã lỡ), event `privacy.request_updated` mang trạng thái
+  địa chỉ (`contact_status`), không lý do, không địa chỉ; người xác nhận là actor của event (audit log giữ như mọi
+  việc của nhân sự). Cột người và lý do trên dòng yêu cầu (`contact_confirmed_by`,
+  `contact_confirm_reason`) xoá cùng địa chỉ. Địa chỉ quá hạn xác nhận mà job dọn chưa chạy: không xác nhận thay được
+  (409 `privacy.request_contact_missing`), như token — thư đã hứa xoá địa chỉ khi không xác nhận kịp. Phản hồi yêu cầu
+  cho thấy `contact_status` (`pending` / `confirmed` / `on_record` / `null`) và các mốc, không bao giờ địa chỉ.
+  Đồng thời: xác nhận (token hay nhân sự) khoá dòng yêu cầu rồi kiểm lại; xoá chủ thể và job dọn ghi có điều kiện trên
+  chính các cột đó, nên thứ tự nào cũng cho dòng nhất quán (test `privacy/src/tests/contact_races.rs`, cả hai database);
+  dấu đếm thư chỉ ghi lên dòng còn địa chỉ.
 - **Nhắc hạn hồ sơ đánh giá tác động** (`privacy.dossier_deadline`): đi cùng đường với hạn yêu cầu / vi phạm — người giữ
   `privacy.dossiers.manage` ở gốc của khách, rơi về quản trị viên.
 - **Link của thông báo** (an ninh, chống open redirect): link tương đối chỉ là đường dẫn sạch (bắt đầu `/`, ký tự thứ hai
@@ -2610,8 +2620,9 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   thuộc có sẵn: `notifications` nghe event của `privacy`).
   Căn cứ: NĐ 356/2025 Điều 5 khoản 2–5 (gia hạn phải thông báo lý do cho chủ thể); Luật 91/2025 Điều 13 khoản 3, Điều 14
   khoản 5 (do AI rà 17/12/2026, nguồn ở mục "Căn cứ của module").
-  Giới hạn: người không có tài khoản không được báo chủ động (module không giữ email thô) — họ xem bằng link; yêu cầu
-  đóng vì tài khoản / chủ thể đã xoá không phát event (không còn ai để báo); `notifications` chưa nghe event này.
+  Người không có tài khoản và người gửi thay được báo qua địa chỉ để lại cùng yêu cầu (mục "Địa chỉ nhận tin của yêu
+  cầu", phần `notifications`), ngoài trang trạng thái theo link. Yêu cầu đóng vì tài khoản / chủ thể đã xoá không phát
+  event: không còn ai để báo (địa chỉ đã xoá cùng chủ thể).
 - **Rút đồng ý không nêu mục đích** đóng `completed` thì rút mọi đồng ý còn giữ của người đó mà đã có TRƯỚC lúc ghi
   yêu cầu, cùng transaction — đóng "đã làm" mà không rút gì là sai với điều họ xin; đồng ý đưa ra sau yêu cầu là ý chí
   mới hơn, giữ.
@@ -2685,7 +2696,6 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   áp cho xử lý trước đó); NĐ 356 Điều 5 khoản 2–3 (phản hồi 02 ngày làm việc, thực hiện 15 ngày cho rút đồng ý / hạn
   chế / phản đối); Điều 9 khoản 4 điểm c (đồng ý có hiệu lực tới khi chủ thể thay đổi — nên lần nói sau cùng của họ là
   ý chí đang có hiệu lực).
-  Giới hạn: gỡ một hạn chế đã hoàn tất chưa có endpoint riêng (người đó đồng ý lại thì gỡ cho mục đích ấy).
 - **Đóng yêu cầu xoá kèm bằng chứng** (cột `evidence`, trong event `privacy.request_updated` và bản xuất của chủ thể):
   xoá tài khoản đóng → ID event `auth.user_deleted` (audit log giữ event); nhân sự đóng `completed` → người xác nhận,
   lúc kiểm, và số mục bản xuất của người đó còn giữ ở từng module (trừ `privacy`: sổ đồng ý và yêu cầu là bằng chứng

@@ -1506,6 +1506,16 @@ input ConditionsInput {
 }
 
 """
+Why staff confirm the address left with a request for its owner.
+"""
+input ConfirmContactRequestInput {
+	"""
+	How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
+	"""
+	reason: String!
+}
+
+"""
 Two permissions one person should not hold together.
 """
 type ConflictResponse {
@@ -8809,6 +8819,31 @@ type Mutation {
 		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
 		"""
 		approval: ID,		input: CloseRequestInput!
+	): RequestResponse
+	"""
+	Confirm the email address left with a request, for its owner.
+	
+	For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent
+	who came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it
+	from the mail: news of the request is mailed there, including an extension or closing told before. The address
+	itself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires
+	`privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+	
+	REST: `POST /api/v1/privacy/requests/{id}/contact/confirm`. Permission: `privacy.requests.manage`.
+	"""
+	privacy_confirm_privacy_request_contact(
+		"""
+		Id of the request.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: ConfirmContactRequestInput!
 	): RequestResponse
 	"""
 	Confirm the email address you left with a data subject request, without an account.
@@ -16928,6 +16963,30 @@ type RequestResponse {
 	"""
 	channel: String
 	closed_at: String
+	"""
+	For a `pending` address: when it is removed unless confirmed.
+	"""
+	contact_confirm_by: String
+	"""
+	Why staff confirmed it for its owner.
+	"""
+	contact_confirm_reason: String
+	"""
+	When the address was confirmed.
+	"""
+	contact_confirmed_at: String
+	"""
+	The staff member who confirmed it for its owner; `null` when the owner confirmed it.
+	"""
+	contact_confirmed_by: ID
+	"""
+	The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+	owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+	can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+	owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+	kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+	"""
+	contact_status: String
 	details: String
 	"""
 	Deadline to carry out the request, extension included.

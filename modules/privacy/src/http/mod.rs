@@ -60,6 +60,7 @@ pub(crate) fn routes(service: Arc<PrivacyService>) -> Routes {
         requests::extend_privacy_request,
         requests::close_privacy_request,
         requests::lift_privacy_request,
+        requests::confirm_privacy_request_contact,
         requests::export_privacy_request_data,
         breaches::record_breach,
         breaches::list_breaches,
@@ -335,10 +336,26 @@ pub(crate) struct RequestResponse {
     /// For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in
     /// `GET /api/v1/privacy/rules`).
     pub refusal_basis: Option<String>,
+    /// The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+    /// owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+    /// can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+    /// owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+    /// kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+    #[schema(example = "pending")]
+    pub contact_status: Option<String>,
+    /// For a `pending` address: when it is removed unless confirmed.
+    pub contact_confirm_by: Option<Timestamp>,
+    /// When the address was confirmed.
+    pub contact_confirmed_at: Option<Timestamp>,
+    /// The staff member who confirmed it for its owner; `null` when the owner confirmed it.
+    pub contact_confirmed_by: Option<Uuid>,
+    /// Why staff confirmed it for its owner.
+    pub contact_confirm_reason: Option<String>,
 }
 
 impl From<Request> for RequestResponse {
     fn from(request: Request) -> Self {
+        let contact_status = crate::request_contact::contact_status(&request).map(str::to_owned);
         RequestResponse {
             id: request.id,
             user_id: request.user_id,
@@ -364,6 +381,11 @@ impl From<Request> for RequestResponse {
             lifted_at: request.lifted_at,
             lifted_by: request.lifted_by,
             lift_reason: request.lift_reason,
+            contact_status,
+            contact_confirm_by: request.contact_confirm_by,
+            contact_confirmed_at: request.contact_confirmed_at,
+            contact_confirmed_by: request.contact_confirmed_by,
+            contact_confirm_reason: request.contact_confirm_reason,
             subject_deleted_at: request.subject_deleted_at,
             guardian_relation: request.guardian_relation,
             guardian_name: request.guardian_name,

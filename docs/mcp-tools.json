@@ -40649,6 +40649,45 @@
                   "null"
                 ]
               },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "details": {
                 "type": "string"
               },
@@ -40815,6 +40854,269 @@
       ],
       "stability": "official",
       "title": "Close request"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Confirm, for its owner, the email address left with a request (`contact_status` `pending`) once staff checked it is theirs, with the reason; news of the request is then mailed there, including any told before. Calling it again once confirmed returns the request unchanged.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Why staff confirm the address left with a request for its owner.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the request whose address is `pending` (`contact_status`).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "privacy.confirm_privacy_request_contact",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A data subject request and its legal deadlines.",
+            "properties": {
+              "assignee_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "description": "`self` when the subject sent it signed in, `link` when sent through a request link without an account;\notherwise the channel staff received it on.",
+                "type": "string"
+              },
+              "closed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "details": {
+                "type": "string"
+              },
+              "due_at": {
+                "description": "Deadline to carry out the request, extension included.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "evidence": {
+                "description": "Proof kept when a `delete` request closed; `null` otherwise. `{\"account_deleted\": {\"event_id\"}}`: closed by the\naccount deletion (the `auth.user_deleted` event). `{\"confirmed\": {\"by\", \"checked_at\", \"remaining\"}}`: closed as\n`completed` by staff — who, when, and how many entries each module still held in the person's export then\n(`privacy` itself excluded).",
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "extension_days": {
+                "description": "Days added by the one extension (0: none).",
+                "format": "int32",
+                "type": "integer"
+              },
+              "extension_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_name": {
+                "description": "Name of the parent or guardian who made it.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guardian_relation": {
+                "description": "`parent`, `guardian` or `court_appointed` when a parent or guardian made the request for a child; `null`: the\nperson themselves.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`access`, `provide`, `rectify`, `delete`, `restrict`, `object`, `withdraw_consent` or `protect`.",
+                "example": "delete",
+                "type": "string"
+              },
+              "lift_reason": {
+                "description": "Why it was lifted.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_at": {
+                "description": "When a completed `restrict` / `object` request was lifted (`POST /api/v1/privacy/requests/{id}/lift`).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifted_by": {
+                "description": "Who lifted it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purpose_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "refusal_basis": {
+                "description": "For a rejected request: the legal ground it was refused on (`legal_bases` whose `refuses` lists the kind, in\n`GET /api/v1/privacy/rules`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resolution": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "respond_by": {
+                "description": "Deadline for the first answer to the subject.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "responded_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "rule_version": {
+                "description": "Effective date of the deadline rules used (`GET /api/v1/privacy/rules`).",
+                "type": "string"
+              },
+              "status": {
+                "description": "`received`, `in_progress`, `completed`, `rejected`, `cancelled` (the account was deleted first), or `lifted` (a\ncompleted `restrict` / `object` request was lifted later).",
+                "type": "string"
+              },
+              "subject_deleted_at": {
+                "description": "When the subject's account was deleted or the subject erased; such a request can no longer be lifted.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "third_parties": {
+                "description": "A processor or third party must act too (longer deadline).",
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "user_id": {
+                "description": "The data subject.",
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "kind",
+              "status",
+              "details",
+              "channel",
+              "received_at",
+              "respond_by",
+              "due_at",
+              "third_parties",
+              "extension_days",
+              "rule_version",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "privacy.requests.manage"
+      ],
+      "stability": "official",
+      "title": "Confirm privacy request contact"
     },
     {
       "annotations": {
@@ -41801,6 +42103,45 @@
                   "null"
                 ]
               },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "details": {
                 "type": "string"
               },
@@ -42632,6 +42973,45 @@
                   "null"
                 ]
               },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "details": {
                 "type": "string"
               },
@@ -42844,6 +43224,45 @@
               },
               "closed_at": {
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
                 "type": [
                   "string",
                   "null"
@@ -43572,6 +43991,45 @@
               },
               "closed_at": {
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
                 "type": [
                   "string",
                   "null"
@@ -44749,6 +45207,45 @@
               },
               "closed_at": {
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
                 "type": [
                   "string",
                   "null"
@@ -45944,6 +46441,45 @@
               },
               "closed_at": {
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
                 "type": [
                   "string",
                   "null"
@@ -47908,6 +48444,45 @@
                   "null"
                 ]
               },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "details": {
                 "type": "string"
               },
@@ -49275,6 +49850,45 @@
                   "null"
                 ]
               },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "details": {
                 "type": "string"
               },
@@ -49996,6 +50610,45 @@
               },
               "closed_at": {
                 "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_by": {
+                "description": "For a `pending` address: when it is removed unless confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirm_reason": {
+                "description": "Why staff confirmed it for its owner.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_at": {
+                "description": "When the address was confirmed.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_confirmed_by": {
+                "description": "The staff member who confirmed it for its owner; `null` when the owner confirmed it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "contact_status": {
+                "description": "The email address left to tell how the request stands; the address itself is never returned. `pending`: its\nowner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs\ncan confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its\nowner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none\nkept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).",
+                "example": "pending",
                 "type": [
                   "string",
                   "null"

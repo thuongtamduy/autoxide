@@ -28,7 +28,7 @@ use crate::http::{
 use crate::permissions::{
     BREACHES_MANAGE, BREACHES_READ, DOSSIERS_MANAGE, DOSSIERS_READ, REQUESTS_MANAGE, REQUESTS_READ,
 };
-use crate::requests::RequestFilter;
+use crate::request_lists::RequestFilter;
 use crate::service::PrivacyService;
 
 /// A request about your personal data (fields of `POST /api/v1/privacy/me/requests`, flat for MCP).

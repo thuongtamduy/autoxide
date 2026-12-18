@@ -1098,6 +1098,13 @@ class Conditions(TypedDict):
     hours: NotRequired[ConditionsHours1 | None]
 
 
+class ConfirmContactRequest(TypedDict):
+    """Why staff confirm the address left with a request for its owner."""
+
+    #: How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
+    reason: str
+
+
 class ConflictResponse(TypedDict):
     """Two permissions one person should not hold together."""
 
@@ -7162,6 +7169,25 @@ class RequestResponse(TypedDict):
     channel: str
 
     closed_at: NotRequired[str | None]
+
+    #: For a `pending` address: when it is removed unless confirmed.
+    contact_confirm_by: NotRequired[str | None]
+
+    #: Why staff confirmed it for its owner.
+    contact_confirm_reason: NotRequired[str | None]
+
+    #: When the address was confirmed.
+    contact_confirmed_at: NotRequired[str | None]
+
+    #: The staff member who confirmed it for its owner; `null` when the owner confirmed it.
+    contact_confirmed_by: NotRequired[str | None]
+
+    #: The email address left to tell how the request stands; the address itself is never returned. `pending`: its
+    #: owner has not confirmed it yet, so nothing but the confirmation mail goes there (staff who checked it is theirs
+    #: can confirm it for them: `POST /api/v1/privacy/requests/{id}/contact/confirm`); `confirmed`: confirmed by its
+    #: owner or by staff; `on_record`: the subject's own address on record, used without confirmation; `null`: none
+    #: kept (none given, or removed a day after the request closed, when not confirmed in time, or with the subject).
+    contact_status: NotRequired[str | None]
 
     details: str
 
