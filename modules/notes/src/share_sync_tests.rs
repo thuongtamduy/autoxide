@@ -246,3 +246,49 @@ async fn dau_xoa_khong_lot_giua_hai_trang() {
     .await
     .unwrap();
 }
+
+// Xoá tài khoản chủ ghi chú, hay xoá vĩnh viễn ghi chú khỏi thùng rác: thiết bị của người chỉ được chia (nhánh khác)
+// nhận dấu xoá — dữ liệu của người bị xoá không nằm lại trên thiết bị.
+#[tokio::test]
+async fn xoa_tai_khoan_hay_xoa_vinh_vien_gui_dau_xoa() {
+    use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
+
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        create(&app, "south", "south own", tree.b).await;
+
+        // Xoá vĩnh viễn từ thùng rác.
+        let purged = create(&app, "north", "north purged", tree.a).await;
+        share_to_south(&app, &purged, None).await;
+        let before = feed(&app, "south", None).await.1.unwrap();
+        let (status, _) = call(&app, "DELETE", &format!("/notes/{purged}"), "north", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, body) =
+            call(&app, "DELETE", &format!("/notes/trash/{purged}"), "north", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(dropped(&app, "south", &before).await, std::slice::from_ref(&purged));
+
+        // Xoá tài khoản chủ (`north`, user 1).
+        let note = create(&app, "north", "north plan", tree.a).await;
+        share_to_south(&app, &note, None).await;
+        let before = feed(&app, "south", None).await.1.unwrap();
+        let service = crate::service::NoteService::new(
+            Outbox::standalone("notes", crate::events::all()),
+            Default::default(),
+            autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
+            autoxide_kernel::db::trash::Trash::standalone(),
+        );
+        let deleted = Delivered::new(
+            app.default_tenant(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": Uuid::from_u128(1)}}),
+        );
+        service.handle(&deleted).await.unwrap();
+        // Con trỏ thiết bị không vượt mốc ổn định (10 giây): dấu xoá của ghi chú trên có thể đến lại — vô hại.
+        let marks = dropped(&app, "south", &before).await;
+        assert!(marks.contains(&note), "{marks:?}");
+    })
+    .await
+    .unwrap();
+}

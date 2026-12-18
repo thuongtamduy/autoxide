@@ -759,6 +759,6 @@ pub(crate) struct NoteCounter;
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::unstable::entitlement::UsageCounter for NoteCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        tenant.db().read().find::<Note>().with_deleted().count().await
+        tenant.db().read_latest().find::<Note>().with_deleted().count().await
     }
 }
