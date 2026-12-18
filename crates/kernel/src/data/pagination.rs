@@ -286,7 +286,7 @@ impl PageRequest {
         }
     }
 
-    /// The key of a [`text_key_cursor`] for the ordering `column`: `None` on the first page; a cursor of another
+    /// The key of a `text_key_cursor` for the ordering `column`: `None` on the first page; a cursor of another
     /// list or ordering is a 422 on `cursor`.
     #[autoxide_macros::unstable_pub]
     pub fn text_key_after(&self, column: &str) -> Result<Option<String>, Error> {

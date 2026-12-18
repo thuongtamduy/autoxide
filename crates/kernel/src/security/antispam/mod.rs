@@ -184,7 +184,7 @@ pub enum ChallengeOutcome {
     Unavailable,
 }
 
-/// Plug-in point for an anti-bot challenge. There is no challenge by default ([`NoChallenge`]).
+/// Plug-in point for an anti-bot challenge. There is no challenge by default (`NoChallenge`).
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
@@ -235,7 +235,7 @@ pub enum Classification {
     Unavailable,
 }
 
-/// Plug-in point for a content classifier (e.g. Akismet). None by default ([`NoClassifier`]).
+/// Plug-in point for a content classifier (e.g. Akismet). None by default (`NoClassifier`).
 #[async_trait::async_trait]
 pub trait ContentClassifier: Send + Sync {
     async fn classify(

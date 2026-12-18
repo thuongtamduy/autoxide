@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 /// result midway. On shutdown the server waits for them ([`wait`](Self::wait)) before closing the database:
 /// otherwise the result of a finished command is lost and its key stays locked until the lock expires.
 ///
-/// At most `AUTOXIDE_HTTP_MAX_CONNECTIONS` of them run at once (a [`Slot`] each): a client that disconnects frees its
+/// At most `AUTOXIDE_HTTP_MAX_CONNECTIONS` of them run at once (a `Slot` each): a client that disconnects frees its
 /// connection while its command keeps running, so the connection limit alone would not bound them.
 #[derive(Clone, Debug)]
 pub struct DetachedTasks {

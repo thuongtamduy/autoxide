@@ -214,7 +214,7 @@ impl Resolve for PublicOnly {
 /// address the connection actually reached and drops it, with [`PrivateAddress`], before any request byte is
 /// written when that address is not public. reqwest does not call the resolver for a URL whose host is an IP
 /// literal (`http://127.0.0.1/`, `http://[::ffff:127.0.0.1]/`, `http://2130706433/`), so [`PublicOnly`] alone
-/// lets those through; this layer applies the same policy ([`is_public`]) to every connection, name or IP.
+/// lets those through; this layer applies the same policy (`is_public`) to every connection, name or IP.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PublicPeer;
 

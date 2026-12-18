@@ -69,9 +69,9 @@ impl TenantDomains {
         Ok(())
     }
 
-    /// Rechecks the `verified` domains on `database` more than [`RECHECK_HOURS`] hours past their previous
+    /// Rechecks the `verified` domains on `database` more than `RECHECK_HOURS` hours past their previous
     /// check (job `kernel.verify_domains`): record found → count restarts from 0; not found for the
-    /// [`MAX_CHECK_FAILURES`]-th consecutive time → `failed`. Returns the number of domains examined.
+    /// `MAX_CHECK_FAILURES`-th consecutive time → `failed`. Returns the number of domains examined.
     pub async fn recheck_verified(&self, database: &Database) -> Result<usize, Error> {
         let due = Timestamp::now() - SignedDuration::from_hours(RECHECK_HOURS);
         // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.

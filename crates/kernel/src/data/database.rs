@@ -255,7 +255,7 @@ impl Database {
         self.write.begin_with_options(options).await
     }
 
-    /// Reruns the write operation `work` on a TRANSIENT conflict, at most [`RETRY_ATTEMPTS`] times.
+    /// Reruns the write operation `work` on a TRANSIENT conflict, at most `RETRY_ATTEMPTS` times.
     /// `work` opens a transaction itself with [`begin_write`](Self::begin_write), does its work and
     /// commits; an error at any step makes the transaction roll back (dropped without a commit).
     ///
