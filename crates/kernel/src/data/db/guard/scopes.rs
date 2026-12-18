@@ -16,7 +16,8 @@ pub(super) struct Scopes {
     /// `(block, name)` for each `GROUP BY <name>.tenant_id` item.
     pub(super) grouped: Vec<(usize, String)>,
     /// The statement has joins the guard cannot read surely: nested without brackets (`a JOIN b JOIN c ON … ON …`),
-    /// a `RIGHT JOIN` whose left side is not a single table, or `ON conflict(…)` where a join waits for its `ON`.
+    /// a `RIGHT JOIN` whose left side is not a single table, `ON conflict(…)` where a join waits for its `ON`, or a
+    /// `UNION` / `INTERSECT` / `EXCEPT` inside a bracket that does not open a query block.
     pub(super) right_or_full: bool,
     /// The `AND` at this index belongs to a `BETWEEN` (`x BETWEEN a AND b`): it does not join two conditions.
     between_and: Vec<bool>,
@@ -107,12 +108,17 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     let mut opens: Vec<usize> = Vec::new();
     let mut close_of = std::collections::BTreeMap::new();
     let mut blocks: Vec<usize> = vec![0];
+    // Ngoặc mở của từng khối đang mở (`None`: cả câu lệnh). `UNION` mà ngoặc trong cùng không phải ngoặc mở khối hiện
+    // tại (`ON ((SELECT true) UNION SELECT … WHERE …)`) làm lệch số khối: không đọc chắc, từ chối.
+    let mut block_opens: Vec<Option<usize>> = vec![None];
+    let mut stray_union = false;
     for (index, token) in tokens.iter().enumerate() {
         if *token == Token::Close {
             if let Some(open) = opens.pop() {
                 close_of.insert(open, index);
                 if block_open(open) {
                     blocks.pop();
+                    block_opens.pop();
                 }
             }
             // Ngoặc đóng thuộc nhóm của ngoặc mở của nó.
@@ -128,13 +134,15 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             opens.push(index);
             if block_open(index) {
                 blocks.push(index + 1);
+                block_opens.push(Some(index));
             }
         }
         // Mỗi vế của UNION / INTERSECT / EXCEPT là một khối riêng (số khác mọi số của ngoặc mở).
-        if matches!(name(index), Some("union" | "intersect" | "except"))
-            && let Some(last) = blocks.last_mut()
-        {
-            *last = tokens.len() + index + 1;
+        if matches!(name(index), Some("union" | "intersect" | "except")) {
+            stray_union |= block_opens.last().copied().flatten() != opens.last().copied();
+            if let Some(last) = blocks.last_mut() {
+                *last = tokens.len() + index + 1;
+            }
         }
     }
     // Mệnh đề: dãy token cùng tầng giữa hai từ mở mệnh đề (hay ngoặc), với từ đã mở nó.
@@ -284,7 +292,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             at += 1;
         }
     }
-    let mut right_or_full = false;
+    let mut right_or_full = stray_union;
     // Vế trái của `… RIGHT [OUTER] JOIN` (`right` ở `before`, `JOIN` ở `join`) khi nó là MỘT bảng hay bảng dẫn xuất
     // đứng ngay sau `FROM` cùng tầng: tên gắn của nó (alias, hay tên bảng). `None` khi vế trái là phép nối khác, danh
     // sách bảng, tên có schema… (không đọc chắc được bảng nào bị lọc).
@@ -479,6 +487,8 @@ pub(super) fn opens_clause(tokens: &[Token], index: usize) -> bool {
     !named
         && CLAUSE.contains(&word)
         && !(matches!(word, "from" | "on") && before == Some("distinct"))
+        // `WITHIN GROUP (ORDER BY …)` của hàm gộp có thứ tự: không phải `GROUP BY`.
+        && !(word == "group" && before == Some("within"))
         && !(matches!(word, "left" | "right") && tokens.get(index + 1) == Some(&Token::Open))
 }
 

@@ -314,3 +314,35 @@ fn bang_trong_ngoac_va_menh_de_sau_bang() {
         ],
     );
 }
+
+// Lỗ do kiểm độc lập tìm ra: `ARRAY[…]`, `WITHIN GROUP`, `UNION` trong ngoặc không mở khối, `MERGE`, hai `ON CONFLICT`,
+// bảng sau `IN`.
+#[test]
+fn mang_within_group_union_merge_va_upsert_kep() {
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n WHERE ARRAY[true AND n.tenant_id = $1 AND true] IS NOT NULL",
+            "UPDATE notes_note n SET title = 'x' WHERE ARRAY[true AND n.tenant_id = $1 AND true] IS NOT NULL",
+            "SELECT n.title FROM notes_note n GROUP BY n.title HAVING n.tenant_id = $1 AND percentile_cont(0.5) WITHIN GROUP (ORDER BY 1) IS NOT NULL OR true",
+            "SELECT n.title FROM notes_note n JOIN notes_tag g ON ((SELECT true) UNION SELECT true FROM (SELECT 1) q WHERE g.tenant_id = $1) WHERE n.tenant_id = $1",
+            "MERGE INTO plain p USING notes_note n ON n.tenant_id = $1 AND true WHEN NOT MATCHED THEN INSERT (id) VALUES (n.id)",
+        ],
+    );
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "INSERT INTO notes_note (id, tenant_id, title) VALUES (?, ?, 'x') ON CONFLICT (id) DO UPDATE SET title = 'a' WHERE notes_note.tenant_id = ? ON CONFLICT DO UPDATE SET title = 'b'",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND (n.id) IN notes_tag",
+        ],
+    );
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND n.tags[1] = 'a'",
+            "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY n.rank) FROM notes_note n WHERE n.tenant_id = $1",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 UNION SELECT g.name FROM notes_tag g WHERE g.tenant_id = $1",
+            "SELECT t FROM (SELECT n.title AS t FROM notes_note n WHERE n.tenant_id = $1 UNION SELECT g.name FROM notes_tag g WHERE g.tenant_id = $1) u",
+        ],
+    );
+}

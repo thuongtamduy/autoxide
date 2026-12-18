@@ -361,8 +361,14 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                 tokens.push(Token::Unsafe);
                 index += 1;
             }
-            '(' => {
+            // `[…]` của Postgres (`ARRAY[…]`, chỉ số mảng) gom biểu thức như ngoặc tròn: đọc như ngoặc để `OR` / `IS`
+            // ngay ngoài nó chặn vế lọc bên trong (`ARRAY[true AND tenant_id = ?] IS NOT NULL`).
+            '(' | '[' => {
                 tokens.push(Token::Open);
+                index += 1;
+            }
+            ']' if backend == DbBackend::Postgres => {
+                tokens.push(Token::Close);
                 index += 1;
             }
             ')' => {

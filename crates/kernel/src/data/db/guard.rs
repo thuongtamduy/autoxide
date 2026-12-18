@@ -378,11 +378,15 @@ fn problem(
                 || (index.checked_sub(1).and_then(name_at) == Some("or")
                     && tokens.get(index + 1) != Some(&Token::Open)));
         let anonymous_block = index == 0 && name_at(index) == Some("do");
+        // `MERGE INTO … USING … ON …` (Postgres): `ON` chọn nhánh `MATCHED` / `NOT MATCHED`, không lọc dòng nguồn — nhánh
+        // `NOT MATCHED` chép dòng của khách khác. Chốt chặn không đọc lệnh này.
+        let merge = name_at(index) == Some("merge") && name_at(index + 1) == Some("into");
         if *token == Token::Unsafe
             || (text && table_position)
             || named
             || replace
             || anonymous_block
+            || merge
         {
             return Some("(statement the tenant guard cannot read)".to_owned());
         }
@@ -398,6 +402,10 @@ fn problem(
         }
         // `schema.bảng`: tên bảng của khách có schema đứng trước — không đọc được là bảng đích hay bảng đọc, từ chối.
         if index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot)) {
+            return Some(name.clone());
+        }
+        // `x IN bảng` (SQLite): bảng đọc trong một biểu thức, không phải mục `FROM` — vế lọc của khối không lọc nó.
+        if index.checked_sub(1).and_then(name_at) == Some("in") {
             return Some(name.clone());
         }
         let scope = scope.get_or_insert_with(|| scopes(&tokens));
@@ -523,6 +531,15 @@ fn problem(
         })
         .map(|(at, _)| at)
         .collect();
+    // Hai `DO UPDATE` trong một khối (SQLite nhận nhiều `ON CONFLICT` cho một `INSERT`): mỗi nhánh cập nhật cần vế lọc
+    // riêng mà chốt chặn chỉ đọc một — từ chối.
+    if updates
+        .iter()
+        .enumerate()
+        .any(|(n, at)| updates[n + 1..].iter().any(|other| scope.block[*other] == scope.block[*at]))
+    {
+        return Some(first.table.clone());
+    }
     let updates_in = |reference: &Reference| {
         updates.iter().copied().find(|at| scope.block[*at] == scope.block[reference.at])
     };

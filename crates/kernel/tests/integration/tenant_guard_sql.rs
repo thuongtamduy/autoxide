@@ -120,6 +120,18 @@ const POSTGRES_LEAKS: &[Leak] = &[
     refused(
         "SELECT n.title FROM (kernel_t_gsql_note n JOIN kernel_t_gsql_tag g ON g.tenant_id = :tenant) x, (SELECT CAST(:tenant AS uuid) AS tenant_id) n WHERE n.tenant_id = :tenant",
     ),
+    leak(
+        "SELECT n.title FROM kernel_t_gsql_note n WHERE ARRAY[true AND n.tenant_id = :tenant AND true] IS NOT NULL",
+    ),
+    leak(
+        "SELECT n.title FROM kernel_t_gsql_note n GROUP BY n.title, n.tenant_id HAVING n.tenant_id = :tenant AND percentile_cont(0.5) WITHIN GROUP (ORDER BY 1) IS NOT NULL OR true",
+    ),
+    refused(
+        "SELECT n.title FROM kernel_t_gsql_note n JOIN kernel_t_gsql_tag g ON ((SELECT true) UNION SELECT true FROM (SELECT 1) q WHERE g.tenant_id = :tenant) WHERE n.tenant_id = :tenant",
+    ),
+    refused(
+        "MERGE INTO kernel_t_gsql_tag p USING kernel_t_gsql_note n ON n.tenant_id = :tenant AND false WHEN NOT MATCHED THEN INSERT (id, tenant_id, note_id) VALUES (n.id, n.tenant_id, n.id)",
+    ),
 ];
 
 const SQLITE_LEAKS: &[Leak] = &[
@@ -153,6 +165,12 @@ const SQLITE_LEAKS: &[Leak] = &[
     ),
     refused(
         "SELECT x.title FROM (kernel_t_gsql_note n) x, (SELECT :tenant AS tenant_id) n WHERE n.tenant_id = :tenant",
+    ),
+    refused(
+        "INSERT INTO kernel_t_gsql_note (id, tenant_id, title) VALUES (:tenant, :tenant, 'x') ON CONFLICT (title) DO UPDATE SET title = 'a' WHERE kernel_t_gsql_note.tenant_id = :tenant ON CONFLICT DO UPDATE SET title = 'b'",
+    ),
+    refused(
+        "SELECT n.title FROM kernel_t_gsql_note n WHERE tenant_id = :tenant AND n.id IN kernel_t_gsql_tag",
     ),
 ];
 
