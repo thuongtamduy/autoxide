@@ -467,8 +467,8 @@ pub(crate) async fn unit_ancestors_page(
     request_body = MoveUnitRequest,
     responses(
         (status = 200, description = "The unit after the move.", body = Data<UnitResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), or the move would widen your own access (`organizations.move_widens_access`).", body = Problem),
+        (status = 401, description = "Not signed in, or the move changes the inherited value of a setting that needs a recent sign-in (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), the new parent is outside your scope (`org_out_of_scope`), a unit is not active (`org_frozen`), the move would widen your own access (`organizations.move_widens_access`), or it changes such a setting with an API key or OAuth client (`step_up_not_delegable`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or the new parent does not exist (`org_not_found`).", body = Problem),
         (status = 409, description = "The root cannot move; code `org_root_immutable`.", body = Problem),
         (status = 422, description = "The new parent is the unit itself or below it (`org_cycle`), or the tree would be too deep (`org_depth_exceeded`).", body = Problem),

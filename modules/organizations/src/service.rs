@@ -519,11 +519,6 @@ impl OrgService {
         id: Uuid,
         parent_id: Uuid,
     ) -> Result<UnitRow, Error> {
-        // Dời nhánh đổi giá trị kế thừa của mọi cài đặt theo nút, kể cả cài đặt nới kiểm soát (`needs_step_up`, vd "người
-        // thứ hai duyệt"): có cài đặt như vậy thì dời cũng đòi phiên vừa xác nhận lại, như đặt thẳng giá trị.
-        if self.catalog.iter().any(|setting| setting.requires_step_up()) {
-            principal.require_fresh(&UNITS_WRITE)?;
-        }
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find(&transaction, id).await?;
@@ -533,6 +528,18 @@ impl OrgService {
         principal.require_write_at_unlocked(&transaction, &UNITS_WRITE, at(parent_id)).await?;
         let (unit, parent) = (OrgId::from_uuid(id), OrgId::from_uuid(parent_id));
         widening::require_no_widening(&transaction, tenant, principal, unit, parent).await?;
+        // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát (`needs_step_up`, vd "người thứ hai duyệt"): chỉ khi
+        // giá trị thật sự đổi thì dời cũng đòi phiên vừa xác nhận lại (API key không làm được), như đặt thẳng giá trị;
+        // dời không chạm cài đặt nào như vậy thì key, agent vẫn dời được.
+        for setting in self.catalog.iter().filter(|setting| setting.requires_step_up()) {
+            if self
+                .inherited_changes(tenant, id, before.parent_id, parent_id, setting.key())
+                .await?
+            {
+                principal.require_fresh(&UNITS_WRITE)?;
+                break;
+            }
+        }
         // Dời nhánh làm đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
         // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó. Chỉ khi giá
         // trị thật sự đổi: nút tự đặt giá trị (cả nhánh theo nút) hay hai nút cha cùng giá trị thì dời không đổi gì.

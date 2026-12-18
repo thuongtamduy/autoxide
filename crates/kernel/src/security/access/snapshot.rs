@@ -107,6 +107,8 @@ impl PrincipalSnapshot {
             restored: true,
             // Job không có phiên: chỉ request mang phiên.
             session: None,
+            // Lần duyệt chỉ cho đúng một request của agent chạy: job dựng lại không mang theo.
+            approved: false,
         }
     }
 

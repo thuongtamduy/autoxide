@@ -257,6 +257,7 @@
   "request_timeout": "Máy chủ không xử lý xong request trong {seconds} giây. Hãy thử lại sau.",
   "shutting_down": "Máy chủ đang tắt: hãy gửi request tới một máy chủ khác.",
   "step_up_not_automatable": "`{permission}` cần một người vừa xác nhận lại là chính mình; luật tự động không làm được việc này. Hãy tự làm qua REST hay MCP.",
+  "step_up_not_delegable": "`{permission}` cần một người vừa xác nhận lại là chính mình; API key hay client OAuth không làm được việc này. Hãy tự làm trong phiên đã đăng nhập.",
   "step_up_required": "`{permission}` là permission nhạy cảm: hãy xác nhận lại là bạn bằng `POST /api/v1/auth/me/reauth` với một trong các `method`: {methods}, rồi thử lại với access token nó trả về. Một lần xác nhận có hiệu lực {minutes} phút.",
   "sync_cursor_expired": "Con trỏ này cũ hơn các thay đổi máy chủ còn giữ, hay cũ hơn một lần tách / gộp khách này. Hãy tải lại danh sách, rồi hỏi thay đổi không kèm `cursor`.",
   "task_argument_invalid": "Tham số `{name}` của lệnh phải là `true` hoặc `false`, không phải `{value}`.",

@@ -4,7 +4,13 @@
 //! can be used only when the session's most recent authentication (sign-in, or `POST /api/v1/auth/me/reauth`)
 //! is still within the window. The authenticator (module `auth`) attaches that time and the window to the
 //! `Principal` with [`Principal::with_step_up`]; a caller without it (API key, job, test, another
-//! authenticator) is not asked.
+//! authenticator) is not asked when USING such a permission: the credential was itself made by a person who
+//! confirmed it was them.
+//!
+//! The actions a service asks for explicitly with [`Principal::require_fresh`] (handing access to someone, changing a
+//! security setting such as switching re-confirmation off, taking a copy of all the data) are different: an API key or
+//! an OAuth client can never re-confirm, so it is refused (403 `step_up_not_delegable`) instead of let through. The
+//! exception is an agent's command a person approved (`x-approval`): the person re-confirmed when approving.
 //!
 //! `risk = sensitive_data` alone does not ask: most such permissions are for SEEING personal data (user lists,
 //! form answers), which a person does all day and an OAuth client (which never has a recent authentication)
@@ -161,10 +167,12 @@ impl Principal {
 
     /// Requires re-confirmation for ONE specific action even though its `permission` is not high-risk, e.g.
     /// setting a provider account (changes where money goes) under `kernel.settings.manage`.
-    /// A caller without a `StepUp` attached (API key, job) is not asked,
-    /// like [`require`](Self::require). An action of an automation rule is refused (403
-    /// `step_up_not_automatable`): the rule was checked against the permissions its tools declare when it was
-    /// saved, not against this check inside the service, so it must not become a way around it.
+    /// An API key or OAuth client (also in a job it started) is refused (403 `step_up_not_delegable`): it can never
+    /// re-confirm, and letting it through would let a credential switch off what protects the people who made it;
+    /// an agent's command a person approved passes (the approver re-confirmed). A job a person started (no
+    /// credential, no `StepUp`) is not asked: it was checked when they asked. An action of an automation rule is
+    /// refused (403 `step_up_not_automatable`): the rule was checked against the permissions its tools declare when
+    /// it was saved, not against this check inside the service, so it must not become a way around it.
     pub fn require_fresh<P: AsRef<Permission> + ?Sized>(
         &self,
         permission: &P,
@@ -196,7 +204,29 @@ impl Principal {
             )
             .with_param("permission", name));
         }
+        // API key, client OAuth: không bao giờ xác nhận lại được — cho qua thì một key giữ `kernel.settings.manage` tắt
+        // được chính việc xác nhận lại của khách. Lệnh agent đã có người duyệt (người duyệt vừa xác nhận) thì qua.
+        if matches!(
+            self.credential(),
+            super::oauth::Credential::ApiKey(_) | super::oauth::Credential::OAuthGrant(_)
+        ) && !self.approved
+        {
+            return Err(Error::forbidden(
+                "step_up_not_delegable",
+                "`{permission}` needs a person who confirmed it is them a moment ago; an API key or an OAuth \
+                 client cannot do it. Do it yourself in a signed-in session.",
+            )
+            .with_param("permission", name));
+        }
         self.fresh_named(name)
+    }
+
+    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): the
+    /// command's own [`require_fresh`](Self::require_fresh) lets the agent's credential through.
+    #[must_use]
+    pub(crate) fn approved_by_person(mut self) -> Self {
+        self.approved = true;
+        self
     }
 
     fn fresh_named(&self, name: &str) -> Result<(), Error> {
@@ -282,8 +312,48 @@ mod tests {
         // Kể cả khi có gắn lần xác thực mới.
         let fresh = rule.with_step_up(StepUp::new(Some(Timestamp::now()), window));
         assert!(fresh.require_fresh(&READ).is_err());
-        // Người gọi thường không gắn gì (API key, job): không đòi.
+        // Người gọi không gắn gì (job của một người, test): không đòi.
         assert!(Principal::with_all_permissions(uuid::Uuid::now_v7()).require_fresh(&READ).is_ok());
+    }
+
+    // API key / client OAuth không bao giờ xác nhận lại được: việc đòi xác nhận riêng bị từ chối 403, kể cả khi khách
+    // tắt xác nhận lại, kể cả trong job nó bắt đầu; lệnh agent đã có người duyệt thì qua. Dùng permission rủi ro cao thì
+    // vẫn như trước (key do người đã xác nhận tạo).
+    #[test]
+    fn api_key_khong_lam_viec_doi_xac_nhan_rieng() {
+        let window = Duration::from_mins(15);
+        let key =
+            Principal::with_all_permissions(uuid::Uuid::now_v7()).via_api_key(uuid::Uuid::now_v7());
+        let error = key.require_fresh(&READ).unwrap_err();
+        assert_eq!(error.code(), "step_up_not_delegable");
+        assert_eq!(error.kind(), crate::error::ErrorKind::Forbidden);
+        assert!(key.require_fresh_named("kernel.settings.manage").is_err());
+        assert!(
+            key.clone()
+                .with_step_up(StepUp::new(None, window).not_enforced())
+                .require_fresh(&READ)
+                .is_err()
+        );
+        assert!(key.snapshot().restore().require_fresh(&READ).is_err(), "job của key");
+        assert!(key.require(&DROP).is_ok(), "dùng permission rủi ro cao: không đòi");
+        assert!(key.clone().approved_by_person().require_fresh(&READ).is_ok(), "lệnh đã duyệt");
+        assert!(key.approved_by_person().snapshot().restore().require_fresh(&READ).is_err());
+        let oauth = Principal::with_all_permissions(uuid::Uuid::now_v7()).with_oauth(
+            super::super::OAuthAccess::new(
+                uuid::Uuid::now_v7(),
+                "client".to_owned(),
+                String::new(),
+            ),
+        );
+        assert_eq!(oauth.require_fresh(&READ).unwrap_err().code(), "step_up_not_delegable");
+        // Phiên của người, khách tắt xác nhận lại: qua (lựa chọn của khách).
+        let person = Principal::with_all_permissions(uuid::Uuid::now_v7());
+        assert!(
+            person
+                .with_step_up(StepUp::new(None, window).not_enforced())
+                .require_fresh(&READ)
+                .is_ok()
+        );
     }
 
     #[test]

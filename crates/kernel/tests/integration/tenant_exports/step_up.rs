@@ -1,0 +1,116 @@
+//! Lấy bản sao toàn bộ dữ liệu của khách (xin xuất, tải về, tạo link) là việc nhạy cảm: người vừa xác nhận lại, API key
+//! không làm được — REST và MCP như nhau. Xem danh sách, trạng thái, huỷ thì không đòi.
+
+use super::*;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::StepUp;
+
+async fn app_step_up(test: &TestDatabase) -> TestApp {
+    let window = Duration::from_mins(15);
+    let person = |id: u128| Principal::new(Uuid::from_u128(id), ["kernel.data.export".to_owned()]);
+    TestApp::builder(test)
+        .provide::<dyn Storage>(Arc::new(MemoryStorage::new()))
+        .tenant("acme")
+        .principal_in(
+            "acme",
+            "fresh",
+            person(11).with_step_up(StepUp::new(Some(Timestamp::now()), window)),
+        )
+        .principal_in(
+            "acme",
+            "stale",
+            person(12).with_step_up(StepUp::new(
+                Some(Timestamp::now() - Duration::from_mins(60)),
+                window,
+            )),
+        )
+        .principal_in("acme", "key", person(13).via_api_key(Uuid::from_u128(0x6b)))
+        .build()
+        .await
+        .unwrap()
+}
+
+async fn tool(app: &TestApp, who: &str, name: &str, input: Value) -> String {
+    let mcp = app.mcp(who).await.unwrap();
+    let result = mcp.call_tool(autoxide_testkit::tool(name, input)).await.unwrap();
+    let shown = format!("{result:?}");
+    if result.is_error == Some(true) { shown } else { String::from("ok") }
+}
+
+#[tokio::test]
+async fn xuat_du_lieu_doi_xac_nhan_lai_va_api_key_khong_lam_duoc() {
+    TestDatabase::run(async |test| {
+        let app = app_step_up(test).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let base = format!("/api/v1/kernel/tenants/{}/exports", acme.id());
+
+        // Xin xuất: phiên cũ → 401 `step_up_required`, key → 403 `step_up_not_delegable`, phiên mới → 201.
+        for (who, status, code) in [
+            ("stale", StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            ("key", StatusCode::FORBIDDEN, Some("step_up_not_delegable")),
+        ] {
+            let (got, body) = call(&app, Method::POST, &base, who, None).await;
+            assert_eq!((got, body["code"].as_str()), (status, code), "REST {who}: {body}");
+            let shown = tool(&app, who, "kernel.export_tenant", serde_json::json!({})).await;
+            assert!(shown.contains(code.unwrap()), "MCP {who}: {shown}");
+        }
+        assert!(actors(&acme, "kernel.tenant_export_requested").await.is_empty());
+        let (status, export) = call(&app, Method::POST, &base, "fresh", None).await;
+        assert_eq!(status, StatusCode::CREATED, "{export}");
+        let id = export["data"]["id"].as_str().unwrap().to_owned();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+
+        // Xem, liệt kê: không đòi (không trao dữ liệu).
+        for who in ["stale", "key"] {
+            let (status, body) = call(&app, Method::GET, &format!("{base}/{id}"), who, None).await;
+            assert_eq!(status, StatusCode::OK, "{who}: {body}");
+            let (status, body) = call(&app, Method::GET, &base, who, None).await;
+            assert_eq!(status, StatusCode::OK, "{who}: {body}");
+            let shown =
+                tool(&app, who, "kernel.get_tenant_export", serde_json::json!({"export_id": id}))
+                    .await;
+            assert_eq!(shown, "ok", "{who}");
+        }
+
+        // Tải về, tạo link: như xin xuất.
+        for (who, status, code) in [
+            ("stale", StatusCode::UNAUTHORIZED, "step_up_required"),
+            ("key", StatusCode::FORBIDDEN, "step_up_not_delegable"),
+        ] {
+            for (method, path) in [
+                (Method::GET, format!("{base}/{id}/content")),
+                (Method::POST, format!("{base}/{id}/link")),
+            ] {
+                let (got, body) = call(&app, method.clone(), &path, who, None).await;
+                assert_eq!(
+                    (got, body["code"].as_str()),
+                    (status, Some(code)),
+                    "{method} {path} {who}"
+                );
+            }
+            let shown = tool(
+                &app,
+                who,
+                "kernel.create_tenant_export_link",
+                serde_json::json!({"export_id": id}),
+            )
+            .await;
+            assert!(shown.contains(code), "MCP link {who}: {shown}");
+        }
+        let (status, body) =
+            call(&app, Method::POST, &format!("{base}/{id}/link"), "fresh", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let answer = app
+            .request(Method::GET, &format!("{base}/{id}/content"))
+            .token("fresh")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}

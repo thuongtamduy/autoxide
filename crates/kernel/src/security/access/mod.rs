@@ -123,6 +123,9 @@ pub struct Principal {
     /// The sign-in session the request arrived with (attached by the authenticating module), so a service can check
     /// inside its write transaction that the session was not ended meanwhile.
     session: Option<Uuid>,
+    /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
+    /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
+    approved: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,6 +208,7 @@ impl Principal {
             oauth: None,
             restored: false,
             session: None,
+            approved: false,
         }
     }
 

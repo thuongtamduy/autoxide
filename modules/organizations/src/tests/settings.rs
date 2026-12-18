@@ -235,7 +235,8 @@ impl autoxide_kernel::module::Module for Controls {
 }
 
 /// Cài đặt khai `needs_step_up` (nới kiểm soát hai người): phiên cũ bị đòi xác nhận lại, luật tự động không đổi được,
-/// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi.
+/// phiên mới thì được; cài đặt thường không bị hỏi. Dời nhánh chỉ bị hỏi khi giá trị kế thừa thật sự đổi — API key dời
+/// được nhánh không chạm cài đặt như vậy, chạm thì bị từ chối.
 #[tokio::test]
 async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
     use autoxide_kernel::access::{AccessPath, Principal};
@@ -256,6 +257,11 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
                 .principal("stale", person(None))
                 .principal("fresh", person(Some(Timestamp::now())))
                 .principal("rule", rule)
+                .principal(
+                    "key",
+                    Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned))
+                        .via_api_key(Uuid::now_v7()),
+                )
         })
         .await;
         let key = "controls.second_person";
@@ -278,9 +284,25 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
         assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) = put(&app, "admin", &root(), key, json!(false)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát: phiên cũ bị hỏi, người không gắn `StepUp` thì không.
         let tree = tree(&app).await;
         let uri = format!("/units/{}/move", tree.s1);
+        // Hai nút cha cùng giá trị: dời không đổi gì, phiên cũ và API key dời được (rồi dời về chỗ cũ).
+        let (status, body) =
+            call(&app, "POST", &uri, "key", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "stale", Some(json!({"parent_id": tree.r1}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát: phiên cũ bị hỏi, API key bị từ chối.
+        let (status, body) = put(&app, "fresh", &tree.r2, key, json!(true)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "key", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_delegable")),
+            "{body}"
+        );
         let (status, body) =
             call(&app, "POST", &uri, "stale", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(
