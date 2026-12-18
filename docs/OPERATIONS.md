@@ -45,18 +45,30 @@ their tier.
 | Key | Routine rotation | Leaked |
 | --- | --- | --- |
 | `AUTOXIDE_AUTH_TOKEN_SECRET` | New value in it, old in `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (comma-separated), restart every server; remove the old after `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS` (15 min) | [RUNBOOK](RUNBOOK.md#a-key-leaked) |
-| `AUTOXIDE_SECRET_KEY` | New value in it, old in `AUTOXIDE_SECRET_KEY_PREVIOUS`, restart, `autoxide secrets reseal`, `autoxide keys rotate-kek` (if a key store is used), back up the key store, remove the old | [RUNBOOK](RUNBOOK.md#a-key-leaked) |
+| `AUTOXIDE_SECRET_KEY` | New value in it, old in `AUTOXIDE_SECRET_KEY_PREVIOUS`, restart every server, `autoxide keys rotate-kek` (if a key store is used), `autoxide secrets reseal`, back up the key store; remove the old once `secrets reseal` reports that no stored value needs it ([below](#rotating-the-root-key)) | [RUNBOOK](RUNBOOK.md#a-key-leaked) |
 
 Setting `AUTOXIDE_SECRET_KEY` for the first time on a server that ran without it: set it on every server and restart
 (the key kept in the database still opens what it encrypted, and verifies tokens and webhook URLs made with it), then
-run `autoxide secrets reseal` (each module's `reseal_secrets` task) and `autoxide keys rotate-kek` (wraps keys again).
-They then remove the generated key from the database, or name the tables and files that still need it and keep it. Restart every server
-afterwards; backups made before still hold the old key, and provider webhook URLs made with it stop working: copy them
+run `autoxide secrets reseal` (encrypts stored secrets again) and `autoxide keys rotate-kek` (wraps keys again).
+Then run `autoxide secrets remove-generated-key`: it removes the generated key from the database, or names the tables
+and files that still need it and keeps it. Keyed hashes, unsubscribe links and signed links made with it stop matching
+(the command lists them), so run it once that is acceptable. Restart every server afterwards; backups made before still hold the old key, and provider webhook URLs made with it stop working: copy them
 again into each provider's page (`GET /api/v1/kernel/connections/webhooks`). After that, without `AUTOXIDE_SECRET_KEY` every use
 of the root key fails (`kernel.secret_key_required`, `autoxide doctor` reports it) instead of generating a key that
 opens nothing. Without `AUTOXIDE_SECRET_KEY`
 (development only), or while the generated key is still in the database, a database backup alone opens the stored
 secrets and the IP hashes; `autoxide doctor` warns.
+
+### Rotating the root key
+
+`autoxide secrets reseal` encrypts again, in batches, every secret an old key encrypted: the columns each module
+declares as sealed (`Relocation::sealed`) and the placement connection URLs, in every database. It is safe to run again
+and while servers serve. It then reports, for each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, whether a stored value still
+needs it (a value outside the declared columns, a key `autoxide keys rotate-kek` has not wrapped again); keep the old
+key while it does. After removing it, links and short-lived tokens signed with it (upload and download links, form
+tokens) stop working before their expiry, and lookups by keyed hashes made with it (the `mail` message log, privacy
+requests) no longer match. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
+`kernel.reseal_unreadable`, naming the table, column and row.
 
 ### Keys for encrypted data and the audit log
 

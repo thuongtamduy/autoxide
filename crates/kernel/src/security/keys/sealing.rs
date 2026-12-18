@@ -2,8 +2,8 @@
 //! sequence number it protected), so someone who can write to the database cannot un-retire a key or move its
 //! retirement point by editing `retired_at` / `retired_sequence` — the key would no longer open.
 //!
-//! Keys retired before this binding were sealed like active keys: when the retired AAD does not open one whose
-//! `retired_sequence` is empty, the active AAD is tried (only for those).
+//! Every retirement has sealed this way since the first release: a row is opened only with the AAD its columns
+//! claim, never with another one as a fallback (a key someone marked retired by hand does not open).
 
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, UpdateStatement};
@@ -85,18 +85,10 @@ impl DataKeys {
         let (with, sealed) = wrapped;
         let provider = self.provider().await?;
         let claimed = aad(id, tenant, purpose, kind, sealing);
-        match provider.unwrap(with, &claimed, sealed).await {
-            Ok(key) => Ok((key, claimed)),
-            // Khoá nghỉ trước khi có ràng buộc này (không ghi số thứ tự) được bọc như khoá đang hoạt động.
-            Err(error) if sealing == Sealing::Retired(None) => {
-                let legacy = aad(id, tenant, purpose, kind, Sealing::Active);
-                match provider.unwrap(with, &legacy, sealed).await {
-                    Ok(key) => Ok((key, legacy)),
-                    Err(_) => Err(error),
-                }
-            }
-            Err(error) => Err(error),
-        }
+        // Chỉ thử đúng AAD mà các cột của dòng nêu: thử thêm AAD khác (vd "đang hoạt động" cho dòng ghi đã nghỉ) thì ai
+        // ghi được database tự đặt `retired_at` mà khoá vẫn mở.
+        let key = provider.unwrap(with, &claimed, sealed).await?;
+        Ok((key, claimed))
     }
 
     /// The statements that retire the active key of (`tenant`, `purpose`, `kind`) on `database`, sealing it again

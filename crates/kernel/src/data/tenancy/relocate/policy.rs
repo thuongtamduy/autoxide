@@ -206,6 +206,11 @@ impl Policies {
         &self.switch_hooks
     }
 
+    /// Every declared secret column, every module.
+    pub(crate) fn sealed_columns(&self) -> &[SealedColumn] {
+        &self.sealed
+    }
+
     /// Secret columns of `table`.
     pub(crate) fn sealed(&self, table: &str) -> Vec<SealedColumn> {
         self.sealed.iter().filter(|sealed| sealed.table == table).copied().collect()

@@ -1,10 +1,12 @@
-//! Lệnh `autoxide secrets reseal`: mã hoá lại mọi secret đã lưu bằng khoá hiện tại
-//! — sau khi xoay `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), hay để mã hoá
-//! secret chữ thường còn sót của bản cũ. Chạy mọi task `<module>.reseal_secrets` module khai
-//! (`StartContext::task`), theo thứ tự đăng ký; chạy lại được.
+//! Lệnh `autoxide secrets reseal`: mã hoá lại mọi secret đã lưu bằng khoá hiện tại sau khi xoay `AUTOXIDE_SECRET_KEY`
+//! (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`). Kernel tự biết mọi cột niêm phong (cột module khai cho tách / gộp khách,
+//! URL placement), làm theo lô, chạy lại được ([`SecretKey::reseal_stored`]). Rồi báo từng khoá `_PREVIOUS` còn được
+//! giá trị nào cần không — chỉ gỡ khoá cũ khi lệnh báo không còn gì cần nó.
 //!
-//! Khi đã đặt `AUTOXIDE_SECRET_KEY`, lệnh này và `autoxide keys rotate-kek` kết thúc bằng việc gỡ khoá gốc chương
-//! trình từng tự sinh trong database ([`retire_stored_key`]) — chỉ khi không còn giá trị nào cần nó; còn thì báo chỗ.
+//! Lệnh `autoxide secrets remove-generated-key`: khi đã đặt `AUTOXIDE_SECRET_KEY`, gỡ khoá gốc chương trình từng tự
+//! sinh trong database ([`retire_stored_key`]) — chỉ khi không còn giá trị mã hoá nào cần nó; còn thì báo chỗ. Lệnh
+//! riêng, người vận hành tự gọi: blind index, link huỷ nhận, URL webhook làm bằng khoá đó không đếm được, gỡ là chúng
+//! hết khớp — không tự gỡ ở cuối lệnh khác.
 
 use std::process::ExitCode;
 
@@ -16,28 +18,30 @@ use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with
 use crate::runtime::{self, Migrations};
 use crate::settings;
 
-/// Tên task một module khai để mã hoá lại secret của nó.
-const RESEAL_TASK: &str = "reseal_secrets";
-
 #[derive(Debug, clap::Args)]
 pub struct Arguments {
     #[command(subcommand)]
     action: Action,
 }
 
-#[derive(Debug, clap::Subcommand)]
+#[derive(Debug, Clone, Copy, clap::Subcommand)]
 enum Action {
     /// Encrypt every stored secret again with the current AUTOXIDE_SECRET_KEY.
     ///
     /// Run it after setting a new AUTOXIDE_SECRET_KEY (with the old one in
-    /// AUTOXIDE_SECRET_KEY_PREVIOUS); then remove the old key. With AUTOXIDE_SECRET_KEY set, it
-    /// then removes the key generated earlier in the database once nothing needs it. Safe to run
-    /// again.
+    /// AUTOXIDE_SECRET_KEY_PREVIOUS) on every server, and run `autoxide keys rotate-kek`; then
+    /// remove each old key this command reports as no longer needed. Safe to run again.
     Reseal,
+    /// Remove the root key generated earlier in the database, once AUTOXIDE_SECRET_KEY is set.
+    ///
+    /// Refused while an encrypted value still needs it (run `reseal` and `autoxide keys
+    /// rotate-kek` first). Keyed hashes, unsubscribe links and provider webhook URLs made with it
+    /// stop matching: run it once those may.
+    RemoveGeneratedKey,
 }
 
 pub fn run(arguments: &Arguments) -> ExitCode {
-    let Action::Reseal = arguments.action;
+    let action = arguments.action;
     let settings = match settings::load() {
         Ok(settings) => settings,
         Err(errors) => return report_invalid_configuration(&errors),
@@ -45,14 +49,15 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let config = settings.config.clone();
     let outcome = run_with_observability(&config, async move {
         let runtime = runtime::start(settings, Migrations::RequireApplied).await?;
-        // Bước gỡ khoá lỗi (vd không mở được một placement) thì vẫn in phần đã mã hoá lại.
-        let outcome = match reseal(&runtime.modules).await {
-            Ok(report) => match retire_stored_key(&runtime.modules).await {
-                Ok(Some(note)) => Ok(format!("{report}\n{note}")),
-                Ok(None) => Ok(report),
-                Err(error) => Err(format!("{report}\n{error}")),
+        let outcome = match action {
+            Action::Reseal => reseal_all(&runtime.modules).await,
+            Action::RemoveGeneratedKey => match retire_stored_key(&runtime.modules).await {
+                Ok(note) => Ok(note.unwrap_or_else(|| {
+                    "No root key generated earlier is stored in the database (or AUTOXIDE_SECRET_KEY is not set)."
+                        .to_owned()
+                })),
+                Err(error) => Err(error),
             },
-            Err(error) => Err(error),
         };
         runtime.close_after(Ok(outcome)).await
     });
@@ -62,36 +67,111 @@ pub fn run(arguments: &Arguments) -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Err(message)) => {
-            eprintln!("autoxide secrets reseal: {message}");
+            eprintln!("autoxide secrets: {message}");
             ExitCode::from(EXIT_FAILURE)
         }
         Err(error) => report_failure(&error),
     }
 }
 
-/// Chạy mọi task `<module>.reseal_secrets`; trả câu báo (mỗi module một dòng).
-async fn reseal(modules: &Modules) -> Result<String, String> {
-    let tasks = modules.tasks().map_err(|error| error.to_string())?;
-    let mut lines = Vec::new();
-    for (name, task) in &tasks {
-        if name.rsplit_once('.').map(|(_, task)| task) != Some(RESEAL_TASK) {
-            continue;
+/// `reseal`: mã hoá lại, báo khoá cũ, nhắc khoá tự sinh còn trong database.
+async fn reseal_all(modules: &Modules) -> Result<String, String> {
+    // Bước sau lỗi (vd không mở được một placement) thì vẫn in phần đã làm.
+    match reseal(modules).await {
+        Ok(report) => {
+            let mut lines = vec![report];
+            match previous_keys(modules).await {
+                Ok(note) => lines.extend(note),
+                Err(error) => return Err(format!("{}\n{error}", lines.join("\n"))),
+            }
+            match generated_key_note(modules).await {
+                Ok(note) => lines.extend(note),
+                Err(error) => return Err(format!("{}\n{error}", lines.join("\n"))),
+            }
+            Ok(lines.join("\n"))
         }
-        let args = task.parse(&[]).map_err(|error| error.to_string())?;
-        tracing::info!(task = name.as_str(), "re-encrypting stored secrets");
-        let done = task.run(&args).await.map_err(|error| format!("{name}: {error}"))?;
-        lines.push(format!("{name}: {done}"));
+        Err(error) => Err(error),
     }
-    if lines.is_empty() {
-        return Ok("No module keeps encrypted secrets yet; nothing to do.".to_owned());
+}
+
+/// Những thứ dẫn từ khoá gốc mà không mang `key_id`: không đếm được, gỡ khoá là chúng hết khớp.
+const NOT_COUNTED: &str = "keyed hashes made with it (privacy data subjects and requests, the `mail` message log), \
+     unsubscribe links in emails already sent, provider webhook URLs (copy them again from `GET \
+     /api/v1/kernel/connections/webhooks`), and links or tokens signed before the rotation";
+
+/// Đã đặt `AUTOXIDE_SECRET_KEY` mà khoá tự sinh còn trong database: câu nhắc lệnh gỡ (người vận hành tự quyết).
+pub(super) async fn generated_key_note(modules: &Modules) -> Result<Option<String>, String> {
+    let Some(key) = modules.api::<SecretKey>() else { return Ok(None) };
+    if !key.is_configured() || !key.has_stored_key().await.map_err(|error| error.message())? {
+        return Ok(None);
     }
+    Ok(Some(
+        "The root key generated earlier is still stored in the database (a backup can open what it \
+         encrypted). Once no old-key place is reported and these may stop matching — "
+            .to_owned()
+            + NOT_COUNTED + " — run `autoxide secrets remove-generated-key`.",
+    ))
+}
+
+/// Mã hoá lại mọi giá trị niêm phong bằng khoá cũ; trả câu báo (mỗi cột một dòng).
+async fn reseal(modules: &Modules) -> Result<String, String> {
+    let key = modules.api::<SecretKey>().ok_or("the kernel did not start its secret key")?;
+    let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
+    let columns = modules.sealed_columns().map_err(|error| error.to_string())?;
+    let report = key.reseal_stored(&registry, &columns).await.map_err(|error| error.message())?;
+    if report.total() == 0 {
+        return Ok("Every stored secret is already encrypted with the current key.".to_owned());
+    }
+    let mut lines = vec![format!("{} secret(s) encrypted again:", report.total())];
+    lines.extend(report.resealed.iter().map(|(place, count)| format!("  {place}: {count}")));
     Ok(lines.join("\n"))
 }
 
+/// Mỗi khoá của `AUTOXIDE_SECRET_KEY_PREVIOUS` còn được giá trị lưu nào cần không: câu báo (rỗng khi không đặt biến).
+async fn previous_keys(modules: &Modules) -> Result<Vec<String>, String> {
+    let key = modules.api::<SecretKey>().ok_or("the kernel did not start its secret key")?;
+    let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
+    let keys = modules.api::<DataKeys>();
+    let store = keys.as_ref().and_then(|keys| keys.store());
+    let uses = match key.previous_key_uses(&registry, store).await {
+        Ok(uses) => uses,
+        // Đang dời khách: chưa nói chắc được; lệnh (mã hoá lại) vẫn thành công.
+        Err(error) if error.code() == "kernel.stored_root_key_busy" => {
+            return Ok(vec![error.message()]);
+        }
+        Err(error) => return Err(error.message()),
+    };
+    Ok(uses
+        .iter()
+        .enumerate()
+        .map(|(index, uses)| {
+            let position = index + 1;
+            if uses.is_empty() {
+                format!(
+                    "Old key {position} of AUTOXIDE_SECRET_KEY_PREVIOUS: no encrypted value needs it any more. \
+                     Removing it still makes these stop matching: {NOT_COUNTED}. Keep it at least as long as that \
+                     data must match."
+                )
+            } else {
+                let places = uses
+                    .iter()
+                    .map(|(place, count)| format!("{place} ({count})"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "Old key {position} of AUTOXIDE_SECRET_KEY_PREVIOUS: still needed by {places}. Keep it: run \
+                     `autoxide keys rotate-kek` for wrapped keys and this command again; values in short-lived \
+                     tokens go away when the tokens expire."
+                )
+            }
+        })
+        .collect())
+}
+
 /// Gỡ khoá gốc tự sinh còn lưu trong database, khi đã đặt `AUTOXIDE_SECRET_KEY`: câu báo cho người vận hành
-/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó thì báo chỗ, không lỗi — lệnh gọi (mã hoá lại) vẫn
-/// thành công; `autoxide doctor` tiếp tục cảnh báo tới khi gỡ được.
-pub(super) async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> {
+/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó, hay đang chuyển khách: lỗi nêu chỗ, khoá ở lại;
+/// `autoxide doctor` tiếp tục cảnh báo tới khi gỡ được.
+async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> {
     let Some(key) = modules.api::<SecretKey>() else { return Ok(None) };
     if !key.is_configured() {
         return Ok(None);
@@ -102,72 +182,41 @@ pub(super) async fn retire_stored_key(modules: &Modules) -> Result<Option<String
     match key.retire_stored_key(&registry, store).await {
         Ok(true) => Ok(Some(
             "Removed the key generated earlier from the database: AUTOXIDE_SECRET_KEY is now the only root \
-             key. Restart every server; database backups made before now still hold the old key."
-                .to_owned(),
+             key. Restart every server; database backups made before now still hold the old key. These made with \
+             it no longer match: "
+                .to_owned()
+                + NOT_COUNTED
+                + ".",
         )),
         Ok(false) => Ok(None),
-        // Từ chối (còn giá trị cần khoá, đang chuyển khách): khoá ở lại, lệnh vẫn thành công — `doctor` còn cảnh báo.
-        Err(error)
-            if matches!(
-                error.code(),
-                "kernel.stored_root_key_in_use" | "kernel.stored_root_key_busy"
-            ) =>
-        {
-            Ok(Some(error.message()))
-        }
         Err(error) => Err(error.message()),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use autoxide_kernel::error::Error;
-    use autoxide_kernel::module::Module;
-    use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
-
     use super::*;
-    use autoxide_kernel::module::Manifest;
-
-    struct Reseal;
-
-    #[async_trait::async_trait]
-    impl TaskRun for Reseal {
-        async fn run(&self, _: &TaskArgs) -> Result<String, Error> {
-            Ok("2 secret(s) encrypted again".to_owned())
-        }
-    }
-
-    struct Vault;
-
-    impl Module for Vault {
-        fn manifest(&self) -> Manifest {
-            Manifest::new("vault", "")
-        }
-
-        fn start(
-            &mut self,
-            context: &mut autoxide_kernel::module::StartContext<'_>,
-        ) -> Result<(), Error> {
-            context.task(Task::new(RESEAL_TASK, "Encrypt the secrets again.", Arc::new(Reseal)))?;
-            context.task(Task::new("other", "Something else.", Arc::new(Reseal)))?;
-            Ok(())
-        }
-    }
 
     #[tokio::test]
-    async fn chay_moi_task_reseal_secrets() {
-        // Task chỉ đăng ký trong `start`: khởi động module trên database thử rồi mới chạy.
+    async fn khong_co_gi_de_ma_hoa_lai() {
+        // Khoá gốc tự sinh, không khoá cũ: không giá trị nào cần mã hoá lại, không có gì để báo về khoá cũ.
         autoxide_testkit::TestDatabase::run(async |database| {
-            let modules =
-                crate::commands::task::tests::started(database.url(), vec![Box::new(Vault)]).await;
+            let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([(
+                "DATABASE_URL",
+                database.url(),
+            )]);
+            let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
+            let config = autoxide_kernel::unstable::config::DatabaseConfig::read(&mut reader);
+            let config = reader.finish(config).unwrap().0;
+            let connected = autoxide_kernel::database::Database::connect(&config).await.unwrap();
+            let mut modules = Modules::new(Vec::new()).unwrap();
+            modules.migrator().unwrap().up(&connected).await.unwrap();
+            modules.start(&connected).unwrap();
             assert_eq!(
                 reseal(&modules).await.unwrap(),
-                "vault.reseal_secrets: 2 secret(s) encrypted again"
+                "Every stored secret is already encrypted with the current key."
             );
-            let none = crate::commands::task::tests::started(database.url(), Vec::new()).await;
-            assert!(reseal(&none).await.unwrap().contains("nothing to do"));
+            assert!(previous_keys(&modules).await.unwrap().is_empty());
         })
         .await
         .unwrap();
