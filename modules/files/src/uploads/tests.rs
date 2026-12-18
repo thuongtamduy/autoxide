@@ -266,6 +266,42 @@ async fn link_het_han() {
     .unwrap();
 }
 
+/// `files` ký và kiểm bằng khoá gốc mới `[8; 32]`, khoá gốc cũ `previous` (như `AUTOXIDE_SECRET_KEY_PREVIOUS`).
+pub(crate) fn rekeyed(files: &mut Arc<FileService>, database: &Database, previous: Vec<Vec<u8>>) {
+    let key = autoxide_kernel::secret::SecretKey::new(database.clone(), Some(vec![8; 32]))
+        .with_previous(previous);
+    Arc::get_mut(files).unwrap().links.secrets = Some(Arc::new(key));
+}
+
+/// Đổi khoá gốc (`AUTOXIDE_SECRET_KEY` mới, khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`): link cấp bằng khoá cũ vẫn gửi được
+/// tới hạn; bỏ khoá cũ thì link đó thành sai.
+#[tokio::test]
+async fn link_cap_truoc_khi_doi_khoa_goc_van_dung_duoc() {
+    TestDatabase::run(async |test| {
+        let (files, database) = service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = uploader();
+        let id = files
+            .start_upload(&tenant, &ada, start("a.txt", "text/plain", b"abc", None))
+            .await
+            .unwrap()
+            .upload
+            .id;
+        let upload = files.visible_upload(&tenant, &ada, id).await.unwrap();
+        let expires = autoxide_kernel::time::Timestamp::now().as_unix_seconds() + 600;
+        // `service` ký bằng khoá gốc `[7; 32]`.
+        let raw = files.signed_raw(&tenant, &upload, 1, expires).await.unwrap();
+        let mut files = files;
+        rekeyed(&mut files, &database, Vec::new());
+        let error = files.receive_part(&tenant, id, 1, &raw, body(b"abc")).await.unwrap_err();
+        assert_eq!(error.code(), "files.upload_link_invalid");
+        rekeyed(&mut files, &database, vec![vec![7; 32]]);
+        files.receive_part(&tenant, id, 1, &raw, body(b"abc")).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 /// S3 (giả trong bộ nhớ), một phần và nhiều phần: cùng hình dạng đích với ổ đĩa; object tạm khác chỗ cuối; phần sai
 /// cỡ báo lúc hoàn tất, lượt vẫn chờ (gửi lại được).
 #[tokio::test]

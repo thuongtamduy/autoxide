@@ -1478,7 +1478,7 @@
     },
     {
       "default": null,
-      "description": "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored encrypted with an old key stay readable until `autoxide secrets reseal` encrypts them again with the current one. Remove them after that.",
+      "description": "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored encrypted with an old key stay readable, and links and tokens signed with it stay valid, until `autoxide secrets reseal` encrypts the secrets again with the current one. Remove an old key once that command reports that no stored value needs it.",
       "name": "AUTOXIDE_SECRET_KEY_PREVIOUS",
       "old_names": [],
       "required": false,

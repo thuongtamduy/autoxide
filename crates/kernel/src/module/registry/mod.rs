@@ -469,6 +469,15 @@ impl Modules {
         self.tenancy.clone()
     }
 
+    /// Every sealed column the modules declare ([`Relocation::sealed`](crate::tenancy::Relocation::sealed), the
+    /// kernel's included): what `autoxide secrets reseal` encrypts again. Call after [`start`](Self::start).
+    pub fn sealed_columns(
+        &self,
+    ) -> Result<Vec<crate::tenancy::relocate::SealedColumn>, ModuleError> {
+        let policies = self.moves.policies().map_err(|error| ModuleError(error.message()))?;
+        Ok(policies.sealed_columns().to_vec())
+    }
+
     /// The database registry, available after [`start`](Self::start).
     fn started(&self) -> Result<crate::tenancy::DatabaseRegistry, ModuleError> {
         self.tenancy.clone().ok_or_else(|| {

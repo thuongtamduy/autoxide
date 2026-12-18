@@ -4,7 +4,8 @@
 //! Gộp chuyển MỌI endpoint của khách bị gộp sang khách nhận (bảng `webhooks_endpoint` là `stay`: ở lại khi tách, đi theo
 //! khi gộp). Bỏ bớt endpoint lặng lẽ thì khách mất cấu hình mà không ai biết; nên kernel hỏi module trước (kế hoạch, lúc
 //! bắt đầu, và cuối bước đóng băng — khách nhận vẫn tạo được endpoint giữa các lần đó) và module từ chối cả lượt với
-//! số endpoint phải xoá bớt. Module tắt (chế độ nghỉ) không `start` nên không kiểm: endpoint vẫn đi theo khi gộp.
+//! số endpoint phải xoá bớt. Module tắt (chế độ nghỉ) đăng ký cùng check trong `dormant`: endpoint của nó vẫn đi theo
+//! khi gộp, nên trần vẫn giữ; kernel chỉ hỏi khi database của khách bị gộp có bảng của webhooks.
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
@@ -42,12 +43,22 @@ impl RelocationCheck for MergeCap {
         if incoming == 0 {
             return Ok(Vec::new());
         }
-        let target = TenantKey::new(context.target_tenant());
-        let snapshot = context.target_snapshot().await?;
-        let kept =
-            snapshot.find::<EndpointRow>().filter(EndpointRow::TENANT_ID.eq(target)).count().await;
-        snapshot.finish().await?;
-        let total = incoming + kept?;
+        // Module đang nghỉ: database của khách nhận có thể chưa từng có bảng của webhooks — khi đó nó không giữ endpoint
+        // nào (kernel dựng bảng ở đó trước khi chép).
+        let kept = if context.target_has_module("webhooks").await? {
+            let target = TenantKey::new(context.target_tenant());
+            let snapshot = context.target_snapshot().await?;
+            let kept = snapshot
+                .find::<EndpointRow>()
+                .filter(EndpointRow::TENANT_ID.eq(target))
+                .count()
+                .await;
+            snapshot.finish().await?;
+            kept?
+        } else {
+            0
+        };
+        let total = incoming + kept;
         let mut refusals = Vec::new();
         if total > self.max {
             refusals.push(
