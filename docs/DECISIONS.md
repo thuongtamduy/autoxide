@@ -904,7 +904,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
   `auth.platform`): nhiều khách không nhân được SMS tới một số; sandbox (SMS giả lập) không đếm bậc này. Bậc sau từ
   chối thì hoàn bậc trước. Gửi SMS lỗi thì bỏ số chờ; `Validation` (tin chắc không đi) hoàn mọi bậc, lỗi khác chỉ hoàn
-  bậc tài khoản (tin có thể đã đi và tính tiền). Trần tổng mỗi khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`, mặc định
+  bậc tài khoản (tin có thể đã đi và tính tiền); lỗi giữa lúc đếm và lúc gửi (database, tài khoản vừa xoá) hay bộ
+  đếm một bậc lỗi thì hoàn mọi bậc đã đếm (chưa tin nào đi). Trần tổng mỗi khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`, mặc định
   200/giờ, tới mọi số): nhiều tài khoản xin mã cho nhiều số không đẩy được hoá đơn SMS.
   Giới hạn (đánh đổi của trần chung, bỏ thì mất chính tác dụng chống SMS pumping): người dùng ở khách này làm số hết trần
   chung thì số đó bị chặn ở mọi khách tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số của mọi khách
@@ -912,6 +913,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nào gửi được mã (cố ý đóng: mở khi lỗi là bỏ trần đúng lúc không đếm được); ở khách cho tự đăng ký, ~40 tài khoản
   giả dùng hết trần khách, người dùng thật của khách không xác minh được số tới hết giờ (đánh đổi để chặn hoá đơn SMS;
   nhà vận hành nâng trần nếu cần).
+  Không có trần tổng toàn máy chủ (mọi khách, mọi số): người tạo được nhiều khách nhân được tổng SMS (mỗi khách một
+  trần). Vì: một trần chung thì một khách (hay khách giả) dùng hết là chặn xác minh số của mọi khách — chống hoá đơn
+  thành cách đánh sập dịch vụ. Chặn ở chỗ tạo khách (hạn mức tự đăng ký khách) và trần chi tiêu ở bộ nối SMS.
   Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
   tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
   khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh

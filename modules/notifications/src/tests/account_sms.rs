@@ -88,7 +88,9 @@ async fn build(
         // Alice tự đặt giờ yên lặng / gom tin của mình (`/me/delivery-settings`).
         .user("alice", ALICE, &[])
         .provide::<dyn Users>(users)
-        .provide::<dyn TenantAdmins>(admins);
+        .provide::<dyn TenantAdmins>(admins)
+        // Có bên gửi mail: kênh email bật (bài gom tin so email với SMS).
+        .provide::<dyn Mailer>(Arc::new(FakeMailer::new()));
     if let Some(sender) = sms {
         builder = builder.provide::<dyn SmsSender>(sender);
     }
@@ -379,7 +381,15 @@ async fn gio_yen_lang_giu_sms_roi_kiem_lai_so_luc_gui() {
     .unwrap();
 }
 
-/// Gom tin (digest) chỉ áp cho email: SMS tới tài khoản bật gom vẫn đi ngay (không `batched`), và vẫn kiểm số lúc gửi.
+/// Cả email và SMS: gom tin giữ email (`batched`) nhưng SMS vẫn đi ngay.
+const ALERTED_BOTH: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::Email, Channel::Sms],
+    template("shop.alerted_both", "Order {code}", "Order {code} is ready.", "Order {code} ready"),
+);
+
+/// Gom tin (digest) chỉ áp cho email: cùng một tin, email nằm chờ (`batched`) trong khi SMS đã rời máy chủ ngay (không
+/// `batched`), và SMS vẫn kiểm số lúc gửi.
 #[tokio::test]
 async fn gom_tin_khong_giu_sms() {
     TestDatabase::run(async |test| {
@@ -388,17 +398,29 @@ async fn gom_tin_khong_giu_sms() {
         phones.0.write().unwrap().insert(alice, "+84912345678".to_owned());
         let sms = Arc::new(FakeSmsSender::new());
         let (app, _) = app(test, Some(phones.clone()), Some(sms.clone())).await;
+        let notifier = app.api::<dyn Notifier>().unwrap();
+        notifier.declare(ALERTED_BOTH).unwrap();
         let digest = json!({"digest": "hourly"});
         let (status, body) =
             call(&app, "PUT", "/me/delivery-settings", "alice", Some(digest)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let notifier = app.api::<dyn Notifier>().unwrap();
-        notifier.notify(DEFAULT_TENANT, to(ALICE, "now")).await.unwrap();
+        let notification = Notification::new(
+            ALERTED_BOTH.key(),
+            Recipient::User(alice),
+            json!({"code": "A1"}),
+            "now",
+        );
+        notifier.notify(DEFAULT_TENANT, notification).await.unwrap();
         run_jobs(&app).await;
-        assert_eq!(statuses(&app, "now").await["sms"].0, "sent");
+        let statuses = statuses(&app, "now").await;
+        assert_eq!(statuses["email"].0, "batched", "{statuses:?}");
+        assert_eq!(statuses["sms"].0, "sent", "{statuses:?}");
         assert_eq!(sms.last_text("+84912345678").as_deref(), Some("Order A1 ready"));
+        assert_eq!(sms.sent.lock().unwrap().len(), 1);
         let (_, batched) = call(&app, "GET", "/messages?status=batched", "admin", None).await;
-        assert!(batched["data"].as_array().unwrap().is_empty(), "{batched}");
+        let batched = batched["data"].as_array().unwrap();
+        assert_eq!(batched.len(), 1, "{batched:?}");
+        assert_eq!(batched[0]["channel"], "email", "{batched:?}");
     })
     .await
     .unwrap();
