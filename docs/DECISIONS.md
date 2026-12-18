@@ -383,8 +383,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đã nêu `type`.
 - **Payload có kiểu**: `EventInfo::of::<Payload>(…)`, schema khai một lần cạnh kiểu; `Outbox::record` từ chối kiểu khác.
   `api-diff` coi thêm trường bắt buộc là phá vỡ, vì event bản cũ còn trong outbox được giao sau nâng cấp. Event của
-  kernel và module core / official bắt buộc có schema (`event-payload`); event thử nghiệm chưa có kiểu ghi ở
-  `xtask/event-payload-baseline.txt` (file chưa tạo = baseline rỗng, hiện không event nào thiếu schema).
+  kernel và mọi module bắt buộc có schema (`event-payload`, với module thử nghiệm là `event-payload-experimental`);
+  không có danh sách miễn.
 
 ### Audit
 - **Module `audit` nhận mọi event**, khoá chính = ID event, chỉ thêm. Mỗi khách một chuỗi HMAC có khoá (`audit-v2`; khoá
@@ -3096,7 +3096,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **`stable-signatures`:** chữ ký mục trong `xtask/stable-surface.txt` không lộ kiểu thư viện bọc
   (`crates/cli/wrapped-libraries.txt`) hay kiểu chỉ có qua `unstable::`; đường công khai ngoài danh sách là vi phạm
   (không baseline).
-- **Baseline bảo mật:** chỗ cũ vi phạm `tenant-scope` / `mcp-principal` ở `xtask/security-baseline.txt`, chỉ giảm.
+- **Luật bảo mật `tenant-scope` / `mcp-principal`:** không có danh sách miễn; chỗ cố ý ghi chú thích có lý do tại chỗ
+  (`// tenant-scope: …`, `// mcp-principal: …`). Luật độ dài file, hợp đồng tool MCP, chữ ký ổn định cũng không có danh
+  sách miễn; danh sách "chỉ giảm" về 0 thì gỡ cả file lẫn code đọc nó.
 - **`toolchain`:** `rust-toolchain.toml` gốc, của `examples/external-module` và `RUST_VERSION` của Dockerfile phải khớp.
 - **SDK TypeScript:** `cargo xtask sdk` (bộ sinh Rust) sinh `schema.ts`, `client.ts` viết tay không phụ thuộc; gate
   không cần Node; cam kết TypeScript ≥ 5.0.

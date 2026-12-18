@@ -409,14 +409,9 @@ fn check() -> ExitCode {
         violations.extend(tenancy::check_entities(&workspace)?);
         // Tên permission của module bắt đầu bằng `<module>.`.
         violations.extend(permission_prefix::check(&workspace)?);
-        // Hai luật bảo mật có danh sách chỗ cũ chờ sửa.
-        let mut security = tenant_scope::check(&workspace)?;
-        security.extend(mcp_principal::check(&workspace)?);
-        let security = baseline::apply(&workspace.root, security)?;
-        for warning in &security.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(security.violations);
+        // Hai luật bảo mật; chỗ cố ý ghi chú thích miễn trừ có lý do tại chỗ.
+        violations.extend(tenant_scope::check(&workspace)?);
+        violations.extend(mcp_principal::check(&workspace)?);
         // Lớp kernel thay thư viện: chỗ cũ chờ chuyển ở `library-baseline.txt`.
         let layer = library_layer::check(&workspace)?;
         let layer = baseline::apply_file(&workspace.root, library_layer::BASELINE, layer)?;
@@ -426,14 +421,8 @@ fn check() -> ExitCode {
         violations.extend(layer.violations);
         // Đường viết migration cũ (`MigrationTrait` + `SchemaManager`) đã gỡ: chặn nó quay lại, không có chỗ cũ.
         violations.extend(migration_legacy::check(&workspace)?);
-        // Payload event có schema: event official bắt buộc; event thử nghiệm chưa có kiểu ở
-        // `event-payload-baseline.txt`, chỉ giảm.
-        let payloads = event_payload::check(&workspace.root)?;
-        let payloads = baseline::apply_file(&workspace.root, event_payload::BASELINE, payloads)?;
-        for warning in &payloads.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(payloads.violations);
+        // Payload event có schema, mọi event.
+        violations.extend(event_payload::check(&workspace.root)?);
         // Crate dùng `autoxide_kernel::unstable::…` phải bật feature `unstable` của kernel.
         violations.extend(unstable_feature::check(&workspace)?);
         violations.extend(library_layer::check_private_paths(&workspace)?);
@@ -495,11 +484,7 @@ fn check() -> ExitCode {
         }
         violations.extend(approval.violations);
         // Hợp đồng tool MCP: tiêu đề, gợi ý, schema kết quả có kiểu.
-        let contract = mcp_contract::check(&workspace.root)?;
-        for warning in &contract.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(contract.violations);
+        violations.extend(mcp_contract::check(&workspace.root)?);
         // Mỗi operation REST có tool MCP cùng việc, cùng permission.
         let parity = mcp_parity::check(&workspace.root)?;
         for warning in &parity.warnings {

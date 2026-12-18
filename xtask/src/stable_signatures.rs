@@ -4,11 +4,13 @@
 //! Hai loại vi phạm, cùng tên luật `stable-signatures`:
 //!
 //! - Item công khai mang kiểu của thư viện kernel bọc (`crates/cli/wrapped-libraries.txt`): module dùng item đó sẽ phải khai
-//!   thư viện, trái luật cách ly thư viện. Chỗ cũ ở [`BASELINE`], chỉ giảm.
+//!   thư viện, trái luật cách ly thư viện.
 //! - Item ổn định lộ kiểu của mô-đun thử nghiệm (vd hàm của `StartContext` trả `Blocks`): module không bật feature
 //!   vẫn gọi được, nên kiểu thử nghiệm lọt vào hợp đồng SemVer. Mô-đun thử nghiệm đọc từ các dòng `pub use crate::…`
 //!   của `crates/kernel/src/unstable.rs` (một nguồn duy nhất); kiểu cố ý không gọi tên được (trait "sealed") không bị
-//!   tính. Đường cũ chờ gỡ (hàm cũ của `Module`, getter cũ của `StartContext`) cũng nằm trong [`BASELINE`].
+//!   tính.
+//!
+//! Không có danh sách miễn: item nào vi phạm là đỏ.
 //!
 //! Rustdoc JSON chỉ có trên toolchain nightly; như `cargo semver-checks`, lệnh bật `RUSTC_BOOTSTRAP=1` cho toolchain
 //! ghim. Dựng riêng ở `target/rustdoc-json` để không làm bẩn bản dựng của clippy và test. Mất một bản dựng tài liệu
@@ -40,9 +42,6 @@ use crate::workspace::Workspace;
 pub mod command;
 pub mod modules;
 mod skeleton;
-
-/// Chỗ cũ của `stable-signatures` (cùng định dạng `security-baseline.txt`).
-pub const BASELINE: &str = "xtask/stable-signatures-baseline.txt";
 
 /// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON).
 const CRATES: [(&str, &str); 3] = [
@@ -164,7 +163,7 @@ pub fn check(
         let mut found = BTreeSet::new();
         references(item.get("inner").unwrap_or(&Value::Null), &mut found);
         for reference in found {
-            // Hai luật, đếm riêng ở baseline: gỡ một chỗ lộ thư viện không được chừa chỗ cho một chỗ lộ kiểu thử nghiệm.
+            // Hai luật, hai câu sửa khác nhau (`cargo autoxide` in gợi ý theo tên luật).
             let (rule, problem) = match doc.problem(&reference, &reachable.ids, libraries, unstable)
             {
                 Some(Problem::Library(problem)) => ("stable-signatures", problem),
@@ -642,7 +641,7 @@ mod tests {
         assert_eq!(found.len(), 2, "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("`open`") && m.contains("k::x::Hidden")));
         assert!(messages.iter().any(|m| m.starts_with("`conn`") && m.contains("sea_orm")));
-        // Mỗi loại một tên luật, đếm riêng ở baseline.
+        // Mỗi loại một tên luật.
         let rule = |name: &str| found.iter().find(|v| v.message.starts_with(name)).unwrap().rule;
         assert_eq!(
             (rule("`open`"), rule("`conn`")),
