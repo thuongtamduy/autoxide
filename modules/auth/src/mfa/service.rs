@@ -91,7 +91,7 @@ impl MfaService {
                     // Code đã dùng (đã commit): gỡ khoá hỏng thì chỉ ghi log, không trả lỗi — trả lỗi là mất code mà
                     // vẫn không vào được. Khoá còn lại tự hết hạn.
                     if let Err(error) = super::guard::clear(tenant, user_id).await {
-                        tracing::warn!(error = %error, "could not clear the MFA lock after a recovery code");
+                        tracing::warn!(user_id = %user_id, error = %error, "could not clear the MFA lock after a recovery code");
                     }
                     return Ok(true);
                 }

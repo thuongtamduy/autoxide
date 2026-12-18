@@ -12083,7 +12083,7 @@
               "maxProperties": 1000,
               "properties": {
                 "conditions": {
-                  "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "description": "When the roles here take effect (IP ranges, working hours); `null` for always; left out keeps\nwhat the membership at this unit has (none for a new unit).",
                   "maxItems": 1000,
                   "maxProperties": 1000,
                   "oneOf": [

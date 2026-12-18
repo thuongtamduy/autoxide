@@ -70,6 +70,11 @@ fn ascii_lookalike(c: char) -> char {
         '\u{FF20}' | '\u{FE6B}' => '@',
         '\u{FF1A}' => ':',
         '\u{FF0F}' => '/',
+        // Gạch nối Unicode (cả gạch không ngắt dòng) và dấu rộng: về ASCII để bước che số thấy dãy liền.
+        '\u{2010}'..='\u{2015}' | '\u{FF0D}' => '-',
+        '\u{FF0B}' => '+',
+        '\u{FF08}' => '(',
+        '\u{FF09}' => ')',
         // Chữ số rộng (`０`–`９`): về chữ số thường để bước che số điện thoại thấy.
         '\u{FF10}'..='\u{FF19}' => char::from_u32(c as u32 - 0xFF10 + u32::from(b'0')).unwrap_or(c),
         other => other,
@@ -115,8 +120,10 @@ mod tests {
         let phone = serde_json::json!("Call +84 912-345-678 or (028) 3822 1234, key v2 2024");
         assert_eq!(super::one_line(&phone), "Call +84 ***-***-*78 or (02*) **** **34, key v2 2024");
         assert_eq!(
-            super::one_line(&serde_json::json!("091/234/5678 or ０９１２３４５６７８")),
-            "09*/***/**78 or 09******78"
+            super::one_line(&serde_json::json!(
+                "091/234/5678 or ０９１２３４５６７８ or ０９１－２３４\u{2011}５６７８"
+            )),
+            "09*/***/**78 or 09******78 or 09*-***-**78"
         );
     }
 }

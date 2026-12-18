@@ -1,0 +1,1 @@
+- `PUT /api/v1/auth/users/{id}/memberships` (and the MCP tool) keeps the conditions a membership already has when `conditions` is left out; send `null` to remove them.

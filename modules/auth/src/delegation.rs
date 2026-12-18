@@ -623,8 +623,10 @@ pub(crate) async fn delegated_mfa_pending(
                 .await
             {
                 Ok(child) => policy.all_staff(&child).await?,
-                // Khách con đã xoá: uỷ quyền ở đó không dùng được nữa. Lỗi khác (database tạm hỏng) trả về, không
-                // coi là "không cần hộp thư" — bỏ qua thì người chỉ biết mật khẩu lọt bước chứng minh hộp thư.
+                // Khách con không còn trong sổ (dòng khách hay nơi đặt đã gỡ): uỷ quyền ở đó không dùng được nữa.
+                // Lỗi khác (database tạm hỏng, database riêng của khách đã xoá không mở được) trả về — đóng chặt: coi là
+                // "không cần hộp thư" thì người chỉ biết mật khẩu lọt bước chứng minh hộp thư; đổi lại người đó phải
+                // chờ database lên lại hay uỷ quyền bị thu hồi.
                 Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => {
                     continue;
                 }

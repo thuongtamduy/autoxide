@@ -1073,8 +1073,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mã, API key (cả `prefix`). Chữ tự đặt (tên passkey / key /
   tài khoản dịch vụ) viết một dòng, trong ngoặc kép, tối đa 60 ký tự (sau khi thay), bỏ ký tự vô hình (cả ZWJ: emoji
   ghép hiện kém đi), và không còn dạng link (dấu chấm / `@` dạng Unicode đưa về ASCII, rồi `.` → `[.]`, `@` → `[at]`,
-  bỏ `://`; dãy từ 7 chữ số trở lên — số điện thoại, kể cả xen dấu cách / `-` / `.` / `()` / `+` / `/` / `_`, chữ số
-  rộng `０`–`９` — che phần giữa bằng `*`, giữ hai chữ số đầu và cuối, để trình đọc thư không biến thành link gọi), vì
+  bỏ `://`; dãy từ 7 chữ số trở lên — số điện thoại, kể cả xen dấu cách / `-` / `.` / `()` / `+` / `/` / `_`, gạch
+  Unicode, dấu và chữ số rộng — che phần giữa bằng `*`, giữ hai chữ số đầu và cuối, để trình đọc thư không biến thành link gọi), vì
   người đã chiếm phiên đặt được tên đó trong một thư bảo mật thật.
   `User-Agent` không vào thư (client tự khai); chỉ mã quốc gia hai chữ. Không thư cho tài khoản bị khoá, đã xoá, tài
   khoản dịch vụ, và tài khoản tự đăng ký chưa xác minh email (không thì ai cũng dùng địa chỉ người khác để bắn thư
@@ -1276,7 +1276,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   thay (luật tự động): khung giờ xét theo lúc chạy, IP coi là thoả — job không có địa chỉ client, coi là không thoả thì
   mọi luật tự động của người có điều kiện IP chết hẳn; IP đã được kiểm lúc lưu luật. Việc xét VỀ một người (người mời,
   chủ token SCIM, `require_covers`) tính là thoả.
-  Giới hạn: `PUT` thiếu `conditions` là gỡ điều kiện (có audit).
+  `PUT` membership thiếu `conditions` giữ điều kiện đang có ở nút đó (nút mới: không điều kiện); chỉ `null` mới gỡ. Vì:
+  client đọc rồi gửi lại danh sách mà quên trường này không được lặng lẽ gỡ rào.
 - **Role đủ điều kiện (`eligible`, nâng quyền đúng lúc):** chỉ có hiệu lực trong lần kích hoạt còn hạn (phiên, step-up,
   lý do, có thể cần duyệt). Cấm của nó luôn áp; không mở uỷ quyền xuống khách con; người giữ membership giới hạn không tự
   cấp role, không sửa role mình giữ; khi so "bao trùm" người bị tác động thì tính như đang có. Không có tool MCP.

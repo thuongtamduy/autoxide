@@ -15812,7 +15812,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Conditions",
-                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. Leave out (or `null`) for always. Banned permissions of the roles\nalways apply."
+                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. `null`: always. Left out: keep the conditions the user's\nmembership at this unit already has (none for a new unit). Banned permissions of the roles\nalways apply."
               },
               {
                 "type": "null"

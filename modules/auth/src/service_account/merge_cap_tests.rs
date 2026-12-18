@@ -1,6 +1,7 @@
 //! Gộp khách không đưa khách nhận vượt `MAX_PER_TENANT` tài khoản dịch vụ: kế hoạch nêu lý do (mã của module, số tài
 //! khoản phải xoá, cả bản tiếng Việt), bắt đầu bị từ chối; tài khoản tạo thêm sau khi lập kế hoạch thì bước đóng băng
-//! dừng lượt trước khi chép; xoá đủ thì gộp được, khách nhận có đúng trần. Chạy trên SQLite và Postgres.
+//! dừng lượt trước khi chép; xoá đủ thì gộp được, khách nhận có đúng trần. Tài khoản đã có ở cả hai khách (cùng ID)
+//! đếm một lần. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::Actor;
@@ -126,14 +127,18 @@ async fn gop_vuot_tran_tai_khoan_dich_vu_bi_chan_truoc_khi_chep() {
         .into(Some(TARGET.to_owned()))
         .under_org(Some(root_of(target.id()).as_uuid()));
         let service = app.api::<TenantRelocations>().unwrap();
-        let half = MAX_PER_TENANT - 20;
+        let half = MAX_PER_TENANT - 21;
         for _ in 0..half {
             add(&target, Uuid::now_v7()).await;
         }
-        // Vừa đúng trần: không chặn.
         for _ in 0..20 {
             add(&source, Uuid::now_v7()).await;
         }
+        // Một tài khoản có ở cả hai khách (chép khi tách trước đó, cùng ID): gộp không thêm nó — đếm một lần, vừa đúng
+        // trần, không chặn.
+        let copied = Uuid::now_v7();
+        add(&target, copied).await;
+        add(&source, copied).await;
         let plan = serde_json::to_value(service.plan(&merge, Language::En).await.unwrap()).unwrap();
         let blocking: Vec<_> = plan["blocking"]
             .as_array()
@@ -171,8 +176,8 @@ async fn gop_vuot_tran_tai_khoan_dich_vu_bi_chan_truoc_khi_chep() {
             stopped.error.as_deref().unwrap_or_default().contains("Delete 1 service accounts"),
             "{stopped:?}"
         );
-        assert_eq!(service_accounts(&target).await, i64::try_from(half).unwrap() + 1);
-        assert_eq!(service_accounts(&source).await, 20);
+        assert_eq!(service_accounts(&target).await, i64::try_from(half).unwrap() + 2);
+        assert_eq!(service_accounts(&source).await, 21);
 
         // Xoá đủ thì gộp được: khách nhận có tài khoản của cả hai, đúng trần.
         remove(&target, late).await;
