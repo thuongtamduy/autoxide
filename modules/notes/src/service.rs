@@ -27,7 +27,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::flags::{FeatureFlags, Flag};
 use autoxide_kernel::unstable::search::fold;
-use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
+use autoxide_kernel::unstable::sync::{SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -36,6 +36,8 @@ use crate::config::BODY_CEILING;
 use crate::events::{self, NoteRef};
 use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
 use crate::personal::{self, Viewed};
+
+mod sync;
 
 pub(crate) use crate::entity::Note;
 
@@ -281,43 +283,6 @@ impl NoteService {
         &self,
     ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
         &self.entitlements
-    }
-
-    /// Ghi chú đã đổi (hay bị xoá) sau con trỏ của `query`, trong phạm vi `notes.read` của người
-    /// gọi. Ghi chú nay ngoài phạm vi thành dấu xoá.
-    pub(crate) async fn changes(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        query: &ChangesQuery,
-    ) -> Result<Page<SyncChange<Note>>, Error> {
-        let scope = principal.scope_on(
-            tenant,
-            &NOTES_READ,
-            &NOTE_SHARES,
-            Note::ID,
-            Note::ORG_ID,
-            Some(Note::OWNER_ID),
-        )?;
-        let mut page = self
-            .sync
-            .changes(tenant, principal, &NOTES_SYNC, query, |ids| async move {
-                let notes = tenant
-                    .db()
-                    .read()
-                    .find::<Note>()
-                    .filter(Note::ID.is_in(ids))
-                    .filter(scope)
-                    .all()
-                    .await?;
-                Ok(notes.into_iter().map(|note| (note.id, note.updated_at, note)).collect())
-            })
-            .await?;
-        let mut notes: Vec<&mut Note> =
-            page.data.iter_mut().filter_map(|change| change.data.as_mut()).collect();
-        // Như `mask_all`: quyết che đọc bản vừa commit (chia sẻ vừa thu hồi không còn bỏ che).
-        personal::mask_unless_allowed(&tenant.db().read_latest(), principal, &mut notes).await?;
-        Ok(page)
     }
 
     /// Ghi chú `id`. Ngoài phạm vi `notes.read` (hay của khách khác) báo như không có.

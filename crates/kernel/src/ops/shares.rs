@@ -413,6 +413,7 @@ impl Shares {
             .read_latest()
             .find::<ShareRow>()
             .filter(ShareRow::ID.eq(id))
+            .filter(ShareRow::ENDED_AT.is_null())
             .one()
             .await?
             .ok_or_else(share_not_found)?;
@@ -434,7 +435,16 @@ impl Shares {
             Err(error) => return Err(error),
         }
         let transaction = tenant.db().begin_write().await?;
-        let deleted = transaction.delete::<ShareRow>().filter(ShareRow::ID.eq(id)).exec().await?;
+        // Kết thúc, không xoá: sync ngoại tuyến cần dòng để báo thiết bị của người từng được chia bỏ bản ghi
+        // (`SyncLog::changes`); worker dọn dòng sau hạn giữ của sync.
+        let deleted = transaction
+            .update::<ShareRow>()
+            .set(ShareRow::ENDED_AT, Some(Timestamp::now()))
+            .set(ShareRow::GRANTED_BY, Uuid::nil())
+            .filter(ShareRow::ID.eq(id))
+            .filter(ShareRow::ENDED_AT.is_null())
+            .exec()
+            .await?;
         if deleted == 0 {
             return Err(share_not_found());
         }
@@ -470,10 +480,19 @@ impl Shares {
             .find::<ShareRow>()
             .filter(ShareRow::OBJECT_KIND.eq(kind.to_owned()))
             .filter(ShareRow::OBJECT_ID.eq(id))
+            .filter(ShareRow::ENDED_AT.is_null())
             .page(ShareRow::ID, page)
             .await?;
         Ok(rows.map(Share::from))
     }
+}
+
+/// Two shares of the same record with the same subject at the same moment.
+fn share_busy() -> Error {
+    Error::conflict(
+        "kernel.share_busy",
+        "This record was being shared with the same subject at the same moment. Send the request again.",
+    )
 }
 
 fn changed(share: &Share) -> ShareChanged {
@@ -521,21 +540,35 @@ async fn upsert(
     if let Some(mut row) = existing {
         // Chia sẻ lâu dài (người chia không dùng quyền tạm) đã có: lượt chia bằng quyền tạm không đè, không thì quyền tạm
         // kết thúc sớm (`withdraw_temporary`) hay hết hạn sẽ lấy mất chia sẻ người khác đã cho.
-        if row.temporary_until.is_none() && temporary_until.is_some() {
+        let ended = row.ended_at.is_some();
+        if !ended && row.temporary_until.is_none() && temporary_until.is_some() {
             return Ok((Share::from(row), false));
         }
-        transaction
+        // Dòng đã kết thúc (thu hồi, chờ dọn) thì dùng lại như chia sẻ mới: id và lúc tạo mới.
+        let (id, created_at) =
+            if ended { (Uuid::now_v7(), Timestamp::now()) } else { (row.id, row.created_at) };
+        let touched = transaction
             .update::<ShareRow>()
+            .set(ShareRow::ID, id)
+            .set(ShareRow::CREATED_AT, created_at)
             .set(ShareRow::EXPIRES_AT, expires_at)
             .set(ShareRow::GRANTED_BY, granted_by)
             .set(ShareRow::TEMPORARY_UNTIL, temporary_until)
+            .set(ShareRow::ENDED_AT, None::<Timestamp>)
             .filter(ShareRow::ID.eq(row.id))
             .exec()
             .await?;
+        // Dòng vừa bị worker dọn (Postgres, giữa lúc đọc và lúc ghi): như hai lượt chia cùng lúc.
+        if touched == 0 {
+            return Err(share_busy());
+        }
+        row.id = id;
+        row.created_at = created_at;
         row.expires_at = expires_at;
         row.granted_by = granted_by;
         row.temporary_until = temporary_until;
-        return Ok((Share::from(row), false));
+        row.ended_at = None;
+        return Ok((Share::from(row), ended));
     }
     let row = ShareRow {
         id: Uuid::now_v7(),
@@ -549,16 +582,15 @@ async fn upsert(
         granted_by,
         created_at: Timestamp::now(),
         temporary_until,
+        ended_at: None,
     };
     // Hai lượt chia cùng lúc (Postgres; SQLite ghi tuần tự): lượt sau chạm unique index — trả `kernel.share_busy`
     // (409, gửi lại là xong) thay vì lỗi nội bộ.
     match transaction.insert(row.clone()).exec().await {
         Ok(_) => Ok((Share::from(row), true)),
-        Err(error) if crate::db::is_unique_violation(&error) => Err(Error::conflict(
-            "kernel.share_busy",
-            "This record was being shared with the same subject at the same moment. Send the request again.",
-        )
-        .with_source(error)),
+        Err(error) if crate::db::is_unique_violation(&error) => {
+            Err(share_busy().with_source(error))
+        }
         Err(error) => Err(error),
     }
 }

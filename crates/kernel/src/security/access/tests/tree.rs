@@ -316,6 +316,7 @@ async fn share(
             granted_by: Uuid::from_u128(99),
             created_at: Timestamp::now(),
             temporary_until: None,
+            ended_at: None,
         })
         .exec()
         .await

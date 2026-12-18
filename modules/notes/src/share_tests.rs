@@ -12,19 +12,19 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-const READ: &str = "notes.read";
-const WRITE: &str = "notes.write";
+pub(super) const READ: &str = "notes.read";
+pub(super) const WRITE: &str = "notes.write";
 /// Chia sẻ ghi chú không phải của mình đòi quyền này (`ShareKind::guarded_by`); chủ không cần.
 const PERSONAL: &str = "notes.read_personal";
 const ROLE: Uuid = Uuid::from_u128(0xA0);
-const KEY: Uuid = Uuid::from_u128(0xC0FFEE);
+pub(super) const KEY: Uuid = Uuid::from_u128(0xC0FFEE);
 
-struct Tree {
-    a: OrgId,
-    b: OrgId,
+pub(super) struct Tree {
+    pub(super) a: OrgId,
+    pub(super) b: OrgId,
 }
 
-fn member(user: u128, org: OrgId, grants: &[(&str, Scope)]) -> Principal {
+pub(super) fn member(user: u128, org: OrgId, grants: &[(&str, Scope)]) -> Principal {
     Principal::with_grants(
         Uuid::from_u128(user),
         grants.iter().map(|(name, scope)| {
@@ -49,7 +49,7 @@ fn elevated_until() -> autoxide_kernel::time::Timestamp {
     })
 }
 
-async fn app(test: &TestDatabase) -> (TestApp, Tree) {
+pub(super) async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let tree = Tree { a: org(), b: org() };
     let full = [(READ, Scope::Subtree), (WRITE, Scope::Subtree), (PERSONAL, Scope::Subtree)];
@@ -125,7 +125,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
     (app, tree)
 }
 
-async fn call(
+pub(super) async fn call(
     app: &TestApp,
     method: &str,
     uri: &str,
@@ -142,7 +142,7 @@ async fn call(
     (status, if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
-async fn create(app: &TestApp, who: &str, title: &str, org: OrgId) -> String {
+pub(super) async fn create(app: &TestApp, who: &str, title: &str, org: OrgId) -> String {
     let body = json!({"title": title, "body": "", "org_id": org.as_uuid()});
     let (status, created) = call(app, "POST", "/notes", who, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -164,7 +164,7 @@ async fn titles(app: &TestApp, who: &str) -> Vec<String> {
     titles
 }
 
-async fn share(
+pub(super) async fn share(
     app: &TestApp,
     who: &str,
     note: &str,
@@ -652,8 +652,9 @@ async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
     .unwrap();
 }
 
-/// Xoá tài khoản xoá ghi chú của người đó cùng các dòng chia sẻ của chúng (như xoá từng ghi chú), không để
-/// dòng chia sẻ mồ côi trỏ tới ghi chú đã mất.
+/// Xoá tài khoản xoá ghi chú của người đó và kết thúc các chia sẻ của chúng (như xoá từng ghi chú): không chia sẻ
+/// nào còn hiệu lực trỏ tới ghi chú đã mất, dòng đã kết thúc (chờ sync báo thiết bị người được chia, rồi worker dọn)
+/// không giữ id người bị xoá.
 #[tokio::test]
 async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
     use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
@@ -677,73 +678,13 @@ async fn xoa_tai_khoan_xoa_ca_chia_se_cua_ghi_chu() {
         );
         service.handle(&deleted).await.unwrap();
         service.handle(&deleted).await.unwrap();
-        let sql = "SELECT object_id FROM kernel_shares WHERE object_kind = 'notes.note'";
-        let rows: Vec<(Uuid,)> =
+        let sql = "SELECT object_id, granted_by, ended_at IS NULL FROM kernel_shares \
+                   WHERE object_kind = 'notes.note'";
+        let rows: Vec<(Uuid, Uuid, bool)> =
             autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
         let note: Uuid = note.parse().unwrap();
-        assert!(!rows.iter().any(|(id,)| *id == note), "{rows:?}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Id các ghi chú trong luồng thay đổi (sync ngoại tuyến) của `who`, sau `cursor`; kèm con trỏ cuối.
-async fn feed(app: &TestApp, who: &str, cursor: Option<&str>) -> (Vec<String>, Option<String>) {
-    let uri = match cursor {
-        Some(cursor) => format!("/notes/changes?cursor={cursor}"),
-        None => "/notes/changes".to_owned(),
-    };
-    let (status, page) = call(app, "GET", &uri, who, None).await;
-    assert_eq!(status, StatusCode::OK, "{page}");
-    let items = page["data"].as_array().unwrap();
-    let ids = items
-        .iter()
-        .filter(|item| item["deleted"] == json!(false))
-        .map(|item| item["id"].as_str().unwrap().to_owned())
-        .collect();
-    (ids, items.last().map(|item| item["cursor"].as_str().unwrap().to_owned()))
-}
-
-// Sync ngoại tuyến xét chia sẻ như danh sách: ghi chú chia cho mình hiện trong luồng thay đổi — kể cả thiết bị đã
-// đồng bộ trước lúc chia (chia sẻ ghi một dòng thay đổi); key "chỉ bản ghi đã chọn" chỉ thấy ghi chú chia cho key.
-#[tokio::test]
-async fn sync_ngoai_tuyen_xet_chia_se() {
-    TestDatabase::run(async |test| {
-        let (app, tree) = app(test).await;
-        let note = create(&app, "north", "north plan", tree.a).await;
-        let other = create(&app, "north", "north other", tree.a).await;
-        let (seen, _) = feed(&app, "south", None).await;
-        assert!(seen.is_empty(), "{seen:?}");
-        // Thiết bị của `south` đã đồng bộ (con trỏ trước lúc chia; ghi chú của chính nó để có con trỏ).
-        let own = create(&app, "south", "south own", tree.b).await;
-        let (seen, cursor) = feed(&app, "south", None).await;
-        assert_eq!(seen, std::slice::from_ref(&own));
-
-        let (status, shared) =
-            share(&app, "north", &note, "user", Uuid::from_u128(2), "viewer").await;
-        assert_eq!(status, StatusCode::CREATED, "{shared}");
-        let (seen, _) = feed(&app, "south", cursor.as_deref()).await;
-        assert!(seen.contains(&note), "{seen:?}");
-        assert!(!seen.contains(&other), "{seen:?}");
-        let (seen, latest) = feed(&app, "south", None).await;
-        assert!(seen.contains(&note) && seen.contains(&own) && !seen.contains(&other), "{seen:?}");
-
-        // Key "chỉ bản ghi đã chọn": trước khi chia không thấy gì; chia cho key thì thấy đúng ghi chú đó.
-        let (seen, _) = feed(&app, "key", None).await;
-        assert!(seen.is_empty(), "{seen:?}");
-        let shares = app.api::<Shares>().unwrap();
-        let tenant = app.default_tenant();
-        let owner = member(1, tree.a, &[(READ, Scope::Subtree), (WRITE, Scope::Subtree)]);
-        let chosen = [("notes.note".to_owned(), note.parse().unwrap(), "viewer".to_owned())];
-        let records = shares.prepare_for_key(&tenant, &owner, &chosen).await.unwrap();
-        let write = tenant.db().begin_write().await.unwrap();
-        shares.grant_to_key(&write, &tenant, KEY, &owner, &records, None).await.unwrap();
-        write.commit().await.unwrap();
-        let (seen, _) = feed(&app, "key", None).await;
-        assert_eq!(seen, std::slice::from_ref(&note));
-        // Chia cho key cũng ghi dòng thay đổi: thiết bị đã đồng bộ tới sau lần chia trước vẫn nhận ghi chú.
-        let (seen, _) = feed(&app, "key", latest.as_deref()).await;
-        assert_eq!(seen, std::slice::from_ref(&note));
+        let of_note: Vec<_> = rows.iter().filter(|(id, _, _)| *id == note).collect();
+        assert!(of_note.iter().all(|(_, by, live)| !live && by.is_nil()), "{rows:?}");
     })
     .await
     .unwrap();

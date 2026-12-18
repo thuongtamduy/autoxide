@@ -700,7 +700,7 @@
     UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
     index kernel_data_keys_lookup (tenant_id, purpose, kind, id)
 
-## m0008_share_temporary_access
+## m0008_share_lifecycle
 ~ table kernel_shares
     column id uuid_text NOT NULL
     column tenant_id uuid_text NOT NULL
@@ -713,8 +713,10 @@
     column granted_by uuid_text NOT NULL
     column created_at timestamp_with_timezone_text NOT NULL
     column temporary_until timestamp_with_timezone_text NULL
+    column ended_at timestamp_with_timezone_text NULL
     UNIQUE index (auto) (id)
     UNIQUE index kernel_shares_unique (tenant_id, object_kind, object_id, subject_kind, subject_id, relation)
+    index kernel_shares_ended_sweep_idx (ended_at)
     index kernel_shares_page_idx (tenant_id, object_kind, object_id, id)
     index kernel_shares_subject_idx (tenant_id, subject_kind, subject_id, object_kind, object_id)
     index kernel_shares_temporary_idx (tenant_id, granted_by, id)

@@ -246,21 +246,27 @@ impl Migration for RetainedDataKeys {
     }
 }
 
-/// Record shares made through temporary access (`kernel_shares.temporary_until`: the end of the granter's activated
-/// role when they shared; NULL: made with standing permissions), so they can be withdrawn when that access ends early.
-pub(crate) struct ShareTemporaryAccess;
+/// The lifecycle of a record share: `kernel_shares.temporary_until` (the end of the granter's activated role when they
+/// shared; NULL: made with standing permissions), so such shares can be withdrawn when that access ends early; and
+/// `kernel_shares.ended_at` (revoked or withdrawn; NULL: not ended), so offline sync can tell the subject's devices to
+/// drop the record — the row is purged after the sync retention period.
+pub(crate) struct ShareLifecycle;
 
-impl Migration for ShareTemporaryAccess {
+impl Migration for ShareLifecycle {
     fn name(&self) -> &'static str {
-        "m0008_share_temporary_access"
+        "m0008_share_lifecycle"
     }
 
     fn up(&self, plan: &mut Plan) {
         // Chia sẻ có sẵn: NULL (không biết đã tạo bằng quyền tạm hay không; hạn của chúng đã bị cắt theo hạn quyền tạm
-        // khi chia cho chính mình).
+        // khi chia cho chính mình) và chưa kết thúc. Mỗi cột một bước: SQLite thêm từng cột một.
         plan.alter_table(
             Alter::table("kernel_shares")
                 .add_column(schema::timestamp_with_time_zone_null("temporary_until")),
+        );
+        plan.alter_table(
+            Alter::table("kernel_shares")
+                .add_column(schema::timestamp_with_time_zone_null("ended_at")),
         );
         // Chỉ mục từng phần: rút chia sẻ của một người khi quyền tạm kết thúc sớm đọc đúng các dòng đó; gần hết dòng là
         // NULL nên chỉ mục nhỏ.
@@ -269,10 +275,20 @@ impl Migration for ShareTemporaryAccess {
                 .on("kernel_shares", ["tenant_id", "granted_by", "id"])
                 .filter("\"temporary_until\" IS NOT NULL"),
         );
+        // Worker dọn dòng đã kết thúc quá hạn giữ của sync (mọi khách): chỉ các dòng đó.
+        plan.create_index(
+            Index::new("kernel_shares_ended_sweep_idx")
+                .on("kernel_shares", ["ended_at"])
+                .filter("\"ended_at\" IS NOT NULL"),
+        );
     }
 
     fn down(&self, plan: &mut Plan) {
+        // Dòng đã kết thúc không còn cột để phân biệt: xoá trước, không thì chúng thành chia sẻ còn hiệu lực.
+        plan.data(DropEndedShares);
+        plan.drop_index("kernel_shares_ended_sweep_idx", "kernel_shares");
         plan.drop_index("kernel_shares_temporary_idx", "kernel_shares");
+        plan.alter_table(Alter::table("kernel_shares").drop_column("ended_at"));
         plan.alter_table(Alter::table("kernel_shares").drop_column("temporary_until"));
     }
 }
@@ -296,6 +312,19 @@ impl DataStep for RefuseRetainedKeyLoss {
                  the data they protect unreadable"
             )));
         }
+        Ok(())
+    }
+}
+
+/// Deletes ended shares before `ended_at` goes (rolling back `m0008_share_lifecycle`): without the column they would
+/// read as live shares again.
+struct DropEndedShares;
+
+#[async_trait::async_trait]
+impl DataStep for DropEndedShares {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // tenant-scope: lùi migration, xoá dòng đã kết thúc của mọi khách.
+        db.sql("DELETE FROM kernel_shares WHERE ended_at IS NOT NULL").execute().await?;
         Ok(())
     }
 }

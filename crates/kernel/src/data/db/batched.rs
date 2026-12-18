@@ -36,7 +36,13 @@ pub(crate) async fn delete_in_batches<C: ConnectionTrait>(
             many => Expr::tuple(many.iter().map(|column| Expr::col(Alias::new(*column))))
                 .in_subquery(batch),
         };
-        let delete = Query::delete().from_table(Alias::new(table)).and_where(target).to_owned();
+        // Điều kiện lặp lại ở câu ngoài: dòng được ghi lại (Postgres, ghi đồng thời) sau khi câu con chọn lô mà không
+        // còn khớp thì không bị xoá.
+        let delete = Query::delete()
+            .from_table(Alias::new(table))
+            .and_where(target)
+            .cond_where(condition.clone())
+            .to_owned();
         let count = connection.execute(&delete).await?.rows_affected();
         deleted += count;
         if count < DELETE_BATCH {

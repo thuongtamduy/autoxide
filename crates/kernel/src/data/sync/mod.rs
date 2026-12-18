@@ -18,7 +18,7 @@
 //!   request).
 //! - Change rows are kept [`RETENTION_DAYS`] days (a worker deletes old rows); a cursor older than that returns
 //!   `410 sync_cursor_expired`: the app reloads from the start. So does a cursor older than a split or merge of the
-//!   tenant ([`relocation`]).
+//!   tenant (`relocation`).
 //!
 //! The cursor is the UUIDv7 of the change row: generated in the application, increasing with time, and
 //! compared the same way on SQLite and Postgres.
@@ -74,6 +74,8 @@ const SETTLE: SignedDuration = SignedDuration::from_secs(10);
 /// Default and maximum number of entries in a change page.
 const DEFAULT_LIMIT: u32 = 100;
 const MAX_LIMIT: u32 = 500;
+/// Most IDs handed to `load` (and to one `IN` list) at once: far below the bind-parameter cap of both databases.
+const LOAD_CHUNK: usize = 500;
 
 /// A syncable record kind, declared by a module through `UnstableManifest::sync_resources`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,8 +107,9 @@ impl SyncResource {
     /// The records are shareable as `kind` (`StartContext::shareable`): the change feed also carries the changes of
     /// records shared with the caller, as the module's list does (`Principal::scope_on`), and only those for an API
     /// key for selected records. Sharing such a record writes a change row (the kernel's share service), so the new
-    /// subject's device receives it on its next sync. The module registers the same kind with
-    /// `StartContext::shareable`.
+    /// subject's device receives it on its next sync; when a share to the caller ends (revoked, expired, withdrawn,
+    /// the record deleted) after the cursor, the feed re-checks the record: a deletion mark unless the caller can still
+    /// read it. The module registers the same kind with `StartContext::shareable`.
     pub const fn shared_as(mut self, kind: crate::access::ShareKind) -> Self {
         self.shares = Some(kind);
         self
@@ -361,19 +364,24 @@ impl SyncLog {
     }
 
     /// One page of changes of kind `resource` after the cursor of `query`, within the read permission scope
-    /// of `principal`. `load` receives the IDs of the records that still exist (not deleted) and returns
-    /// the current version of those the module still lets the caller read (filtered by tenant); a record
-    /// not returned becomes a deletion mark.
+    /// of `principal`. `load` receives the IDs of the records that still exist (not deleted), at most 500
+    /// per call (it may be called several times), and returns the current version of those the module
+    /// still lets the caller read (filtered by tenant); a record not returned becomes a deletion mark.
+    /// `load` reads with `read_latest()`: a lagging replica would still show a share that has ended and
+    /// the device would keep the record.
+    ///
+    /// Besides the change rows (at most `limit`), a page carries one entry per record whose share to the
+    /// caller ended or expired in the page's span, so it can be longer than `limit`.
     pub async fn changes<T, F, Fut>(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         resource: &SyncResource,
         query: &ChangesQuery,
-        load: F,
+        mut load: F,
     ) -> Result<Page<SyncChange<T>>, Error>
     where
-        F: FnOnce(Vec<Uuid>) -> Fut,
+        F: FnMut(Vec<Uuid>) -> Fut,
         Fut: Future<Output = Result<Loaded<T>, Error>>,
     {
         let alias = Alias::new("sync_change");
@@ -439,26 +447,59 @@ impl SyncLog {
         for (index, (_, record, _)) in rows.iter().enumerate() {
             last.insert(*record, index);
         }
-        let alive: Vec<Uuid> = rows
+        let mut alive: Vec<Uuid> = rows
             .iter()
             .enumerate()
             .filter(|(index, (_, record, deleted))| !deleted && last.get(record) == Some(index))
             .map(|(_, (_, record, _))| *record)
             .collect();
-        let mut loaded: HashMap<Uuid, (Timestamp, T)> = if alive.is_empty() {
-            HashMap::new()
-        } else {
-            load(alive)
-                .await?
-                .into_iter()
-                .map(|(id, version, data)| (id, (version, data)))
-                .collect()
-        };
         // Không bao giờ dưới mốc: mọi dòng trả ra đều sau mốc, và dòng trước mốc đều đã commit (khách đứng yên
         // `moving` lúc tách / gộp), nên nâng con trỏ lên mốc không bỏ sót gì.
         let settled =
             std::cmp::max(settled_cursor(Timestamp::now() - SETTLE), reset.unwrap_or_default());
-        let mut items = Vec::with_capacity(last.len());
+        // Con trỏ thiết bị giữ sau trang này: mục cuối của trang (còn trang sau), hay mốc ổn định (trang cuối).
+        let page_end = match rows.last() {
+            Some((id, _, _)) if more => std::cmp::min(*id, settled),
+            _ => std::cmp::max(settled, cursor.unwrap_or_default()),
+        };
+        // Cận trên của trang (còn trang sau): đúng chỗ trang sau bắt đầu, dù client đi theo `pagination.next` (dòng cuối)
+        // hay con trỏ của mục cuối (không vượt mốc ổn định) — không chia sẻ kết thúc nào lọt giữa hai trang.
+        let upper = match rows.last() {
+            Some((id, _, _)) if more => cursor_time(*id),
+            _ => None,
+        };
+        // Chia sẻ cho người gọi đã kết thúc / hết hạn sau con trỏ: kết thúc không ghi dòng thay đổi của module, và dòng
+        // thay đổi cũ của bản ghi giờ bị lọc khỏi luồng của họ — kiểm lại bản ghi (tải lại theo quyền hiện tại; không
+        // còn đọc được thì là dấu xoá). Không con trỏ thì thiết bị vừa tải lại danh sách: không cần.
+        let mut ended = Vec::new();
+        if let (Some(kind), Some(cursor)) = (&resource.shares, cursor)
+            && let Some(from) = cursor_time(cursor)
+            && let Some(select) =
+                principal.shares_ended_between(tenant.id(), &resource.read, kind, from, upper)
+        {
+            for row in connection.query_all(&select).await? {
+                let record = row.try_get_by_index::<Uuid>(0)?;
+                if !last.contains_key(&record) && !ended.contains(&record) {
+                    ended.push(record);
+                }
+            }
+            // Người gọi có rào nút: chỉ báo bản ghi luồng này từng đưa qua rào (một dòng thay đổi trong rào), không
+            // lộ id bản ghi ngoài rào.
+            if !ended.is_empty()
+                && let Some(fence) = principal.fence_condition_on(column("org_id"))
+            {
+                ended = self.within(connection, tenant, resource, &ended, fence).await?;
+            }
+        }
+        alive.extend(ended.iter().copied());
+        // Theo khúc: chia sẻ kết thúc hàng loạt (rút quyền tạm, xoá nhiều bản ghi) có thể đưa rất nhiều id vào một trang.
+        let mut loaded: HashMap<Uuid, (Timestamp, T)> = HashMap::with_capacity(alive.len());
+        for chunk in alive.chunks(LOAD_CHUNK) {
+            for (id, version, data) in load(chunk.to_vec()).await? {
+                loaded.insert(id, (version, data));
+            }
+        }
+        let mut items = Vec::with_capacity(last.len() + ended.len());
         for (index, (change_id, record, _)) in rows.iter().enumerate() {
             if last.get(record) != Some(&index) {
                 continue;
@@ -478,7 +519,51 @@ impl SyncLog {
             };
             items.push(item);
         }
+        // Sau mọi mục của trang, với con trỏ cuối trang: áp xong là thiết bị tới đúng chỗ trang này dừng.
+        for record in ended {
+            let cursor = page_end.to_string();
+            items.push(match loaded.remove(&record) {
+                Some((version, data)) => SyncChange {
+                    id: record,
+                    cursor,
+                    deleted: false,
+                    version: Some(crate::version::etag(version)),
+                    data: Some(data),
+                },
+                None => SyncChange { id: record, cursor, deleted: true, version: None, data: None },
+            });
+        }
         Ok(Page { data: items, pagination: Pagination::new(limit, next) })
+    }
+
+    /// The records among `ids` with a change row of `resource` that passes `fence` (the caller's unit fence).
+    async fn within<C: ConnectionTrait>(
+        &self,
+        connection: &C,
+        tenant: &TenantContext,
+        resource: &SyncResource,
+        ids: &[Uuid],
+        fence: Condition,
+    ) -> Result<Vec<Uuid>, Error> {
+        let alias = Alias::new("sync_change");
+        let column = |name: &str| Expr::col((alias.clone(), Alias::new(name)));
+        let mut found = HashSet::new();
+        // Từng khúc 500 id: dưới trần tham số của SQLite và Postgres.
+        for chunk in ids.chunks(LOAD_CHUNK) {
+            let mut select = Query::select();
+            select
+                .distinct()
+                .column((alias.clone(), Alias::new("record_id")))
+                .from_as(Alias::new(&*self.table), alias.clone())
+                .and_where(column("tenant_id").eq(tenant.id().as_uuid()))
+                .and_where(column("resource").eq(resource.name))
+                .and_where(column("record_id").is_in(chunk.iter().copied()))
+                .cond_where(fence.clone());
+            for row in connection.query_all(&select).await? {
+                found.insert(row.try_get::<Uuid>("", "record_id")?);
+            }
+        }
+        Ok(ids.iter().copied().filter(|id| found.contains(id)).collect())
     }
 
     /// The cursor (checked to be within the retention period) and the number of entries of the page.

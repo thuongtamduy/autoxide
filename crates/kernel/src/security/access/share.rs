@@ -695,6 +695,7 @@ fn live_share(
     Condition::all()
         .add(column("object_kind").eq(kind.name()))
         .add(column("relation").is_in(relations.iter().copied()))
+        .add(column("ended_at").is_null())
         .add(Condition::any().add(column("expires_at").is_null()).add(column("expires_at").gt(now)))
         .add(anyone)
 }
@@ -791,4 +792,7 @@ pub(crate) struct ShareRow {
     pub created_at: Timestamp,
     /// End of the temporary access the granter shared through; `None`: shared with standing permissions.
     pub temporary_until: Option<Timestamp>,
+    /// When the share was revoked or withdrawn; `None`: not ended. An ended row gives nothing; it stays until the sync
+    /// retention period passes, so offline sync can tell the subject's devices to drop the record.
+    pub ended_at: Option<Timestamp>,
 }

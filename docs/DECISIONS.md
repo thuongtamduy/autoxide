@@ -1265,8 +1265,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Sync ngoại tuyến xét chia sẻ** khi tài nguyên khai `SyncResource::shared_as(kind)`: luồng thay đổi lọc như
   `scope_on` (phạm vi HOẶC được chia, key "chỉ bản ghi đã chọn" chỉ thấy bản ghi chia cho key); chia sẻ ghi một dòng
   thay đổi để thiết bị người được chia nhận ngay.
-  Giới hạn: thu hồi chia sẻ (như mất phạm vi) không gửi dấu xoá tới thiết bị đã có bản ghi — luồng thay đổi theo bản
-  ghi, không giữ ai từng thấy gì; app tải lại danh sách để dọn.
+- **Chia sẻ kết thúc gửi dấu xoá theo người nhận:** thu hồi, rút quyền tạm, xoá bản ghi KẾT THÚC dòng
+  (`kernel_shares.ended_at`, bỏ người chia `granted_by`) thay vì xoá; luồng thay đổi của người gọi thêm mục cho bản ghi
+  có chia sẻ tới họ kết thúc hay hết hạn sau con trỏ (tới dòng cuối trang, key "chỉ bản ghi đã chọn" chỉ theo chia sẻ
+  cho key, rào nút áp như mục thường) — module tải lại theo quyền hiện tại (`read_latest()`, bản sao trễ sẽ giữ bản
+  ghi trên thiết bị mãi; tải theo khúc 500 id), không đọc được nữa thì là dấu xoá; trang vì thế có thể dài hơn
+  `limit`. Worker
+  dọn dòng đã kết thúc sau `AUTOXIDE_SYNC_RETENTION_DAYS` (con trỏ cũ hơn thế đã phải tải lại). Xoá chủ thể (người
+  dùng, API key, role, nút) thì xoá thẳng mọi dòng của chủ thể đó.
+  Vì: dòng thay đổi cũ của bản ghi nằm ở nút của chủ, người hết được chia không còn thấy; đọc thẳng từ chia sẻ không
+  cần ghi gì lúc hết hạn và không cần bảng mới (dòng chia sẻ đã có người nhận và bản ghi).
+  Giới hạn: mất phạm vi (đổi nút, mất role, role / nút được chia bị xoá) không gửi dấu xoá — luồng thay đổi theo bản
+  ghi, không giữ ai từng là thành viên role / nút; app tải lại danh sách để dọn. Theo role / nút HIỆN TẠI: người vừa
+  vào role có thể nhận dấu xoá (chỉ id, cùng khách, qua rào nút) của bản ghi từng chia cho role mà họ chưa từng thấy.
 - **Ai giữ permission X ở nút Y** (`unstable::access::PermissionHolders`, `auth` cung cấp; module dùng khai
   `Manifest::optional`): trang keyset theo user id, chỉ tài khoản của khách. Người có trong kết quả khi và chỉ khi
   `require_at(X, OrgTarget::unowned(Y))` (X không theo nút: `require`) qua với quyền chạy nền của họ (X phải có trong

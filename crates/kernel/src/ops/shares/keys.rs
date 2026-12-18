@@ -159,6 +159,7 @@ impl Shares {
             .find::<ShareRow>()
             .filter(ShareRow::SUBJECT_KIND.eq("api_key".to_owned()))
             .filter(ShareRow::SUBJECT_ID.eq(key))
+            .filter(ShareRow::ENDED_AT.is_null())
             .all()
             .await?;
         let mut records: Vec<_> =

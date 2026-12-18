@@ -177,7 +177,7 @@ async fn xoa_khach_giu_khoa_cua_bang_giu_lai_va_huy_khoa_khac() {
         // trước các migration kernel mới hơn để chạm đúng migration đó.
         let migrator = app.modules().migrator().unwrap();
         let newer = migrator.down(&database, "kernel", 1).await.unwrap();
-        assert_eq!(newer[0].name, "m0008_share_temporary_access", "{newer:?}");
+        assert_eq!(newer[0].name, "m0008_share_lifecycle", "{newer:?}");
         let refused = migrator.down(&database, "kernel", 1).await.unwrap_err();
         assert!(refused.to_string().contains("retained tables"), "{refused}");
         for (table, kept) in [("vault_docs", 1), ("vault_notes", 0)] {
