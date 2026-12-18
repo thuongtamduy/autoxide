@@ -44,7 +44,7 @@ async fn has_legacy(database: &Database) -> bool {
 }
 
 /// Cây tổ chức của khách `a`: gốc và nhánh `north`; trả (gốc, north).
-async fn org_tree(app: &TestApp) -> (OrgId, OrgId) {
+pub(super) async fn org_tree(app: &TestApp) -> (OrgId, OrgId) {
     let a = app.tenant("a").await.unwrap();
     let north = OrgId::from_uuid(Uuid::now_v7());
     let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
@@ -60,7 +60,7 @@ async fn org_tree(app: &TestApp) -> (OrgId, OrgId) {
     (root, north)
 }
 
-fn split(north: OrgId) -> RelocationInput {
+pub(super) fn split(north: OrgId) -> RelocationInput {
     RelocationInput::new(RelocationKind::Split, "a".to_owned(), "North goes alone.".to_owned())
         .org_id(Some(north.as_uuid()))
         .slug(Some("a-north".to_owned()))
@@ -244,7 +244,7 @@ async fn doi_khach_khi_module_nghi_lech_phien_ban() {
 }
 
 /// Module `queued` có hàng đợi job; tắt, chỉ job dọn theo hạn `queued.sweep` còn chạy.
-struct Queued;
+pub(super) struct Queued;
 
 struct Sweep;
 
@@ -299,14 +299,14 @@ impl Module for Queued {
 }
 
 #[derive(serde::Serialize)]
-struct Export;
+pub(super) struct Export;
 
 impl autoxide_kernel::job::Job for Export {
     const KIND: &'static str = "queued.export";
 }
 
 #[derive(serde::Serialize)]
-struct SweepJob;
+pub(super) struct SweepJob;
 
 impl autoxide_kernel::job::Job for SweepJob {
     const KIND: &'static str = "queued.sweep";
