@@ -913,9 +913,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nào gửi được mã (cố ý đóng: mở khi lỗi là bỏ trần đúng lúc không đếm được); ở khách cho tự đăng ký, ~40 tài khoản
   giả dùng hết trần khách, người dùng thật của khách không xác minh được số tới hết giờ (đánh đổi để chặn hoá đơn SMS;
   nhà vận hành nâng trần nếu cần).
-  Không có trần tổng toàn máy chủ (mọi khách, mọi số): người tạo được nhiều khách nhân được tổng SMS (mỗi khách một
-  trần). Vì: một trần chung thì một khách (hay khách giả) dùng hết là chặn xác minh số của mọi khách — chống hoá đơn
-  thành cách đánh sập dịch vụ. Chặn ở chỗ tạo khách (hạn mức tự đăng ký khách) và trần chi tiêu ở bộ nối SMS.
+  Không có trần tổng toàn máy chủ (mọi khách, mọi số): tổng SMS tối đa ≈ số khách × trần khách mỗi giờ; kẻ gian rải
+  yêu cầu qua nhiều khách cho tự đăng ký tài khoản thì hoá đơn lên tới mức đó. Vì: một trần chung thì một khách dùng
+  hết là chặn xác minh số của mọi khách (chống hoá đơn thành cách đánh sập); chỉ nhà vận hành tạo khách
+  (`kernel.tenants.manage`), sandbox chỉ giả lập SMS; trần chi tiêu thuộc bộ nối SMS.
   Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
   tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
   khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh

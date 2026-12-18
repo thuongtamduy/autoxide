@@ -168,14 +168,18 @@ impl PhoneService {
         let code = crate::view_as::six_digits()?;
         let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
         let language = self.users.mail_language(tenant, user.id, language).await?;
-        // Hạn mức trước khi ghi: tài khoản, số trong khách, khách, rồi số và tổng trên toàn máy chủ (mỗi bậc chỉ đếm
-        // khi bậc trước còn trong hạn mức).
+        // Hạn mức trước khi ghi: tài khoản, số trong khách, khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc
+        // trước còn trong hạn mức). Không có trần tổng toàn máy chủ: lý do ở `docs/DECISIONS.md`.
         let counted = self.count_send(tenant, user_id, &number).await?;
         let now = Timestamp::now();
         let expires = now + Duration::from_mins(CODE_MINUTES);
         // Lỗi giữa lúc đếm và lúc gửi (database chập chờn, tài khoản vừa bị xoá…): chưa SMS nào đi, nên trả lượt mọi
         // bậc — không thì một lần database lỗi làm hao trần của cả khách và trần chung của số.
         if let Err(error) = self.store_code(tenant, user_id, &number, &hash, now, expires).await {
+            // Commit báo lỗi mà dữ liệu đã ghi: bỏ số chờ của mã không bao giờ được gửi (cố hết sức).
+            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
+                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed write");
+            }
             refund(&counted).await;
             return Err(error);
         }
