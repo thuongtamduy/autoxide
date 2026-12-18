@@ -6991,6 +6991,26 @@ class Operations:
             self._call('post', '/api/v1/privacy/requests/{id}/close', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def privacy_confirm_privacy_request_contact(
+        self,
+        id: str,
+        *,
+        body: ConfirmContactRequest,
+        idempotency_key: str | None = None,
+    ) -> RequestResponse | dict[str, Any]:
+        """`POST /api/v1/privacy/requests/{id}/contact/confirm`: Confirm the email address left with a request, for its owner.
+
+        For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent
+        who came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it
+        from the mail: news of the request is mailed there, including an extension or closing told before. The address
+        itself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires
+        `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+        """
+        return cast(
+            'RequestResponse | dict[str, Any]',
+            self._call('post', '/api/v1/privacy/requests/{id}/contact/confirm', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def privacy_confirm_request_contact(
         self,
         *,

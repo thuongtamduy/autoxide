@@ -30,6 +30,13 @@ impl autoxide_kernel::migration::Migration for Migration {
             Alter::table("privacy_request")
                 .add_column(schema::timestamp_with_time_zone_null("contact_confirmed_at")),
         );
+        // Nhân sự xác nhận thay chủ nhân (người giám hộ đến tận nơi…): ai, vì sao. Xoá cùng địa chỉ.
+        plan.alter_table(
+            Alter::table("privacy_request").add_column(schema::uuid_null("contact_confirmed_by")),
+        );
+        plan.alter_table(
+            Alter::table("privacy_request").add_column(schema::text_null("contact_confirm_reason")),
+        );
         // Lúc thư xác nhận được tính vào hạn mức thư của địa chỉ: event giao lại không đếm lần nữa.
         plan.alter_table(
             Alter::table("privacy_request")
@@ -51,6 +58,8 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.drop_index("privacy_request_closed_sweep_idx", "privacy_request");
         plan.drop_index("privacy_request_contact_confirm_sweep_idx", "privacy_request");
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_counted_at"));
+        plan.alter_table(Alter::table("privacy_request").drop_column("contact_confirm_reason"));
+        plan.alter_table(Alter::table("privacy_request").drop_column("contact_confirmed_by"));
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_confirmed_at"));
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_confirm_by"));
         plan.alter_table(Alter::table("privacy_request").drop_column("contact_locale"));

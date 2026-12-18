@@ -29,7 +29,6 @@ pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";
 
 /// Key in each command's ID file (a later command reads the earlier command's key).
 pub const USERS_KEY: &str = "users";
-pub const MEDIA_KEY: &str = "media";
 pub const ENTRIES_KEY: &str = "entries";
 /// Users that existed before `auth.bench_seed` ran (the administrator the load test signs in as): seed commands give
 /// them a large share of per-person data (inbox, notes…) so the lists the load test reads are long.

@@ -7,6 +7,8 @@ mod children;
 mod consent;
 mod consent_batch;
 mod contact_confirm;
+mod contact_races;
+mod contact_staff_confirm;
 mod controller;
 mod dossier_updates;
 mod dossiers;
