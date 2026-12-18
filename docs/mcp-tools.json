@@ -33560,6 +33560,95 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Record what a mail provider reported about one recipient address of this tenant: `hard_bounce` (the address was refused for good; suppressed after `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` bounces at least 24 hours apart) or `complaint` (reported as spam; suppressed at once). Give `message_id` (the mail's `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again is safe.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One report from a mail provider about one recipient address.",
+        "maxProperties": 1000,
+        "properties": {
+          "code": {
+            "description": "The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "description": "The recipient address.",
+            "type": "string"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "description": "What a mail provider reported.",
+                "enum": [
+                  "hard_bounce",
+                  "complaint"
+                ],
+                "type": "string"
+              },
+              {
+                "description": "`hard_bounce` (the address was refused for good; do not send soft bounces) or `complaint` (reported as spam).",
+                "maxProperties": 1000,
+                "type": "object"
+              }
+            ],
+            "maxItems": 1000,
+            "maxProperties": 1000
+          },
+          "message_id": {
+            "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies\nto that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded). Unset: the most\nrecent mail delivered to `email`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "name": "mail.record_mail_feedback",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "What recording a report did.",
+            "properties": {
+              "suppressed": {
+                "description": "Whether this report made the address suppressed (it was not before).",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "suppressed"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "mail.feedback.write"
+      ],
+      "stability": "official",
+      "title": "Record mail feedback"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
         "requires_approval_for_agent": true,
         "returns_secret": false
       },

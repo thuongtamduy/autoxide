@@ -1,6 +1,6 @@
 //! Tool MCP của module `mail`. Mỗi tool: một kiểu đầu vào, permission như endpoint REST tương ứng, thân là MỘT lời
-//! gọi service — không có logic riêng (luật kiến trúc 8). Không có tool cho `POST /mail/feedback`: đó là đường của
-//! bộ nối nhà cung cấp, không phải việc của agent.
+//! gọi service — không có logic riêng (luật kiến trúc 8). `record_mail_feedback` cho agent vận hành báo lại điều nhà
+//! cung cấp nói (đọc hộp thư dội, bảng điều khiển của hãng) — cùng service, cùng permission với `POST /mail/feedback`.
 
 use std::sync::Arc;
 
@@ -14,7 +14,10 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::bounces::http::{BounceResponse, BounceStatsResponse, SuppressRequest};
+use crate::bounces::http::{
+    BounceResponse, BounceStatsResponse, FeedbackKindInput, FeedbackRequest, FeedbackResponse,
+    SuppressRequest,
+};
 use crate::bounces::{BOUNCES_MANAGE, BOUNCES_READ, BounceFilter, Bounces};
 use crate::messages::http::MailMessageResponse;
 use crate::messages::{MESSAGES_READ, MessageFilter, MessageLog};
@@ -79,6 +82,37 @@ pub(crate) struct TestMailQueued {
     queued: bool,
 }
 
+/// One report from a mail provider about one recipient address.
+// Bản phẳng của `FeedbackRequest` (REST): tool MCP không nhận kiểu lồng (`$ref`), nên `kind` khai inline.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FeedbackInput {
+    /// The recipient address.
+    email: String,
+    /// `hard_bounce` (the address was refused for good; do not send soft bounces) or `complaint` (reported as spam).
+    #[schema(inline)]
+    kind: FeedbackKindInput,
+    /// The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.
+    #[validate(length(max = 100))]
+    code: Option<String>,
+    /// The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies
+    /// to that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded). Unset: the most
+    /// recent mail delivered to `email`.
+    #[validate(length(max = 300))]
+    message_id: Option<String>,
+}
+
+impl From<FeedbackInput> for FeedbackRequest {
+    fn from(input: FeedbackInput) -> Self {
+        FeedbackRequest {
+            email: input.email,
+            kind: input.kind,
+            code: input.code,
+            message_id: input.message_id,
+        }
+    }
+}
+
 /// A bounce record to act on.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +137,7 @@ pub(crate) fn all(
         bounces.clone(),
     );
     let test = test.clone();
+    let feedback = bounces.clone();
     vec![
         Tool::new(
             "list_mail_bounces",
@@ -196,6 +231,24 @@ pub(crate) fn all(
         .destructive()
         // Xoá dữ liệu không lấy lại được: lời gọi của AI agent cần người duyệt, như endpoint REST.
         .requires_approval_for_agent(),
+        Tool::new(
+            "record_mail_feedback",
+            "Record what a mail provider reported about one recipient address of this tenant: `hard_bounce` (the \
+             address was refused for good; suppressed after `AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT` bounces at least 24 \
+             hours apart) or `complaint` (reported as spam; suppressed at once). Give `message_id` (the mail's \
+             `Message-ID`) when known: the report then reaches exactly that mail. Sending the same report again is \
+             safe.",
+            move |tenant: TenantContext, principal: Principal, input: FeedbackInput| {
+                let service = feedback.clone();
+                async move {
+                    let request = FeedbackRequest::from(input);
+                    let outcome = service.feedback_as(&tenant, &principal, request.into()).await?;
+                    Ok::<_, Error>(FeedbackResponse::from(outcome))
+                }
+            },
+        )
+        .requires(crate::bounces::feedback::FEEDBACK_WRITE)
+        .idempotent(),
         Tool::new(
             "send_test_mail",
             "Queue a fixed test mail to an address, to check that this tenant's mail is delivered. At most 10 an \
