@@ -75,7 +75,10 @@ entered by staff.
   becomes `+`.
 - **No email or phone number is stored or returned**: only an HMAC-SHA256 hash keyed per tenant from the server's key
   (`AUTOXIDE_SECRET_KEY`), enough to find the subject again. The same address in two tenants gives two unrelated
-  subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, so rotating the key loses no subject.
+  subjects. Lookups also try keys kept in `AUTOXIDE_SECRET_KEY_PREVIOUS`, and a subject found with an old key gets its
+  hash written again with the current key (the raw value is not stored, so only a lookup can do that). A subject not
+  looked up before its old key is removed can no longer be found by email or phone: keep old keys for as long as that
+  matters ([OPERATIONS](OPERATIONS.md#rotating-the-root-key)).
 - Staff record answers with `PUT /subjects/{id}/consents/{purpose_id}` (`privacy.consents.record`) and read them with
   `GET /subjects/{id}/consents` and `…/consents/history` (`privacy.consents.read`). The rules of [Consent](#consent)
   apply unchanged.

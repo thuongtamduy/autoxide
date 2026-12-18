@@ -452,8 +452,8 @@ impl Bounces {
         address: &str,
     ) -> Result<bool, Error> {
         let Some(messages) = &self.messages else { return Ok(false) };
-        let block = messages.private_block(tenant, address).await?;
-        let blocked = crate::private::blocked(tenant, block).await?;
+        let blocks = messages.private_blocks(tenant, address).await?;
+        let blocked = crate::private::blocked(tenant, blocks).await?;
         if blocked {
             metrics::counter!("mail_skipped_suppressed_total").increment(1);
         }
@@ -577,7 +577,7 @@ impl Bounces {
         id: Uuid,
     ) -> Result<Bounce, Error> {
         principal.require(&BOUNCES_MANAGE)?;
-        let block = self.block_of(tenant, id).await?;
+        let blocks = self.block_of(tenant, id).await?;
         // Đọc trong transaction ghi: quyết định "có gỡ không, có ghi event không" không dựa trên bản sao đọc trễ.
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng (Postgres `FOR UPDATE`): hai lần gỡ cùng lúc, hay gỡ cùng lúc với một lần chặn, xét lần lượt —
@@ -590,8 +590,8 @@ impl Bounces {
             .await?
             .ok_or_else(|| not_found(id))?;
         // Gỡ chặn địa chỉ thì gỡ cả dấu chặn thư riêng tư của nó (nếu có; người gỡ không biết, không thấy).
-        if let Some(block) = block {
-            crate::private::unblock(&transaction, block).await?;
+        if let Some(blocks) = blocks {
+            crate::private::unblock(&transaction, blocks).await?;
         }
         if before.suppressed_at.is_none() && before.strikes == 0 {
             transaction.commit().await?;
@@ -640,12 +640,12 @@ impl Bounces {
         id: Uuid,
     ) -> Result<(), Error> {
         principal.require(&BOUNCES_MANAGE)?;
-        let block = self.block_of(tenant, id).await?;
+        let blocks = self.block_of(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
         let deleted = transaction.delete::<Row>().filter(Row::ID.eq(id)).exec().await?;
         // Xoá dấu vết của địa chỉ: cả dấu chặn thư riêng tư của nó.
-        if let Some(block) = block {
-            crate::private::unblock(&transaction, block).await?;
+        if let Some(blocks) = blocks {
+            crate::private::unblock(&transaction, blocks).await?;
         }
         transaction.commit().await?;
         if deleted == 0 {
@@ -654,13 +654,13 @@ impl Bounces {
         Ok(())
     }
 
-    /// ID dấu chặn thư riêng tư (`crate::private::block`) của địa chỉ ở dòng `id`; `None` khi không có dòng. Tính trước
-    /// khi mở transaction ghi (đọc khoá của khách).
-    async fn block_of(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Uuid>, Error> {
+    /// ID dấu chặn thư riêng tư (`crate::private::block`) của địa chỉ ở dòng `id`, theo mọi khoá; `None` khi không có
+    /// dòng. Tính trước khi mở transaction ghi (đọc khoá của khách).
+    async fn block_of(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Vec<Uuid>>, Error> {
         let Some(messages) = &self.messages else { return Ok(None) };
         let row = tenant.db().read_latest().find::<Row>().filter(Row::ID.eq(id)).one().await?;
         match row {
-            Some(row) => Ok(Some(messages.private_block(tenant, &row.address).await?)),
+            Some(row) => Ok(Some(messages.private_blocks(tenant, &row.address).await?)),
             None => Ok(None),
         }
     }

@@ -42,6 +42,8 @@ mod messages_tests;
 #[cfg(test)]
 mod personal_tests;
 #[cfg(test)]
+mod key_rotation_tests;
+#[cfg(test)]
 mod private_admin_tests;
 #[cfg(test)]
 mod private_feedback_tests;

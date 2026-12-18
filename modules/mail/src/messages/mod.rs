@@ -210,6 +210,17 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// HMAC-SHA256 (hex) của `address` (đã chuẩn hoá) bằng khoá `key` ([`MessageLog::recipient_key`]).
+/// ID dấu chặn của `address` theo khoá `key`: 16 byte đầu của HMAC.
+fn block_with(key: &[u8; 32], address: &str) -> Result<Uuid, Error> {
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    mac.update(address.as_bytes());
+    let digest = mac.finalize().into_bytes();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    Ok(Uuid::from_bytes(bytes))
+}
+
 pub(crate) fn hash_with(key: &[u8; 32], address: &str) -> Result<String, Error> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
         .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
@@ -259,14 +270,44 @@ impl MessageLog {
         tenant: &TenantContext,
         address: &str,
     ) -> Result<Uuid, Error> {
-        let key = self.secrets.derive_for(tenant.id(), PRIVATE_BLOCK_KEY).await?;
-        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&key)
-            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
-        mac.update(address.as_bytes());
-        let digest = mac.finalize().into_bytes();
-        let mut bytes = [0u8; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        Ok(Uuid::from_bytes(bytes))
+        block_with(&self.secrets.derive_for(tenant.id(), PRIVATE_BLOCK_KEY).await?, address)
+    }
+
+    // Tra theo mã băm (đọc, không ghi) dùng MỌI khoá còn kiểm được (`verification_keys_for`: khoá hiện tại trước, rồi
+    // khoá dẫn xuất từ các khoá gốc cũ): sau khi xoay khoá gốc, dòng ghi bằng khoá cũ vẫn tìm ra tới khi khoá cũ bị gỡ.
+    // Ghi luôn bằng khoá hiện tại. Người vận hành giữ khoá cũ ít nhất bằng hạn lưu nhật ký / sổ dội (docs/OPERATIONS.md).
+
+    /// Mọi mã băm của `address` (đã chuẩn hoá) ở khách `tenant`, theo mọi khoá còn kiểm được: tra nhật ký.
+    pub(crate) async fn recipient_hashes(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), RECIPIENT_KEY).await?;
+        keys.iter().map(|key| hash_with(key, address)).collect()
+    }
+
+    /// Như [`private_hash`](Self::private_hash), theo mọi khoá còn kiểm được.
+    pub(crate) async fn private_hashes(
+        &self,
+        tenant: &TenantContext,
+        message_id: Uuid,
+        address: &str,
+    ) -> Result<Vec<String>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), PRIVATE_RECIPIENT_KEY).await?;
+        let value = format!("{message_id}\n{address}");
+        keys.iter().map(|key| hash_with(key, &value)).collect()
+    }
+
+    /// Như [`private_block`](Self::private_block), theo mọi khoá còn kiểm được: dấu chặn ghi trước khi xoay khoá vẫn
+    /// chặn, và gỡ chặn gỡ hết.
+    pub(crate) async fn private_blocks(
+        &self,
+        tenant: &TenantContext,
+        address: &str,
+    ) -> Result<Vec<Uuid>, Error> {
+        let keys = self.secrets.verification_keys_for(tenant.id(), PRIVATE_BLOCK_KEY).await?;
+        keys.iter().map(|key| block_with(key, address)).collect()
     }
 
     /// Khoá chống trùng `key` của bên gửi cho thư riêng tư, dạng HMAC theo khoá riêng của khách: bảng job giữ nó 7 ngày
@@ -426,7 +467,7 @@ impl MessageLog {
     pub(crate) async fn reported(
         &self,
         transaction: &TenantTx,
-        hash: String,
+        hashes: Vec<String>,
         status: Status,
         code: Option<&str>,
     ) -> Result<Option<Uuid>, Error> {
@@ -435,7 +476,7 @@ impl MessageLog {
         let delivered = [Status::Sent, Status::Bounced, Status::Complained];
         let latest = transaction
             .find::<Row>()
-            .filter(Row::RECIPIENT_HASH.eq(hash))
+            .filter(Row::RECIPIENT_HASH.is_in(hashes))
             .filter(Row::STATUS.is_in(delivered.map(|status| status.as_str().to_owned())))
             .order_desc(Row::ID)
             .limit(1)
@@ -466,13 +507,13 @@ impl MessageLog {
         message_id: Uuid,
         address: &str,
     ) -> Result<Option<(Uuid, bool)>, Error> {
-        let hash = self.recipient_hash(tenant, address).await?;
+        let hashes = self.recipient_hashes(tenant, address).await?;
         let row = tenant
             .db()
             .read_latest()
             .find::<Row>()
             .filter(Row::MESSAGE_ID.eq(Some(message_id)))
-            .filter(Row::RECIPIENT_HASH.eq(hash))
+            .filter(Row::RECIPIENT_HASH.is_in(hashes))
             .filter(Row::STATUS.is_in(
                 [Status::Sent, Status::Bounced, Status::Complained].map(|s| s.as_str().to_owned()),
             ))
@@ -483,8 +524,8 @@ impl MessageLog {
         if let Some(row) = row.into_iter().next() {
             return Ok(Some((row.id, false)));
         }
-        let hash = self.private_hash(tenant, message_id, address).await?;
-        Ok(crate::private::find(tenant, message_id, &hash).await?.map(|id| (id, true)))
+        let hashes = self.private_hashes(tenant, message_id, address).await?;
+        Ok(crate::private::find(tenant, message_id, hashes).await?.map(|id| (id, true)))
     }
 
     /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
@@ -572,8 +613,8 @@ impl MessageLog {
             query = query.filter(Row::STATUS.eq(status.as_str().to_owned()));
         }
         if let Some(address) = address {
-            query =
-                query.filter(Row::RECIPIENT_HASH.eq(self.recipient_hash(tenant, &address).await?));
+            let hashes = self.recipient_hashes(tenant, &address).await?;
+            query = query.filter(Row::RECIPIENT_HASH.is_in(hashes));
         }
         if let Some(since) = filter.since {
             query = query.filter(Row::ID.gte(v7_bound(since, false)));

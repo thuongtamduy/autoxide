@@ -173,7 +173,7 @@ impl Bounces {
         let at = now();
         // Mã băm người nhận của nhật ký thư: tính trước khi mở transaction (đọc khoá của khách).
         let hash = match (&self.messages, copy) {
-            (Some(messages), None) => Some(messages.recipient_hash(tenant, address).await?),
+            (Some(messages), None) => Some(messages.recipient_hashes(tenant, address).await?),
             _ => None,
         };
         let code = feedback.code.as_deref().map(str::trim).filter(|code| !code.is_empty());

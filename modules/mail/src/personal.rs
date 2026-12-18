@@ -93,12 +93,12 @@ impl PersonalData for MailPersonalData {
                 .await?;
         let mut bounce_condition = Cond::any().with(MailBounce::USER_ID.eq(Some(user_id)));
         if let Some((address, created_at)) = &current {
-            let hash = self.messages.recipient_hash(tenant, address).await?;
+            let hashes = self.messages.recipient_hashes(tenant, address).await?;
             // Thư không gắn tài khoản tới địa chỉ hiện tại, từ lúc tài khoản có mặt (trước đó: chủ cũ của địa chỉ).
             let unlinked = messages_where(tenant, || {
                 Cond::all()
                     .with(MailMessage::USER_ID.is_null())
-                    .with(MailMessage::RECIPIENT_HASH.eq(hash.clone()))
+                    .with(MailMessage::RECIPIENT_HASH.is_in(hashes.clone()))
                     .with(MailMessage::CREATED_AT.gte(*created_at))
             })
             .await?;

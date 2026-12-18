@@ -198,14 +198,14 @@ pub(crate) async fn mark(
 pub(crate) async fn find(
     tenant: &TenantContext,
     message_id: Uuid,
-    hash: &str,
+    hashes: Vec<String>,
 ) -> Result<Option<Uuid>, Error> {
     let row = tenant
         .db()
         .read_latest()
         .find::<Row>()
         .filter(Row::MESSAGE_ID.eq(message_id))
-        .filter(Row::RECIPIENT_HASH.eq(hash.to_owned()))
+        .filter(Row::RECIPIENT_HASH.is_in(hashes))
         .one()
         .await?;
     Ok(row.map(|row| row.id))
@@ -253,14 +253,15 @@ pub(crate) async fn block(
     Ok(())
 }
 
-/// Có dấu chặn `block` ở khách `tenant`. Đọc `read_latest()`: quyết định gửi hay bỏ thư.
-pub(crate) async fn blocked(tenant: &TenantContext, block: Uuid) -> Result<bool, Error> {
-    tenant.db().read_latest().find::<Block>().filter(Block::ID.eq(block)).exists().await
+/// Có một trong các dấu chặn `blocks` (mọi khoá của một địa chỉ) ở khách `tenant`. Đọc `read_latest()`: quyết định gửi
+/// hay bỏ thư.
+pub(crate) async fn blocked(tenant: &TenantContext, blocks: Vec<Uuid>) -> Result<bool, Error> {
+    tenant.db().read_latest().find::<Block>().filter(Block::ID.is_in(blocks)).exists().await
 }
 
-/// Gỡ dấu chặn `block` (quản trị gỡ / xoá dòng sổ dội của cùng địa chỉ), trong `transaction`.
-pub(crate) async fn unblock(transaction: &TenantTx, block: Uuid) -> Result<(), Error> {
-    transaction.delete::<Block>().filter(Block::ID.eq(block)).exec().await?;
+/// Gỡ các dấu chặn `blocks` (quản trị gỡ / xoá dòng sổ dội của cùng địa chỉ), trong `transaction`.
+pub(crate) async fn unblock(transaction: &TenantTx, blocks: Vec<Uuid>) -> Result<(), Error> {
+    transaction.delete::<Block>().filter(Block::ID.is_in(blocks)).exec().await?;
     Ok(())
 }
 

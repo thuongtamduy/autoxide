@@ -33,7 +33,7 @@ pub(crate) const KINDS: [&str; 4] = [USER, EMAIL, PHONE, CONTACT];
 const REPRESENTATIVE_CHANGED: &str = "legal representative changed";
 
 /// Mục đích của khoá băm (dẫn xuất riêng cho từng khách từ khoá gốc).
-const LOOKUP_KEY: &str = "autoxide/privacy/subject/v1";
+pub(crate) const LOOKUP_KEY: &str = "autoxide/privacy/subject/v1";
 
 /// Một chủ thể đã chuẩn hoá, chưa tra.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,7 +126,7 @@ pub(crate) fn normalize_phone(value: &str) -> Option<String> {
 }
 
 /// Mã băm của chủ thể với một khoá.
-fn hash_with(key: &[u8; 32], identifier: &Identifier) -> String {
+pub(crate) fn hash_with(key: &[u8; 32], identifier: &Identifier) -> String {
     let input = format!("{}\n{}", identifier.kind, identifier.normalized);
     hex(&hmac_sha256(key, input.as_bytes()))
 }
@@ -177,10 +177,48 @@ impl PrivacyService {
             }
             None => {
                 let hashes = self.hashes(tenant, identifier).await?;
-                read.find::<Subject>().filter(Subject::LOOKUP_HASH.is_in(hashes)).all().await?
+                let found = read
+                    .find::<Subject>()
+                    .filter(Subject::LOOKUP_HASH.is_in(hashes.clone()))
+                    .all()
+                    .await?;
+                let found = found.into_iter().find(|subject| subject.erased_at.is_none());
+                return match (found, hashes.first()) {
+                    (Some(subject), Some(current)) if subject.lookup_hash != *current => {
+                        Ok(Some(self.rehash(tenant, subject, current).await))
+                    }
+                    (found, _) => Ok(found),
+                };
             }
         };
         Ok(found.into_iter().find(|subject| subject.erased_at.is_none()))
+    }
+
+    /// Chủ thể `subject` tìm ra bằng mã băm theo khoá gốc cũ (`AUTOXIDE_SECRET_KEY_PREVIOUS`): ghi lại mã băm theo khoá
+    /// hiện tại `current`, để vẫn tra được sau khi khoá cũ bị gỡ (giá trị gốc không được lưu, chỉ lúc tra trúng mới băm
+    /// lại được). Có điều kiện (mã băm chưa đổi): hai lần tra cùng lúc chỉ một lần ghi. Lỗi (vd một chủ thể khác đã
+    /// giữ mã băm mới) chỉ ghi log: lần tra vẫn trả chủ thể, lần sau thử lại.
+    async fn rehash(&self, tenant: &TenantContext, subject: Subject, current: &str) -> Subject {
+        let updated = async {
+            let transaction = tenant.db().begin_write().await?;
+            let changed = transaction
+                .update::<Subject>()
+                .set(Subject::LOOKUP_HASH, current.to_owned())
+                .set(Subject::UPDATED_AT, now())
+                .filter(Subject::ID.eq(subject.id))
+                .filter(Subject::LOOKUP_HASH.eq(subject.lookup_hash.clone()))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            Ok::<u64, Error>(changed)
+        };
+        match updated.await {
+            Ok(_) => Subject { lookup_hash: current.to_owned(), ..subject },
+            Err(error) => {
+                tracing::warn!(subject_id = %subject.subject_id, error = %error, "data subject hash not renewed");
+                subject
+            }
+        }
     }
 
     /// Chủ thể của `identifier`, đăng ký lần đầu (cùng một ID mọi lần sau). Hai lệnh cùng lúc cho cùng một giá trị:

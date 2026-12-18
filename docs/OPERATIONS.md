@@ -66,8 +66,11 @@ declares as sealed (`Relocation::sealed`) and the placement connection URLs, in 
 and while servers serve. It then reports, for each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, whether a stored value still
 needs it (a value outside the declared columns, a key `autoxide keys rotate-kek` has not wrapped again); keep the old
 key while it does. After removing it, links and short-lived tokens signed with it (upload and download links, form
-tokens) stop working before their expiry, and lookups by keyed hashes made with it (the `mail` message log, privacy
-requests) no longer match. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
+tokens) stop working before their expiry, and lookups by keyed hashes made with it no longer match: the `mail`
+message log (filter by address, bounce reports, personal data export) and its blocks for mail with a private recipient,
+privacy requests. Keep an old key at least as long as those rows live: `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90 days
+by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks. A privacy data subject found
+with an old key gets its hash renewed with the current one; subjects not looked up meanwhile are lost with the key. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
 ### Keys for encrypted data and the audit log
