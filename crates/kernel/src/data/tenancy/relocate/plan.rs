@@ -103,6 +103,8 @@ pub(crate) struct Report {
     pub(crate) tables: Vec<RelocationTable>,
     pub(crate) conflicts: Vec<RelocationConflict>,
     pub(crate) warnings: Vec<RelocationWarning>,
+    /// Why the run cannot go, from the modules' checks ([`super::RelocationCheck`]).
+    pub(crate) refusals: Vec<Error>,
 }
 
 /// Builds the plan for the `resolved` tables of run `context`.
@@ -113,7 +115,12 @@ pub(crate) async fn report(
     context: &RelocationContext,
 ) -> Result<Report, Error> {
     let (source, target) = (context.source(), context.target());
-    let mut report = Report { tables: Vec::new(), conflicts: Vec::new(), warnings: Vec::new() };
+    let mut report = Report {
+        tables: Vec::new(),
+        conflicts: Vec::new(),
+        warnings: Vec::new(),
+        refusals: Vec::new(),
+    };
     let by_name: HashMap<&str, &Resolved> =
         resolved.iter().map(|table| (table.table.as_str(), table)).collect();
     for table in resolved {

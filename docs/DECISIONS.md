@@ -468,15 +468,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   trước khi kernel ghi gì ở đích (gộp không để khách nhận nửa chừng). Chuỗi đích kiểm trọn một lần ở `check`;
   `copy_into` chỉ kiểm dưới khoá đầu chuỗi (đầu chuỗi ký đúng, lượt xoay khoá dở) — nối thêm không che được chỗ sửa
   bên trong chuỗi. `clean_from` (gộp) chạy sau khi kernel commit phần dọn của nó, tự mở transaction mỗi lô
-  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` đếm bằng câu đếm (tách: audit lọc theo
-  ID nằm bất kỳ đâu trong `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành câu đếm — nên đọc qua
-  từng lô 10 000 dòng, chỉ hai cột `sequence`, `subject`). Đo 17/12/2026 (bản release, 50 000 dòng audit): phần audit
-  của `plan` tách 0,61 s SQLite / 0,82 s Postgres (đọc cả dòng: 1,56 s / 1,45 s); câu đếm của lượt gộp 2,4 ms / 10 ms.
-  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`, dựng lại bảng trên cả hai database): tách
-  ghi lại dòng với cùng `id` cho khách mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ
-  nhật ký ở cả hai khách; `down` từ chối khi đã có hai dòng cùng `id`.
-  Giới hạn: `plan` tách của khách rất lớn (2 triệu dòng audit) mất cỡ 25–35 s (đọc dòng qua lớp `db`, không có cách
-  đơn giản hơn); ghi ở `docs/OPERATIONS.md`.
+  (`RelocationContext::begin_source`), chạy lại xoá phần còn lại. `plan` gộp: một câu đếm. `plan` tách: ID thứ đi theo
+  nằm trong chữ `subject`, tập thứ đi theo tới hàng nghìn ID — không viết được thành một câu đếm — nên database đếm số
+  dòng mỗi `subject` khác nhau (`GROUP BY subject` trên index (`tenant_id`, `subject`, `id`), lô 10 000 nhóm, keyset
+  `subject`), module lọc nhóm theo ID trong chữ rồi cộng. Đo 18/12/2026 (bản release, 4 CPU, 1 triệu dòng, phân bố của
+  `audit.bench_seed`, 192 000 `subject`): cả lượt `plan` tách 4,0 s → 1,05 s SQLite, 1,35 s → 0,47 s Postgres (bảng đã
+  vacuum; ngay sau khi nạp hàng loạt, trước autovacuum: 2,0 s). Không thêm cột / bảng ID chủ thể: đếm theo tập thứ đi
+  theo cần đưa tập đó (tới hàng trăm nghìn ID) vào câu lệnh, còn đếm theo nhóm vẫn quét cả index như bây giờ.
+  Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`): tách ghi lại dòng với cùng `id` cho khách
+  mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ nhật ký ở cả hai khách; `down` từ
+  chối khi đã có hai dòng cùng `id`. Postgres đổi khoá tại chỗ (index unique mới + `ADD CONSTRAINT … PRIMARY KEY USING
+  INDEX`; 1 triệu dòng: 0,6 s, dựng lại bảng mất 13 s); SQLite không đổi được khoá chính bằng `ALTER` nên dựng lại bảng
+  (16–17 s / 1 triệu dòng); số đo ở ghi chú nâng cấp.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
@@ -1681,6 +1684,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tách / gộp**: chính sách theo bảng do module khai, bảng chưa khai bị test chặn; nguồn, đích là hai database khác nhau
   (giữ khoá chính); khách mới khi tách có ID = ID nút gốc nhánh, nên gộp ngược trả đúng chỗ cũ. Gộp xong khách nguồn
   `merged` không còn dòng nào ngoài `retained_tables`, hàng đợi (việc dở thành dead-letter) và khoá.
+- **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`), cho điều không bảng nào trả lời
+  một mình (trần của khách nhận). Kernel hỏi ở kế hoạch (lý do chặn, dịch theo ngôn ngữ người gọi), lúc bắt đầu (lý do
+  đầu thành lỗi), và cuối bước đóng băng (khách nhận của lượt gộp còn ghi được tới đó): từ chối thì lượt `failed` trước
+  khi chép, các khách phục vụ lại. Vì: lỗi sau khi đã đóng băng mà không có đường lùi thì khách kẹt 503.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không
@@ -2131,8 +2138,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
   Đếm-rồi-chèn trong transaction tạo, dưới khoá theo tên của khách (`lock_key("webhooks.endpoint_cap")`): tạo đồng
   thời không vượt trần trên cả hai database (Postgres READ COMMITTED không khoá thì các lần tạo cùng đếm số cũ).
-  Giới hạn: gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp sang, không xét trần — bỏ endpoint
-  của khách lặng lẽ tệ hơn; khách vượt trần sau gộp không tạo thêm được tới khi xoá bớt.
+  Gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp: tổng vượt trần thì từ chối cả lượt
+  (`RelocationCheck`, `webhooks.merge_endpoint_cap`, nói số endpoint phải xoá) — ở kế hoạch, lúc bắt đầu, và lần cuối khi
+  hai khách đã đóng băng; không bỏ endpoint lặng lẽ.
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật

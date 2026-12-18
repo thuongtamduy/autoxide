@@ -620,9 +620,10 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 
 - **Dry run** lists rows per table (move, copy, stay, must run first), blockers and **conflicts** (rows pointing across
   the boundary, unique values the receiver already has). Fix, then run without `--dry-run`.
-- A split's dry run reads the subject of every audit entry of the source tenant in batches (which entries go
-  cannot be counted in SQL): about 0.6–0.8 s per 50,000 entries, so a tenant with millions of entries waits tens of
-  seconds — use the CLI or a client timeout of a few minutes. A merge's dry run counts with one query.
+- A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
+  subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
+  query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
+  blocked (`webhooks.merge_endpoint_cap`, with how many to delete).
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one

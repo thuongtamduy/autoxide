@@ -80,7 +80,7 @@ impl Module for NotesModule {
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
 - **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `PersonalData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
+  `SwitchHook`, `RelocationCheck`, `PersonalData`, `DataProcessors`, `WorkSource`, `FinderSource`, `ConnectionProbe`. Always name the
   trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
@@ -231,7 +231,9 @@ binary fails until you declare it.
 ```
 
 Rows keep their primary keys; only `tenant_id` changes. Queue tables need nothing. A table with its own handling (a
-hash chain) implements `RelocateTable` (`TablePolicy::Custom`), as `audit` does.
+hash chain) implements `RelocateTable` (`TablePolicy::Custom`), as `audit` does. A rule about the whole run (a cap
+the receiving tenant would exceed) is a contributed `RelocationCheck`, as `webhooks` does: its refusals block the plan
+and the start, and stop the run before anything is copied.
 
 ### Sandboxes
 

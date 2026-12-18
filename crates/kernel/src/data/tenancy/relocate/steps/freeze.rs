@@ -94,6 +94,19 @@ impl TenantRelocations {
                 return self.fail(row, runner, &spec.kind, errors::drain_timeout(late)).await;
             }
         }
+        // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
+        // chép gì, các khách phục vụ lại. Lúc lập kế hoạch đã kiểm, nhưng khách nhận của lượt gộp còn ghi được tới lúc đóng
+        // băng.
+        if policies.has_checks() {
+            let (source, target) = databases(&prepared)?;
+            // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
+            let (tables, resolved) = self.resolve(&prepared, &source, &target, false).await?;
+            let context =
+                self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
+            if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
+                return self.fail(row, runner, &spec.kind, refusal).await;
+            }
+        }
         // Ghi SAU khi hàng đợi đã rỗng lần cuối (event này không phải chờ chính nó): giao khi khách mở lại.
         let event = Started(RelocationEvent::of(row, spec.kind, &options));
         self.record(row.source_tenant_id, actor, row.id, &event).await?;

@@ -1,4 +1,6 @@
-- Module `audit`: migration `m0006_entry_tenant_key` rebuilds `audit_entry` (new primary key `(tenant_id, id)`); on
-  PostgreSQL it blocks writes to the table while it runs, and its length grows with the audit log. Servers of the
-  previous version cannot write audit entries once it has run (their events are retried): stop them before
+- Module `audit`: migration `m0006_entry_tenant_key` changes the primary key of `audit_entry` to `(tenant_id, id)`.
+  On PostgreSQL it builds one unique index and swaps the key in place: writes to the table wait while the index
+  builds (measured 0.6 s for 1 million entries), reads go on. On SQLite it rebuilds the table, holding the only write
+  connection throughout (measured 16–17 s for 1 million entries; time grows with the log). Servers of the previous
+  version cannot write audit entries once it has run (their events are retried): stop them before
   `autoxide migrate up --all`, or replace them right after it.

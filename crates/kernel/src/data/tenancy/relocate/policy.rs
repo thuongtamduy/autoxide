@@ -54,6 +54,8 @@ pub(crate) struct Policies {
     tables: HashMap<&'static str, TablePolicy>,
     sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
+    /// Checks of the whole run that modules contributed in `start` ([`super::RelocationCheck`]).
+    checks: Vec<std::sync::Arc<dyn super::RelocationCheck>>,
     /// Tables whose unit decides access ([`Relocation::access_scoped`]): never re-attached in bulk.
     access: HashSet<&'static str>,
     /// Job queues and outboxes of turned-off modules (dormant mode), with the job kinds that still run there (their
@@ -107,6 +109,29 @@ impl Policies {
     /// registration order; a dormant module does not start, so it contributes none.
     pub(crate) fn add_switch_hooks(&mut self, hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>) {
         self.switch_hooks.extend(hooks);
+    }
+
+    /// Adds the run checks modules contributed in `start` (`contribute::<dyn RelocationCheck>`), in module
+    /// registration order; a dormant module does not start, so it contributes none.
+    pub(crate) fn add_checks(&mut self, checks: Vec<std::sync::Arc<dyn super::RelocationCheck>>) {
+        self.checks.extend(checks);
+    }
+
+    /// Whether a module contributed a run check.
+    pub(crate) fn has_checks(&self) -> bool {
+        !self.checks.is_empty()
+    }
+
+    /// Why run `context` cannot go, from every module's check, in registration order.
+    pub(crate) async fn refusals(
+        &self,
+        context: &super::RelocationContext,
+    ) -> Result<Vec<Error>, Error> {
+        let mut refusals = Vec::new();
+        for check in &self.checks {
+            refusals.extend(check.refusals(context).await?);
+        }
+        Ok(refusals)
     }
 
     /// Declares the change tables of offline sync (`<module>_changes`).
