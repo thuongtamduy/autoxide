@@ -478,7 +478,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Khoá chính `audit_entry` là (`tenant_id`, `id`) (`m0006_entry_tenant_key`): tách ghi lại dòng với cùng `id` cho khách
   mới, nên gộp nhánh đó vào khách khác cùng database với khách nguồn cũ vẫn giữ đủ nhật ký ở cả hai khách; `down` từ
   chối khi đã có hai dòng cùng `id`. Postgres đổi khoá tại chỗ (index unique mới + `ADD CONSTRAINT … PRIMARY KEY USING
-  INDEX`; 1 triệu dòng: 0,6 s, dựng lại bảng mất 13 s); SQLite không đổi được khoá chính bằng `ALTER` nên dựng lại bảng
+  INDEX`, khoá ACCESS EXCLUSIVE từ câu đầu — nâng khoá giữa chừng thì deadlock với bộ ghi đang chạy; 1 triệu dòng:
+  0,6 s, dựng lại bảng mất 13 s); SQLite không đổi được khoá chính bằng `ALTER` nên dựng lại bảng
   (16–17 s / 1 triệu dòng); số đo ở ghi chú nâng cấp.
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
@@ -2138,9 +2139,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `GET /webhooks/deliveries` dưới giới hạn tham số (SQLite 32766).
   Đếm-rồi-chèn trong transaction tạo, dưới khoá theo tên của khách (`lock_key("webhooks.endpoint_cap")`): tạo đồng
   thời không vượt trần trên cả hai database (Postgres READ COMMITTED không khoá thì các lần tạo cùng đếm số cũ).
-  Gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp: tổng vượt trần thì từ chối cả lượt
-  (`RelocationCheck`, `webhooks.merge_endpoint_cap`, nói số endpoint phải xoá) — ở kế hoạch, lúc bắt đầu, và lần cuối khi
-  hai khách đã đóng băng; không bỏ endpoint lặng lẽ.
+  Gộp khách (`.stay` → nhập khi gộp) chuyển mọi endpoint của khách bị gộp: tổng vượt trần máy chủ hay hạn mức gói của
+  khách nhận thì từ chối cả lượt (`RelocationCheck`; `webhooks.merge_endpoint_cap` / `webhooks.merge_endpoint_limit`, nói
+  số endpoint phải xoá) — ở kế hoạch, lúc bắt đầu, và lần cuối khi hai khách đã đóng băng; không bỏ endpoint lặng lẽ.
+  Khách bị gộp không có endpoint thì không chặn (khách nhận không nhiều thêm).
+  Giới hạn: module `webhooks` đang tắt không kiểm (không `start`); endpoint vẫn đi theo, bật lại thì chỉ không tạo thêm
+  được tới khi xoá bớt.
 
 ### notifications
 - **Chỉ tin bảo mật và giao dịch**, không tin quảng cáo. Gửi quảng cáo là việc của module ở repo riêng, tự chịu luật

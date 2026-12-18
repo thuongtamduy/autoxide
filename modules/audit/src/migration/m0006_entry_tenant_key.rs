@@ -3,10 +3,9 @@
 //! khách nguồn cũ thì dòng không ghi lại được nếu khoá chỉ là `id` — khách nhận sẽ thiếu nhật ký luật bắt giữ. Hai khách
 //! giữ hai bản của cùng một sự kiện là đúng: mỗi chuỗi của một khách.
 //!
-//! Postgres: đổi khoá chính tại chỗ — dựng index unique mới (khoá SHARE: chặn ghi, vẫn cho đọc), rồi một câu `ALTER`
-//! bỏ khoá chính cũ, nhận index mới làm khoá chính (chỉ đổi metadata, khoá ACCESS EXCLUSIVE chốc lát tới hết
-//! transaction). Không chép dòng, không dựng lại 10 index: đo 1 triệu dòng nhanh hơn dựng lại bảng nhiều lần (số đo ở
-//! `changelog.d/audit-entry-tenant-key.upgrade.md`). SQLite không đổi được khoá chính bằng `ALTER`: dựng lại bảng —
+//! Postgres: đổi khoá chính tại chỗ — dựng index unique mới, rồi một câu `ALTER` bỏ khoá chính cũ, nhận index mới làm
+//! khoá chính (chỉ đổi metadata). Không chép dòng, không dựng lại 10 index: 1 triệu dòng 0,6 s thay vì 13 s khi dựng lại
+//! bảng (số đo ở `changelog.d/audit-entry-tenant-key.upgrade.md`). SQLite không đổi được khoá chính bằng `ALTER`: dựng lại bảng —
 //! tạo bảng mới, chép mọi dòng (một câu `INSERT … SELECT`), bỏ bảng cũ (cùng index của nó), đổi tên, tạo lại index;
 //! transaction của migration giữ quyền ghi duy nhất từ câu đầu. `down` từ chối khi đã có hai dòng cùng `id`.
 
@@ -48,10 +47,14 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 }
 
-/// Postgres: khoá chính `audit_entry_pkey` thành `columns`. `CREATE UNIQUE INDEX` (không `CONCURRENTLY`: migration chạy
-/// trong transaction) giữ khoá SHARE tới hết transaction — máy chủ đang chạy vẫn đọc được, lần ghi chờ rồi chạy tiếp sau
-/// commit; `ADD CONSTRAINT … USING INDEX` đổi tên index thành `audit_entry_pkey`, như bản cài mới.
+/// Postgres: khoá chính `audit_entry_pkey` thành `columns`. Khoá ACCESS EXCLUSIVE ngay câu đầu, tới hết transaction:
+/// `CREATE UNIQUE INDEX` (không `CONCURRENTLY`: migration chạy trong transaction) chỉ cần SHARE, nhưng `ALTER` cần
+/// ACCESS EXCLUSIVE; nâng khoá giữa chừng thì một transaction của máy chủ đang chạy vừa đọc rồi ghi bảng (bộ ghi audit)
+/// chờ migration trong khi migration chờ nó — deadlock, Postgres huỷ migration. Lấy đủ khoá từ đầu thì mọi lần đọc / ghi
+/// bảng chỉ chờ (cỡ 0,6 s / 1 triệu dòng) rồi chạy tiếp. `ADD CONSTRAINT … USING INDEX` đổi tên index thành
+/// `audit_entry_pkey`, như bản cài mới.
 fn rekey(plan: &mut Plan, index: &str, columns: &[&str]) {
+    plan.sql("LOCK TABLE audit_entry IN ACCESS EXCLUSIVE MODE");
     plan.sql(format!("CREATE UNIQUE INDEX {index} ON audit_entry ({})", columns.join(", ")));
     plan.sql(format!(
         "ALTER TABLE audit_entry DROP CONSTRAINT audit_entry_pkey, \

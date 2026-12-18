@@ -379,3 +379,87 @@ async fn job_cu_cua_module_nghi_khong_chan_buoc_rut_hang_doi() {
     .await
     .unwrap();
 }
+
+/// Kiểm của module bật khi `refuse` là true (test đổi giữa chừng).
+struct Refuse(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+#[async_trait::async_trait]
+impl autoxide_kernel::unstable::tenancy::RelocationCheck for Refuse {
+    async fn refusals(
+        &self,
+        _context: &autoxide_kernel::unstable::tenancy::RelocationContext,
+    ) -> Result<Vec<autoxide_kernel::error::Error>, autoxide_kernel::error::Error> {
+        if !self.0.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(Vec::new());
+        }
+        Ok(vec![autoxide_kernel::error::Error::conflict(
+            "test.refused",
+            "Refused by the test check.",
+        )])
+    }
+}
+
+/// `RelocationCheck` từ chối: kế hoạch nêu lý do, bắt đầu bị từ chối; từ chối lần cuối ở bước đóng băng thì lượt
+/// `failed` trước khi chép, khách phục vụ lại, và việc của module tắt KHÔNG bị đánh dấu thất bại (lượt không xảy ra).
+#[tokio::test]
+async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
+    TestDatabase::run(async |test| {
+        let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let check: std::sync::Arc<dyn autoxide_kernel::unstable::tenancy::RelocationCheck> =
+            std::sync::Arc::new(Refuse(refuse.clone()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
+            .module_turned_off(Queued)
+            .contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(check)
+            .tenant("a")
+            .placement("spare")
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        Modules::new(vec![Box::new(Queued)])
+            .unwrap()
+            .migrator()
+            .unwrap()
+            .up(app.database())
+            .await
+            .unwrap();
+        let (_, north) = org_tree(&app).await;
+        let a = app.tenant("a").await.unwrap();
+        let queue = autoxide_kernel::job::JobQueue::new("queued");
+        let transaction = a.db().begin_write().await.unwrap();
+        queue.enqueue(&transaction, &a, &Export, Default::default()).await.unwrap();
+        transaction.commit().await.unwrap();
+
+        let service = app.api::<TenantRelocations>().unwrap();
+        let plan = service.plan(&split(north), Language::En).await.unwrap();
+        assert!(!plan.ready, "{plan:?}");
+        assert!(plan.blocking.iter().any(|reason| reason.code == "test.refused"), "{plan:?}");
+        let refused = service.start(Actor::system(), &split(north), None, false).await.unwrap_err();
+        assert_eq!(refused.code(), "test.refused");
+
+        // Kế hoạch qua, rồi lần kiểm cuối bước đóng băng từ chối.
+        refuse.store(false, std::sync::atomic::Ordering::SeqCst);
+        let started = service.start(Actor::system(), &split(north), None, false).await.unwrap();
+        refuse.store(true, std::sync::atomic::Ordering::SeqCst);
+        let stopped = service.run(started.id, "test").await.unwrap();
+        assert_eq!(stopped.state, "failed", "{stopped:?}");
+        assert!(stopped.error.as_deref().unwrap_or_default().contains("Refused by the test check"));
+        assert!(stopped.tables.is_empty(), "nothing copied: {stopped:?}");
+        app.registry().invalidate(a.id());
+        let a = app.tenant("a").await.unwrap();
+        assert_eq!(a.status(), autoxide_kernel::unstable::tenancy::TenantStatus::Active);
+        assert!(app.tenant("a-north").await.is_err(), "the new tenant was not created");
+        let failed = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("queued_jobs"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
+            .to_owned();
+        let rows = app.database().write().query_all(&failed).await.unwrap();
+        assert!(rows.is_empty(), "the turned-off module's job was marked failed");
+    })
+    .await
+    .unwrap();
+}

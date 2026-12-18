@@ -53,23 +53,6 @@ impl TenantRelocations {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             }
-            // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
-            // (dead-letter queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi.
-            for (table, kind) in tables.queues() {
-                if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
-                    let update = sea_orm::sea_query::Query::update()
-                        .table(sea_orm::sea_query::Alias::new(table))
-                        .value(sea_orm::sea_query::Alias::new("failed_at"), now())
-                        .value(
-                            sea_orm::sea_query::Alias::new("last_error"),
-                            "the tenant was split or merged while this module was turned off; this work was \
-                             left behind and never ran",
-                        )
-                        .cond_where(condition)
-                        .to_owned();
-                    sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
-                }
-            }
             let control = self.begin_control().await?;
             self.set_status(
                 &control,
@@ -97,7 +80,7 @@ impl TenantRelocations {
         // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
         // chép gì, các khách phục vụ lại. Lúc lập kế hoạch đã kiểm, nhưng khách nhận của lượt gộp còn ghi được tới lúc đóng
         // băng.
-        if policies.has_checks() {
+        if policies.has_checks(spec.kind) {
             let (source, target) = databases(&prepared)?;
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
             let (tables, resolved) = self.resolve(&prepared, &source, &target, false).await?;
@@ -105,6 +88,24 @@ impl TenantRelocations {
                 self.context(row.id, &prepared, &source, &target, &tables, &resolved).await?;
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
                 return self.fail(row, runner, &spec.kind, refusal).await;
+            }
+        }
+        // Việc của module tắt không bao giờ chạy (job cũ, event chưa giao): đánh dấu thất bại kèm lý do
+        // (dead-letter queue) thay vì để nó chạy sau này dưới khách nguồn, khi dữ liệu của nó đã đi. Làm SAU kiểm của
+        // module: lượt bị từ chối thì không để lại gì, việc đó vẫn chờ module bật lại.
+        for (table, kind) in tables.queues() {
+            if let Some(condition) = policies.left_behind(table, kind, source_tenant) {
+                let update = sea_orm::sea_query::Query::update()
+                    .table(sea_orm::sea_query::Alias::new(table))
+                    .value(sea_orm::sea_query::Alias::new("failed_at"), now())
+                    .value(
+                        sea_orm::sea_query::Alias::new("last_error"),
+                        "the tenant was split or merged while this module was turned off; this work was \
+                         left behind and never ran",
+                    )
+                    .cond_where(condition)
+                    .to_owned();
+                sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
             }
         }
         // Ghi SAU khi hàng đợi đã rỗng lần cuối (event này không phải chờ chính nó): giao khi khách mở lại.

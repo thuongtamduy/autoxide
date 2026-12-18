@@ -117,9 +117,9 @@ impl Policies {
         self.checks.extend(checks);
     }
 
-    /// Whether a module contributed a run check.
-    pub(crate) fn has_checks(&self) -> bool {
-        !self.checks.is_empty()
+    /// Whether a module's run check applies to runs of `kind`.
+    pub(crate) fn has_checks(&self, kind: super::RelocationKind) -> bool {
+        self.checks.iter().any(|check| check.applies(kind))
     }
 
     /// Why run `context` cannot go, from every module's check, in registration order.
@@ -128,7 +128,7 @@ impl Policies {
         context: &super::RelocationContext,
     ) -> Result<Vec<Error>, Error> {
         let mut refusals = Vec::new();
-        for check in &self.checks {
+        for check in self.checks.iter().filter(|check| check.applies(context.kind())) {
             refusals.extend(check.refusals(context).await?);
         }
         Ok(refusals)

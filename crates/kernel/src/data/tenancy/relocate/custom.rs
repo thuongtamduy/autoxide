@@ -65,6 +65,12 @@ pub trait RelocateTable: Send + Sync {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait RelocationCheck: Send + Sync {
+    /// Whether the check has anything to say about runs of `kind`; the kernel skips the work of preparing the
+    /// context (on a split: reading the IDs of every row that goes) when no check applies. Default: every kind.
+    fn applies(&self, _kind: RelocationKind) -> bool {
+        true
+    }
+
     /// Why the run cannot go, each an error with the module's code and the numbers the operator needs to fix it
     /// (translated like any error); empty when it can. `Err` only when the check itself fails (database error).
     async fn refusals(&self, context: &RelocationContext) -> Result<Vec<Error>, Error>;
