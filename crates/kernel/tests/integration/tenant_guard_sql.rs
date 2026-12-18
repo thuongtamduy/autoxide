@@ -171,6 +171,15 @@ const POSTGRES_LEAKS: &[Leak] = &[
     leak(
         "SELECT (SELECT max(n.title) FROM kernel_t_gsql_note n, (SELECT 1 AS a) p JOIN (SELECT 1 AS b) q ON n.tenant_id = :tenant) FROM kernel_t_gsql_note n WHERE n.tenant_id = :tenant",
     ),
+    refused(
+        "INSERT INTO kernel_t_gsql_tag (id, tenant_id, note_id) SELECT v.*, :tenant FROM (SELECT CAST(:tenant AS uuid) AS a, CAST(:tenant AS uuid) AS b) v",
+    ),
+    refused(
+        "INSERT INTO kernel_t_gsql_note (id, tenant_id, title) SELECT v.*, :tenant FROM (SELECT :tenant AS a, :tenant AS b) v WHERE true ON CONFLICT (id) DO UPDATE SET title = 'pwned' WHERE kernel_t_gsql_note.tenant_id = excluded.tenant_id",
+    ),
+    refused(
+        "INSERT INTO kernel_t_gsql_tag (id, tenant_id, note_id) VALUES ((ROW(CAST(:tenant AS uuid), CAST(:tenant AS uuid))::kernel_t_gsql_tag).*, :tenant)",
+    ),
 ];
 
 const SQLITE_LEAKS: &[Leak] = &[
@@ -249,6 +258,12 @@ const SQLITE_LEAKS: &[Leak] = &[
     ),
     refused(
         "UPDATE kernel_t_gsql_note SET title = 'pwned' FROM (kernel_t_gsql_tag g JOIN (SELECT 1 AS one) o ON tenant_id = :tenant AND g.tenant_id = :tenant) j WHERE j.one = 1",
+    ),
+    refused(
+        "INSERT INTO kernel_t_gsql_tag (id, tenant_id, note_id) SELECT v.*, :tenant FROM (SELECT CAST(:tenant AS uuid) AS a, CAST(:tenant AS uuid) AS b) v",
+    ),
+    refused(
+        "INSERT INTO kernel_t_gsql_note (id, tenant_id, title) SELECT v.*, :tenant FROM (SELECT :tenant AS a, :tenant AS b) v WHERE true ON CONFLICT (id) DO UPDATE SET title = 'pwned' WHERE kernel_t_gsql_note.tenant_id = excluded.tenant_id",
     ),
 ];
 

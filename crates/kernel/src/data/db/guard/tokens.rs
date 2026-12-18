@@ -27,6 +27,9 @@ pub(super) enum Token {
     Ambiguous,
     // Một số (`12`, `1.5e3`, `0x1f`): kết thúc một toán hạng.
     Number,
+    // Dấu `*` (`SELECT *`, `v.*`, `(v).*`, phép nhân): database bung `*` / `x.*` thành nhiều cột, nên `INSERT … SELECT`
+    // hay `VALUES` có nó không đọc được giá trị nào rơi vào cột `tenant_id`.
+    Star,
     // Dấu phép toán và thứ khác (`<>`, `+`, ép kiểu `::text`).
     Other,
 }
@@ -387,6 +390,10 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             c if c.is_ascii_digit() => {
                 index = number_end(&characters, index);
                 tokens.push(Token::Number);
+            }
+            '*' => {
+                tokens.push(Token::Star);
+                index += 1;
             }
             _ => {
                 // Dấu khác: một token (`<>`, `>=`… không phải `=` đứng riêng, nên `a >= b` không thành lọc).

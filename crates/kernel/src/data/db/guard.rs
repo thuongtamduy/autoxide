@@ -41,7 +41,8 @@
 //! two `DO UPDATE` in one block, a tenant table after `IN`, and anything unreadable right after a tenant table or its
 //! alias (`*`, a column list `AS n(…)` or `values (…)`, SQLite aliases `fetch` / `for` / `offset`, an unknown keyword).
 //! Postgres `[…]` is read as brackets; every word after `.` is a name, never a keyword (`v.end`, `g.where`); a column
-//! list naming `tenant_id` twice is refused. It does not see SQL assembled at run time from several
+//! list naming `tenant_id` twice, and `*` / `v.*` / `(v).*` in the select list of `INSERT … SELECT` or in a `VALUES`
+//! row (they expand to several columns), are refused. Views with a `tenant_id` column are tenant tables too. It does not see SQL assembled at run time from several
 //! strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
 //! Module code runs in the same process and is trusted; the guard stops mistakes, not a hostile module.
 
@@ -93,11 +94,13 @@ pub(crate) async fn register_live_tenant_tables(
     let sql = match backend {
         DbBackend::Sqlite => {
             "SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p \
-             WHERE m.type = 'table' AND p.name = 'tenant_id'"
+             WHERE m.type IN ('table', 'view') AND p.name = 'tenant_id'"
         }
         DbBackend::Postgres => {
-            "SELECT table_name::text AS name FROM information_schema.columns \
-             WHERE table_schema = current_schema() AND column_name = 'tenant_id'"
+            // `pg_attribute` thay `information_schema.columns`: có cả materialized view.
+            "SELECT c.relname::text AS name FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid \
+             WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f') \
+             AND a.attname = 'tenant_id' AND NOT a.attisdropped"
         }
         other => return Err(format!("unsupported database {other:?}")),
     };
@@ -730,5 +733,7 @@ fn problem(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_registry;
 #[cfg(test)]
 mod tests_syntax;

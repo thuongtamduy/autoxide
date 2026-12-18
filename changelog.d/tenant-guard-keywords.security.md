@@ -14,3 +14,6 @@
 - Kernel: a tenant filter in a join's `ON`, or inside the brackets of a `FROM` item, now counts only for the tables of
   that join: the databases resolve its names there, so it never filtered a table listed before a comma, outside the
   brackets, or in an outer query.
+- Kernel: the runtime tenant guard refuses `*`, `v.*` and Postgres `(v).*` in the select list of `INSERT … SELECT` or
+  in a `VALUES` row (they expand to several columns, so the value written to `tenant_id` is not the one checked), and
+  guards views (and Postgres materialized views) that have a `tenant_id` column.

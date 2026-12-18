@@ -158,6 +158,10 @@ pub(super) fn insert_select_fits(
     while index < end {
         let token = &tokens[index];
         if at(index) == 0 {
+            // `*`, `v.*`: bung thành nhiều cột, vị trí của `tenant_id` lệch — không đọc chắc.
+            if *token == Token::Star {
+                return false;
+            }
             if word(index, &["from", "where", "group", "order", "limit", "on", "returning"]) {
                 from = word(index, &["from"]).then_some(index);
                 break;
@@ -326,6 +330,8 @@ pub(super) fn insert_tenant_values(
                     position += 1;
                     parts.push(Vec::new());
                 }
+                // Postgres `(v).*` trong một dòng: bung thành nhiều cột, vị trí của `tenant_id` lệch.
+                Token::Star if depth == 1 => return None,
                 _ => {}
             }
             if depth > 0

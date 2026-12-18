@@ -495,3 +495,42 @@ fn khoa_dong_for_update_of() {
         ],
     );
 }
+
+// Lỗ do kiểm độc lập vòng 5 tìm ra: `*` / `v.*` / `(v).*` trong `INSERT … SELECT` hay `VALUES` bung thành nhiều cột,
+// làm lệch vị trí cột `tenant_id` mà chốt chặn đếm.
+#[test]
+fn sao_trong_insert_lam_lech_cot() {
+    for backend in [DbBackend::Postgres, DbBackend::Sqlite] {
+        let statements: Vec<String> = [
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) SELECT v.*, $1, 'star' FROM (SELECT $1 AS a, $2 AS b) v",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) SELECT *, $1, 'all' FROM (SELECT $1 AS a, $2 AS b) v",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) SELECT ALL *, $1, 'all' FROM (SELECT $1 AS a, $2 AS b) v",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) SELECT DISTINCT v.*, $1, 'd' FROM (SELECT $1 AS a, $2 AS b) v",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) WITH c AS (SELECT $1 AS a, $2 AS b) SELECT c.*, $1, 'cte' FROM c",
+            "INSERT INTO notes_note (id, tenant_id, title) SELECT v.*, $1 FROM (SELECT $2 AS a, $2 AS b) v WHERE true ON CONFLICT (id) DO UPDATE SET title = 'x' WHERE notes_note.tenant_id = excluded.tenant_id",
+        ]
+        .into_iter()
+        .map(|sql| match backend {
+            DbBackend::Sqlite => sql.replace("$1", "?").replace("$2", "?"),
+            _ => sql.to_owned(),
+        })
+        .collect();
+        blocked(backend, &statements.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) SELECT (v).*, $1, 'r' FROM (SELECT $1 AS a, $2 AS b) v",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) VALUES ((ROW($1, $2)::pair).*, $1, 'v')",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) VALUES ((CAST(ROW($1, $2) AS pair)).*, $1, 'v')",
+        ],
+    );
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) SELECT $2, $1, n.id, n.title FROM notes_note n WHERE n.tenant_id = $1 AND (SELECT count(*) FROM plain) > 0",
+            "INSERT INTO notes_tag (id, tenant_id, note_id, title) VALUES ($2, $1, $3, 'x') RETURNING *",
+            "SELECT n.* FROM notes_note n WHERE n.tenant_id = $1",
+        ],
+    );
+}
