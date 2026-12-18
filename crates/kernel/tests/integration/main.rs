@@ -116,6 +116,7 @@ mod sandbox_partners;
 mod sandbox_role;
 mod seal;
 mod secret;
+mod secret_reseal;
 mod secret_retire;
 mod security_headers;
 mod setting_system;

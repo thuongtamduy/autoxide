@@ -487,6 +487,10 @@
     },
     {
       "arguments": [],
+      "path": "secrets remove-generated-key"
+    },
+    {
+      "arguments": [],
       "path": "secrets reseal"
     },
     {

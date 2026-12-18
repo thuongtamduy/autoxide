@@ -572,4 +572,4 @@ pub(crate) fn part_mismatch(number: u64, detail: &str) -> Error {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
