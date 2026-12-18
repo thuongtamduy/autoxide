@@ -165,10 +165,36 @@ fn mailbox_ok(raw: &str) -> bool {
     }
     // Địa chỉ `lettre` đọc ra phải là địa chỉ thường theo luật email của kernel (không local part trong nháy, không ký
     // tự đặc biệt): lớp cách ly sandbox và sổ dội tách địa chỉ theo cùng luật đó, nên mọi lớp hiểu MỘT địa chỉ như nhau.
+    // Kiểm cả dạng gốc: header `To` mang đúng chữ bên gửi viết, mà viết thường có thể biến chữ bị cấm thành chữ hợp lệ
+    // (dấu Kelvin `K` U+212A thành `k` ASCII).
     raw.parse::<Mailbox>().is_ok_and(|mailbox| {
-        let email = autoxide_kernel::unstable::email::normalize(mailbox.email.as_ref());
+        let written = mailbox.email.as_ref();
+        let email = autoxide_kernel::unstable::email::normalize(written);
         autoxide_kernel::unstable::email::is_valid(&email)
+            && autoxide_kernel::unstable::email::is_valid(written.trim())
     })
+}
+
+#[cfg(test)]
+mod mailbox_tests {
+    use super::mailbox_ok;
+
+    #[test]
+    fn dia_chi_kiem_ca_dang_goc() {
+        for good in ["Ada <Ada@Example.com>", "КОТ@ПРИМЕР.РФ", "Grace.Hopper@Example.com"]
+        {
+            assert!(mailbox_ok(good), "{good}");
+        }
+        // Dấu Kelvin `K` (U+212A) viết thường thành `k` ASCII: chỉ dạng gốc bị từ chối (NFKC đổi nó).
+        assert!(autoxide_kernel::unstable::email::is_valid(
+            "\u{212A}ot@example.com".to_lowercase().as_str()
+        ));
+        for bad in
+            ["\u{212A}ot@example.com", "Kot <\u{212A}OT@example.com>", "a\r\nBcc: x@example.com"]
+        {
+            assert!(!mailbox_ok(bad), "{bad}");
+        }
+    }
 }
 
 /// Khoá chống trùng của job cho người nhận `address` (đã chuẩn hoá) của thư có khoá `key`: `to` giữ khoá cũ
