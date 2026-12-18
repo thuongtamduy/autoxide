@@ -73,8 +73,7 @@ pub(crate) async fn keys_of(keys: &DataKeysOn) -> Result<ChainKeys, Error> {
 
 /// Lý do "chuỗi hỏng" khi một khoá chuỗi không mở được: dòng khoá bị sửa tay trong database (mốc nghỉ, trạng thái
 /// nghỉ, giá trị bọc) — bằng chứng bị sửa, không phải lỗi của bước kiểm.
-pub(crate) const KEY_TAMPERED: &str =
-    "an audit chain key was changed in the database and no longer opens; restore its row from a backup";
+pub(crate) const KEY_TAMPERED: &str = "an audit chain key was changed in the database and no longer opens; restore its row from a backup";
 
 /// [`keys_of`] cho bước kiểm: khoá không mở được (`kernel.data_key_unreadable`) thành `Err(lý do)` để báo chuỗi hỏng; lỗi
 /// khác (database, kho khoá) vẫn là lỗi.
