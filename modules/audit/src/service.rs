@@ -60,12 +60,51 @@ pub(crate) struct ChainAccess {
     pub anchors: crate::anchor::Anchors,
 }
 
-/// Số dòng tối đa của một lần xuất: nhiều hơn thì người gọi thu hẹp khoảng thời gian. Giữ cả file trong bộ nhớ, nên
-/// có trần cả số dòng lẫn cỡ dữ liệu ([`EXPORT_BYTES`]).
-pub(crate) const EXPORT_LIMIT: u64 = 20_000;
+/// Trần của một lần xuất: nhiều hơn thì người gọi thu hẹp khoảng thời gian. Giữ cả file trong bộ nhớ, nên có trần cả
+/// số dòng lẫn tổng cỡ trước / sau / chi tiết (file và các bản sao lúc dựng nó vài lần cỡ này).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ExportLimits {
+    pub(crate) entries: u64,
+    pub(crate) bytes: u64,
+    /// Cỡ tối đa của file đã dựng; `None`: không xét (file REST chỉ cần hai trần trên để chặn bộ nhớ).
+    pub(crate) content: Option<u64>,
+}
 
-/// Tổng cỡ tối đa của trước / sau / chi tiết trong một lần xuất (32 MB): file và các bản sao lúc dựng nó vài lần cỡ này.
-pub(crate) const EXPORT_BYTES: u64 = 32 * 1024 * 1024;
+impl ExportLimits {
+    /// File tải qua REST (`GET /api/v1/audit/export`): 20000 dòng, 32 MB.
+    pub(crate) const FILE: Self = Self { entries: 20_000, bytes: 32 * 1024 * 1024, content: None };
+    /// Tool MCP: nội dung nằm ngay trong câu trả lời cho agent, nên cả FILE ĐÃ DỰNG (mọi cột, không chỉ trước / sau)
+    /// không quá 1 MiB, cỡ `files.read_file`; hai trần đầu chỉ để dừng đọc sớm. Lớn hơn thì thu hẹp `from` / `to` hay
+    /// tải file qua REST.
+    pub(crate) const TOOL: Self =
+        Self { entries: 2_000, bytes: 1024 * 1024, content: Some(1024 * 1024) };
+
+    /// Lỗi khi vượt trần; tool chỉ thêm đường tải REST.
+    pub(crate) fn too_large(&self) -> Error {
+        let error = if self.content.is_some() {
+            Error::new(
+                autoxide_kernel::error::ErrorKind::Validation,
+                "audit.export_too_large_for_tool",
+                "The export is larger than {limit} entries or {megabytes} MB, the most a tool returns; narrow it \
+                 with `from` and `to`, or download it with `GET /api/v1/audit/export`.",
+            )
+        } else {
+            Error::new(
+                autoxide_kernel::error::ErrorKind::Validation,
+                "audit.export_too_large",
+                "The export is larger than {limit} entries or {megabytes} MB of data; narrow it \
+                 with `from` and `to`.",
+            )
+        };
+        error.with_param("limit", self.entries).with_param("megabytes", self.bytes / (1024 * 1024))
+    }
+}
+
+/// Dòng của một lần xuất đã đọc, chưa ghi event: [`AuditService::record_export`] ghi sau khi file dựng xong.
+pub(crate) struct PendingExport {
+    pub(crate) rows: Vec<AuditEntry>,
+    pub(crate) filter: crate::events::ExportFilter,
+}
 
 /// Số dòng đọc mỗi lô khi xuất.
 const EXPORT_BATCH: u64 = 1000;
@@ -260,16 +299,15 @@ impl AuditService {
     }
 
     /// Mọi dòng khớp bộ lọc mà người gọi được thấy, cũ nhất trước, đã che như [`list`](Self::list); quá
-    /// [`EXPORT_LIMIT`] dòng thì lỗi `audit.export_too_large` (không cắt lặng lẽ). Một câu truy vấn theo index
-    /// `(tenant_id, id)`. Ghi event `audit.log_exported` (ai, bộ lọc, định dạng `format`, số dòng) trong một
-    /// transaction ngắn SAU khi đọc xong: không ghi được event thì không trả bản xuất.
+    /// trần `limits` ([`ExportLimits`]) thì lỗi (không cắt lặng lẽ). Một câu truy vấn theo index `(tenant_id, id)`.
+    /// Chưa ghi event: người gọi dựng file, kiểm cỡ, rồi gọi [`record_export`](Self::record_export) trước khi trả.
     pub(crate) async fn export(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         filter: Filter,
-        format: &str,
-    ) -> Result<Vec<AuditEntry>, Error> {
+        limits: ExportLimits,
+    ) -> Result<PendingExport, Error> {
         let used = crate::events::ExportFilter {
             actor_user_id: filter.actor_user_id,
             subject: filter.subject.clone(),
@@ -301,15 +339,8 @@ impl AuditService {
                     .sum::<u64>();
                 after = Some(row.id);
                 rows.push(row);
-                if rows.len() as u64 > EXPORT_LIMIT || bytes > EXPORT_BYTES {
-                    return Err(Error::new(
-                        autoxide_kernel::error::ErrorKind::Validation,
-                        "audit.export_too_large",
-                        "The export is larger than {limit} entries or {megabytes} MB of data; narrow it \
-                         with `from` and `to`.",
-                    )
-                    .with_param("limit", EXPORT_LIMIT)
-                    .with_param("megabytes", EXPORT_BYTES / (1024 * 1024)));
+                if rows.len() as u64 > limits.entries || bytes > limits.bytes {
+                    return Err(limits.too_large());
                 }
             }
             if !full {
@@ -317,19 +348,28 @@ impl AuditService {
             }
         }
         let rows = self.shown_all(tenant, principal, rows).await?;
+        Ok(PendingExport { rows, filter: used })
+    }
+
+    /// Ghi event `audit.log_exported` (ai, bộ lọc, định dạng `format`, số dòng) của một lần xuất trong một transaction
+    /// ngắn SAU khi đọc và dựng xong: không ghi được event thì không trả bản xuất.
+    pub(crate) async fn record_export(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        filter: crate::events::ExportFilter,
+        format: &str,
+        entries: u64,
+    ) -> Result<(), Error> {
         if let Some(outbox) = &self.outbox {
-            let event = crate::events::LogExported {
-                filter: used,
-                format: format.to_owned(),
-                entries: rows.len() as u64,
-            };
+            let event = crate::events::LogExported { filter, format: format.to_owned(), entries };
             let transaction = tenant.db().begin_write().await?;
             let actor = autoxide_kernel::event::Actor::from(principal);
             outbox.record(&transaction, tenant, actor, None, &event).await?;
             transaction.commit().await?;
         }
-        tracing::info!(entries = rows.len(), format, "audit log exported");
-        Ok(rows)
+        tracing::info!(entries, format, "audit log exported");
+        Ok(())
     }
 
     /// Dòng người gọi được thấy: nút của bản ghi (`org_id`) trong phạm vi `audit.read`, hay ở độ sâu `own` thì người
