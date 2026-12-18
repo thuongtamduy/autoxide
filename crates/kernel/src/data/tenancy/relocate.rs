@@ -29,6 +29,7 @@ mod kernel_tables;
 mod plan;
 mod policy;
 mod prepare;
+mod remap;
 mod run;
 mod steps;
 mod store;
@@ -53,6 +54,7 @@ pub use custom::{RelocateTable, RelocationCheck, RelocationContext, TableReport}
 pub(crate) use http::{RelocationRequestsWork, routes, tools};
 pub(crate) use kernel_tables::kernel_relocation;
 pub(crate) use policy::Policies;
+pub use remap::MergeRemap;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
 pub(crate) use store::UNFINISHED as RELOCATION_UNFINISHED;
@@ -219,6 +221,7 @@ pub struct Relocation {
     tables: Vec<(&'static str, TablePolicy)>,
     sealed: Vec<SealedColumn>,
     access: Vec<&'static str>,
+    remaps: Vec<remap::RemapDeclaration>,
 }
 
 /// A split / merge run that is switching (the `switch` step).
@@ -335,6 +338,25 @@ impl Relocation {
     pub fn access_scoped(mut self, tables: &[&'static str]) -> Self {
         self.access.extend_from_slice(tables);
         self
+    }
+
+    /// On a merge, `hook` maps rows of `table` (by column `id`) of the merged tenant onto rows the receiving tenant
+    /// already has, e.g. the built-in `admin` role both tenants hold under the same unique name. A mapped row is not
+    /// copied, nor are the rows that follow it, and the `references` (`(table, column)` pairs of this module that point
+    /// to `table.id`) are rewritten to the receiving tenant's row; see [`MergeRemap`]. A `Referenced` table on `table`
+    /// is rewritten without being listed. Splits ignore it.
+    pub fn merge_remap(
+        mut self,
+        table: &'static str,
+        references: &[(&'static str, &'static str)],
+        hook: Arc<dyn MergeRemap>,
+    ) -> Self {
+        self.remaps.push(remap::RemapDeclaration { table, references: references.to_vec(), hook });
+        self
+    }
+
+    pub(crate) fn merge_remaps(&self) -> &[remap::RemapDeclaration] {
+        &self.remaps
     }
 
     /// Table `table` is handled by the module itself.

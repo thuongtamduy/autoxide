@@ -80,11 +80,16 @@ impl TenantRelocations {
         // Kiểm của module (trần của khách nhận…) lần cuối, khi các khách đã thôi nhận ghi: từ chối thì dừng lượt trước khi
         // chép gì, các khách phục vụ lại. Lúc lập kế hoạch đã kiểm, nhưng khách nhận của lượt gộp còn ghi được tới lúc đóng
         // băng.
-        if policies.has_checks(spec.kind) {
+        // Ánh xạ của lượt gộp (`merge_remap`) hỏi lại ở đây như kiểm của module: dòng đích bị xoá sau kế hoạch thì dừng.
+        if policies.has_checks(spec.kind) || policies.has_remaps(spec.kind) {
             let (from, target) = databases(&prepared)?;
             // Chỉ đọc (như kế hoạch): bước này chưa đưa bảng của module tắt ở đích về cùng migration.
-            let (both, resolved) = self.resolve(&prepared, &from, &target, false).await?;
-            let context = self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
+            let (both, mut resolved) = self.resolve(&prepared, &from, &target, false).await?;
+            let mut context =
+                self.context(row.id, &prepared, &from, &target, &both, &resolved).await?;
+            if let Err(refusal) = policies.apply_remaps(&both, &mut resolved, &mut context).await {
+                return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
+            }
             if let Some(refusal) = policies.refusals(&context).await?.into_iter().next() {
                 return self.fail(row, runner, &spec.kind, (&tables, &source), refusal).await;
             }

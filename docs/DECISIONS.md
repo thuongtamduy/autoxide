@@ -1699,6 +1699,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   kiểm này, lý do ghi ID lượt; lượt `failed` ở bước đóng băng gỡ đúng dấu của lượt đó trước khi đổi trạng thái — tiến
   trình chết sau lúc đánh dấu mà lần chạy lại bị từ chối thì việc vẫn chờ module bật lại. `applies(kind)` bỏ hẳn check
   không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
+- **Gộp ánh xạ dòng dựng sẵn trùng nhau** (`Relocation::merge_remap(table, references, hook)`, trait `MergeRemap`):
+  hai khách độc lập cùng có dòng dựng sẵn mang tên duy nhất (role `admin`), gộp thì trùng unique. Module trả cặp (id ở
+  khách bị gộp, id ở khách nhận) theo cột `id`; kernel bỏ dòng được ánh xạ và các dòng `follow` nó (mọi tầng, điều kiện
+  thêm vào lựa chọn của từng bảng nên chép, kiểm, dọn cùng một tập), viết lại cột tham chiếu khai trong `references` và
+  cột `by_column` của bảng `referenced` trên nó khi chép; kế hoạch không báo `unique` cho dòng được ánh xạ, không báo
+  `reference` cho tham chiếu được viết lại, cảnh báo `relocation_merge_remap`. Hook hỏi ở kế hoạch, cuối bước đóng băng
+  (như `RelocationCheck`) và mỗi bước sau đó (khách đã đứng yên nên cùng câu trả lời); dòng đích không có thì chặn
+  (`tenancy.relocation_remap_missing`). Vì: đổi tên một bên bằng tay làm mất ý nghĩa "role hệ thống"; ánh xạ giữ dòng
+  của khách nhận, quyền của dòng bị gộp không sang (khách nhận quyết). Tách không dùng (bản sao giữ nguyên ID).
 - **Tách / gộp đếm lại sổ dùng hạn mức** (`Entitlements::recount`; gói của kernel gọi đối soát của khách đó): khách
   nhận ngay sau bước chuyển (nó phục vụ từ đó; bước dọn có thể lâu) và lần nữa trước `done`; khách nguồn của lượt tách
   sau bước dọn; khách bị gộp thì không (sổ của khách `merged` bị dọn). Vì: lượt chuyển bản ghi (endpoint, người dùng…)

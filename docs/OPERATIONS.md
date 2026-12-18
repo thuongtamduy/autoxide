@@ -629,6 +629,8 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's right after the
   switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep their old usage
   until the first upkeep after it is turned back on.
+- A merge of two tenants that both hold a module's built-in row (same unique name) needs that module to map the row
+  (`relocation_merge_remap` warning in the plan); without it the plan lists a `unique` conflict.
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one

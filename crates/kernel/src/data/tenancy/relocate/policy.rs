@@ -51,7 +51,9 @@ pub(crate) struct Resolved {
 /// The policies of every module, by table.
 #[derive(Clone, Default)]
 pub(crate) struct Policies {
-    tables: HashMap<&'static str, TablePolicy>,
+    pub(super) tables: HashMap<&'static str, TablePolicy>,
+    /// Merge remaps ([`Relocation::merge_remap`]).
+    pub(super) remaps: Vec<super::remap::RemapDeclaration>,
     sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
     /// Checks of the whole run ([`super::RelocationCheck`]): contributed in `start`, or registered by turned-off
@@ -91,6 +93,20 @@ impl Policies {
                     ));
                 }
                 policies.access.insert(table);
+            }
+            for remap in relocation.merge_remaps() {
+                let tables = std::iter::once(remap.table)
+                    .chain(remap.references.iter().map(|(table, _)| *table));
+                for table in tables.filter(|table| !table.starts_with(&format!("{module}_"))) {
+                    problems.push(format!(
+                        "module `{module}` declares a merge remap over `{table}`, which is not one of its tables \
+                         (`{module}_…`)"
+                    ));
+                }
+                if policies.remaps.iter().any(|other| other.table == remap.table) {
+                    problems.push(format!("table `{}` has two merge remaps", remap.table));
+                }
+                policies.remaps.push(remap.clone());
             }
             for sealed in relocation.sealed_columns() {
                 if !sealed.table.starts_with(&format!("{module}_")) {
