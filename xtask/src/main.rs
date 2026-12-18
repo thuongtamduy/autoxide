@@ -26,7 +26,7 @@
 //! - `publish-check [--no-verify]` — đóng gói mọi crate như `cargo publish` rồi build thử
 //!   từng gói; chạy lúc phát hành, không đăng gì (xem `publish.rs`). Luật `publish-ready` của `check`
 //!   giữ metadata và phiên bản phụ thuộc nội bộ.
-//! - `migration-releases record <X.Y.Z> [--from <file>]` — ghi các migration lần đầu có ở bản X.Y.Z vào
+//! - `migration-releases record <X.Y.Z>` — ghi các migration lần đầu có ở bản X.Y.Z vào
 //!   `crates/app/migration-releases.json` cho `autoxide rollback`; chạy lúc phát hành (xem `migration_releases.rs`).
 //! - `changelog` — gộp các mảnh trong `changelog.d/` vào `## [Unreleased]` của `CHANGELOG.md` rồi
 //!   xoá chúng; chạy lúc phát hành (xem `changelog.rs`).
@@ -106,7 +106,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask regen [--check [--test-build]]   regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
-       cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
+       cargo xtask migration-releases record <X.Y.Z>   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard <k>/<n>]
        cargo xtask stable-signatures                     the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
@@ -166,10 +166,7 @@ fn main() -> ExitCode {
         ["regen", "--check"] => regen(true, false),
         ["regen", "--check", "--test-build"] => regen(true, true),
         ["changelog"] => changelog(),
-        ["migration-releases", "record", version] => migration_releases(version, None),
-        ["migration-releases", "record", version, "--from", file] => {
-            migration_releases(version, Some(file))
-        }
+        ["migration-releases", "record", version] => migration_releases(version),
         ["migration-schema"] => migration_schema(None),
         ["migration-schema", "--postgres", url] => migration_schema(Some(url)),
         ["api-diff"] => api_diff(None),
@@ -517,10 +514,10 @@ fn check() -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn migration_releases(version: &str, from: Option<&str>) -> ExitCode {
+fn migration_releases(version: &str) -> ExitCode {
     let result = workspace::load()
         .map_err(|error| error.to_string())
-        .and_then(|workspace| migration_releases::record(&workspace.root, version, from));
+        .and_then(|workspace| migration_releases::record(&workspace.root, version));
     match result {
         Ok(added) => {
             println!(
