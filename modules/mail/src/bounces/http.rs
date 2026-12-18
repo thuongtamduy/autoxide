@@ -313,13 +313,12 @@ async fn suppress_mail_address(
     Ok(Data { data: service.suppress(&tenant, &principal, &request.email).await?.into() })
 }
 
-/// What a mail provider reported.
+// Điều nhà cung cấp báo. Không `///` ở kiểu: doc kiểu + doc trường thành `allOf`, tool MCP mất mô tả trường.
 #[derive(Debug, Clone, Copy, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum FeedbackKindInput {
-    /// The address itself was refused for good (no such mailbox or domain). Do not send soft bounces.
+    // Nghĩa từng giá trị ghi ở trường `kind` (doc trên biến thể làm schema thành `oneOf`, tool MCP mất mô tả trường).
     HardBounce,
-    /// The recipient reported a mail as spam.
     Complaint,
 }
 
@@ -330,6 +329,8 @@ pub(crate) struct FeedbackRequest {
     /// The recipient address.
     #[schema(example = "ada@example.com")]
     pub(crate) email: String,
+    /// `hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+    /// `complaint`: the recipient reported a mail as spam.
     pub(crate) kind: FeedbackKindInput,
     /// The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.
     #[validate(length(max = 100))]
@@ -363,7 +364,8 @@ impl From<FeedbackRequest> for Feedback {
 /// What recording a report did.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct FeedbackResponse {
-    /// Whether this report made the address suppressed (it was not before).
+    /// Whether this report made the address suppressed (it was not before). For a report about a mail with a
+    /// private recipient (by `message_id`), always `true`.
     pub(crate) suppressed: bool,
 }
 

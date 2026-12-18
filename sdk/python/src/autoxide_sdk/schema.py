@@ -3381,7 +3381,6 @@ class FeatureFlagRollout(TypedDict):
     rollout_percent: NotRequired[int | None]
 
 
-# What a mail provider reported.
 FeedbackKindInput: TypeAlias = 'Literal["hard_bounce", "complaint"]'
 
 
@@ -3394,6 +3393,8 @@ class FeedbackRequest(TypedDict):
     #: The recipient address.
     email: str
 
+    #: `hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+    #: `complaint`: the recipient reported a mail as spam.
     kind: FeedbackKindInput
 
     #: The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
@@ -3407,7 +3408,8 @@ class FeedbackRequest(TypedDict):
 class FeedbackResponse(TypedDict):
     """What recording a report did."""
 
-    #: Whether this report made the address suppressed (it was not before).
+    #: Whether this report made the address suppressed (it was not before). For a report about a mail with a
+    #: private recipient (by `message_id`), always `true`.
     suppressed: bool
 
 

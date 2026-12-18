@@ -6077,7 +6077,7 @@
             "description": "What recording a report did.",
             "properties": {
               "suppressed": {
-                "description": "Whether this report made the address suppressed (it was not before).",
+                "description": "Whether this report made the address suppressed (it was not before). For a report about a mail with a\nprivate recipient (by `message_id`), always `true`.",
                 "type": "boolean"
               }
             },
@@ -13841,7 +13841,6 @@
         "type": "object"
       },
       "FeedbackKindInput": {
-        "description": "What a mail provider reported.",
         "enum": [
           "hard_bounce",
           "complaint"
@@ -13867,7 +13866,8 @@
             "x-autoxide-untrusted": true
           },
           "kind": {
-            "$ref": "#/components/schemas/FeedbackKindInput"
+            "$ref": "#/components/schemas/FeedbackKindInput",
+            "description": "`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.\n`complaint`: the recipient reported a mail as spam."
           },
           "message_id": {
             "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or\nthe bounce message gives it. Set: the report applies to that mail of this tenant; a `Message-ID` naming another\ntenant, or not of the form this server writes, is `404 mail.message_not_found` (nothing recorded); one naming\nthis tenant but no mail to `email` still in the log is recorded by address. Unset: the most recent mail\ndelivered to `email`.",
@@ -13888,7 +13888,7 @@
         "description": "What recording a report did.",
         "properties": {
           "suppressed": {
-            "description": "Whether this report made the address suppressed (it was not before).",
+            "description": "Whether this report made the address suppressed (it was not before). For a report about a mail with a\nprivate recipient (by `message_id`), always `true`.",
             "type": "boolean"
           }
         },

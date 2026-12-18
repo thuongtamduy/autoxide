@@ -488,6 +488,9 @@ async fn phan_hoi_qua_mcp() {
             ))
             .await;
         assert!(invalid.is_err() || invalid.is_ok_and(|result| result.is_error == Some(true)));
+        let unknown = json!({"email": "x@example.com", "kind": "soft_bounce"});
+        let unknown = mcp.call_tool(tool("mail.record_mail_feedback", unknown)).await;
+        assert!(unknown.is_err() || unknown.is_ok_and(|result| result.is_error == Some(true)));
     })
     .await
     .unwrap();

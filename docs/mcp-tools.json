@@ -33583,23 +33583,8 @@
             "type": "string"
           },
           "kind": {
-            "allOf": [
-              {
-                "description": "What a mail provider reported.",
-                "enum": [
-                  "hard_bounce",
-                  "complaint"
-                ],
-                "type": "string"
-              },
-              {
-                "description": "`hard_bounce` (the address was refused for good; do not send soft bounces) or `complaint` (reported as spam).",
-                "maxProperties": 1000,
-                "type": "object"
-              }
-            ],
-            "maxItems": 1000,
-            "maxProperties": 1000
+            "description": "`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.\n`complaint`: the recipient reported a mail as spam. No other value.",
+            "type": "string"
           },
           "message_id": {
             "description": "The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional). Set: the report applies\nto that mail of this tenant (another tenant's is `mail.message_not_found`, nothing recorded). Unset: the most\nrecent mail delivered to `email`.",
@@ -33622,7 +33607,7 @@
             "description": "What recording a report did.",
             "properties": {
               "suppressed": {
-                "description": "Whether this report made the address suppressed (it was not before).",
+                "description": "Whether this report made the address suppressed (it was not before). For a report about a mail with a\nprivate recipient (by `message_id`), always `true`.",
                 "type": "boolean"
               }
             },

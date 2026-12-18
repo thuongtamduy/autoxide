@@ -89,8 +89,11 @@ pub(crate) struct TestMailQueued {
 pub(crate) struct FeedbackInput {
     /// The recipient address.
     email: String,
-    /// `hard_bounce` (the address was refused for good; do not send soft bounces) or `complaint` (reported as spam).
-    #[schema(inline)]
+    /// `hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+    /// `complaint`: the recipient reported a mail as spam. No other value.
+    // Schema là chuỗi (mô tả liệt kê giá trị): enum bắt buộc có mô tả thành `allOf`, tool MCP mất mô tả trường; serde
+    // vẫn từ chối giá trị lạ.
+    #[schema(value_type = String)]
     kind: FeedbackKindInput,
     /// The status the provider gave, e.g. `550 5.1.1`; at most 20 characters are kept.
     #[validate(length(max = 100))]

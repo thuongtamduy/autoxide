@@ -2283,7 +2283,10 @@ export type Data_FeatureFlag = {
 export type Data_FeedbackResponse = {
   /** What recording a report did. */
   data: {
-    /** Whether this report made the address suppressed (it was not before). */
+    /**
+     * Whether this report made the address suppressed (it was not before). For a report about a mail with a
+     * private recipient (by `message_id`), always `true`.
+     */
     suppressed: boolean;
   };
 };
@@ -5073,7 +5076,6 @@ export type FeatureFlagRollout = {
   rollout_percent?: number | null;
 };
 
-/** What a mail provider reported. */
 export type FeedbackKindInput = "hard_bounce" | "complaint";
 
 /** One report from a mail provider about one recipient address. */
@@ -5082,6 +5084,10 @@ export type FeedbackRequest = {
   code?: string | null;
   /** The recipient address. */
   email: string;
+  /**
+   * `hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+   * `complaint`: the recipient reported a mail as spam.
+   */
   kind: FeedbackKindInput;
   /**
    * The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
@@ -5095,7 +5101,10 @@ export type FeedbackRequest = {
 
 /** What recording a report did. */
 export type FeedbackResponse = {
-  /** Whether this report made the address suppressed (it was not before). */
+  /**
+   * Whether this report made the address suppressed (it was not before). For a report about a mail with a
+   * private recipient (by `message_id`), always `true`.
+   */
   suppressed: boolean;
 };
 

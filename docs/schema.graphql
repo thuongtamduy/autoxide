@@ -2962,6 +2962,10 @@ input FeedbackRequestInput {
 	The recipient address.
 	"""
 	email: String!
+	"""
+	`hard_bounce`: the address itself was refused for good (no such mailbox or domain); do not send soft bounces.
+	`complaint`: the recipient reported a mail as spam.
+	"""
 	kind: String!
 	"""
 	The `Message-ID` header of the mail the report is about (`<…@…>`, brackets optional), as the provider or
@@ -2978,7 +2982,8 @@ What recording a report did.
 """
 type FeedbackResponse {
 	"""
-	Whether this report made the address suppressed (it was not before).
+	Whether this report made the address suppressed (it was not before). For a report about a mail with a
+	private recipient (by `message_id`), always `true`.
 	"""
 	suppressed: Boolean
 }
