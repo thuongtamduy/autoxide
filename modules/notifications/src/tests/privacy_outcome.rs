@@ -274,8 +274,9 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
             assert!(inbox(&app, who).await.is_empty(), "{who}");
         }
 
-        // Người đọc nhật ký gửi (`notifications.messages.read`), qua REST và MCP, ngay sau khi gửi (trước khi job dọn
-        // xoá cột): không thấy địa chỉ người không tài khoản / người giám hộ, vẫn thấy địa chỉ của tài khoản.
+        // Người đọc nhật ký gửi (`notifications.messages.read`), qua REST và MCP, ngay sau khi gửi: tin tới người không
+        // tài khoản / người giám hộ không có dòng nào (đi thẳng sang `mail` dạng riêng tư) — không địa chỉ, không ID
+        // yêu cầu; chỉ hai tin tới tài khoản của Alice.
         let leaked = ["walkin@example.com", "parent@example.com", "mum@example.com"];
         let (status, page) =
             call(&app, "GET", "/messages?channel=email&limit=50", "auditor", None).await;
@@ -292,31 +293,18 @@ async fn ket_qua_yeu_cau_bao_dia_chi_nguoi_khong_tai_khoan_va_nguoi_giam_ho() {
         let tool = answer.structured_content.clone().unwrap();
         for listed in [&page, &tool] {
             let rows = listed["data"].as_array().unwrap();
-            assert_eq!(rows.len(), 5, "{listed}");
+            assert_eq!(rows.len(), 2, "{listed}");
             let text = listed.to_string();
             for address in leaked {
                 assert!(!text.contains(address), "{address}: {text}");
             }
-            let walk_row = rows.iter().find(|row| row["user_id"].is_null()).unwrap();
-            assert!(walk_row["address"].is_null(), "{walk_row}");
-            assert_eq!(walk_row["status"], "sent", "{walk_row}");
+            assert!(!text.contains(&walk_in.to_string()), "{text}");
+            assert!(!text.contains(&guardian.to_string()), "{text}");
+            assert!(rows.iter().all(|row| !row["user_id"].is_null()), "{listed}");
             let alice_rows: Vec<_> =
                 rows.iter().filter(|row| row["address"] == "alice@example.com").collect();
             assert_eq!(alice_rows.len(), 2, "{listed}");
         }
-        // Một tin: cũng che.
-        let id = page["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["user_id"].is_null())
-            .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        let (status, one) = call(&app, "GET", &format!("/messages/{id}"), "auditor", None).await;
-        assert_eq!(status, StatusCode::OK, "{one}");
-        assert!(one["data"]["address"].is_null(), "{one}");
     })
     .await
     .unwrap();
@@ -403,10 +391,12 @@ async fn thu_xac_nhan_dia_chi_cua_yeu_cau() {
         assert!(carer[0].subject.contains("Confirm your address"), "{}", carer[0].subject);
         assert_eq!(mails.sent().len(), 2);
 
+        // Không dòng nhật ký gửi nào cho thư xác nhận địa chỉ (đi thẳng sang `mail` dạng riêng tư).
         let (status, page) = call(&app, "GET", "/messages?limit=50", "auditor", None).await;
         assert_eq!(status, StatusCode::OK, "{page}");
         let text = page.to_string();
-        assert_eq!(page["data"].as_array().unwrap().len(), 2, "{page}");
+        assert_eq!(page["data"].as_array().unwrap().len(), 0, "{page}");
+        assert!(!text.contains(&linked.to_string()), "{text}");
         for hidden in ["parent@example.com", "carer@example.com", "secret-token", "other-token"] {
             assert!(!text.contains(hidden), "{hidden}: {text}");
         }

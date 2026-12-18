@@ -123,6 +123,29 @@ async fn xin_link_yeu_cau_gui_thu_toi_dung_dia_chi_mot_lan() {
         assert_eq!(sent[0].subject, "Mã để gửi yêu cầu về dữ liệu cá nhân của bạn");
         assert!(sent[0].text.contains("r1.secret-b"), "{}", sent[0].text);
         assert_eq!(mails.sent().len(), 2, "nothing for `gone`: {:?}", mails.sent());
+        // Thư đi dạng người nhận riêng tư (nhật ký của `mail` không hiện), khoá `mail` không mang ID lần xin.
+        for mail in mails.sent() {
+            assert!(mail.private_recipient, "{mail:?}");
+            let key = mail.dedupe_key.clone().unwrap_or_default();
+            assert!(
+                !key.contains(&with_page.to_string()) && !key.contains(&with_token.to_string()),
+                "{key}"
+            );
+        }
+        // Không dòng nhật ký gửi nào (bảng, API REST và MCP của người đọc nhật ký): người giữ
+        // `notifications.messages.read` lấy `link_id` từ event cũng không dò được địa chỉ nào khớp hồ sơ; bản xuất khách
+        // không có địa chỉ hay token để chép.
+        let rows = tenant.db().read_latest().find::<crate::entity::Message>().all().await.unwrap();
+        assert!(rows.is_empty(), "{rows:?}");
+        let (status, page) = super::call(&app, "GET", "/messages?limit=50", "auditor", None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["data"], json!([]), "{page}");
+        let mcp = app.mcp("auditor").await.unwrap();
+        let answer = mcp
+            .call_tool(autoxide_testkit::tool("notifications.list_messages", json!({"limit": 50})))
+            .await
+            .unwrap();
+        assert_eq!(answer.structured_content.unwrap()["data"], json!([]));
         // Mỗi lần hỏi đúng khách của event.
         let asked = fake.asked.lock().unwrap().clone();
         assert_eq!(asked.len(), 5, "{asked:?}");

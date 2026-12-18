@@ -1,0 +1,1 @@
+- Notifications to a raw address about a personal data request (outcome, request link or token, contact confirmation) no longer leave a row in the delivery log: they go straight to the mail queue as private-recipient mail, so readers of the log or of a tenant export cannot tell whether an address is on file.

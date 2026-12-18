@@ -115,6 +115,8 @@ pub(crate) struct NotificationsService {
     pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
     pub test_throttle: Throttle,
+    /// Khoá "đã đưa sang `mail`" của tin riêng tư (`crate::private_mail`), một ngày.
+    pub private_sent: Throttle,
     /// Kiểm link người gọi đưa vào; đổi link tương đối thành link đầy đủ cho kênh ngoài.
     pub links: crate::link::Links,
     /// Gói của khách: link huỷ nhận (khách lấy từ token) không ghi vào khách chỉ đọc.
@@ -440,6 +442,10 @@ impl NotificationsService {
         notification: Notification,
         manual: Option<&ManualEmail>,
     ) -> Result<Outcome, Error> {
+        // Tin `privacy` tới địa chỉ thô: không ghi nhật ký gửi (`crate::private_mail`).
+        if manual.is_none() && crate::private_mail::is_private(kind, &notification.recipient) {
+            return self.notify_private(tenant, kind, notification).await;
+        }
         // Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
         // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
         if let Some(recipient_key) =
