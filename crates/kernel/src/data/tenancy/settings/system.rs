@@ -131,6 +131,8 @@ pub(super) struct Tree {
     catalog: OnceLock<OrgSettingCatalog>,
     store: OnceLock<Arc<dyn OrgSettingStore>>,
     rules: RwLock<Vec<Arc<SettingRule>>>,
+    /// Checks with the tenant's data, by per-tenant setting name ([`super::SettingGuard`]).
+    guards: RwLock<HashMap<&'static str, Vec<Arc<dyn super::SettingGuard>>>>,
     // `Mutex` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
     cache: Mutex<HashMap<TenantId, (Instant, Arc<TreeEntry>)>>,
 }
@@ -149,6 +151,11 @@ impl Tree {
     fn rules_for(&self, key: &str) -> Vec<Arc<SettingRule>> {
         let rules = self.rules.read().unwrap_or_else(PoisonError::into_inner);
         rules.iter().filter(|rule| rule.keys.contains(&key)).cloned().collect()
+    }
+
+    fn guards_for(&self, name: &str) -> Vec<Arc<dyn super::SettingGuard>> {
+        let guards = self.guards.read().unwrap_or_else(PoisonError::into_inner);
+        guards.get(name).cloned().unwrap_or_default()
     }
 
     fn catalog(&self) -> OrgSettingCatalog {
@@ -204,6 +211,22 @@ impl SettingSystem {
             }
         }
         self.0.tree.rules.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(rule));
+        Ok(())
+    }
+
+    /// Registers `guard` for per-tenant setting `name` (in `start`): see [`SettingGuard`](super::SettingGuard).
+    /// `name` must be a declared per-tenant setting (`Manifest::tenant_settings`), normally the calling module's own;
+    /// several guards of one setting all run, in registration order.
+    pub fn guard(
+        &self,
+        name: &'static str,
+        guard: Arc<dyn super::SettingGuard>,
+    ) -> Result<(), Error> {
+        self.0.catalog.find(name).map_err(|_| {
+            Error::internal(format!("setting guard for `{name}`, which no module declares"))
+        })?;
+        let mut guards = self.0.tree.guards.write().unwrap_or_else(PoisonError::into_inner);
+        guards.entry(name).or_default().push(guard);
         Ok(())
     }
 
@@ -447,10 +470,18 @@ impl SettingsService {
         value: Option<&str>,
     ) -> Result<(), Error> {
         let rules = self.tree.rules_for(setting.name);
-        if rules.is_empty() {
+        let guards = self.tree.guards_for(setting.name);
+        if rules.is_empty() && guards.is_empty() {
             return Ok(());
         }
         crate::rows::lock_key(&crate::db::Via::of(transaction), &lock_name(tenant.id())).await?;
+        // Bộ kiểm của module (đọc dữ liệu của khách) chạy sau khoá, trong cùng transaction ghi.
+        for guard in guards {
+            guard.check(transaction, tenant, value).await?;
+        }
+        if rules.is_empty() {
+            return Ok(());
+        }
         let mut values = plain_values(&crate::db::Via::of(transaction), tenant).await?;
         match value {
             Some(value) => values.insert(setting.name.to_owned(), value.to_owned()),
