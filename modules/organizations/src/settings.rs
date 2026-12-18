@@ -4,7 +4,7 @@
 //! tổ tiên (gồm chính nó) có đặt; không nút nào đặt → mặc định của cài đặt.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Queries, TenantKey};
+use autoxide_kernel::db::{Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
@@ -118,20 +118,35 @@ impl OrgService {
             .collect())
     }
 
+    /// Khoá cài đặt theo nút của khách tới hết `transaction` rồi đọc mọi giá trị trong đó — cho quyết định một lần ghi
+    /// dựa vào (dời nút): không cache, không bản sao trễ, lần lưu cài đặt đồng thời phải chờ.
+    pub(crate) async fn locked_values(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+    ) -> Result<Vec<StoredOrgSetting>, Error> {
+        self.setting_system()?.lock(transaction, tenant).await?;
+        stored(transaction, &self.catalog).await
+    }
+
     /// Dời nút `unit` từ dưới `old_parent` sang dưới `new_parent` có đổi giá trị hiệu lực của cài đặt `key` ở nút (và
-    /// phần nhánh kế thừa từ nút) không: không khi nút tự đặt giá trị, hay hai nút cha cùng giá trị hiệu lực.
+    /// phần nhánh kế thừa từ nút) không: không khi nút tự đặt giá trị, hay hai nút cha cùng giá trị hiệu lực. Đọc trong
+    /// `transaction` (`values` từ `locked_values`), trước khi dời.
     pub(crate) async fn inherited_changes(
         &self,
+        transaction: &TenantTx,
         tenant: &TenantContext,
-        unit: Uuid,
-        old_parent: Option<Uuid>,
-        new_parent: Uuid,
+        values: &[StoredOrgSetting],
+        (unit, old_parent, new_parent): (Uuid, Option<Uuid>, Uuid),
         key: &str,
     ) -> Result<bool, Error> {
-        let value_at = async |org: Option<Uuid>| -> Result<Option<EffectiveSetting>, Error> {
+        let system = self.setting_system()?;
+        let value_at = async |org: Option<Uuid>| -> Result<_, Error> {
             match org {
                 Some(org) => {
-                    Ok(self.resolve_settings(tenant, OrgId::from_uuid(org), Some(key)).await?.pop())
+                    system
+                        .effective_in(transaction, tenant, OrgId::from_uuid(org), key, values)
+                        .await
                 }
                 None => Ok(None),
             }
@@ -187,11 +202,12 @@ impl OrgService {
         if let Some(guard) = declared.guard() {
             principal.require_write_at(&transaction, guard, OrgTarget::unowned(org)).await?;
         }
-        // Luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép): khoá theo khách rồi đọc giá trị trong
-        // transaction, nên hai lần lưu đồng thời không cùng lọt luật.
+        // Khoá theo khách trước khi ghi: luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép) đọc giá trị trong
+        // transaction, nên hai lần lưu đồng thời không cùng lọt luật; dời nút đọc giá trị kế thừa dưới cùng khoá, nên
+        // không quyết theo giá trị cũ khi một lần lưu đang dở.
         let system = self.setting_system()?;
+        system.lock(&transaction, tenant).await?;
         if system.has_rules(key) {
-            system.lock(&transaction, tenant).await?;
             let stored = stored(&transaction, &self.catalog).await?;
             system
                 .check_org_change(&transaction, tenant, org, key, checked.as_ref(), stored)

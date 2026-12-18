@@ -322,6 +322,46 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
     .unwrap();
 }
 
+/// Dời nút quyết step-up theo giá trị vừa commit (đọc trong transaction ghi sau khoá cài đặt), không theo bản sao đọc
+/// trễ hay cache: đặt cài đặt nới kiểm soát ở cha mới khi bản sao còn bản cũ thì API key vẫn bị từ chối dời.
+#[tokio::test]
+async fn doi_nut_xet_buoc_xac_nhan_theo_ban_vua_commit() {
+    use autoxide_kernel::access::Principal;
+
+    TestDatabase::run(async |test| {
+        let fresh = Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned)).with_step_up(
+            autoxide_kernel::unstable::access::StepUp::new(
+                Some(Timestamp::now()),
+                autoxide_kernel::time::Duration::from_mins(15),
+            ),
+        );
+        let key =
+            Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned)).via_api_key(Uuid::now_v7());
+        let app = build(test, |builder| {
+            builder.module(Controls).principal("fresh", fresh).principal("key", key)
+        })
+        .await;
+        let tree = tree(&app).await;
+        // Bản sao đọc đứng ở lúc chưa ai đặt cài đặt; cache của khách được nạp từ bản đó.
+        test.freeze_reads(app.database()).await.unwrap();
+        at(&app, &tree.r2).await;
+        let (status, body) =
+            put(&app, "fresh", &tree.r2, "controls.second_person", json!(true)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        at(&app, &tree.r2).await;
+        let uri = format!("/units/{}/move", tree.s1);
+        let (status, body) =
+            call(&app, "POST", &uri, "key", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_delegable")),
+            "{body}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
 const GUARD: autoxide_kernel::access::Permission = autoxide_kernel::access::ScopedPermission::new(
     "guarded.approve",
     "A unit set or cleared a setting; units below that do not set it themselves follow.",

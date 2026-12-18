@@ -296,6 +296,30 @@ impl SettingSystem {
         Ok(self.resolve(tenant, node, Some(key)).await?.into_iter().next())
     }
 
+    /// The effective value of per-node setting `key` at node `node` as `transaction` sees it: `stored` is every
+    /// per-node value of the tenant read in `transaction` after [`lock`](Self::lock), and the node's ancestors are
+    /// read in `transaction` too. For a decision a write depends on (no cache, no replica); `None` when no module
+    /// declares `key`.
+    pub async fn effective_in(
+        &self,
+        transaction: &impl crate::db::Executor,
+        tenant: &TenantContext,
+        node: OrgId,
+        key: &str,
+        stored: &[StoredOrgSetting],
+    ) -> Result<Option<EffectiveOrgSetting>, Error> {
+        let catalog = self.0.tree.catalog();
+        if catalog.get(key).is_none() {
+            return Ok(None);
+        }
+        let lineage = if node == root_of(tenant.id()) {
+            vec![node]
+        } else {
+            OrgTree::ancestors(transaction, tenant.id(), node).await?
+        };
+        Ok(resolve(&catalog, stored, &lineage, node, Some(key)).into_iter().next())
+    }
+
     /// The effective value of every per-node setting at node `node`, in key order.
     pub async fn effective_all(
         &self,

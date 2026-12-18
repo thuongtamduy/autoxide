@@ -531,11 +531,17 @@ impl OrgService {
         // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát (`needs_step_up`, vd "người thứ hai duyệt"): chỉ khi
         // giá trị thật sự đổi thì dời cũng đòi phiên vừa xác nhận lại (API key không làm được), như đặt thẳng giá trị;
         // dời không chạm cài đặt nào như vậy thì key, agent vẫn dời được.
+        // Đọc trong transaction này sau khoá cài đặt (thứ tự khoá: cây rồi cài đặt), không qua cache hay bản sao: máy khác
+        // vừa đặt cài đặt cần step-up thì quyết theo giá trị mới.
+        let moved = (id, before.parent_id, parent_id);
+        let watched = self
+            .catalog
+            .iter()
+            .any(|setting| setting.requires_step_up() || setting.guard().is_some());
+        let values =
+            if watched { self.locked_values(&transaction, tenant).await? } else { Vec::new() };
         for setting in self.catalog.iter().filter(|setting| setting.requires_step_up()) {
-            if self
-                .inherited_changes(tenant, id, before.parent_id, parent_id, setting.key())
-                .await?
-            {
+            if self.inherited_changes(&transaction, tenant, &values, moved, setting.key()).await? {
                 principal.require_fresh(&UNITS_WRITE)?;
                 break;
             }
@@ -545,10 +551,7 @@ impl OrgService {
         // trị thật sự đổi: nút tự đặt giá trị (cả nhánh theo nút) hay hai nút cha cùng giá trị thì dời không đổi gì.
         for setting in self.catalog.iter() {
             let Some(guard) = setting.guard() else { continue };
-            if self
-                .inherited_changes(tenant, id, before.parent_id, parent_id, setting.key())
-                .await?
-            {
+            if self.inherited_changes(&transaction, tenant, &values, moved, setting.key()).await? {
                 principal.require_write_at_unlocked(&transaction, guard, at(id)).await?;
                 principal.require_write_at_unlocked(&transaction, guard, at(parent_id)).await?;
             }
