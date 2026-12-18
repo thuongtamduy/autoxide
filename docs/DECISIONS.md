@@ -911,8 +911,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Tài khoản do người vận hành tạo chưa xác minh email** (chủ dự án, 16/12/2026): `autoxide user create` và admin đầu
   tiên lúc khởi động có `email_verified_at` rỗng; chủ tài khoản tự xác minh mới nhận email thông báo. Vì: email gõ tay
   có thể sai, mà xác minh chỉ một lần.
-- **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`).
-  Giới hạn: chữ trông giống Latin (Cyrillic) vẫn hợp lệ.
+- **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`). Mỗi nhãn (phần giữa
+  dấu `.` trước `@`, nhãn tên miền dạng Unicode) một hệ chữ theo UTS #39 "Highly Restrictive" (`Script_Extensions` của
+  `icu_properties`; Latin + Nhật / Hàn / Trung được), lỗi ô `email_mixed_scripts`.
+  Giới hạn: nhãn trọn một hệ chữ mà trông như chữ Latin (`аре` toàn Cyrillic, như `ape`) vẫn hợp lệ: chặn cần bảng
+  confusables (không có trong thư viện đang dùng) và sẽ chặn nhầm địa chỉ thật của người dùng hệ chữ đó.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
   không bắt đổi định kỳ, chặn danh sách phổ biến / đã lộ nhúng binary, kiểm offline (SecLists xato 10M, MIT, ghi ở
   `THIRD-PARTY-LICENSES`). Đổi `MIN_LENGTH` thì dựng lại danh sách theo cách ghi đầu `breached.rs`.

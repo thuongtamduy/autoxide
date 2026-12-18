@@ -10,11 +10,15 @@
 //! takes letters and digits only (no lone combining mark, symbol or emoji), and it has no
 //! whitespace, no control character, no invisible character (Unicode `Cf` and `Default_Ignorable_Code_Point`, such as
 //! U+202E, U+200D, variation selectors, Hangul fillers; private-use characters and U+FFFD too), no look-alike of `@`
-//! or `.`, and none of `<>()[]\\,;:"@`.
+//! or `.`, and none of `<>()[]\\,;:"@`. Each label (a dot-separated part of the local part, a domain label in its
+//! Unicode form) keeps to one writing system (Unicode UTS #39, "Highly Restrictive": no Cyrillic `а` inside a Latin
+//! word; Latin with Japanese, Korean or Chinese is fine), so an address cannot pass for another one.
 //!
 //! This is the only email rule of the kernel: `#[validate(email)]` uses it too.
 
 use crate::error::FieldError;
+
+mod script;
 
 /// Maximum length of an address in bytes (RFC 5321: a 256-byte path including `<` and `>`).
 pub const MAX_LENGTH: usize = 254;
@@ -31,6 +35,41 @@ pub fn normalize(email: &str) -> String {
 /// Whether `email` has the right shape `local-part@domain` under the rules at the top of the module. Call it on
 /// a value already passed through [`normalize`].
 pub fn is_valid(email: &str) -> bool {
+    check(email).is_ok()
+}
+
+/// Why an address is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    Shape,
+    /// A label mixes writing systems.
+    MixedScripts,
+}
+
+fn check(email: &str) -> Result<(), Refusal> {
+    if !shape_ok(email) {
+        return Err(Refusal::Shape);
+    }
+    let (local, domain) = email.split_once('@').ok_or(Refusal::Shape)?;
+    // Tên miền xét ở dạng Unicode (nhãn `xn--` giải ra trước): dạng ASCII che mất chữ trộn hệ.
+    let domain = if domain.is_ascii() && !has_punycode(domain) {
+        domain.to_owned()
+    } else {
+        idna::domain_to_unicode(domain).0
+    };
+    if local.split('.').chain(domain.split('.')).all(script::single_script) {
+        Ok(())
+    } else {
+        Err(Refusal::MixedScripts)
+    }
+}
+
+/// Whether a label of `domain` is written in ASCII form (`xn--…`).
+fn has_punycode(domain: &str) -> bool {
+    domain.split('.').any(|label| label.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("xn--")))
+}
+
+fn shape_ok(email: &str) -> bool {
     if email.len() > MAX_LENGTH {
         return false;
     }
@@ -56,9 +95,7 @@ pub fn is_valid(email: &str) -> bool {
 fn domain_ok(local_len: usize, domain: &str) -> bool {
     // Nhãn `xn--` là tên miền Unicode viết dạng ASCII: cũng kiểm như tên miền Unicode (punycode giải ra ký tự ẩn hay
     // dạng không chuẩn thì bị từ chối).
-    let punycode = domain
-        .split('.')
-        .any(|label| label.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("xn--")));
+    let punycode = has_punycode(domain);
     if domain.is_ascii() && !punycode {
         return ascii_domain(domain);
     }
@@ -148,15 +185,30 @@ pub fn invalid(field: &str) -> FieldError {
     FieldError::new(field, "email", "must be an email address like `name@example.com`")
 }
 
-/// The normalized email of `raw`; if the shape is wrong, adds an error of `field` to `problems` and returns
-/// `None` (the service gathers all errors and reports them once).
+/// Error of field `field` when a label of the email mixes writing systems (code `email_mixed_scripts`).
+pub fn mixed_scripts(field: &str) -> FieldError {
+    FieldError::new(
+        field,
+        "email_mixed_scripts",
+        "mixes letters of different scripts (such as Latin and Cyrillic) in one part of the address; write each \
+         part in one script",
+    )
+}
+
+/// The normalized email of `raw`; if it is refused, adds an error of `field` to `problems` (`email`, or
+/// `email_mixed_scripts`) and returns `None` (the service gathers all errors and reports them once).
 pub fn checked(raw: &str, field: &str, problems: &mut Vec<FieldError>) -> Option<String> {
     let email = normalize(raw);
-    if is_valid(&email) {
-        Some(email)
-    } else {
-        problems.push(invalid(field));
-        None
+    match check(&email) {
+        Ok(()) => Some(email),
+        Err(Refusal::Shape) => {
+            problems.push(invalid(field));
+            None
+        }
+        Err(Refusal::MixedScripts) => {
+            problems.push(mixed_scripts(field));
+            None
+        }
     }
 }
 
@@ -352,6 +404,38 @@ mod tests {
         assert_eq!(checked("nope", "reply_to", &mut problems), None);
         assert_eq!(problems.len(), 1);
         assert_eq!((problems[0].field.as_str(), problems[0].code.as_str()), ("reply_to", "email"));
+    }
+
+    // Trộn hệ chữ trong một nhãn (chữ `а` Cyrillic giữa chữ Latin…) bị từ chối ở cả phần trước `@` và tên miền, kể cả
+    // tên miền viết dạng `xn--`; mỗi nhãn một hệ chữ thì vẫn nhận.
+    #[test]
+    fn tron_he_chu_trong_mot_nhan_bi_tu_choi() {
+        for email in [
+            "p\u{0430}ypal@example.com",
+            "ada@p\u{0430}ypal.com",
+            "ada@xn--pypal-4ve.com",
+            "иван\u{0068}@example.com",
+            "\u{03B1}lpha@example.com",
+        ] {
+            assert!(!is_valid(email), "{email:?}");
+            let mut problems = Vec::new();
+            assert_eq!(checked(email, "email", &mut problems), None);
+            assert_eq!(problems[0].code, "email_mixed_scripts", "{email:?}");
+        }
+        for email in [
+            "иван@пример.рф",
+            "người.dùng@ví-dụ.vn",
+            "ivan.иван@example.com",
+            "東京タワー@example.jp",
+            "tokyo東京@example.jp",
+            "ada@東京.jp",
+        ] {
+            assert!(is_valid(email), "{email:?}");
+        }
+        // Sai dạng vẫn báo `email`.
+        let mut problems = Vec::new();
+        checked("nope", "email", &mut problems);
+        assert_eq!(problems[0].code, "email");
     }
 
     // Property test: chuỗi bất kỳ, kể cả Unicode lạ; độ dài đếm theo byte.
