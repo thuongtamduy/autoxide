@@ -12,7 +12,7 @@ async fn backup_mang_theo_file_da_tai_len() {
         let files_a = scratch.0.join("files-a");
         let storage = [("AUTOXIDE_FILES_DIR", files_a.display().to_string())];
         let runtime = start(test.url(), &storage).await;
-        let (token, secret) = admin_session(&runtime, "root@example.com").await;
+        let (token, totp) = admin_session(&runtime, "root@example.com").await;
         let auth = format!("Bearer {token}");
         let image = png(7, 5);
         let (status, uploaded) =
@@ -33,17 +33,11 @@ async fn backup_mang_theo_file_da_tai_len() {
         let runtime = runtime::start(settings(&restored, &files_b), Migrations::RequireApplied)
             .await
             .unwrap();
-        // Bản khôi phục giữ TOTP của quản trị viên; mã lần đăng nhập trước đã dùng nên lấy bước kế tiếp.
-        let later = crate::e2e::usable::kit::unix_now() + 30;
+        // Bản khôi phục giữ TOTP của quản trị viên (và bước mã đã dùng: `Totp` lấy bước sau đó).
         let post = runtime_post(&runtime);
-        let token = crate::e2e::usable::kit::totp_sign_in(
-            post,
-            "root@example.com",
-            ADMIN_PASSWORD,
-            &secret,
-            later,
-        )
-        .await;
+        let token =
+            crate::e2e::usable::kit::totp_sign_in(post, "root@example.com", ADMIN_PASSWORD, &totp)
+                .await;
         let auth = format!("Bearer {token}");
         let headers = [("authorization", auth.as_str())];
         let (status, _, file) =
