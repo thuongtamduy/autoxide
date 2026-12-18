@@ -18,7 +18,8 @@ use uuid::Uuid;
 use super::{GuardianInput, RequestResponse};
 use crate::permissions::{REQUESTS_EXPORT, REQUESTS_MANAGE, REQUESTS_READ};
 use crate::request_contact::Contact;
-use crate::requests::{NewRequest, ReceivedRequest, RequestChanges, RequestFilter};
+use crate::request_lists::RequestFilter;
+use crate::requests::{NewRequest, ReceivedRequest, RequestChanges};
 use crate::service::PrivacyService;
 use autoxide_kernel::i18n::Language;
 
@@ -131,6 +132,14 @@ pub(crate) struct LiftRequest {
     pub reason: String,
 }
 
+/// Why staff confirm the address left with a request for its owner.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConfirmContactRequest {
+    /// How staff know the address is theirs (e.g. the parent came in person and showed it); 1 to 1000 characters.
+    pub reason: String,
+}
+
 /// Which requests to list.
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
@@ -198,7 +207,8 @@ pub(super) async fn submit_my_request(
     ValidJson(input): ValidJson<SubmitRequest>,
 ) -> Result<Created<RequestResponse>, Error> {
     let request = service.submit_own_request(&tenant, &principal, input.into_new(language)).await?;
-    Ok(Created::new(format!("/privacy/me/requests/{}", request.id), request.into()))
+    let location = format!("/privacy/me/requests/{}", request.id);
+    Ok(Created::new(location, RequestResponse::for_subject(request)))
 }
 
 /// List your requests.
@@ -223,7 +233,7 @@ pub(super) async fn list_my_requests(
 ) -> Result<Page<RequestResponse>, Error> {
     let page =
         service.list_own_requests(&tenant, &principal, &PageRequest::try_from(query)?).await?;
-    Ok(page.map(RequestResponse::from))
+    Ok(page.map(RequestResponse::for_subject))
 }
 
 /// Get one of your requests.
@@ -250,7 +260,7 @@ pub(super) async fn get_my_request(
     if request.user_id != principal.user_id() {
         return Err(crate::requests::request_not_found(id));
     }
-    Ok(Data { data: request.into() })
+    Ok(Data { data: RequestResponse::for_subject(request) })
 }
 
 /// Record a request a data subject made on another channel.
@@ -491,6 +501,40 @@ pub(super) async fn lift_privacy_request(
 ) -> Result<Data<RequestResponse>, Error> {
     principal.require(&REQUESTS_MANAGE)?;
     let request = service.lift_restriction(&tenant, &principal, id, input.reason).await?;
+    Ok(Data { data: request.into() })
+}
+
+/// Confirm the email address left with a request, for its owner.
+///
+/// For an address still `pending` (`contact_status`): staff who checked it belongs to the person who left it (a parent
+/// who came in person, a call back) confirm it, with the reason. From then on it is as if its owner had confirmed it
+/// from the mail: news of the request is mailed there, including an extension or closing told before. The address
+/// itself is never returned. Calling it again once `confirmed` or `on_record` returns the request unchanged. Requires
+/// `privacy.requests.manage` for the whole tenant. An AI agent's call waits for a person's approval (202).
+#[endpoint(
+    post,
+    path = "/requests/{id}/contact/confirm",
+    permission = "privacy.requests.manage",
+    approval = "agent",
+    params(("id" = Uuid, Path, description = "Id of the request.")),
+    request_body = ConfirmContactRequest,
+    responses(
+        (status = 200, description = "The request, its address `confirmed`.", body = Data<RequestResponse>),
+        (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
+        (status = 404, description = "No request with this id; code `privacy.request_not_found`.", body = Problem),
+        (status = 409, description = "No address waiting for confirmation: none was left, it was removed, or its time to confirm ran out; code `privacy.request_contact_missing`.", body = Problem),
+        (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),
+    )
+)]
+pub(super) async fn confirm_privacy_request_contact(
+    State(service): State<Arc<PrivacyService>>,
+    tenant: TenantContext,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    ValidJson(input): ValidJson<ConfirmContactRequest>,
+) -> Result<Data<RequestResponse>, Error> {
+    principal.require(&REQUESTS_MANAGE)?;
+    let request = service.confirm_contact_for(&tenant, &principal, id, input.reason).await?;
     Ok(Data { data: request.into() })
 }
 

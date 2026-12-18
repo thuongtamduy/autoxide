@@ -1,11 +1,9 @@
-//! `cargo xtask migration-releases record <X.Y.Z> [--from <file>]`: ghi vào `crates/app/migration-releases.json` các
+//! `cargo xtask migration-releases record <X.Y.Z>`: ghi vào `crates/app/migration-releases.json` các
 //! migration lần đầu có ở bản X.Y.Z. `autoxide rollback --to X.Y.Z` dựa vào bảng này
 //! để biết bản X.Y.Z gồm những migration nào. Chạy lúc phát hành, trước khi tag (`docs/RELEASING.md`).
 //!
 //! Danh sách migration lấy từ `cargo run -p autoxide -- migrate manifest` (binary đang build: mọi module, kể cả
-//! module đang tắt), hay từ `--from <file>` (mỗi dòng `<module>/<tên>`; `scripts/migration-releases-backfill.sh` sinh
-//! file này từ image Docker của một bản đã phát hành). Migration đã có trong bảng giữ bản đầu tiên của nó; ghi lại
-//! cùng một bản là không đổi gì.
+//! module đang tắt). Migration đã có trong bảng giữ bản đầu tiên của nó; ghi lại cùng một bản là không đổi gì.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -23,16 +21,11 @@ struct Table {
     introduced: BTreeMap<String, String>,
 }
 
-pub fn record(root: &Path, version: &str, from: Option<&str>) -> Result<usize, String> {
+pub fn record(root: &Path, version: &str) -> Result<usize, String> {
     if !is_version(version) {
         return Err(format!("`{version}` is not a version `X.Y.Z`"));
     }
-    let names = match from {
-        Some(file) => {
-            fs::read_to_string(file).map_err(|error| format!("cannot read {file}: {error}"))?
-        }
-        None => manifest(root)?,
-    };
+    let names = manifest(root)?;
     let path = root.join(FILE);
     let mut table: Table = match fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{FILE}: {error}"))?,
