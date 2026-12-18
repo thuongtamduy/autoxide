@@ -243,6 +243,31 @@ async fn hai_muc_thoi_han_luu_trung_ten_trong_mot_module_la_loi() {
     .unwrap();
 }
 
+/// `Manifest::unexported_tables` chỉ nhận bảng của chính module: không bỏ được bảng của module khác khỏi bản xuất.
+#[tokio::test]
+async fn bang_khong_xuat_phai_cua_chinh_module() {
+    TestDatabase::run(async |database| {
+        struct Hides(&'static str);
+        impl Module for Hides {
+            fn manifest(&self) -> Manifest {
+                Manifest::new("shop", "").unexported_tables([self.0])
+            }
+        }
+        let db = connect(database).await;
+        Modules::new(vec![Box::new(Hides("shop_private"))]).unwrap().start(&db).unwrap();
+
+        let mut modules = Modules::new(vec![Box::new(Hides("billing_invoices"))]).unwrap();
+        let error = modules.start(&db).unwrap_err().to_string();
+
+        assert!(
+            error.contains("module `shop` leaves table `billing_invoices` out of exports"),
+            "{error}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn hai_module_cong_bo_cung_mot_trait_la_loi() {
     TestDatabase::run(async |database| {

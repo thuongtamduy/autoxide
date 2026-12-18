@@ -3,22 +3,24 @@
 //! (Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 Điều 3 khoản 2, 3: chỉ xử lý đúng phạm vi mục đích, lưu vừa đủ thời gian).
 //! Bên gửi đánh dấu thư lúc gửi; module `mail` không biết thư là gì.
 //!
-//! - **Nhật ký** (`messages`): dòng không có người nhận (cột `recipient` rỗng), mã băm tính theo khoá riêng gồm cả mã
-//!   thư ([`MessageLog::private_hash`](crate::messages::MessageLog::private_hash)). API nhật ký (danh sách, chi tiết,
-//!   lọc) không bao giờ trả dòng này: một dòng mới, dù không người nhận, xuất hiện ngay sau khi ai đó gửi yêu cầu cho
-//!   địa chỉ X qua API công khai là lộ X có trong hệ thống. Dòng chỉ để phản hồi dội nêu `Message-ID` tìm đúng thư.
-//!   Thư riêng tư cũng không ghi trạng thái kết nối SMTP và không phát `mail.delivery_failed` (cùng lý do: giờ đổi).
+//! - **Nhật ký riêng** (`mail_private_recipients`, một dòng mỗi thư, khoá là ID job): trạng thái, mã thư
+//!   (`Message-ID`), mã băm theo khoá riêng gồm cả mã thư
+//!   ([`MessageLog::private_hash`](crate::messages::MessageLog::private_hash)), tài khoản nhận nếu có, và cả thư
+//!   (người nhận, tiêu đề, thân, header) khi còn chờ gửi. Thư riêng tư KHÔNG có dòng ở `mail_messages`: một dòng mới ở
+//!   nhật ký chung (API, bản xuất dữ liệu khách, xuất dữ liệu cá nhân) ngay sau khi ai đó gửi yêu cầu cho địa chỉ X qua
+//!   API công khai là lộ X có trong hệ thống. Bảng này và `mail_private_blocks` không vào bản xuất dữ liệu khách
+//!   (`Manifest::unexported_tables`), không API nào đọc; dòng chỉ để bộ gửi theo dõi thư và phản hồi dội nêu
+//!   `Message-ID` tìm đúng thư (mọi trạng thái). Thư riêng tư cũng không ghi trạng thái kết nối SMTP và không phát
+//!   `mail.delivery_failed`.
 //! - **Đường gửi:** máy chủ SMTP chung của người vận hành khi máy chủ có (`AUTOXIDE_MAIL_SMTP_URL`), kể cả khi khách
 //!   đặt SMTP riêng — người đặt `mail.connection.smtp.url` đọc được người nhận ở log máy chủ của họ. Máy chủ chỉ ghi
 //!   file (không có SMTP): thư đi SMTP riêng của khách như mọi thư (giới hạn ghi ở `docs/DECISIONS.md`).
-//! - **Nội dung thư** (người nhận, tiêu đề, thân, header): không nằm trong payload job (bảng job giữ 7 ngày sau khi
-//!   xong; payload chỉ còn cờ `private`), mà ở bảng `mail_private_recipients` theo ID job; xoá khi job xong (gửi, dội,
-//!   bỏ qua, lỗi vĩnh viễn) hay bỏ cuộc. Lịch dọn nhật ký hằng ngày xoá dòng mà thư không còn chờ gửi (dòng nhật ký đã
-//!   qua `queued` / `waiting`: job xong mà lần xoá lỗi), dòng mà dòng nhật ký vẫn `queued` / `waiting` nhưng không đổi
-//!   quá [`ORPHAN_DAYS`] ngày (job đã xong mà cả lần ghi trạng thái lẫn lần xoá cùng lỗi: mỗi lần thử hay mỗi lần chờ
-//!   hạn mức đều ghi lại giờ), và dòng mà nhật ký đã dọn mất quá [`ORPHAN_DAYS`] ngày từ lúc xếp hàng. Job chạy khi dòng
-//!   đã bị xoá thì thất bại với mã [`FORGOTTEN`], không gửi. Xoá tài khoản nhận (`Mail::to_user`) xoá thư theo cột
-//!   `user_id` của bảng này (`erasure.rs`), không phụ thuộc nhật ký còn dòng.
+//! - **Nội dung thư** không nằm trong payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ còn cờ `private`).
+//!   Cột `mail` bị xoá trắng khi job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn) hay bỏ cuộc. Lịch dọn hằng ngày xoá trắng
+//!   thư mà trạng thái đã qua `queued` / `waiting` (job xong mà lần xoá lỗi) hay còn chờ mà không đổi quá
+//!   [`STALE_DAYS`] ngày (mỗi lần thử, mỗi lần chờ hạn mức đều ghi lại giờ), và xoá hẳn dòng đã xong quá hạn nhật ký
+//!   (`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`). Job chạy khi thư đã bị xoá thì thất bại với mã [`FORGOTTEN`], không gửi.
+//!   Xoá tài khoản nhận (`Mail::to_user`) xoá dòng theo cột `user_id` (`erasure.rs`).
 //! - **Dấu chặn** (`mail_private_blocks`): dội cứng của thư riêng tư (lúc gửi, hay phản hồi nêu `Message-ID`) KHÔNG
 //!   vào sổ dội (giờ ghi trên sổ khớp giờ một yêu cầu qua API công khai là lộ địa chỉ), mà thành dấu chặn chỉ có ID là
 //!   HMAC của địa chỉ ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)) — không API nào liệt
@@ -28,15 +30,13 @@
 //!   đó, kể cả quảng cáo (NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Giờ khiếu nại do chính chủ địa chỉ quyết, không theo giờ
 //!   một yêu cầu, và khiếu nại như vậy cũng đến với thư thường — sổ dội không nói được nó về thư nào.
 //!   Phản hồi KHÔNG nêu `Message-ID` thì không biết nói về thư nào: vào sổ dội như thường.
-//! - **Bị bỏ:** thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn) bị bỏ lúc xếp hàng (không dòng nhật ký) và lúc
-//!   gửi (dòng nhật ký `skipped`, API không trả); sổ dội chỉ được đọc, không ghi lần bỏ.
+//! - **Bị bỏ:** thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn) bị bỏ lúc xếp hàng (không dòng nào) và lúc
+//!   gửi (dòng riêng `skipped`); sổ dội chỉ được đọc, không ghi lần bỏ.
 //! - **Hạn mức:** qua máy chủ SMTP chung, thư riêng tư không lấy lượt của khách (khách tự hạ được hạn mức rồi xem thư
 //!   của mình có phải chờ là dò ra người nhận).
 //! - Thư riêng tư không có cc / bcc (lỗi kiểm `cc`, `bcc`): header `Cc` sẽ lộ người nhận cho nhau.
 //! - Tách khách: job không đi theo (kernel chỉ chờ job tới hạn chạy xong), bảng này cũng ở lại khách nguồn — job chạy
 //!   tiếp ở đó, đủ địa chỉ. Gộp khách: kernel đưa mọi job chưa xong của khách bị gộp vào dead-letter, như mọi thư.
-
-use std::collections::HashSet;
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
@@ -45,7 +45,6 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use crate::messages::Status;
-use crate::messages::entity::MailMessage;
 use crate::service::SendMail;
 
 pub(crate) mod entity {
@@ -57,15 +56,25 @@ pub(crate) mod entity {
     #[derive(Record, Clone, Debug, PartialEq, Eq)]
     #[record(table = "mail_private_recipients", scope = tenant)]
     pub(crate) struct PrivateRecipient {
-        /// ID của job gửi thư (cũng là ID dòng nhật ký).
+        /// ID của job gửi thư.
         #[record(primary_key)]
         pub id: Uuid,
         pub tenant_id: TenantKey,
-        /// Tài khoản nhận (`Mail::to_user`), nếu bên gửi nêu: xoá tài khoản thì xoá thư.
+        /// Tài khoản nhận (`Mail::to_user`), nếu bên gửi nêu: xoá tài khoản thì xoá dòng.
         pub user_id: Option<Uuid>,
-        /// Cả thư (JSON của `SendMail`, có người nhận): payload job chỉ còn cờ `private`.
+        /// Phần UUID của `Message-ID`: phản hồi dội nêu nó tìm đúng dòng.
+        pub message_id: Uuid,
+        /// `MessageLog::private_hash` của (mã thư, địa chỉ): không đảo ra địa chỉ, không khớp mã băm của nhật ký chung.
+        pub recipient_hash: String,
+        /// Trạng thái như nhật ký chung (`messages::Status`).
+        pub status: String,
+        /// Mã lỗi khi thất bại phía mình (vd [`super::FORGOTTEN`]).
+        pub failure: Option<String>,
+        /// Cả thư (JSON của `SendMail`, có người nhận) khi còn chờ gửi; rỗng khi xong.
         pub mail: String,
         pub created_at: Timestamp,
+        /// Lần đổi trạng thái cuối (mỗi lần thử, mỗi lần chờ hạn mức).
+        pub updated_at: Timestamp,
     }
 
     #[derive(Record, Clone, Debug, PartialEq, Eq)]
@@ -82,31 +91,49 @@ pub(crate) mod entity {
 
 use entity::{PrivateBlock as Block, PrivateRecipient as Row};
 
-/// Dòng mà nhật ký đã dọn mất (không còn biết thư chờ hay xong) bị xoá sau chừng này ngày kể từ lúc xếp hàng; dòng mà
-/// dòng nhật ký còn chờ nhưng không đổi chừng này ngày cũng vậy: hơn thời gian thử lại tối đa của job gửi (~4,5 ngày).
-pub(crate) const ORPHAN_DAYS: u32 = 7;
+/// Thư còn chờ mà trạng thái không đổi chừng này ngày thì job đã xong / bỏ cuộc mà lần ghi trạng thái và lần xoá cùng
+/// lỗi: hơn thời gian thử lại tối đa của job gửi (~4,5 ngày).
+pub(crate) const STALE_DAYS: u32 = 7;
 
-/// Mã lỗi trong nhật ký khi job chạy mà thư đã bị xoá.
+/// Mã lỗi khi job chạy mà thư đã bị xoá.
 pub(crate) const FORGOTTEN: &str = "mail.recipient_forgotten";
 
-/// Mỗi lô của lịch dọn.
-const SWEEP_BATCH: u64 = 500;
+/// Trạng thái đã xong (không còn chờ gửi).
+fn finished() -> Vec<String> {
+    Status::ALL
+        .into_iter()
+        .filter(|status| !matches!(status, Status::Queued | Status::Waiting))
+        .map(|status| status.as_str().to_owned())
+        .collect()
+}
 
-/// Giữ cả thư `mail` (có người nhận) cho job `id` gửi tới tài khoản `user` (nếu có), trong `transaction` xếp hàng job
-/// (không có job mà thiếu thư).
+/// Thư riêng tư mới, chưa ghi: tính trước transaction (mã băm cần khoá của khách).
+pub(crate) struct Kept {
+    pub(crate) user_id: Option<Uuid>,
+    pub(crate) message_id: Uuid,
+    pub(crate) recipient_hash: String,
+}
+
+/// Ghi thư `mail` cho job `id`, trạng thái `queued`, trong `transaction` xếp hàng job (không có job mà thiếu thư).
 pub(crate) async fn keep(
     transaction: &TenantTx,
     tenant: &TenantContext,
     id: Uuid,
-    user: Option<Uuid>,
+    kept: Kept,
     mail: &SendMail,
 ) -> Result<(), Error> {
+    let at = Timestamp::now();
     let row = Row {
         id,
         tenant_id: TenantKey::new(tenant.id()),
-        user_id: user,
+        user_id: kept.user_id,
+        message_id: kept.message_id,
+        recipient_hash: kept.recipient_hash,
+        status: Status::Queued.as_str().to_owned(),
+        failure: None,
         mail: serde_json::to_string(mail).map_err(Error::internal)?,
-        created_at: Timestamp::now(),
+        created_at: at,
+        updated_at: at,
     };
     transaction.insert(row).exec().await?;
     Ok(())
@@ -114,15 +141,93 @@ pub(crate) async fn keep(
 
 /// Thư của job `id`; `None` khi đã xoá. Đọc `read_latest()`: dẫn tới một lần gửi.
 pub(crate) async fn mail(tenant: &TenantContext, id: Uuid) -> Result<Option<SendMail>, Error> {
-    let row = tenant.db().read_latest().find::<Row>().filter(Row::ID.eq(id)).one().await?;
+    let row = tenant
+        .db()
+        .read_latest()
+        .find::<Row>()
+        .filter(Row::ID.eq(id))
+        .filter(Row::MAIL.ne(String::new()))
+        .one()
+        .await?;
     row.map(|row| serde_json::from_str(&row.mail).map_err(Error::internal)).transpose()
 }
 
-/// Xoá thư của job `id` (job đã xong hay bỏ cuộc). Gọi lại vô hại.
+/// Xoá thư (người nhận, tiêu đề, thân) của job `id` khi job đã xong hay bỏ cuộc; dòng trạng thái ở lại tới hạn nhật ký.
+/// Gọi lại vô hại.
 pub(crate) async fn forget(tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     let transaction = tenant.db().begin_write().await?;
-    transaction.delete::<Row>().filter(Row::ID.eq(id)).exec().await?;
+    transaction
+        .update::<Row>()
+        .set(Row::MAIL, String::new())
+        .filter(Row::ID.eq(id))
+        .exec()
+        .await?;
     transaction.commit().await
+}
+
+/// Đổi trạng thái thư `id` (khi nó còn chưa xong) trong `transaction`; `failure`: mã lỗi phía mình.
+pub(crate) async fn mark_in(
+    transaction: &TenantTx,
+    id: Uuid,
+    status: Status,
+    failure: Option<&str>,
+) -> Result<(), Error> {
+    let mut update = transaction
+        .update::<Row>()
+        .set(Row::STATUS, status.as_str().to_owned())
+        .set(Row::UPDATED_AT, Timestamp::now())
+        .filter(Row::ID.eq(id))
+        .filter(Row::STATUS.is_in(Status::OPEN.map(|open| open.as_str().to_owned())));
+    if let Some(failure) = failure {
+        update = update.set(Row::FAILURE, Some(failure.to_owned()));
+    }
+    update.exec().await?;
+    Ok(())
+}
+
+/// Như [`mark_in`], trong transaction riêng.
+pub(crate) async fn mark(
+    tenant: &TenantContext,
+    id: Uuid,
+    status: Status,
+    failure: Option<&str>,
+) -> Result<(), Error> {
+    let transaction = tenant.db().begin_write().await?;
+    mark_in(&transaction, id, status, failure).await?;
+    transaction.commit().await
+}
+
+/// Thư riêng tư mã `message_id` có mã băm `hash` ([`MessageLog::private_hash`](crate::messages::MessageLog::private_hash)
+/// của đúng địa chỉ được báo), ở MỌI trạng thái: phản hồi về nó không bao giờ rơi vào sổ dội công khai (kể cả khi lần
+/// ghi `sent` lỗi và dòng còn `queued`).
+pub(crate) async fn find(
+    tenant: &TenantContext,
+    message_id: Uuid,
+    hash: &str,
+) -> Result<Option<Uuid>, Error> {
+    let row = tenant
+        .db()
+        .read_latest()
+        .find::<Row>()
+        .filter(Row::MESSAGE_ID.eq(message_id))
+        .filter(Row::RECIPIENT_HASH.eq(hash.to_owned()))
+        .one()
+        .await?;
+    Ok(row.map(|row| row.id))
+}
+
+/// Nhà cung cấp báo về thư `id` (dội, khiếu nại): đổi sang `status`, trong `transaction` của phản hồi. Thư đã bị khiếu
+/// nại giữ trạng thái đó.
+pub(crate) async fn reported(transaction: &TenantTx, id: Uuid, status: Status) -> Result<(), Error> {
+    transaction
+        .update::<Row>()
+        .set(Row::STATUS, status.as_str().to_owned())
+        .set(Row::UPDATED_AT, Timestamp::now())
+        .filter(Row::ID.eq(id))
+        .filter(Row::STATUS.ne(Status::Complained.as_str().to_owned()))
+        .exec()
+        .await?;
+    Ok(())
 }
 
 /// Đặt (hay làm mới) dấu chặn `block` ([`MessageLog::private_block`](crate::messages::MessageLog::private_block)),
@@ -160,72 +265,38 @@ pub(crate) async fn unblock(transaction: &TenantTx, block: Uuid) -> Result<(), E
     Ok(())
 }
 
-/// Lịch dọn của mọi khách trên database của `sweep`: thư không còn chờ gửi (dòng nhật ký đã xong, còn chờ mà không đổi
-/// quá [`ORPHAN_DAYS`] ngày, hay đã dọn mất quá [`ORPHAN_DAYS`] ngày), dấu chặn quá `block_days` ngày. Trả số dòng đã
-/// xoá.
+/// Lịch dọn của mọi khách trên database của `sweep`: xoá trắng thư không còn chờ gửi (đã xong, hay còn chờ mà không
+/// đổi quá [`STALE_DAYS`] ngày), xoá dòng đã xong quá `message_days` ngày, dấu chặn quá `block_days` ngày. Trả số dòng
+/// đã đổi / xoá.
 pub(crate) async fn sweep(
     sweep: AllTenants<'_>,
     at: Timestamp,
+    message_days: u32,
     block_days: u32,
 ) -> Result<u64, Error> {
-    let orphan_cutoff = at - Duration::from_hours(24 * i64::from(ORPHAN_DAYS));
-    let pending: Vec<String> =
-        [Status::Queued, Status::Waiting].map(|s| s.as_str().to_owned()).into();
-    let mut deleted = 0;
-    let mut after: Option<Uuid> = None;
-    loop {
-        // Duyệt theo khoá chính (lô sau bắt đầu sau ID cuối lô trước): dòng còn giữ không làm vòng lặp quay mãi.
-        // `read_latest`: quyết định xoá dựa trên trạng thái vừa ghi của thư.
-        let read = sweep.read_latest();
-        let mut page = read.find::<Row>();
-        if let Some(after) = after {
-            page = page.filter(Row::ID.gt(after));
-        }
-        let rows: Vec<(Uuid, Timestamp)> = page
-            .order_asc(Row::ID)
-            .select((Row::ID, Row::CREATED_AT))
-            .limit(SWEEP_BATCH)
-            .all()
-            .await?;
-        let Some((last, _)) = rows.last() else { break };
-        after = Some(*last);
-        let ids: Vec<Uuid> = rows.iter().map(|(id, _)| *id).collect();
-        let logged: Vec<(Uuid, String, Timestamp)> = sweep
-            .read_latest()
-            .find::<MailMessage>()
-            .filter(MailMessage::ID.is_in(ids))
-            .select((MailMessage::ID, MailMessage::STATUS, MailMessage::UPDATED_AT))
-            .all()
-            .await?;
-        // Còn chờ thật: dòng nhật ký `queued` / `waiting` vừa đổi trong [`ORPHAN_DAYS`] ngày. Lâu hơn thì job đã xong
-        // hay bỏ cuộc mà lần ghi trạng thái và lần xoá cùng lỗi.
-        let waiting: HashSet<Uuid> = logged
-            .iter()
-            .filter(|(_, status, updated_at)| {
-                pending.contains(status) && *updated_at >= orphan_cutoff
-            })
-            .map(|(id, _, _)| *id)
-            .collect();
-        let known: HashSet<Uuid> = logged.iter().map(|(id, _, _)| *id).collect();
-        let gone: Vec<Uuid> = rows
-            .iter()
-            .filter(|(id, created_at)| {
-                !waiting.contains(id) && (known.contains(id) || *created_at < orphan_cutoff)
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        if !gone.is_empty() {
-            let transaction = sweep.begin_write().await?;
-            // Dòng nhật ký đã qua `queued` / `waiting` không quay lại (job xong rồi); dòng chờ đứng yên quá hạn là job
-            // đã xong: không cần đọc lại trong transaction.
-            deleted += transaction.delete::<Row>().filter(Row::ID.is_in(gone)).exec().await?;
-            transaction.commit().await?;
-        }
-    }
+    let stale = at - Duration::from_hours(24 * i64::from(STALE_DAYS));
+    let old = at - Duration::from_hours(24 * i64::from(message_days));
     let block_cutoff = at - Duration::from_hours(24 * i64::from(block_days));
     let transaction = sweep.begin_write().await?;
-    deleted +=
-        transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
+    // Bảng nhỏ (chỉ thư riêng tư): mỗi bước một câu.
+    let mut changed = transaction
+        .update::<Row>()
+        .set(Row::MAIL, String::new())
+        .filter(Row::MAIL.ne(String::new()))
+        .filter(
+            autoxide_kernel::db::Cond::any()
+                .with(Row::STATUS.is_in(finished()))
+                .with(Row::UPDATED_AT.lt(stale)),
+        )
+        .exec()
+        .await?;
+    changed += transaction
+        .delete::<Row>()
+        .filter(Row::MAIL.eq(String::new()))
+        .filter(Row::CREATED_AT.lt(old))
+        .exec()
+        .await?;
+    changed += transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
     transaction.commit().await?;
-    Ok(deleted)
+    Ok(changed)
 }

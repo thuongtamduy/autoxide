@@ -32,7 +32,7 @@ async fn quan_tri_khong_phan_biet_duoc_thu_rieng_tu() {
         assert_eq!(admin_view(&app).await, before, "sent");
         let hidden: Vec<(uuid::Uuid,)> = all_tenants(app.database())
             .read_latest()
-            .sql("SELECT id FROM mail_messages WHERE recipient = ''")
+            .sql("SELECT id FROM mail_private_recipients")
             .all()
             .await
             .unwrap();

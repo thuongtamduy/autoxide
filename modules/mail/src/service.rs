@@ -359,20 +359,31 @@ impl Mailer for MailService {
                 };
                 options = options.unique_key(unique_key(&key, copy, &address));
             }
-            // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách).
-            let entry = self
-                .messages
-                .entry(
-                    tenant,
-                    &recipient,
-                    dedupe,
-                    Status::Queued,
-                    copy,
-                    mail.to_user,
+            // Dòng nhật ký tính trước khi mở transaction (mã băm người nhận đọc khoá của khách). Thư riêng tư: chỉ dòng ở
+            // nhật ký riêng (`crate::private`), không dòng nào ở nhật ký chung.
+            let entry = if mail.private_recipient {
+                let address = crate::bounces::address_of(&recipient)
+                    .unwrap_or_else(|| recipient.trim().to_lowercase());
+                Log::Private(crate::private::Kept {
+                    user_id: mail.to_user,
                     message_id,
-                    mail.private_recipient,
+                    recipient_hash: self.messages.private_hash(tenant, message_id, &address).await?,
+                })
+            } else {
+                Log::Public(
+                    self.messages
+                        .entry(
+                            tenant,
+                            &recipient,
+                            dedupe,
+                            Status::Queued,
+                            copy,
+                            mail.to_user,
+                            message_id,
+                        )
+                        .await?,
                 )
-                .await?;
+            };
             let job = SendMail {
                 to: mail.to.trim().to_owned(),
                 cc: cc_header.clone(),
@@ -415,16 +426,21 @@ impl Mailer for MailService {
         let transaction = tenant.db().begin_write().await?;
         let mut ids = Vec::new();
         for (job, options, entry, private) in jobs {
-            // Tài khoản nhận (chỉ bản `to`): xoá tài khoản thì xoá cả thư riêng tư đang chờ (`erasure.rs`).
-            let user = entry.user_id();
             let id = self.queue.enqueue(&transaction, tenant, &job, options).await?;
             // Nhật ký: dòng của thư mang ID của job, cùng transaction (không có thư mà thiếu dòng, hay ngược lại). Khoá
             // chống trùng đã có thư: không job mới, không dòng mới.
             if let Some(id) = id {
-                if let Some(mail) = &private {
-                    crate::private::keep(&transaction, tenant, id, user, mail).await?;
+                match (entry, &private) {
+                    (Log::Private(kept), Some(mail)) => {
+                        crate::private::keep(&transaction, tenant, id, kept, mail).await?;
+                    }
+                    (Log::Public(entry), _) => {
+                        self.messages.record(&transaction, tenant, id, entry).await?
+                    }
+                    (Log::Private(_), None) => {
+                        return Err(Error::internal("a private mail without its content"));
+                    }
                 }
-                self.messages.record(&transaction, tenant, id, entry).await?;
                 ids.push(id);
             }
         }
@@ -433,6 +449,12 @@ impl Mailer for MailService {
         tracing::info!(job_ids = ?ids, "mail queued");
         Ok(())
     }
+}
+
+/// Dòng nhật ký của một bản thư: nhật ký chung, hay nhật ký riêng của thư riêng tư.
+enum Log {
+    Public(crate::messages::Entry),
+    Private(crate::private::Kept),
 }
 
 #[cfg(test)]

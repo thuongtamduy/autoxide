@@ -232,6 +232,19 @@ impl Modules {
                 secret_columns.push((table, column));
             }
         }
+        // Bảng không xuất: cũng chỉ bảng của chính module.
+        let mut unexported_tables = Vec::new();
+        for module in every() {
+            for table in module.manifest().unexported_tables {
+                if !table.starts_with(&format!("{}_", module.name())) {
+                    return Err(ModuleError(format!(
+                        "module `{}` leaves table `{table}` out of exports, but it is not its own",
+                        module.name()
+                    )));
+                }
+                unexported_tables.push(table);
+            }
+        }
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
@@ -278,6 +291,7 @@ impl Modules {
             retained,
             retained_keys,
             secret_columns,
+            unexported_tables,
             policies,
             dormant,
             erase_hooks,

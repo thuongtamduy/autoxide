@@ -288,6 +288,13 @@ impl Mailer for GuardedMailer {
         if allowed {
             return self.inner.send(tenant, mail).await;
         }
+        // Người nhận riêng tư (`Mail::private_recipient`): người đọc hộp thư giả (`kernel.sandboxes.read`) không được biết
+        // thư gửi tới ai — kể cả việc có thư: một thư bị giữ ngay sau một yêu cầu qua API công khai là lộ người nhận.
+        // Bỏ hẳn, không gửi, không giữ; log không mang người nhận.
+        if mail.private_recipient {
+            tracing::info!(tenant_id = %tenant.id(), "sandbox mail with a private recipient dropped");
+            return Ok(());
+        }
         // Hộp thư giả ghi `to` và `cc` (người nhận đều thấy) nhưng chỉ ĐẾM `bcc`: địa chỉ bcc không lộ cho ai đọc hộp
         // thư giả, như nó không lộ trong thư thật.
         let message = HeldMessage::new(HeldChannel::Mail, "mail", HeldReason::RecipientNotAllowed)

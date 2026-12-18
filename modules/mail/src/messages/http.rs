@@ -61,7 +61,6 @@ impl From<MailMessage> for MailMessageResponse {
     fn from(row: MailMessage) -> Self {
         MailMessageResponse {
             id: row.id,
-            // Dòng của thư riêng tư (người nhận rỗng) không bao giờ tới đây: `MessageLog::list` / `get` lọc đi.
             recipient: row.recipient,
             template: row.template,
             status: row.status,

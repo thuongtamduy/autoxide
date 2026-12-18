@@ -71,8 +71,9 @@ pub struct Mail {
     /// without it the mail is linked to no account, as before.
     pub to_user: Option<Uuid>,
     /// The `to` recipient must not be identifiable by the tenant's administrators, e.g. a mail to a raw address of a
-    /// person without an account about a request on their personal data. The mail never shows in the mail log API
-    /// (list, filters, single mail), records no use of the mail connection and emits no `mail.delivery_failed`; a
+    /// person without an account about a request on their personal data. The mail has no row in the mail log (its
+    /// API, the tenant data export, the personal data export), records no use of the mail connection, emits no
+    /// `mail.delivery_failed` and is never held in a sandbox's fake mailbox (dropped when not allowed there); a
     /// hard bounce reported with the mail (at sending, or with its `Message-ID`) does not enter the bounce list (it
     /// blocks later private mail to that address only), while a spam complaint does, like any complaint. It goes
     /// through the server's shared SMTP server when one is configured, even if the tenant set its own, and then does

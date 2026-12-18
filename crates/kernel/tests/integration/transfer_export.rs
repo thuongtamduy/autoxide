@@ -104,7 +104,7 @@ async fn ban_xuat_giu_ngay_thoi_diem_va_null() {
         let tables = TenantTables::read(&database, &database, &["keep"], &[]).await.unwrap();
         let (sink, mut receiver) = tokio::sync::mpsc::channel(8);
         let counted =
-            tables.export(&database, TenantId::from_uuid(tenant), &sink, &[]).await.unwrap();
+            tables.export(&database, TenantId::from_uuid(tenant), &sink, &[], &[]).await.unwrap();
         drop(sink);
         assert_eq!(counted, [CopiedTable::new("keep_entry", 2)]);
 
@@ -154,7 +154,7 @@ async fn ban_xuat_bo_cot_khai_secret_va_gia_tri_niem_phong_long() {
         let tables = TenantTables::read(&database, &database, &["keep"], &[]).await.unwrap();
         let (sink, mut receiver) = tokio::sync::mpsc::channel(8);
         tables
-            .export(&database, TenantId::from_uuid(tenant), &sink, &[("keep_entry", "name")])
+            .export(&database, TenantId::from_uuid(tenant), &sink, &[("keep_entry", "name")], &[])
             .await
             .unwrap();
         drop(sink);
@@ -166,6 +166,27 @@ async fn ban_xuat_bo_cot_khai_secret_va_gia_tri_niem_phong_long() {
         assert!(line["row"].get("name").is_none(), "{line}");
         let token: Value = serde_json::from_str(line["row"]["token"].as_str().unwrap()).unwrap();
         assert_eq!(token, json!({"key": null, "plain": ["x"]}));
+    })
+    .await
+    .unwrap();
+}
+
+/// Bảng module khai không xuất (`Manifest::unexported_tables`): không dòng nào, không cả số dòng.
+#[tokio::test]
+async fn ban_xuat_bo_bang_khai_khong_xuat() {
+    TestDatabase::run(async |test| {
+        let database = connect(test.url()).await;
+        let tenant = Uuid::now_v7();
+        insert(&database, tenant, Uuid::now_v7(), None, Some("visible")).await;
+        let tables = TenantTables::read(&database, &database, &["keep"], &[]).await.unwrap();
+        let (sink, mut receiver) = tokio::sync::mpsc::channel(8);
+        let counted = tables
+            .export(&database, TenantId::from_uuid(tenant), &sink, &[], &["keep_entry"])
+            .await
+            .unwrap();
+        drop(sink);
+        assert!(counted.is_empty(), "{counted:?}");
+        assert!(receiver.recv().await.is_none(), "nothing written");
     })
     .await
     .unwrap();

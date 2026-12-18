@@ -364,8 +364,8 @@ impl From<FeedbackRequest> for Feedback {
 /// What recording a report did.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct FeedbackResponse {
-    /// Whether this report made the address suppressed (it was not before). For a report about a mail with a
-    /// private recipient (by `message_id`), always `true`.
+    /// Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a
+    /// private recipient (by `message_id`), what a first hard bounce of an address answers.
     pub(crate) suppressed: bool,
 }
 

@@ -44,6 +44,8 @@ mod personal_tests;
 #[cfg(test)]
 mod private_admin_tests;
 #[cfg(test)]
+mod private_feedback_tests;
+#[cfg(test)]
 mod private_tests;
 #[cfg(test)]
 mod rate_tests;
@@ -118,6 +120,9 @@ impl Module for MailModule {
             "mail_private_recipients",
             "mail_private_blocks",
         ]))
+        // Thư riêng tư (nhật ký riêng, dấu chặn): người quản trị của khách không được biết người nhận — không vào bản
+        // xuất dữ liệu khách.
+        .unexported_tables(["mail_private_recipients", "mail_private_blocks"])
         .permissions([
             bounces::BOUNCES_READ,
             bounces::BOUNCES_MANAGE,
@@ -143,11 +148,12 @@ impl Module for MailModule {
         .setting(config::MESSAGE_RETENTION_DAYS.name),
         RetentionPolicy::new(
             "mail.private_recipients",
-            "A mail whose sender marked its recipient private (raw address, subject, body), kept out of the job queue \
-             while it waits to be sent: deleted once it is sent or given up on; the daily clean-up deletes any left \
-             over, and any whose mail log row is gone (after the mail log keep time) 7 days after it was queued.",
+            "The log of a mail whose sender marked its recipient private: status, Message-ID and a keyed hash of the \
+             recipient, never listed by any API nor exported; while the mail waits to be sent, also the mail itself \
+             (raw address, subject, body), cleared once it is sent or given up on (the daily clean-up clears any left \
+             over). Kept from the time the mail was queued.",
             DataCategory::Basic,
-            Keep::Days(message_days + crate::private::ORPHAN_DAYS),
+            Keep::Days(message_days),
         )
         .setting(config::MESSAGE_RETENTION_DAYS.name),
         RetentionPolicy::new(

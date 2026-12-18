@@ -1892,38 +1892,42 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lực từ 01/01/2026 theo NĐ 356/2025/NĐ-CP Điều 42 khoản 2. Do AI rà 17/12/2026, đọc bản Công báo số 971+972, congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf và NĐ 356 bản ký số
   datafiles.chinhphu.vn/cpp/files/vbpq/2026/01/356-nd.signed.pdf.
 - **Người nhận riêng tư** (`Mail::private_recipient()`, bên gửi đánh dấu lúc gửi; `mail` không biết thư là gì — không
-  phụ thuộc module gửi): người quản trị của khách không được biết thư có được gửi hay không. API mail (nhật ký REST,
-  MCP, GraphQL: danh sách, bộ lọc, chi tiết) không bao giờ trả dòng nhật ký của thư (dòng chỉ còn cho phản hồi dội nêu
-  `Message-ID` tìm đúng thư; không người nhận, mã băm theo khoá dẫn xuất khác gồm mã thư); thư không ghi lần dùng kết
-  nối SMTP, không phát `mail.delivery_failed`. Thư đi máy chủ SMTP chung của người vận hành khi có, kể cả khi khách đặt
-  SMTP riêng (người giữ máy chủ của khách đọc được người nhận ở log của nó). Cả thư (người nhận, tiêu đề, thân, header)
-  không vào payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ cờ `private`) mà ở `mail_private_recipients`
-  (kèm `user_id` của `Mail::to_user`), xoá khi job xong hay bỏ cuộc; lịch dọn xoá dòng mà dòng nhật ký đã qua `queued`
-  / `waiting`, còn chờ mà không đổi quá 7 ngày (mỗi lần thử, mỗi lần chờ hạn mức đều ghi lại giờ), hay nhật ký đã dọn
-  mất quá 7 ngày; xoá tài khoản xoá theo `user_id` của bảng này. Khoá chống trùng của bên gửi chỉ còn dạng HMAC theo
-  khoá của khách trong `unique_key` của job. Không cc / bcc.
+  phụ thuộc module gửi): người quản trị của khách không được biết thư có được gửi hay không. Thư KHÔNG có dòng ở
+  `mail_messages` (nhật ký chung mà API REST / MCP / GraphQL, bản xuất dữ liệu khách và bản xuất dữ liệu cá nhân đều
+  đọc) mà ở nhật ký riêng `mail_private_recipients` (trạng thái, mã lỗi, `Message-ID`, mã băm người nhận theo khoá dẫn
+  xuất khác gồm mã thư, `user_id` của `Mail::to_user`; không API nào đọc), chỉ để bộ gửi theo dõi thư và phản hồi dội
+  nêu `Message-ID` tìm đúng thư ở mọi trạng thái. `mail_private_recipients` và `mail_private_blocks` khai
+  `Manifest::unexported_tables`: không vào bản xuất dữ liệu khách. Thư không ghi lần dùng kết nối SMTP, không phát
+  `mail.delivery_failed`. Sandbox: thư riêng tư tới người nhận không được phép bị bỏ hẳn, không vào hộp thư giả
+  (`GET /kernel/sandbox/messages`). Thư đi máy chủ SMTP chung của người vận hành khi có, kể cả khi khách đặt SMTP riêng
+  (người giữ máy chủ của khách đọc được người nhận ở log của nó). Cả thư (người nhận, tiêu đề, thân, header) không vào
+  payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ cờ `private`) mà ở cột `mail` của nhật ký riêng, xoá
+  trắng khi job xong hay bỏ cuộc; lịch dọn xoá trắng thư mà trạng thái đã qua `queued` / `waiting` hay còn chờ mà
+  không đổi quá 7 ngày (mỗi lần thử, mỗi lần chờ hạn mức đều ghi lại giờ), xoá hẳn dòng quá hạn nhật ký
+  (`AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS`); xoá tài khoản xoá dòng theo `user_id`. Khoá chống trùng của bên gửi chỉ
+  còn dạng HMAC theo khoá của khách trong `unique_key` của job. Không cc / bcc.
   Dội cứng (lúc gửi, hay phản hồi nêu `Message-ID`) không vào sổ dội (dội về vài giây / phút sau khi gửi, giờ trên sổ
   khớp giờ một yêu cầu) mà thành dấu chặn `mail_private_blocks` (ID = HMAC địa chỉ, không API nào đọc, hết theo hạn sổ
-  dội; gỡ / xoá dòng sổ của địa chỉ thì gỡ theo): chỉ chặn thư riêng tư. Khiếu nại về thư riêng tư vào sổ dội như mọi
-  khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo — NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng
-  gửi); giờ khiếu nại do chủ địa chỉ quyết, không theo giờ yêu cầu, và khiếu nại như vậy cũng đến với thư thường. Thư
-  riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn) bị bỏ lúc xếp hàng và cả lúc gửi (khiếu nại / chặn tay sau khi
-  xếp hàng), chỉ đọc sổ, không ghi gì lên sổ, dòng nhật ký không hiện. Thư riêng tư qua SMTP chung không tính hạn mức
-  gửi của khách (khách tự hạ được hạn mức rồi xem thư của mình có phải chờ là dò ra); số thư này do API công khai của
-  module gửi giới hạn.
+  dội; gỡ / xoá dòng sổ của địa chỉ thì gỡ theo): chỉ chặn thư riêng tư; kết quả `suppressed` trả như lần dội cứng đầu
+  của thư thường. Khiếu nại về thư riêng tư vào sổ dội như mọi khiếu nại, chặn mọi thư tới địa chỉ kể cả quảng cáo —
+  NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi); giờ khiếu nại do chủ địa chỉ quyết, không theo
+  giờ yêu cầu, và khiếu nại như vậy cũng đến với thư thường. Thư riêng tư tới địa chỉ đang chặn (sổ dội hay dấu chặn)
+  bị bỏ lúc xếp hàng và cả lúc gửi (khiếu nại / chặn tay sau khi xếp hàng), chỉ đọc sổ, không ghi gì lên sổ. Thư riêng
+  tư qua SMTP chung không tính hạn mức gửi của khách (khách tự hạ được hạn mức rồi xem thư của mình có phải chờ là dò
+  ra); số thư này do API công khai của module gửi giới hạn.
   Vì: thư về yêu cầu dữ liệu cá nhân tới người không tài khoản / người giám hộ (`notifications` trả `address: null`,
   xoá địa chỉ sau 2 ngày). API công khai tạo yêu cầu (`POST /privacy/subject-requests/links`) chỉ xếp thư khi địa chỉ
-  khớp chủ thể: một dòng nhật ký, một dòng sổ dội hay một event mới ngay sau lần gọi đó là lộ địa chỉ có trong hệ thống
-  (Luật 91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Tách khách: job không đi theo (kernel chỉ chờ job tới
-  hạn), bảng ở lại khách nguồn nên job chạy tiếp đủ thư; gộp: kernel đưa job chưa xong vào dead-letter như mọi thư.
+  khớp chủ thể: một dòng nhật ký, một dòng sổ dội, một dòng trong bản xuất hay một event mới ngay sau lần gọi đó là lộ
+  địa chỉ có trong hệ thống (Luật 91/2025/QH15 Điều 3 khoản 2, 3, căn cứ như mục trên). Tách khách: job không đi theo
+  (kernel chỉ chờ job tới hạn), bảng ở lại khách nguồn nên job chạy tiếp đủ thư; gộp: kernel đưa job chưa xong vào
+  dead-letter như mọi thư.
   Giới hạn: máy chủ không có SMTP chung (chỉ ghi file) thì thư riêng tư đi SMTP riêng của khách và tính hạn mức của
   khách như mọi thư. Phản hồi KHÔNG nêu `Message-ID` vào sổ dội theo địa chỉ như thường (không biết nói về thư nào).
   Khiếu nại về thư riêng tư để lại dòng sổ `complaint` (và event `mail.suppressed`) cho một địa chỉ không có dòng nhật
   ký nào: luật đòi chặn, giờ do chủ địa chỉ chọn. Job thư riêng tư hết lần thử (máy chủ SMTP hỏng nhiều ngày) nằm ở
-  dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi dòng nhật ký `queued` / `waiting`
-  đứng yên quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ
-  (`mail.recipient_forgotten`). Ngoài `mail`: `notifications` vẫn liệt kê tin của yêu cầu (địa chỉ ẩn) cho người đọc
-  nhật ký tin — thuộc module đó.
+  dead-letter của kernel (`kernel.jobs.read`) với giờ tạo như mọi job. Lịch dọn coi thư `queued` / `waiting` đứng yên
+  quá 7 ngày là job đã xong: worker dừng quá 7 ngày thì thư riêng tư đang chờ bị bỏ (`mail.recipient_forgotten`).
+  Ngoài `mail`: `notifications` vẫn liệt kê tin của yêu cầu (địa chỉ ẩn) cho người đọc nhật ký tin — thuộc module đó.
 - **cc / bcc: mỗi người nhận một job** (chủ dự án duyệt làm cc/bcc và đính kèm, 11/12/2026): `Mail` của kernel có
   `cc`, `bcc`; `MailService` bỏ địa chỉ trùng (ưu tiên to → cc → bcc), xếp một job `mail.send` cho mỗi người nhận — cùng
   header `To` / `Cc`, envelope SMTP chỉ có người nhận đó, không bao giờ có header `Bcc`. Tổng người nhận ≤

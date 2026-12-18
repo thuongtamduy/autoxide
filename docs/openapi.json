@@ -6092,7 +6092,7 @@
             "description": "What recording a report did.",
             "properties": {
               "suppressed": {
-                "description": "Whether this report made the address suppressed (it was not before). For a report about a mail with a\nprivate recipient (by `message_id`), always `true`.",
+                "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient (by `message_id`), what a first hard bounce of an address answers.",
                 "type": "boolean"
               }
             },
@@ -13942,7 +13942,7 @@
         "description": "What recording a report did.",
         "properties": {
           "suppressed": {
-            "description": "Whether this report made the address suppressed (it was not before). For a report about a mail with a\nprivate recipient (by `message_id`), always `true`.",
+            "description": "Whether this report made the address suppressed (it was not before). For a hard bounce of a mail with a\nprivate recipient (by `message_id`), what a first hard bounce of an address answers.",
             "type": "boolean"
           }
         },

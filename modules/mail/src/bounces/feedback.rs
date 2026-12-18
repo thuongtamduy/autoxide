@@ -185,12 +185,13 @@ impl Bounces {
             let block = messages.private_block(tenant, address).await?;
             let transaction = tenant.db().begin_write().await?;
             crate::private::block(&transaction, tenant, block).await?;
-            messages.reported_copy(&transaction, id, status, code).await?;
+            crate::private::reported(&transaction, id, status).await?;
             transaction.commit().await?;
-            // Luôn `true` (địa chỉ đang bị chặn cho thư riêng tư): trả "vừa chặn" / "đã chặn từ trước" thì người gọi
-            // biết địa chỉ từng dội thư riêng tư.
-            return Ok(FeedbackOutcome { suppressed: true });
+            // Như lần dội cứng đầu của một địa chỉ mới ở thư thường (`record_hard_at`): không nói địa chỉ đã từng dội
+            // thư riêng tư hay chưa, cũng không khác thư thường.
+            return Ok(FeedbackOutcome { suppressed: self.hard_limit <= 1 });
         }
+        let private = copy.is_some_and(|(_, private)| private);
         let copy = copy.map(|(id, _)| id);
         let transaction = tenant.db().begin_write().await?;
         let suppressed = match feedback.kind {
@@ -206,6 +207,11 @@ impl Bounces {
         // đó (nếu có).
         if let Some(messages) = &self.messages {
             let user = match (copy, hash) {
+                // Khiếu nại về thư riêng tư: dòng ở nhật ký riêng; sổ dội không gắn tài khoản nào.
+                (Some(id), _) if private => {
+                    crate::private::reported(&transaction, id, status).await?;
+                    None
+                }
                 (Some(id), _) => messages.reported_copy(&transaction, id, status, code).await?,
                 (None, Some(hash)) => messages.reported(&transaction, hash, status, code).await?,
                 (None, None) => None,

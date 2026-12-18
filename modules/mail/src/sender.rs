@@ -206,8 +206,11 @@ impl JobHandler for Sender {
     /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; thư riêng tư (nếu có) bị xoá.
     async fn gave_up(&self, job: &JobContext, _error: &str) {
         if let Some(tenant) = &job.tenant {
-            self.note(tenant, job.id, Status::Failed, None).await;
-            self.forget_private(tenant, job.id).await;
+            let private = job.payload.get("private").and_then(serde_json::Value::as_bool) == Some(true);
+            self.note(tenant, job.id, private, Status::Failed, None).await;
+            if private {
+                self.forget_private(tenant, job.id).await;
+            }
         }
     }
 
@@ -224,7 +227,7 @@ impl JobHandler for Sender {
         // Người nhận riêng tư: cả thư ở bảng riêng. Đã bị xoá: thất bại có mã, không gửi.
         let Some(mail) = crate::private::mail(tenant, job.id).await? else {
             tracing::warn!(job_id = %job.id, "mail not sent: its private recipient was already deleted");
-            self.fail(tenant, job.id, crate::private::FORGOTTEN).await;
+            self.fail(tenant, job.id, true, crate::private::FORGOTTEN).await;
             return Ok(());
         };
         let done = self.deliver(job, tenant, mail).await;
@@ -255,8 +258,8 @@ impl Sender {
         // Kiểm chặn lại lúc gửi: địa chỉ có thể bị chặn sau khi thư vào hàng đợi (đợt gửi hàng loạt mà các thư đầu
         // dội cứng; thư chờ thử lại; khiếu nại / chặn tay sau khi xếp hàng — NĐ 91/2020/NĐ-CP Điều 13 khoản 4). Một câu
         // đọc theo index của sổ dội. Thư riêng tư xét cả dấu chặn riêng, chỉ ĐỌC sổ dội (không ghi lần bỏ lên sổ); dòng
-        // nhật ký của nó thành `skipped` nhưng API nhật ký không bao giờ trả dòng đó (`messages::MessageLog::list` /
-        // `get`): chặn tay rồi chờ không dò ra được người nhận.
+        // của nó ở nhật ký riêng (`crate::private`, không API nào đọc) thành `skipped`: chặn tay rồi chờ không dò ra
+        // được người nhận.
         let skip = match crate::bounces::address_of(&recipient) {
             Some(address) => {
                 self.bounces
@@ -266,7 +269,7 @@ impl Sender {
             None => false,
         };
         if skip {
-            self.note(tenant, job.id, Status::Skipped, None).await;
+            self.note(tenant, job.id, mail.private, Status::Skipped, None).await;
             return Ok(());
         }
         let route = match self.route_for(tenant, mail.private).await {
@@ -280,7 +283,7 @@ impl Sender {
                         .record(tenant, CONNECTION, Some("`mail.connection.smtp.from` is not set"))
                         .await;
                 }
-                self.fail(tenant, job.id, SENDER_MISSING).await;
+                self.fail(tenant, job.id, mail.private, SENDER_MISSING).await;
                 return Ok(());
             }
             Err(error) => return Err(error),
@@ -298,7 +301,7 @@ impl Sender {
         };
         if let Err(error) = rated {
             if Deferred::of(&error).is_some() {
-                self.note(tenant, job.id, Status::Waiting, None).await;
+                self.note(tenant, job.id, mail.private, Status::Waiting, None).await;
             }
             return Err(error);
         }
@@ -307,7 +310,7 @@ impl Sender {
         let loaded = match self.load_attachments(tenant, &mail).await {
             Ok(loaded) => loaded,
             Err(LoadError::Temporary(error)) => {
-                self.note(tenant, job.id, Status::Queued, None).await;
+                self.note(tenant, job.id, mail.private, Status::Queued, None).await;
                 return Err(error);
             }
             Err(LoadError::Permanent(error)) => {
@@ -318,7 +321,7 @@ impl Sender {
                 } else {
                     crate::attachments::UNAVAILABLE
                 };
-                self.fail(tenant, job.id, failure).await;
+                self.fail(tenant, job.id, mail.private, failure).await;
                 metrics::counter!("mail_attachment_failures_total").increment(1);
                 return Ok(());
             }
@@ -342,14 +345,14 @@ impl Sender {
             Ok(delivery) => delivery,
             Err(failed) => {
                 // Lỗi tạm thời (job thử lại): thư từng chờ hạn mức thì không còn "đang chờ hạn mức" nữa.
-                self.note(tenant, job.id, Status::Queued, None).await;
+                self.note(tenant, job.id, mail.private, Status::Queued, None).await;
                 return Err(*failed.error);
             }
         };
         match delivery {
             Delivery::Sent => {
                 tracing::info!(job_id = %job.id, "mail sent");
-                self.note(tenant, job.id, Status::Sent, None).await;
+                self.note(tenant, job.id, mail.private, Status::Sent, None).await;
             }
             // Lỗi vĩnh viễn: thử lại vô ích. Báo cho module khác qua event, rồi xong job.
             Delivery::Rejected { code, enhanced } => {
@@ -367,7 +370,12 @@ impl Sender {
                 // Chỉ mã chắc chắn về NGƯỜI NHẬN mới vào sổ dội (lỗi của bên gửi không làm chặn oan người nhận).
                 let hard = crate::bounces::counts_as_hard(enhanced.as_deref());
                 // Tài khoản nhận của thư này (nếu bên gửi cho biết; chỉ bản `to`).
-                let user = self.messages.user_of(&transaction, job.id).await?;
+                // Thư riêng tư: không event, không sổ dội, nên không cần tài khoản nhận.
+                let user = if mail.private {
+                    None
+                } else {
+                    self.messages.user_of(&transaction, job.id).await?
+                };
                 if let Some(address) = &address
                     && hard
                 {
@@ -402,9 +410,13 @@ impl Sender {
                     self.outbox.record(&transaction, tenant, Actor::system(), None, &event).await?;
                 }
                 // Nhật ký cùng transaction với sổ dội và event.
-                self.messages
-                    .mark_in(&transaction, job.id, Status::Bounced, Some(&label_of(&event)))
-                    .await?;
+                if mail.private {
+                    crate::private::mark_in(&transaction, job.id, Status::Bounced, None).await?;
+                } else {
+                    self.messages
+                        .mark_in(&transaction, job.id, Status::Bounced, Some(&label_of(&event)))
+                        .await?;
+                }
                 transaction.commit().await?;
                 metrics::counter!("mail_rejected_total").increment(1);
             }
@@ -450,27 +462,38 @@ impl Sender {
     }
 
     /// Thư `id` thất bại vì phía mình (`failure`: mã lỗi), không thử lại. Lỗi ghi chỉ ghi log, như [`note`](Self::note).
-    async fn fail(&self, tenant: &TenantContext, id: uuid::Uuid, failure: &str) {
-        let marked = tokio::time::timeout(NOTE_LIMIT, self.messages.fail(tenant, id, failure));
-        if let Ok(Err(error)) | Err(error) = marked.await.map_err(|_| Error::internal("timed out"))
-        {
+    async fn fail(&self, tenant: &TenantContext, id: uuid::Uuid, private: bool, failure: &str) {
+        let marked = if private {
+            tokio::time::timeout(
+                NOTE_LIMIT,
+                crate::private::mark(tenant, id, Status::Failed, Some(failure)),
+            )
+            .await
+        } else {
+            tokio::time::timeout(NOTE_LIMIT, self.messages.fail(tenant, id, failure)).await
+        };
+        if let Ok(Err(error)) | Err(error) = marked.map_err(|_| Error::internal("timed out")) {
             tracing::warn!(job_id = %id, error = %error, "mail log not updated");
         }
     }
 
-    /// Ghi trạng thái mới của thư `id` vào nhật ký. Lỗi chỉ ghi log: thư đã gửi (hay đã hoãn) thì một lần ghi nhật ký
+    /// Ghi trạng thái mới của thư `id` vào nhật ký (thư riêng tư: nhật ký riêng, `crate::private`). Lỗi chỉ ghi log: thư đã gửi (hay đã hoãn) thì một lần ghi nhật ký
     /// hỏng không được làm job chạy lại — chạy lại là gửi thư lần hai.
     async fn note(
         &self,
         tenant: &TenantContext,
         id: uuid::Uuid,
+        private: bool,
         status: Status,
         code: Option<&str>,
     ) {
         // Có hạn: ghi chậm (SQLite chờ bên ghi khác) không được đẩy job quá thời hạn — job chạy lại là gửi lại thư.
-        let marked = tokio::time::timeout(NOTE_LIMIT, self.messages.mark(tenant, id, status, code));
-        if let Ok(Err(error)) | Err(error) = marked.await.map_err(|_| Error::internal("timed out"))
-        {
+        let marked = if private {
+            tokio::time::timeout(NOTE_LIMIT, crate::private::mark(tenant, id, status, None)).await
+        } else {
+            tokio::time::timeout(NOTE_LIMIT, self.messages.mark(tenant, id, status, code)).await
+        };
+        if let Ok(Err(error)) | Err(error) = marked.map_err(|_| Error::internal("timed out")) {
             tracing::warn!(job_id = %id, status = status.as_str(), error = %error, "mail log not updated");
         }
     }

@@ -43,10 +43,9 @@ pub(crate) mod entity {
         #[record(primary_key)]
         pub id: Uuid,
         pub tenant_id: TenantKey,
-        /// Người nhận đã che bớt, vd `a***@example.com`; rỗng: người nhận riêng tư (`crate::private`).
+        /// Người nhận đã che bớt, vd `a***@example.com`. Thư riêng tư không có dòng ở bảng này (`crate::private`).
         pub recipient: String,
-        /// HMAC-SHA256 (hex) của địa chỉ đã chuẩn hoá, khoá riêng của khách; người nhận riêng tư: của mã thư và địa
-        /// chỉ, khoá khác ([`MessageLog::private_hash`](super::MessageLog::private_hash)).
+        /// HMAC-SHA256 (hex) của địa chỉ đã chuẩn hoá, khoá riêng của khách.
         pub recipient_hash: String,
         pub template: Option<String>,
         pub status: String,
@@ -116,7 +115,7 @@ impl Status {
     }
 
     /// Trạng thái job còn đổi được: thư chưa xong, và thư `failed` (người vận hành chạy lại job từ dead-letter queue).
-    const OPEN: [Status; 3] = [Status::Queued, Status::Waiting, Status::Failed];
+    pub(crate) const OPEN: [Status; 3] = [Status::Queued, Status::Waiting, Status::Failed];
 }
 
 /// Lọc danh sách.
@@ -227,13 +226,6 @@ fn v7_bound(at: Timestamp, upper: bool) -> Uuid {
     Uuid::from_u128(head | tail)
 }
 
-impl Entry {
-    /// Tài khoản nhận của dòng (chỉ bản `to`).
-    pub(crate) fn user_id(&self) -> Option<Uuid> {
-        self.user_id
-    }
-}
-
 impl MessageLog {
     pub(crate) fn new(secrets: Arc<SecretKey>) -> Self {
         MessageLog { secrets }
@@ -296,7 +288,6 @@ impl MessageLog {
 
     /// Dòng mới cho thư `message_id` (phần UUID của `Message-ID`) tới `to` (chưa chuẩn hoá), trạng thái `status`, chưa ghi. Tính TRƯỚC khi mở transaction ghi:
     /// mã băm cần khoá của khách, đọc từ database (SQLite chỉ một bên ghi — đọc trong transaction ghi thì tự khoá).
-    /// `private`: người nhận riêng tư (`crate::private`) — dòng không có người nhận, mã băm theo [`private_hash`](Self::private_hash).
     // Chín tham số: mỗi cái là một trường của dòng, gom vào struct chỉ để né lint thì khó đọc hơn.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn entry(
@@ -308,14 +299,10 @@ impl MessageLog {
         copy: crate::service::Role,
         user_id: Option<Uuid>,
         message_id: Uuid,
-        private: bool,
     ) -> Result<Entry, Error> {
         let address = crate::bounces::address_of(to).unwrap_or_else(|| to.trim().to_lowercase());
-        let (recipient, recipient_hash) = if private {
-            (String::new(), self.private_hash(tenant, message_id, &address).await?)
-        } else {
-            (mask(&address), self.recipient_hash(tenant, &address).await?)
-        };
+        let (recipient, recipient_hash) =
+            (mask(&address), self.recipient_hash(tenant, &address).await?);
         Ok(Entry {
             copy,
             recipient,
@@ -368,9 +355,8 @@ impl MessageLog {
         message_id: Uuid,
     ) -> Result<(), Error> {
         // Thư riêng tư bị bỏ không có dòng (`MailService`).
-        let entry = self
-            .entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id, false)
-            .await?;
+        let entry =
+            self.entry(tenant, to, dedupe_key, Status::Skipped, copy, user_id, message_id).await?;
         let transaction = tenant.db().begin_write().await?;
         self.record(&transaction, tenant, Uuid::now_v7(), entry).await?;
         transaction.commit().await
@@ -469,27 +455,24 @@ impl MessageLog {
         Ok(message.user_id)
     }
 
-    /// Bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) của thư `message_id` (phần UUID của `Message-ID`) tới
-    /// `address` (đã chuẩn hoá), ở khách `tenant`: ID dòng. Khớp cả dòng thường lẫn dòng người nhận riêng tư (mã băm
-    /// gồm mã thư). Bản chưa gửi (`queued`, `skipped`…) không nhận phản hồi. Đọc `read_latest()` (dẫn tới một lần ghi
-    /// vào sổ dội). Thư của khách khác không có dòng ở đây: không thấy. Trả ID dòng, và `true` khi đó là thư có người
-    /// nhận riêng tư (dòng không có người nhận).
+    /// Bản của thư `message_id` (phần UUID của `Message-ID`) tới `address` (đã chuẩn hoá), ở khách `tenant`. Nhật ký
+    /// chung: chỉ bản ĐÃ RỜI máy chủ (`sent`, `bounced`, `complained`) — bản chưa gửi không nhận phản hồi. Không có thì
+    /// nhật ký riêng của thư riêng tư (`crate::private::find`, mọi trạng thái: phản hồi về thư riêng tư không bao giờ rơi
+    /// vào sổ dội công khai). Đọc `read_latest()` (dẫn tới một lần ghi vào sổ dội). Thư của khách khác không có dòng ở
+    /// đây: không thấy. Trả ID dòng, và `true` khi đó là thư riêng tư.
     pub(crate) async fn find_copy(
         &self,
         tenant: &TenantContext,
         message_id: Uuid,
         address: &str,
     ) -> Result<Option<(Uuid, bool)>, Error> {
-        let hashes = [
-            self.recipient_hash(tenant, address).await?,
-            self.private_hash(tenant, message_id, address).await?,
-        ];
+        let hash = self.recipient_hash(tenant, address).await?;
         let row = tenant
             .db()
             .read_latest()
             .find::<Row>()
             .filter(Row::MESSAGE_ID.eq(Some(message_id)))
-            .filter(Row::RECIPIENT_HASH.is_in(hashes))
+            .filter(Row::RECIPIENT_HASH.eq(hash))
             .filter(Row::STATUS.is_in(
                 [Status::Sent, Status::Bounced, Status::Complained].map(|s| s.as_str().to_owned()),
             ))
@@ -497,7 +480,11 @@ impl MessageLog {
             .limit(1)
             .all()
             .await?;
-        Ok(row.into_iter().next().map(|row| (row.id, row.recipient.is_empty())))
+        if let Some(row) = row.into_iter().next() {
+            return Ok(Some((row.id, false)));
+        }
+        let hash = self.private_hash(tenant, message_id, address).await?;
+        Ok(crate::private::find(tenant, message_id, &hash).await?.map(|id| (id, true)))
     }
 
     /// Như [`reported`](Self::reported), cho đúng dòng `id` đã tìm bằng [`find_copy`](Self::find_copy): đổi sang `status`
@@ -579,9 +566,8 @@ impl MessageLog {
             return Err(Error::validation(problems));
         }
         let read = tenant.db().read();
-        // Thư có người nhận riêng tư không hiện (`crate::private`): một dòng mới không người nhận ngay sau khi ai đó gửi
-        // yêu cầu về dữ liệu của địa chỉ X (API công khai) cho biết X có trong hệ thống.
-        let mut query = read.find::<Row>().filter(Row::RECIPIENT.ne(String::new()));
+        // Thư có người nhận riêng tư không có dòng ở đây (`crate::private`).
+        let mut query = read.find::<Row>();
         if let Some(status) = status {
             query = query.filter(Row::STATUS.eq(status.as_str().to_owned()));
         }
@@ -611,8 +597,6 @@ impl MessageLog {
             .read()
             .find::<Row>()
             .filter(Row::ID.eq(id))
-            // Thư có người nhận riêng tư: như không có (xem `list`).
-            .filter(Row::RECIPIENT.ne(String::new()))
             .one()
             .await?
             .ok_or_else(|| not_found(id))
@@ -668,7 +652,13 @@ impl JobHandler for Cleanup {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         // Thư riêng tư mà job không kịp xoá, dấu chặn quá hạn: cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
         let forgotten =
-            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now(), self.1).await;
+            crate::private::sweep(
+            job.sweep_all_tenants(&SWEEP_RETENTION)?,
+            now(),
+            self.0,
+            self.1,
+        )
+        .await;
         let deleted = cleanup(self.0, sweep, now()).await;
         let (forgotten, deleted) = (forgotten?, deleted?);
         tracing::info!(
