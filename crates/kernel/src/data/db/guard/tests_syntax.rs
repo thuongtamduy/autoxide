@@ -391,3 +391,53 @@ fn ten_gan_values_tu_noi_la_va_nul() {
         ],
     );
 }
+
+// Lỗ do kiểm độc lập vòng 3 tìm ra: cột tên `within` trước `GROUP BY`, từ khoá sau `.` (`v.end`, `v.and`, `g.where`),
+// `tenant_id` ghi hai lần trong `INSERT`.
+#[test]
+fn tu_khoa_sau_dau_cham_within_va_tenant_id_kep() {
+    for backend in [DbBackend::Postgres, DbBackend::Sqlite] {
+        // SQLite: `?` thay `$n` (`$1` của SQLite là tham số có tên — bị chặn vì lý do khác).
+        let statements: Vec<String> = [
+                "SELECT max(n.title) FROM notes_note n, (SELECT 1 AS within) v WHERE v.within GROUP BY v.within AND n.tenant_id = $1",
+                "SELECT n.title FROM notes_note n, (SELECT true AS end) v WHERE CASE WHEN false THEN v.end AND n.tenant_id = $1 AND true ELSE true END",
+                "DELETE FROM notes_note USING (SELECT true AS end) v WHERE CASE WHEN false THEN v.end AND notes_note.tenant_id = $1 AND true ELSE true END",
+                "SELECT n.title FROM notes_note n, (SELECT false AS and) v WHERE false BETWEEN v.and AND (n.tenant_id = $1)",
+                "UPDATE notes_note SET title = g.where, tenant_id = g.tenant_id FROM (SELECT 'x' AS where, $2 AS tenant_id) g WHERE notes_note.tenant_id = $1",
+                "UPDATE notes_note SET title = g.from, tenant_id = g.tenant_id FROM (SELECT 'x' AS from, $2 AS tenant_id) g WHERE notes_note.tenant_id = $1",
+                "UPDATE notes_note SET title = g.returning, tenant_id = g.tenant_id FROM (SELECT 'x' AS returning, $2 AS tenant_id) g WHERE notes_note.tenant_id = $1",
+                "INSERT INTO notes_note (id, tenant_id, title, tenant_id) VALUES ($1, $2, 'x', $3)",
+                "SELECT n.title FROM public.notes_note n WHERE n.tenant_id = $1",
+            ]
+            .into_iter()
+            .map(|sql| match backend {
+                DbBackend::Sqlite => sql.replace("$1", "?").replace("$2", "?").replace("$3", "?"),
+                _ => sql.to_owned(),
+            })
+            .collect();
+        blocked(backend, &statements.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title, count(*) FROM notes_note n WHERE n.tenant_id = $1 GROUP BY n.title",
+            "SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY n.rank) FROM notes_note n WHERE n.tenant_id = $1 GROUP BY n.title",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND n.rank BETWEEN n.low AND n.high",
+            "SELECT CASE WHEN n.done THEN n.title ELSE n.body END FROM notes_note n WHERE n.tenant_id = $1",
+        ],
+    );
+}
+
+// Tham số có tên của SQLite bắt đầu bằng `$` / `:` (`$$`, `:$`, `$::x`): thứ tự gắn không đọc được.
+#[test]
+fn tham_so_co_ten_la_cua_sqlite() {
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.title <> $$",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.title <> :$",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.title <> @$",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.title <> $::x",
+        ],
+    );
+}

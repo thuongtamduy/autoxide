@@ -247,7 +247,8 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             ':' | '@' | '$' | '#'
                 if backend != DbBackend::Postgres
                     && next.is_some_and(|c| {
-                        c.is_ascii_alphanumeric() || c == '_' || !c.is_ascii()
+                        // `$$`, `:$`, `$::x`: SQLite cũng đọc là tên tham số.
+                        c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | ':') || !c.is_ascii()
                     }) =>
             {
                 // Tham số có tên của SQLite (`:a`, `@a`, `$a`, `#a`): thứ tự gắn không đọc được từ chữ câu.

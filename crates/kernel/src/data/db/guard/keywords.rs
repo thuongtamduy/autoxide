@@ -71,6 +71,16 @@ pub(super) fn classify(tokens: &mut [Token], backend: DbBackend) {
         let Token::Name(word) = &tokens[index] else { continue };
         let word = word.as_str();
         let before = index.checked_sub(1).map(|at| &tokens[at]);
+        // Sau `.` chỉ có tên (cả hai database nhận mọi từ khoá ở đó: `v.end`, `v.and`, `g.where`): đọc thành tên, để
+        // không từ khoá nào (`END` của `CASE`, `AND` của `BETWEEN`, `WHERE` hết `SET`…) bị đọc nhầm. Giữ `tenant_id`
+        // (cột khách) và tên đứng trước một `.` nữa (`schema.bảng.cột`); tên bảng khách sau `.` thì chốt chặn từ chối.
+        if matches!(before, Some(Token::Dot))
+            && word != "tenant_id"
+            && tokens.get(index + 1) != Some(&Token::Dot)
+        {
+            tokens[index] = Token::Quoted(word.to_owned());
+            continue;
+        }
         let next = tokens.get(index + 1);
         let next_word = |offset: usize| match tokens.get(index + offset) {
             Some(Token::Name(name)) => Some(name.as_str()),

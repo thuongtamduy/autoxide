@@ -38,7 +38,8 @@
 //! `[NATURAL] [INNER | CROSS | LEFT | RIGHT | FULL] [OUTER]`, `UNION` inside brackets that do not open a query block,
 //! two `DO UPDATE` in one block, a tenant table after `IN`, and anything unreadable right after a tenant table or its
 //! alias (`*`, a column list `AS n(…)` or `values (…)`, SQLite aliases `fetch` / `for` / `offset`, an unknown keyword).
-//! Postgres `[…]` is read as brackets. It does not see SQL assembled at run time from several
+//! Postgres `[…]` is read as brackets; every word after `.` is a name, never a keyword (`v.end`, `g.where`); a column
+//! list naming `tenant_id` twice is refused. It does not see SQL assembled at run time from several
 //! strings (`'notes_' || 'note'`, `format(…)`). What it does not claim: it reads the SQL text, not a parsed tree.
 //! Module code runs in the same process and is trusted; the guard stops mistakes, not a hostile module.
 
@@ -406,6 +407,13 @@ fn problem(
     // Chỗ của từng token (khối, mệnh đề, ngoặc): chỉ tính khi câu chạm bảng khách.
     let mut scope: Option<Scopes> = None;
     for (index, token) in tokens.iter().enumerate() {
+        // `x.bảng` đã thành tên ở `keywords::classify`: `schema.bảng` (hay cột trùng tên bảng khách) — từ chối.
+        if let Token::Quoted(name) = token
+            && registered.contains(name.as_str())
+            && index.checked_sub(1).is_some_and(|before| tokens.get(before) == Some(&Token::Dot))
+        {
+            return Some(name.clone());
+        }
         let Token::Name(name) = token else { continue };
         // `"t"."cột"`: tên bảng làm tiền tố của cột, không phải một lần dùng bảng.
         if !registered.contains(name.as_str()) || tokens.get(index + 1) == Some(&Token::Dot) {

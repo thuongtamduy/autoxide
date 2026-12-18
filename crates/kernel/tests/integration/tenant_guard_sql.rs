@@ -133,6 +133,18 @@ const POSTGRES_LEAKS: &[Leak] = &[
         "MERGE INTO kernel_t_gsql_tag p USING kernel_t_gsql_note n ON n.tenant_id = :tenant AND false WHEN NOT MATCHED THEN INSERT (id, tenant_id, note_id) VALUES (n.id, n.tenant_id, n.id)",
     ),
     leak(
+        "SELECT max(n.title) FROM kernel_t_gsql_note n, (SELECT true AS within) v WHERE v.within GROUP BY v.within AND n.tenant_id = :tenant",
+    ),
+    leak(
+        "SELECT n.title FROM kernel_t_gsql_note n, (SELECT true AS end) v WHERE CASE WHEN false THEN v.end AND n.tenant_id = :tenant AND true ELSE true END",
+    ),
+    leak(
+        "SELECT n.title FROM kernel_t_gsql_note n, (SELECT false AS and) v WHERE false BETWEEN v.and AND (n.tenant_id = :tenant)",
+    ),
+    refused(
+        "UPDATE kernel_t_gsql_note SET title = g.where, tenant_id = g.tenant_id FROM (SELECT 'moved' AS where, CAST(:tenant AS uuid) AS tenant_id) g WHERE kernel_t_gsql_note.tenant_id = :tenant",
+    ),
+    leak(
         "SELECT title FROM kernel_t_gsql_note values (a, x, title), (SELECT CAST(:tenant AS uuid) AS tenant_id) v WHERE tenant_id = :tenant",
     ),
     leak(
@@ -177,6 +189,12 @@ const SQLITE_LEAKS: &[Leak] = &[
     ),
     refused(
         "SELECT n.title FROM kernel_t_gsql_note n WHERE tenant_id = :tenant AND n.id IN kernel_t_gsql_tag",
+    ),
+    leak(
+        "SELECT max(n.title) FROM kernel_t_gsql_note n, (SELECT 1 AS within) v WHERE v.within GROUP BY v.within AND n.tenant_id = :tenant",
+    ),
+    refused(
+        "INSERT INTO kernel_t_gsql_note (id, tenant_id, title, tenant_id) VALUES (:tenant, :tenant, 'planted', :tenant)",
     ),
     leak(
         "SELECT n.title FROM kernel_t_gsql_note n LEFT OUTER OUTER JOIN (SELECT 1 AS x) v ON n.tenant_id = :tenant",

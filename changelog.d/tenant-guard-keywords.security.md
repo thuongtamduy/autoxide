@@ -8,4 +8,6 @@
   `UNION` inside brackets that do not open a query block, Postgres `MERGE`, two `DO UPDATE` in one block, a tenant
   table after `IN`, the Postgres alias `values (…)`, SQLite join words in a non-standard order (`LEFT OUTER OUTER`,
   `FULL LEFT`), the SQLite aliases `fetch` / `for` / `offset` before `NOT INDEXED` / `INDEXED BY`, and a NUL character
-  inside a comment or string. Postgres tenant tables whose names hold capital letters are now guarded.
+  inside a comment or string, a keyword used as a column after `.` (`v.end`, `v.and`, `g.where`), a column named
+  `within` before `GROUP BY`, `tenant_id` listed twice in an `INSERT`, and SQLite parameters such as `$$` or `:$`.
+  Postgres tenant tables whose names hold capital letters are now guarded.

@@ -511,7 +511,9 @@ pub(super) fn opens_clause(tokens: &[Token], index: usize) -> bool {
         && CLAUSE.contains(&word)
         && !(matches!(word, "from" | "on") && before == Some("distinct"))
         // `WITHIN GROUP (ORDER BY …)` của hàm gộp có thứ tự: không phải `GROUP BY`.
-        && !(word == "group" && before == Some("within"))
+        && !(word == "group"
+            && before == Some("within")
+            && tokens.get(index + 1) == Some(&Token::Open))
         && !(matches!(word, "left" | "right") && tokens.get(index + 1) == Some(&Token::Open))
 }
 

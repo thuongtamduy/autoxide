@@ -54,7 +54,13 @@ fn insert_column(tokens: &[Token], table_at: usize) -> Option<(usize, usize)> {
         match tokens.get(index)? {
             Token::Close => break,
             Token::Comma => position += 1,
-            Token::Name(name) if name == "tenant_id" => column = Some(position),
+            // `tenant_id` ghi hai lần: SQLite ghi giá trị đầu, Postgres báo lỗi — không đọc chắc, từ chối.
+            Token::Name(name) if name == "tenant_id" => {
+                if column.is_some() {
+                    return None;
+                }
+                column = Some(position);
+            }
             _ => {}
         }
         index += 1;
