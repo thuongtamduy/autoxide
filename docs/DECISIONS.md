@@ -1371,7 +1371,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không tính ghế `auth.members`, trần cố định 50 mỗi khách (đếm dưới khoá role toàn quyền); không cột chủ sở hữu; không
   tính vào admin cuối / `TenantAdmins`; khoá hay xoá thu hồi mọi key trong cùng transaction.
   Bật `requires_mfa` cho role tài khoản dịch vụ đang giữ: 409 `auth.role_held_by_service_account`.
-  Giới hạn: gộp khách không kiểm trần 50 (khách nhận có thể vượt; chỉ không tạo thêm được tới khi xoá bớt).
+  Gộp khách đưa khách nhận quá 50 thì `auth` từ chối cả lượt (`RelocationCheck`: kế hoạch, lúc bắt đầu, cuối bước đóng
+  băng) với 409 `auth.merge_service_account_cap` nêu số phải xoá. Vì: bỏ bớt lặng lẽ thì mất key và quyền; để vượt thì
+  khách giữ hơn mức máy chủ hứa.
 
 ### Rate limit, throttling, địa chỉ client
 

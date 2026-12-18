@@ -624,7 +624,7 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
   blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its plan, with how many to delete);
-  checked again at the end of the freeze step — an endpoint created after the plan ends the run as `failed` before
+  so is one that would leave it above 50 service accounts (`auth.merge_service_account_cap`). Both are checked again at the end of the freeze step — an endpoint created after the plan ends the run as `failed` before
   anything is copied, and both tenants are served again.
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first

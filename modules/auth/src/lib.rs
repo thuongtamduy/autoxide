@@ -245,6 +245,10 @@ impl Module for AuthModule {
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(
             role::AdminRoleSeed,
         ))?;
+        // Gộp khách không đưa khách nhận vượt trần tài khoản dịch vụ.
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
+            service_account::merge_cap::MergeCap,
+        ))?;
         let config = self
             .config
             .clone()
