@@ -40,6 +40,7 @@ mod dead_letter;
 mod dead_letter_plan;
 mod dormant;
 mod dormant_relocation;
+mod dormant_relocation_fail;
 mod dormant_seed;
 mod endpoint;
 mod event;
