@@ -227,7 +227,7 @@ async fn host_them_qua_cau_hinh_duoc_nhan() {
 /// không gọi tới; đăng ký hợp lệ khác vẫn nhận. Không còn trình duyệt nào hợp lệ thì tin là `no_address`.
 #[tokio::test]
 async fn luc_gui_kiem_lai_host_cua_dang_ky() {
-    use autoxide_kernel::unstable::db::SqlQueries as _;
+    use crate::entity::PushSubscription;
     TestDatabase::run(async |test| {
         let fx = fixture(test).await;
         let [good, old] = ["https://fcm.googleapis.com/good", "https://fcm.googleapis.com/old"];
@@ -236,10 +236,10 @@ async fn luc_gui_kiem_lai_host_cua_dang_ky() {
         let stale = "https://push.example/old";
         let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
         transaction
-            .sql("UPDATE notifications_push_subscriptions SET endpoint = :stale WHERE endpoint = :old")
-            .bind("stale", stale.to_owned())
-            .bind("old", old.to_owned())
-            .execute()
+            .update::<PushSubscription>()
+            .set(PushSubscription::ENDPOINT, stale.to_owned())
+            .filter(PushSubscription::ENDPOINT.eq(old.to_owned()))
+            .exec()
             .await
             .unwrap();
         transaction.commit().await.unwrap();
@@ -253,9 +253,9 @@ async fn luc_gui_kiem_lai_host_cua_dang_ky() {
         // Chỉ còn đăng ký ngoài danh sách.
         let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
         transaction
-            .sql("DELETE FROM notifications_push_subscriptions WHERE endpoint = :good")
-            .bind("good", good.to_owned())
-            .execute()
+            .delete::<PushSubscription>()
+            .filter(PushSubscription::ENDPOINT.eq(good.to_owned()))
+            .exec()
             .await
             .unwrap();
         transaction.commit().await.unwrap();
