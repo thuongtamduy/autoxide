@@ -509,3 +509,94 @@ async fn gop_vao_khach_thu_ba_cung_database_giu_du_audit() {
     .await
     .unwrap();
 }
+
+/// Kế hoạch tách đếm theo nhóm `subject` (nhiều lô nhóm: lô 4 nhóm trong test) đúng bằng số dòng bước chép ghi lại:
+/// mỗi `subject` nhiều dòng, ID ở cuối hay giữa chữ, `subject` không có UUID, một `subject` mang hai ID đi theo (tính
+/// một lần), dòng về nút ở lại không tính.
+#[tokio::test]
+async fn ke_hoach_tach_dem_theo_nhom_subject_bang_so_dong_chep() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
+            .tenant("a")
+            .placement("spare")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        app.skip_relocation_wait().unwrap();
+        let a = tenant(&app, "a").await;
+        let main = a.database().clone();
+        let root = root_of(a.id());
+        let (north, south) = (Uuid::now_v7(), Uuid::now_v7());
+        let shops: Vec<Uuid> = (0..5).map(|_| Uuid::now_v7()).collect();
+        let write = all_tenants(&main).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, a.id()).await;
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(north), root, 8).await.unwrap();
+        OrgTree::insert(&write, a.id(), OrgId::from_uuid(south), root, 8).await.unwrap();
+        for shop in &shops {
+            OrgTree::insert(&write, a.id(), OrgId::from_uuid(*shop), OrgId::from_uuid(north), 8)
+                .await
+                .unwrap();
+        }
+        write.commit().await.unwrap();
+        let recorder = crate::recorder::Recorder::new((*app.api::<DataKeys>().unwrap()).clone());
+        let record = async |subject: String| {
+            let delivered =
+                Delivered::new(a.clone(), "branch", "branch.note_added", json!({"after": {}}))
+                    .subject(Some(subject))
+                    .occurred_at(Timestamp::now());
+            recorder.handle(&delivered).await.unwrap();
+        };
+        // Về nhánh: 3 dòng mỗi cửa hàng (5 nhóm), 2 dòng về `north` với ID giữa chữ, 1 dòng mang hai ID đi theo.
+        let mut expected = 0;
+        for shop in &shops {
+            for _ in 0..3 {
+                record(format!("branch.unit:{shop}")).await;
+                expected += 1;
+            }
+        }
+        for _ in 0..2 {
+            record(format!("branch.pair:{north}:x")).await;
+            expected += 1;
+        }
+        record(format!("branch.link:{north}:{}", shops[0])).await;
+        expected += 1;
+        // Không đi theo: nút ở lại, ID lạ, `subject` không có UUID.
+        for subject in [
+            format!("branch.unit:{south}"),
+            format!("branch.unit:{}", Uuid::now_v7()),
+            "kernel.setting:public_url".to_owned(),
+        ] {
+            for _ in 0..2 {
+                record(subject.clone()).await;
+            }
+        }
+        settle(&app).await;
+
+        let split = RelocationInput::new(
+            RelocationKind::Split,
+            "a".to_owned(),
+            "The north branch becomes its own company.".to_owned(),
+        )
+        .org_id(Some(north))
+        .slug(Some("a-north".to_owned()))
+        .name(Some("A North".to_owned()))
+        .placement(Some("spare".to_owned()))
+        .keep_parent(false);
+        let service = app.api::<TenantRelocations>().unwrap();
+        let plan = serde_json::to_value(service.plan(&split, Language::En).await.unwrap()).unwrap();
+        let planned = plan["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|table| table["table"] == "audit_entry")
+            .and_then(|table| table["rows"].as_u64());
+        assert_eq!(planned, Some(expected), "{plan}");
+        let done = relocate_failing(&app, &split, &[]).await;
+        assert_eq!(audit_rows(&done), Some(expected), "{:?}", done.tables);
+    })
+    .await
+    .unwrap();
+}

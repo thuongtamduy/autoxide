@@ -379,6 +379,7 @@ impl TenantRelocations {
             self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
         let policies = self.setup.policies()?;
         let mut report = plan::report(&policies, &tables, &resolved, &context).await?;
+        report.refusals = policies.refusals(&context).await?;
         // Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
         let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
         if !source_only.is_empty() {
