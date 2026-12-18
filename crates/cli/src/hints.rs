@@ -105,18 +105,12 @@ const FIXES: &[(&str, &str)] = &[
         "event-payload",
         "Declare the event with `EventInfo::of::<Payload>(description)`, where `Payload` implements `Event` and has `#[derive(Serialize, Schema)]` (a record snapshot is `autoxide_kernel::event::Change<Snapshot>`), record that same type with `Outbox::record`, then run `cargo xtask regen`.",
     ),
-    (
-        "event-payload-experimental",
-        "Same fix as `event-payload`; an experimental module's old untyped events are counted in xtask/event-payload-baseline.txt, which may only go down.",
-    ),
+    ("event-payload-experimental", "Same fix as `event-payload`."),
     (
         "exhaustive",
         "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
     ),
-    (
-        "file-length",
-        "Split the file by responsibility into child modules (move code only); in the Autoxide repository a file already in xtask/file-length-baseline.txt must not grow.",
-    ),
+    ("file-length", "Split the file by responsibility into child modules (move code only)."),
     (
         "generated-file",
         "Run `cargo xtask regen` and commit the files it rewrites; never edit a generated file by hand.",
@@ -161,7 +155,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "mcp-tool-contract",
-        "Return a typed result from the tool: a struct deriving `Schema` (or `autoxide_kernel::mcp::Deleted` for a deletion) instead of `serde_json::json!`, then run `cargo xtask regen`; a missing title or hint means docs/mcp-tools.json is stale (run `cargo xtask regen`). Old tools wait in xtask/mcp-contract-allow.txt, which only shrinks.",
+        "Return a typed result from the tool: a struct deriving `Schema` (or `autoxide_kernel::mcp::Deleted` for a deletion) instead of `serde_json::json!`, then run `cargo xtask regen`; a missing title or hint means docs/mcp-tools.json is stale (run `cargo xtask regen`).",
     ),
     ("metric-labels", "Use labels from a small fixed set (an enum), never ids or raw paths."),
     (
@@ -238,7 +232,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "stable-signatures",
-        "Do not use a wrapped library's type (crates/cli/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper); an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+        "Do not use a wrapped library's type (crates/cli/wrapped-libraries.txt) in a stable public item: use the kernel's own type (or a kernel wrapper).",
     ),
     (
         "stable-signatures-module",
@@ -246,7 +240,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "stable-signatures-unstable",
-        "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+        "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision.",
     ),
     (
         "stable-surface",
