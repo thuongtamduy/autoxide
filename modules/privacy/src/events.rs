@@ -139,6 +139,9 @@ pub(crate) struct RequestSnapshot {
     pub guardian_relation: Option<String>,
     /// For a rejected request: the legal ground it was refused on (`legal_bases` of the rules).
     pub refusal_basis: Option<String>,
+    /// The email address left to tell how the request stands (never the address itself): `pending` (its owner has
+    /// not confirmed it yet), `confirmed`, or `on_record` (the subject's own address on record); `null`: none kept.
+    pub contact_status: Option<String>,
 }
 
 impl From<&Request> for RequestSnapshot {
@@ -163,6 +166,7 @@ impl From<&Request> for RequestSnapshot {
             channel: request.channel.clone(),
             guardian_relation: request.guardian_relation.clone(),
             refusal_basis: request.refusal_basis.clone(),
+            contact_status: crate::request_contact::contact_status(request).map(str::to_owned),
         }
     }
 }
