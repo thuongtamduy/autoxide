@@ -989,9 +989,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   động làm nhiều máy sau load balancer từ chối token của nhau (401 ngẫu nhiên) và mọi token chết khi khởi động lại;
   khoá gốc đã bắt buộc khi `https://` / nhiều khách, không thì kernel giữ nó trong database, nên chung mọi tiến trình.
   Xoay: `AUTOXIDE_SECRET_KEY_PREVIOUS` (khoá dẫn), hay `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` (khoá cấu hình).
-- **Khoá ký theo khách**, dẫn xuất từ khoá ký ở trên: đổi `tid` thì chữ ký không khớp. Xoay khoá qua
-  `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
-  Giới hạn: khách mặc định ký bằng chính khoá cấu hình.
+- **Khoá ký theo khách**, dẫn xuất từ khoá ký ở trên cho mọi khách, kể cả khách mặc định (khoá ký không ký trực tiếp):
+  đổi `tid` thì chữ ký không khớp. Xoay khoá qua `…_PREVIOUS` (một vòng sống access token); khoá bị lộ thì không đưa vào.
 - **Quyền không nằm trong token:** mỗi request nạp người dùng + role + permission + "phiên còn sống" bằng MỘT câu, nên đổi
   role / khoá / đăng xuất có hiệu lực ở request kế. `GET /me` tổng 3 câu (chủ dự án). Cache quyền chỉ khi đo thấy đáng.
 - **Đường xác thực đọc `read_latest()`**, không `read()`: phiên, API key, token OAuth / SCIM, uỷ quyền, lần cấp hỗ trợ,
