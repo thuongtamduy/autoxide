@@ -177,18 +177,17 @@ impl PrivacyService {
             }
             None => {
                 let hashes = self.hashes(tenant, identifier).await?;
-                let found = read
+                let mut found = read
                     .find::<Subject>()
                     .filter(Subject::LOOKUP_HASH.is_in(hashes.clone()))
                     .all()
                     .await?;
-                let found = found.into_iter().find(|subject| subject.erased_at.is_none());
-                return match (found, hashes.first()) {
-                    (Some(subject), Some(current)) if subject.lookup_hash != *current => {
-                        Ok(Some(self.rehash(tenant, subject, current).await))
-                    }
-                    (found, _) => Ok(found),
-                };
+                // Dòng theo khoá hiện tại trước (thứ tự của `hashes`): xoay khoá mà quên đặt khoá cũ thì có thể có hai
+                // dòng của cùng một người — dòng mới là dòng đang dùng.
+                found.sort_by_key(|subject| {
+                    hashes.iter().position(|hash| *hash == subject.lookup_hash)
+                });
+                found
             }
         };
         Ok(found.into_iter().find(|subject| subject.erased_at.is_none()))
@@ -196,15 +195,15 @@ impl PrivacyService {
 
     /// Chủ thể `subject` tìm ra bằng mã băm theo khoá gốc cũ (`AUTOXIDE_SECRET_KEY_PREVIOUS`): ghi lại mã băm theo khoá
     /// hiện tại `current`, để vẫn tra được sau khi khoá cũ bị gỡ (giá trị gốc không được lưu, chỉ lúc tra trúng mới băm
-    /// lại được). Có điều kiện (mã băm chưa đổi): hai lần tra cùng lúc chỉ một lần ghi. Lỗi (vd một chủ thể khác đã
-    /// giữ mã băm mới) chỉ ghi log: lần tra vẫn trả chủ thể, lần sau thử lại.
+    /// lại được). Có điều kiện (mã băm chưa đổi): hai lần cùng lúc chỉ một lần ghi; chủ thể vừa bị xoá thì không đổi.
+    /// Lỗi chỉ ghi log: lần tra vẫn trả chủ thể, lần sau thử lại.
     async fn rehash(&self, tenant: &TenantContext, subject: Subject, current: &str) -> Subject {
         let updated = async {
             let transaction = tenant.db().begin_write().await?;
             let changed = transaction
                 .update::<Subject>()
+                // `updated_at` không đổi: mã băm là chi tiết nội bộ, người ngoài không thấy gì đổi.
                 .set(Subject::LOOKUP_HASH, current.to_owned())
-                .set(Subject::UPDATED_AT, now())
                 .filter(Subject::ID.eq(subject.id))
                 .filter(Subject::LOOKUP_HASH.eq(subject.lookup_hash.clone()))
                 .exec()
@@ -229,12 +228,17 @@ impl PrivacyService {
         actor: Actor,
         identifier: &Identifier,
     ) -> Result<Subject, Error> {
-        if let Some(found) = self.find_subject(tenant, identifier).await? {
-            return Ok(found);
-        }
         let hashes = self.hashes(tenant, identifier).await?;
         let hash =
             hashes.first().cloned().ok_or_else(|| Error::internal("privacy: no lookup key"))?;
+        if let Some(found) = self.find_subject(tenant, identifier).await? {
+            // Chủ thể quay lại (đăng ký / tra của nhân sự hay module): mã băm theo khoá cũ thì băm lại. Chỉ ở đây — các lần
+            // tra chỉ đọc (`has_subject_consent`, kiểm địa chỉ của chính chủ thể) không mở transaction ghi.
+            if found.kind != USER && found.lookup_hash != hash {
+                return Ok(self.rehash(tenant, found, &hash).await);
+            }
+            return Ok(found);
+        }
         let at = now();
         let subject = Subject {
             id: Uuid::now_v7(),

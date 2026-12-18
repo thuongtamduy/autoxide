@@ -70,7 +70,9 @@ tokens) stop working before their expiry, and lookups by keyed hashes made with 
 message log (filter by address, bounce reports, personal data export) and its blocks for mail with a private recipient,
 privacy requests. Keep an old key at least as long as those rows live: `AUTOXIDE_MAIL_MESSAGE_RETENTION_DAYS` (90 days
 by default) for the mail log, `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` (365) for the blocks. A privacy data subject found
-with an old key gets its hash renewed with the current one; subjects not looked up meanwhile are lost with the key. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
+with an old key gets its hash renewed with the current one; subjects not looked up meanwhile are lost with the key.
+Not covered: the dedupe key of a mail with a private recipient is keyed with the current key only, so a sender that
+sends the same mail again right after a rotation can send it twice. A value no configured key opens stops the command with `kernel.reseal_unknown_key` or
 `kernel.reseal_unreadable`, naming the table, column and row.
 
 ### Keys for encrypted data and the audit log

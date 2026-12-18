@@ -209,7 +209,6 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// HMAC-SHA256 (hex) của `address` (đã chuẩn hoá) bằng khoá `key` ([`MessageLog::recipient_key`]).
 /// ID dấu chặn của `address` theo khoá `key`: 16 byte đầu của HMAC.
 fn block_with(key: &[u8; 32], address: &str) -> Result<Uuid, Error> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
@@ -221,6 +220,7 @@ fn block_with(key: &[u8; 32], address: &str) -> Result<Uuid, Error> {
     Ok(Uuid::from_bytes(bytes))
 }
 
+/// HMAC-SHA256 (hex) của `address` (đã chuẩn hoá) bằng khoá `key` ([`MessageLog::recipient_key`]).
 pub(crate) fn hash_with(key: &[u8; 32], address: &str) -> Result<String, Error> {
     let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key)
         .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
@@ -461,8 +461,8 @@ impl MessageLog {
         transaction.commit().await
     }
 
-    /// Nhà cung cấp báo về sau (dội, khiếu nại) cho địa chỉ có mã băm `hash` ([`recipient_hash`](Self::recipient_hash),
-    /// tính trước khi mở transaction): thư đã gửi gần nhất tới địa chỉ đó đổi sang `status`, trong `transaction` của
+    /// Nhà cung cấp báo về sau (dội, khiếu nại) cho địa chỉ có một trong các mã băm `hashes`
+    /// ([`recipient_hashes`](Self::recipient_hashes), tính trước khi mở transaction): thư đã gửi gần nhất tới địa chỉ đó đổi sang `status`, trong `transaction` của
     /// sổ dội. Trả tài khoản nhận của thư đó (nếu có), để sổ dội gắn với tài khoản.
     pub(crate) async fn reported(
         &self,
