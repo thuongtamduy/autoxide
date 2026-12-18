@@ -904,14 +904,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Trần chung mỗi số toàn máy chủ (`AUTOXIDE_AUTH_PHONE_CODES_PER_NUMBER`, mặc định 10/giờ) đếm ở khách nền tảng (lý do
   `auth.platform`): nhiều khách không nhân được SMS tới một số; sandbox (SMS giả lập) không đếm bậc này. Bậc sau từ
   chối thì hoàn bậc trước. Gửi SMS lỗi thì bỏ số chờ; `Validation` (tin chắc không đi) hoàn mọi bậc, lỗi khác chỉ hoàn
-  bậc tài khoản (tin có thể đã đi và tính tiền). Trần tổng mỗi khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`, mặc định
+  bậc tài khoản (tin có thể đã đi và tính tiền); lỗi giữa lúc đếm và lúc gửi (chưa SMS nào đi) hoàn mọi bậc. Trần tổng mỗi khách (`AUTOXIDE_AUTH_PHONE_CODES_PER_TENANT`, mặc định
   200/giờ, tới mọi số): nhiều tài khoản xin mã cho nhiều số không đẩy được hoá đơn SMS.
   Giới hạn (đánh đổi của trần chung, bỏ thì mất chính tác dụng chống SMS pumping): người dùng ở khách này làm số hết trần
   chung thì số đó bị chặn ở mọi khách tới hết giờ; bảng `auth_throttle` của khách nền tảng giữ HMAC số của mọi khách
   (~25 giờ, không vào xuất / xoá dữ liệu khách — không đọc ngược ra số); database của khách nền tảng hỏng thì không khách
   nào gửi được mã (cố ý đóng: mở khi lỗi là bỏ trần đúng lúc không đếm được); ở khách cho tự đăng ký, ~40 tài khoản
   giả dùng hết trần khách, người dùng thật của khách không xác minh được số tới hết giờ (đánh đổi để chặn hoá đơn SMS;
-  nhà vận hành nâng trần nếu cần).
+  nhà vận hành nâng trần nếu cần); không có trần tổng toàn máy chủ: ai tạo được nhiều khách nhân được tổng SMS (mỗi
+  khách tới trần riêng, bậc toàn máy chủ chỉ theo từng số) — trần tổng chung thì một khách dùng hết là mọi khách khác
+  không xác minh được số, tệ hơn; nhà vận hành giới hạn việc tạo khách (khách do quản trị nền tảng tạo) và hạn mức chi
+  tiêu ở nhà cung cấp SMS.
   Căn cứ: NĐ 147/2024/NĐ-CP (ký 09/11/2024, hiệu lực 25/12/2024 theo Điều 83) buộc nhà cung cấp mạng xã hội xác thực
   tài khoản bằng số di động tại Việt Nam — nước ngoài xuyên biên giới ở Điều 23 khoản 3 điểm e, trong nước ở Điều 27
   khoản 3 điểm b (chỉ tài khoản đã xác thực mới đăng bài). Core không phải mạng xã hội: chỉ cung cấp số đã xác minh
@@ -2309,15 +2312,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tin gia hạn và kết quả). Job xoá chạy cả khi module tắt (chế độ nghỉ) và có index `(closed_at, id)`. Tin `privacy` tới
   địa chỉ thô (kết quả, link / token yêu cầu, xác nhận địa chỉ) không ghi nhật ký gửi của `notifications`: đi thẳng
   sang `mail` dạng người nhận riêng tư (`notifications/src/private_mail.rs`); chống gửi trùng khi event giao lại bằng một
-  khoá một ngày trong bảng throttle (kernel lưu HMAC theo khoá khách). Lỗi (lấy khoá, dựng nội dung, đưa vào hàng đợi)
-  trả khoá rồi: với link / token yêu cầu chỉ ghi log, không làm event thử lại; với kết quả và xác nhận địa chỉ thì trả
-  lỗi để event được giao lại. Dòng ghi trước thay đổi này bị migration `m0007_drop_private_address_messages` xoá.
+  dấu "đã gửi" một ngày trong bảng throttle (kernel lưu HMAC theo khoá khách), đặt SAU khi thư vào hàng đợi — lỗi không
+  để lại dấu nên lần giao lại luôn gửi được. Lỗi (kiểm dấu, dựng nội dung, đưa vào hàng đợi): với link / token yêu cầu
+  chỉ ghi log, không làm event thử lại; với kết quả và xác nhận địa chỉ thì trả lỗi để event được giao lại. Dòng ghi trước thay đổi này bị migration `m0007_drop_private_address_messages` xoá.
   Vì: dòng nhật ký mang địa chỉ, token, link còn hạn và khoá chống trùng chứa ID event — người đọc nhật ký lấy
   ID từ event (audit, webhook) rồi thấy dòng là biết địa chỉ có trong hồ sơ; bản xuất khách cũng chép dòng; event thử
   lại chỉ ở nhánh địa chỉ khớp cũng lộ điều đó. Thông báo kết quả là nghĩa vụ luật định (không được mất lặng lẽ) và
   người xử lý yêu cầu vốn biết yêu cầu có địa chỉ liên hệ, nên loại đó không cần giấu lỗi.
   Giới hạn: link yêu cầu mất nếu hàng đợi `mail` hỏng đúng lúc đó (người xin lại); event giao lại sau hơn một ngày
-  (khoá throttle tối đa một ngày) có thể gửi thêm một thư — tin gia hạn / kết quả là thông báo, thư trùng vô hại hơn
+  (khoá throttle tối đa một ngày), hai lần giao đồng thời hay đặt dấu lỗi có thể gửi thêm một thư; tin riêng tư còn chờ
+  gửi đúng lúc nâng cấp (migration xoá dòng cũ) không đi — tin gia hạn / kết quả là thông báo, thư trùng vô hại hơn
   thư mất.
   Xác minh: người cầm link không có người giám hộ chỉ được để lại địa chỉ email của CHÍNH chủ thể (khớp mã băm trong sổ),
   nếu không 422 `contact_email` — để không ai gắn địa chỉ người khác vào yêu cầu rồi gửi thư tới đó. Mọi địa chỉ khác

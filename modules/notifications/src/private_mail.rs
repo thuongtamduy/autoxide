@@ -7,10 +7,13 @@
 //! `notifications.messages.read` lấy ID đó từ event (audit, webhook) rồi thấy dòng ⇒ biết "địa chỉ X có hồ sơ
 //! privacy"; bản xuất khách (`kernel.data.export`) cũng chép nguyên dòng. Không có dòng thì không có gì để đọc.
 //!
-//! Chống gửi trùng khi event giao lại: một khoá trong bảng throttle của module (`kernel` lưu khoá dạng HMAC theo khoá
-//! của khách — đọc bảng không suy ra được ID event hay địa chỉ), giữ một ngày (link yêu cầu cũng hết hạn sau một ngày).
+//! Chống gửi trùng khi event giao lại: một dấu "đã gửi" trong bảng throttle của module (`kernel` lưu khoá dạng HMAC theo
+//! khoá của khách — đọc bảng không suy ra được ID event hay địa chỉ), giữ một ngày (link yêu cầu cũng hết hạn sau một
+//! ngày). Dấu chỉ đặt SAU khi thư đã vào hàng đợi: lỗi ở bất kỳ bước nào không để lại dấu, nên lần giao lại luôn gửi
+//! được — không có trạng thái "đã giữ chỗ mà chưa gửi" làm mất thư. Đổi lại: hai lần giao đồng thời, hay đặt dấu lỗi,
+//! có thể gửi hai thư (thư trùng vô hại hơn thư mất).
 //!
-//! Lỗi lấy khoá / dựng nội dung / đưa vào hàng đợi: trả khoá rồi
+//! Lỗi (kiểm dấu, dựng nội dung, đưa vào hàng đợi):
 //! - link yêu cầu (`PRIVACY_REQUEST_LINK` / `_TOKEN`): chỉ ghi log (không ghi địa chỉ), event không thất bại hay thử
 //!   lại — để event không khác nhau giữa địa chỉ khớp và không khớp; thư mất thì người xin bấm xin lại;
 //! - kết quả yêu cầu, xác nhận địa chỉ liên hệ: trả lỗi, event được giao lại (thông báo pháp luật bắt buộc không được
@@ -74,8 +77,8 @@ impl NotificationsService {
             return Ok(Outcome::default());
         }
         let key = sent_key(kind, &notification.dedupe_key);
-        match self.private_sent.take(tenant, &key, 1).await {
-            Ok(taken) if taken.granted > 0 => {}
+        match self.private_sent.check(tenant, &key).await {
+            Ok(outcome) if outcome.is_allowed() => {}
             // Đã đưa vào hàng đợi ở lần giao trước.
             Ok(_) => return Ok(Outcome::default()),
             Err(error) => return failed(kind, error),
@@ -127,15 +130,21 @@ impl NotificationsService {
             mailer.send(tenant, mail).await
         }
         .await;
-        let Err(error) = queued else { return Ok(Outcome::default()) };
-        // Trả khoá trước: lần giao lại (hay lần xin lại) gửi được.
-        if let Err(error) = self.private_sent.clear(tenant, &key).await {
-            tracing::warn!(
-                kind = kind.key(),
-                code = error.code(),
-                "private notification key not released"
-            );
+        if let Err(error) = queued {
+            return failed(kind, error);
         }
-        failed(kind, error)
+        // Đặt dấu "đã gửi": hai lượt với trần 1 thì khoá đủ một ngày (`check` ở trên thấy khoá). Lỗi chỉ ghi log: thư đã
+        // vào hàng đợi, lần giao lại có thể gửi thêm một thư.
+        for _ in 0..2 {
+            if let Err(error) = self.private_sent.record(tenant, &key).await {
+                tracing::warn!(
+                    kind = kind.key(),
+                    code = error.code(),
+                    "private notification not marked as sent"
+                );
+                break;
+            }
+        }
+        Ok(Outcome::default())
     }
 }

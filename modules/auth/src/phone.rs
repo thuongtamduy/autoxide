@@ -159,9 +159,55 @@ impl PhoneService {
             return Err(already_verified());
         }
         let sender = self.sms.get()?.ok_or_else(sms_unavailable)?;
+        let language = self.users.mail_language(tenant, user.id, language).await?;
         // Hạn mức trước khi ghi: tài khoản, rồi số trong khách, rồi số trên toàn máy chủ (mỗi bậc chỉ đếm khi bậc trước
-        // còn trong hạn mức). Lượt đã đếm được hoàn lại nếu gửi SMS lỗi.
+        // còn trong hạn mức). Lượt đã đếm được hoàn lại nếu có lỗi trước khi gửi (chưa SMS nào đi) hay gửi SMS lỗi.
         let counted = self.count_send(tenant, user_id, &number).await?;
+        let (code, hash, expires) = match self.save_pending(tenant, user_id, &number).await {
+            Ok(saved) => saved,
+            Err(error) => {
+                refund(&counted).await;
+                return Err(error);
+            }
+        };
+
+        let minutes = CODE_MINUTES.to_string();
+        let text = CODE_SMS
+            .render(&self.translations, language, &[("code", &code), ("minutes", &minutes)])
+            .text;
+        let reference = format!("auth.phone:{}", Uuid::now_v7());
+        let message =
+            SmsMessage::new(tenant.id(), number.clone(), text, SmsPurpose::Otp, reference);
+        if let Err(error) = sender.send(message).await {
+            // Mã không tới: bỏ số chờ của chính lần này (GET không báo "đang chờ mã" sai). Lỗi vĩnh viễn (`Validation`:
+            // số sai, bị chặn) thì tin chắc không đi: hoàn mọi lượt. Lỗi khác có thể là tạm (hết giờ chờ sau khi nhà cung
+            // cấp đã nhận tin, tin vẫn tới và vẫn tính tiền): chỉ hoàn lượt của tài khoản, giữ lượt của số — hoàn cả thì
+            // cổng SMS chập chờn mở đường gửi vô hạn tới một số. Dọn dẹp cố hết sức: hỏng thì ghi log, vẫn trả lỗi gửi.
+            let permanent = error.kind() == ErrorKind::Validation;
+            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
+                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed SMS");
+            }
+            let refunded = if permanent { counted.len() } else { 1 };
+            refund(&counted[..refunded.min(counted.len())]).await;
+            // Câu lỗi của bộ nối có thể chứa số: chỉ ghi mã lỗi.
+            tracing::warn!(%user_id, phone = %number.masked(), code = error.code(), "phone verification code not sent");
+            return Err(error);
+        }
+        tracing::info!(%user_id, phone = %number.masked(), "phone verification code sent");
+        Ok(PhoneStatus {
+            pending_number: Some(number.as_str().to_owned()),
+            code_expires_at: Some(expires),
+            ..current
+        })
+    }
+
+    /// Sinh mã và lưu số chờ của `user_id` (mã băm, hạn). Trả mã (để gửi), mã băm và hạn.
+    async fn save_pending(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        number: &PhoneNumber,
+    ) -> Result<(String, String, Timestamp), Error> {
         let code = crate::view_as::six_digits()?;
         let hash = self.code_hash(tenant, user_id, number.as_str(), &code).await?;
         let now = Timestamp::now();
@@ -199,36 +245,7 @@ impl PhoneService {
             .exec()
             .await?;
         transaction.commit().await?;
-
-        let language = self.users.mail_language(tenant, user.id, language).await?;
-        let minutes = CODE_MINUTES.to_string();
-        let text = CODE_SMS
-            .render(&self.translations, language, &[("code", &code), ("minutes", &minutes)])
-            .text;
-        let reference = format!("auth.phone:{}", Uuid::now_v7());
-        let message =
-            SmsMessage::new(tenant.id(), number.clone(), text, SmsPurpose::Otp, reference);
-        if let Err(error) = sender.send(message).await {
-            // Mã không tới: bỏ số chờ của chính lần này (GET không báo "đang chờ mã" sai). Lỗi vĩnh viễn (`Validation`:
-            // số sai, bị chặn) thì tin chắc không đi: hoàn mọi lượt. Lỗi khác có thể là tạm (hết giờ chờ sau khi nhà cung
-            // cấp đã nhận tin, tin vẫn tới và vẫn tính tiền): chỉ hoàn lượt của tài khoản, giữ lượt của số — hoàn cả thì
-            // cổng SMS chập chờn mở đường gửi vô hạn tới một số. Dọn dẹp cố hết sức: hỏng thì ghi log, vẫn trả lỗi gửi.
-            let permanent = error.kind() == ErrorKind::Validation;
-            if let Err(cleanup) = self.forget_code(tenant, user_id, &hash).await {
-                tracing::warn!(%user_id, error = %cleanup, "pending phone code not cleared after a failed SMS");
-            }
-            let refunded = if permanent { counted.len() } else { 1 };
-            refund(&counted[..refunded.min(counted.len())]).await;
-            // Câu lỗi của bộ nối có thể chứa số: chỉ ghi mã lỗi.
-            tracing::warn!(%user_id, phone = %number.masked(), code = error.code(), "phone verification code not sent");
-            return Err(error);
-        }
-        tracing::info!(%user_id, phone = %number.masked(), "phone verification code sent");
-        Ok(PhoneStatus {
-            pending_number: Some(number.as_str().to_owned()),
-            code_expires_at: Some(expires),
-            ..current
-        })
+        Ok((code, hash, expires))
     }
 
     /// Chủ tài khoản `user_id` gõ mã `code`: đúng thì số chờ thành số đã xác minh.

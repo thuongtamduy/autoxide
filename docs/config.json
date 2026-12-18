@@ -1370,7 +1370,7 @@
     },
     {
       "default": "fcm.googleapis.com,jmt17.google.com,push.services.mozilla.com,notify.windows.com,push.apple.com",
-      "description": "Push services a browser's web push subscription may point to, comma-separated host names (no port: endpoints use the default https port); a subscription endpoint on one of them or on a subdomain of one is accepted, any other is refused (`notifications.push_subscription_invalid`). The default covers the push services of Chrome, Edge, Firefox, Opera, Samsung Internet and Safari. Setting it replaces the default: to also accept your own push server, list the default hosts plus yours. Each entry needs at least two labels and must not be an IP address; prefer the narrowest name — a broad suffix such as `googleapis.com` lets subscriptions point at every service under it.",
+      "description": "Push services a browser's web push subscription may point to, comma-separated host names (no port: endpoints use the default https port); a subscription endpoint on one of them or on a subdomain of one is accepted, any other is refused (`notifications.push_subscription_invalid`). The default covers the push services of Chrome, Edge, Firefox, Opera, Samsung Internet and Safari. Setting it replaces the default: to also accept your own push server, list the default hosts plus yours. Each entry needs at least two labels, must not be an IP address, and an internationalized name is written in punycode (`xn--…`); prefer the narrowest name — a broad suffix such as `googleapis.com` lets subscriptions point at every service under it.",
       "name": "AUTOXIDE_NOTIFICATIONS_PUSH_HOSTS",
       "old_names": [],
       "required": false,

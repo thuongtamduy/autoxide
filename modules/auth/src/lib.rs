@@ -95,6 +95,8 @@ mod permissions;
 mod personal_fields_tests;
 mod phone;
 #[cfg(test)]
+mod phone_limits_tests;
+#[cfg(test)]
 mod phone_placement_tests;
 #[cfg(test)]
 mod phone_tests;

@@ -3,6 +3,9 @@
 //! (`privacy.request_link_requested:<link>`…) và `recipient_key` là SHA-256 không khoá của địa chỉ: người đọc nhật ký
 //! hay bản xuất khách nối được ID event với "địa chỉ này có hồ sơ privacy", hay thử đoán địa chỉ.
 //!
+//! Xoá cả dòng còn `queued`: job gửi của nó thấy dòng mất thì bỏ qua — thư đó (nếu đúng lúc nâng cấp còn chờ) không
+//! đi; giữ lại thì dòng ở lại mãi trong nhật ký. Chấp nhận: cửa sổ chỉ là vài giây quanh lần nâng cấp.
+//!
 //! `down` không dựng lại được dòng đã xoá (không cần: code không đọc chúng).
 
 use autoxide_kernel::db::MigrationDb;

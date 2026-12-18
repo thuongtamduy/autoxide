@@ -48,6 +48,7 @@ mod list_plan;
 mod listeners;
 mod mobile;
 mod privacy_outcome;
+mod private_mail;
 mod purge;
 mod request_links;
 mod schedule;

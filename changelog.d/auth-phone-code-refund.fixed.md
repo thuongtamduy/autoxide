@@ -1,0 +1,1 @@
+- A phone verification request that fails after its rate limits were counted but before the SMS is sent (for example the account was just deleted) no longer uses up the account, number or tenant limits.

@@ -51,7 +51,8 @@ pub(crate) const PUSH_HOSTS: Setting = Setting::new(
      endpoint on one of them or on a subdomain of one is accepted, any other is refused \
      (`notifications.push_subscription_invalid`). The default covers the push services of Chrome, Edge, Firefox, \
      Opera, Samsung Internet and Safari. Setting it replaces the default: to also accept your own push server, list \
-     the default hosts plus yours. Each entry needs at least two labels and must not be an IP address; prefer the \
+     the default hosts plus yours. Each entry needs at least two labels, must not be an IP address, and an \
+     internationalized name is written in punycode (`xn--…`); prefer the \
      narrowest name — a broad suffix such as `googleapis.com` lets subscriptions point at every service under it.",
 )
 .with_default(DEFAULT_PUSH_HOSTS);
@@ -99,18 +100,20 @@ impl Default for NotificationsConfig {
 /// hay IP thì "host con" khớp quá rộng hay trỏ thẳng vào một máy.
 fn parse_push_host(raw: &str) -> Result<String, String> {
     let host = crate::link::parse_host(raw)?;
-    if host.contains(':') || host.starts_with('[') {
-        return Err(format!("`{raw}` must be a host name without a port"));
-    }
-    let is_ip = host.parse::<std::net::Ipv4Addr>().is_ok()
-        || host.rsplit('.').next().is_some_and(|last| last.chars().all(|c| c.is_ascii_digit()));
-    if is_ip {
+    if host.starts_with('[') {
         return Err(format!("`{raw}` must be a host name, not an IP address"));
     }
-    if host.trim_end_matches('.').split('.').count() < 2 || host.ends_with('.') {
+    if host.contains(':') {
+        return Err(format!("`{raw}` must be a host name without a port"));
+    }
+    if host.ends_with('.') || host.split('.').count() < 2 || host.split('.').any(str::is_empty) {
         return Err(format!(
             "`{raw}` must be a full host name with at least two labels (`push.example.com`), without a trailing dot"
         ));
+    }
+    // Nhãn cuối toàn số: địa chỉ IPv4 (tên miền cấp cao nhất không bao giờ toàn số).
+    if host.rsplit('.').next().is_some_and(|last| last.chars().all(|c| c.is_ascii_digit())) {
+        return Err(format!("`{raw}` must be a host name, not an IP address"));
     }
     Ok(host)
 }

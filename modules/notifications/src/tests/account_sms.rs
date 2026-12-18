@@ -60,6 +60,13 @@ const ALERTED: NotificationKind = NotificationKind::new(
     template("shop.alerted", "Order {code}", "Order {code} is ready.", "Order {code} ready"),
 );
 
+/// Loại có cả email và SMS: gom tin giữ email, SMS vẫn đi ngay.
+const SHIPPED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::Email, Channel::Sms],
+    template("shop.shipped", "Order {code}", "Order {code} shipped.", "Order {code} shipped"),
+);
+
 async fn app(
     test: &TestDatabase,
     phones: Option<Arc<Phones>>,
@@ -92,12 +99,15 @@ async fn build(
     if let Some(sender) = sms {
         builder = builder.provide::<dyn SmsSender>(sender);
     }
+    let mailer: Arc<dyn Mailer> = Arc::new(FakeMailer::new());
+    builder = builder.provide::<dyn Mailer>(mailer);
     if let Some(phones) = phones {
         let phones: Arc<dyn autoxide_auth::api::VerifiedPhones> = phones;
         builder = builder.provide::<dyn autoxide_auth::api::VerifiedPhones>(phones);
     }
     let app = builder.module(crate::module()).build().await.unwrap();
     app.api::<dyn Notifier>().unwrap().declare(ALERTED).unwrap();
+    app.api::<dyn Notifier>().unwrap().declare(SHIPPED).unwrap();
     (app, accounts)
 }
 
@@ -399,6 +409,16 @@ async fn gom_tin_khong_giu_sms() {
         assert_eq!(sms.last_text("+84912345678").as_deref(), Some("Order A1 ready"));
         let (_, batched) = call(&app, "GET", "/messages?status=batched", "admin", None).await;
         assert!(batched["data"].as_array().unwrap().is_empty(), "{batched}");
+
+        // Cùng một tin có email và SMS: email chờ gom, SMS đi ngay.
+        let shipped =
+            Notification::new(SHIPPED.key(), Recipient::User(alice), json!({"code": "B2"}), "both");
+        notifier.notify(DEFAULT_TENANT, shipped).await.unwrap();
+        run_jobs(&app).await;
+        let rows = statuses(&app, "both").await;
+        assert_eq!(rows["sms"].0, "sent", "{rows:?}");
+        assert_eq!(rows["email"].0, "batched", "{rows:?}");
+        assert_eq!(sms.last_text("+84912345678").as_deref(), Some("Order B2 shipped"));
     })
     .await
     .unwrap();

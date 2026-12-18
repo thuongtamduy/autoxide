@@ -50,6 +50,10 @@ pub(crate) fn allowed_push_endpoint(endpoint: &str, hosts: &[String]) -> Option<
     }
     let Some(url::Host::Domain(host)) = url.host() else { return None };
     let host = host.to_ascii_lowercase();
+    // Nhãn rỗng (`.fcm…`, `a..fcm…`, dấu chấm cuối): không phải host con thật, DNS không phân giải.
+    if host.split('.').any(str::is_empty) {
+        return None;
+    }
     let allowed = hosts.iter().any(|allowed| {
         host == *allowed
             || host.strip_suffix(allowed.as_str()).is_some_and(|rest| rest.ends_with('.'))
@@ -611,6 +615,8 @@ mod push_endpoint_tests {
             "https://xpush.apple.com/x",
             "https://fcm.googleapis.com.evil.example/x",
             "https://fcm.googleapis.com:8443/x",
+            "https://.fcm.googleapis.com/x",
+            "https://a..fcm.googleapis.com/x",
             "not a url",
         ] {
             assert_eq!(allowed_push_endpoint(endpoint, &hosts), None, "{endpoint}");
