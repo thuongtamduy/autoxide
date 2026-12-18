@@ -341,7 +341,8 @@ impl Manifest {
 
     /// Tables left out of a tenant's data export entirely (no rows, no row count): data the tenant's own
     /// administrators must not read, such as mail whose sender hid the recipient from them. Tables are the module's
-    /// own. Splitting and merging tenants still follow [`relocation`](Self::relocation).
+    /// own. Splitting and merging tenants still follow [`relocation`](Self::relocation), whose plan lists every table
+    /// with its row count.
     pub fn unexported_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.unexported_tables.extend(tables);
         self

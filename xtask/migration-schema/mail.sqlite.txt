@@ -286,5 +286,6 @@
     column created_at timestamp_with_timezone_text NOT NULL
     column updated_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (id)
+    index mail_private_recipients_created_at_sweep_idx (created_at)
     index mail_private_recipients_tenant_id_message_id_idx (tenant_id, message_id)
     index mail_private_recipients_tenant_id_user_id_idx (tenant_id, user_id)

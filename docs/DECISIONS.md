@@ -2590,6 +2590,8 @@ Hợp đồng và luồng: `docs/PRIVACY.md`.
   `notifications`.
   Vì: email thô không được vào event (audit log, webhook nhận mọi event), payload job (job lỗi hẳn giữ payload 90 ngày
   ở hàng chết) hay log; bảng riêng giữ nó tối đa 1 ngày (job `privacy.remind` xoá; hạn lưu `privacy.request_links`).
+  Bảng không vào bản xuất dữ liệu khách (`Manifest::unexported_tables`): dòng khớp ở lại kèm `subject_id`, dòng không
+  khớp bị xoá ngay — bản xuất chụp lúc đó là lộ địa chỉ có trong sổ.
   Căn cứ (do AI rà 16/12/2026; đọc bản gốc): Luật 91/2025/QH15 bản Công báo số 971+972 ngày 24/7/2025
   (congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45578/57730-1-2025971-97291-2025-qh15.pdf, hiệu lực 01/01/2026 theo
   Điều 38) Điều 4 khoản 1 điểm a (được biết về hoạt động xử lý), c, d (xem, yêu cầu cung cấp…), khoản 4 (tạo điều kiện

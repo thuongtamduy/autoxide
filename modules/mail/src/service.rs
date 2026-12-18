@@ -367,7 +367,10 @@ impl Mailer for MailService {
                 Log::Private(crate::private::Kept {
                     user_id: mail.to_user,
                     message_id,
-                    recipient_hash: self.messages.private_hash(tenant, message_id, &address).await?,
+                    recipient_hash: self
+                        .messages
+                        .private_hash(tenant, message_id, &address)
+                        .await?,
                 })
             } else {
                 Log::Public(

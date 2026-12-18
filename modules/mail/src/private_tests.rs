@@ -764,7 +764,11 @@ async fn xoa_tai_khoan_xoa_thu_rieng_tu_dang_cho() {
 
         crate::erasure::forget(&tenant, user).await.unwrap();
         assert_eq!(kept(&app).await, 0);
-        assert_eq!(count(&app, "mail_private_recipients").await, 0, "the whole private log row goes");
+        assert_eq!(
+            count(&app, "mail_private_recipients").await,
+            0,
+            "the whole private log row goes"
+        );
         drain(&app).await;
         assert!(outbox.written().is_empty());
     })

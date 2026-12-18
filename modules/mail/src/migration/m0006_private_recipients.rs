@@ -2,7 +2,8 @@
 //!
 //! - `mail_private_recipients`: nhật ký riêng của thư riêng tư (trạng thái, mã thư, mã băm, tài khoản nhận) và cả thư
 //!   (người nhận, tiêu đề, thân) khi còn chờ gửi, theo ID job; không vào bản xuất dữ liệu khách. Phản hồi dội tìm theo
-//!   `(tenant_id, message_id)`; xoá tài khoản theo `(tenant_id, user_id)`.
+//!   `(tenant_id, message_id)`; xoá tài khoản theo `(tenant_id, user_id)`; lịch dọn theo `created_at` (lần xoá
+//!   trắng thư theo trạng thái / `updated_at` chỉ chạm dòng còn thư — ít).
 //! - `mail_private_blocks`: dấu chặn của thư riêng tư dội cứng; ID là HMAC của địa chỉ, không mang giờ. Hết theo hạn
 //!   sổ dội (index `created_at`).
 //!
@@ -15,6 +16,7 @@ const BLOCKS: &str = "mail_private_blocks";
 const BLOCKS_SWEEP: &str = "mail_private_blocks_created_at_sweep_idx";
 const BY_USER: &str = "mail_private_recipients_tenant_id_user_id_idx";
 const BY_MESSAGE: &str = "mail_private_recipients_tenant_id_message_id_idx";
+const SWEEP: &str = "mail_private_recipients_created_at_sweep_idx";
 
 pub(crate) struct Migration;
 
@@ -47,11 +49,13 @@ impl autoxide_kernel::migration::Migration for Migration {
         );
         plan.create_index(Index::new(BY_USER).on(TABLE, ["tenant_id", "user_id"]));
         plan.create_index(Index::new(BY_MESSAGE).on(TABLE, ["tenant_id", "message_id"]));
+        plan.create_index(Index::new(SWEEP).on(TABLE, ["created_at"]));
         plan.create_index(Index::new(BLOCKS_SWEEP).on(BLOCKS, ["created_at"]));
     }
 
     fn down(&self, plan: &mut Plan) {
         plan.drop_index(BLOCKS_SWEEP, BLOCKS);
+        plan.drop_index(SWEEP, TABLE);
         plan.drop_index(BY_MESSAGE, TABLE);
         plan.drop_index(BY_USER, TABLE);
         plan.drop_table(BLOCKS);

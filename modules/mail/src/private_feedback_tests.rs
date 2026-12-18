@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
-use autoxide_kernel::unstable::db::SqlQueries as _;
 use serde_json::json;
 
 use crate::api::{Feedback, FeedbackKind, MailFeedback};
@@ -53,8 +53,11 @@ async fn doi_cung_neu_thu_rieng_tu() {
             mailer.send(&tenant, private(to)).await.unwrap();
             drain(&app).await;
             if stuck {
-                sql(&app, "UPDATE mail_private_recipients SET status = 'queued' WHERE status = 'sent'")
-                    .await;
+                sql(
+                    &app,
+                    "UPDATE mail_private_recipients SET status = 'queued' WHERE status = 'sent'",
+                )
+                .await;
             }
             let outcome = feedback
                 .record(
@@ -72,6 +75,20 @@ async fn doi_cung_neu_thu_rieng_tu() {
         assert_eq!(blocks(&app).await, 2);
         let rows = private_rows(&app).await;
         assert!(rows.iter().all(|row| row.0 == "bounced"), "{rows:?}");
+
+        // Dòng riêng đã dọn (hạn nhật ký, xoá tài khoản): dội cứng nêu thư đó bị bỏ qua, không rơi vào sổ dội công khai.
+        sql(&app, "DELETE FROM mail_private_recipients").await;
+        let late = feedback
+            .record(
+                &tenant,
+                Feedback::new("cy@example.com", FeedbackKind::HardBounce)
+                    .message_id(message_id_to(&outbox, "cy@example.com")),
+            )
+            .await
+            .unwrap();
+        assert_eq!(late.suppressed, ordinary.suppressed);
+        assert_eq!(count(&app, "mail_bounces").await, 1, "still only bob's row");
+        assert_eq!(admin_view(&app).await, before);
 
         // Thư riêng tư sau tới ada bị bỏ (dấu chặn); thư thường tới ada vẫn đi.
         mailer.send(&tenant, private("ada@example.com")).await.unwrap();
@@ -206,10 +223,16 @@ async fn ban_xuat_khach_khong_co_thu_rieng_tu() {
         let content = content.text();
         assert!(content.contains("\"mail_messages\""), "the ordinary mail log is exported");
         assert!(content.contains("b***@example.com"), "{content}");
-        let mut secrets: Vec<String> =
-            ["mail_private_recipients", "mail_private_blocks", "ward", "ghost", "pending", "Your request"]
-                .map(str::to_owned)
-                .into();
+        let mut secrets: Vec<String> = [
+            "mail_private_recipients",
+            "mail_private_blocks",
+            "ward",
+            "ghost",
+            "pending",
+            "Your request",
+        ]
+        .map(str::to_owned)
+        .into();
         secrets.extend(ids.iter().map(|(id,)| id.to_string()));
         secrets.push(block.to_string());
         for secret in secrets {

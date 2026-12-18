@@ -145,7 +145,8 @@ async fn isolation(dedicated: bool) {
             .bcc("\"<owner@shop.example>\"@evil.com");
         mailer.send(&sandbox, quoted).await.unwrap();
         // Người nhận riêng tư lạ: bỏ hẳn — hộp thư giả không ghi gì (cả việc có thư cũng lộ người nhận theo giờ).
-        let private = Mail::new("Ward <ward@example.com>", "Your request", "Secret body").private_recipient();
+        let private =
+            Mail::new("Ward <ward@example.com>", "Your request", "Secret body").private_recipient();
         mailer.send(&sandbox, private).await.unwrap();
 
         // Hộp thư giả qua REST: hai thứ bị giữ, mới nhất trước; lọc theo kênh.

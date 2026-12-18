@@ -206,7 +206,8 @@ impl JobHandler for Sender {
     /// Hết lần thử (hay worker dừng giữa lần cuối): thư `failed` trong nhật ký; thư riêng tư (nếu có) bị xoá.
     async fn gave_up(&self, job: &JobContext, _error: &str) {
         if let Some(tenant) = &job.tenant {
-            let private = job.payload.get("private").and_then(serde_json::Value::as_bool) == Some(true);
+            let private =
+                job.payload.get("private").and_then(serde_json::Value::as_bool) == Some(true);
             self.note(tenant, job.id, private, Status::Failed, None).await;
             if private {
                 self.forget_private(tenant, job.id).await;

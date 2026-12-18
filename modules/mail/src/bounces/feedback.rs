@@ -78,9 +78,10 @@ impl Bounces {
             return Err(bad_email());
         };
         // Phản hồi nêu thư: chỉ áp khi token của thư nêu đúng khách này (thư của khách khác, dạng lạ → 404, không ghi gì).
-        // Thư của khách này mà nhật ký không còn dòng (đã dọn theo hạn giữ, hay thư xếp hàng trước khi có cột
-        // `message_id`): vẫn ghi theo địa chỉ như phản hồi không nêu thư — khiếu nại là lời từ chối nhận, phải chặn ngay
-        // (NĐ 91/2020 Điều 13 khoản 4); chỉ chạm sổ của chính khách gọi.
+        // Thư của khách này mà nhật ký không còn dòng (đã dọn theo hạn giữ, tài khoản nhận đã xoá, hay thư xếp hàng
+        // trước khi có cột `message_id`): khiếu nại vẫn ghi theo địa chỉ như phản hồi không nêu thư — lời từ chối nhận,
+        // phải chặn ngay (NĐ 91/2020 Điều 13 khoản 4); chỉ chạm sổ của chính khách gọi. Dội cứng thì bỏ qua: có thể là
+        // thư riêng tư mà dòng riêng đã dọn, ghi vào sổ dội công khai là lộ người nhận (như `record_routed`).
         let copy = match feedback.message_id.as_deref() {
             None => None,
             Some(raw) => {
@@ -91,7 +92,12 @@ impl Bounces {
                         (link_token(tenant, part) == local).then_some(id)
                     })
                     .ok_or_else(|| no_message(raw))?;
-                self.copy_of(tenant, message, &address).await?
+                let copy = self.copy_of(tenant, message, &address).await?;
+                if copy.is_none() && matches!(feedback.kind, FeedbackKind::HardBounce) {
+                    // Trả như lần dội cứng đầu của một địa chỉ: không nói dòng đã dọn hay chưa.
+                    return Ok(FeedbackOutcome { suppressed: self.hard_limit <= 1 });
+                }
+                copy
             }
         };
         self.apply(tenant, &address, &feedback, copy).await

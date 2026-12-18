@@ -71,7 +71,8 @@ pub struct Mail {
     /// without it the mail is linked to no account, as before.
     pub to_user: Option<Uuid>,
     /// The `to` recipient must not be identifiable by the tenant's administrators, e.g. a mail to a raw address of a
-    /// person without an account about a request on their personal data. The mail has no row in the mail log (its
+    /// person without an account about a request on their personal data. This hides it in the mail module only: the
+    /// module that sends it hides its own records. The mail has no row in the mail log (its
     /// API, the tenant data export, the personal data export), records no use of the mail connection, emits no
     /// `mail.delivery_failed` and is never held in a sandbox's fake mailbox (dropped when not allowed there); a
     /// hard bounce reported with the mail (at sending, or with its `Message-ID`) does not enter the bounce list (it

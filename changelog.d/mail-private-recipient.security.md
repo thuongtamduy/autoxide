@@ -1,8 +1,8 @@
 - Module `mail`: a sender can mark a mail's recipient private (`Mail::private_recipient()`). Such a mail has no row in
   the mail log (REST, MCP, GraphQL, tenant data export, personal data export): its status lives in a separate log no
   API reads and the tenant data export leaves out. It records no use of the SMTP connection, emits no
-  `mail.delivery_failed`, and is never held in a sandbox's fake mailbox, so a tenant administrator cannot tell whether
-  one was sent. It goes through the server's shared SMTP server when one is configured, even if the tenant set its
+  `mail.delivery_failed`, and is never held in a sandbox's fake mailbox, so nothing in module `mail` tells a tenant
+  administrator whether one was sent. A hard bounce report naming a mail whose log row is gone is ignored. It goes through the server's shared SMTP server when one is configured, even if the tenant set its
   own. The mail itself (raw address, subject, body) is kept out of the job queue and cleared once it is sent or given
   up on. A hard bounce of such a mail does not enter the bounce list: it blocks later private mail to that address by
   a keyed hash no API lists (released with the address's bounce record). A spam complaint about it enters the bounce

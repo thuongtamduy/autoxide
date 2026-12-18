@@ -156,12 +156,7 @@ pub(crate) async fn mail(tenant: &TenantContext, id: Uuid) -> Result<Option<Send
 /// Gọi lại vô hại.
 pub(crate) async fn forget(tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     let transaction = tenant.db().begin_write().await?;
-    transaction
-        .update::<Row>()
-        .set(Row::MAIL, String::new())
-        .filter(Row::ID.eq(id))
-        .exec()
-        .await?;
+    transaction.update::<Row>().set(Row::MAIL, String::new()).filter(Row::ID.eq(id)).exec().await?;
     transaction.commit().await
 }
 
@@ -218,7 +213,11 @@ pub(crate) async fn find(
 
 /// Nhà cung cấp báo về thư `id` (dội, khiếu nại): đổi sang `status`, trong `transaction` của phản hồi. Thư đã bị khiếu
 /// nại giữ trạng thái đó.
-pub(crate) async fn reported(transaction: &TenantTx, id: Uuid, status: Status) -> Result<(), Error> {
+pub(crate) async fn reported(
+    transaction: &TenantTx,
+    id: Uuid,
+    status: Status,
+) -> Result<(), Error> {
     transaction
         .update::<Row>()
         .set(Row::STATUS, status.as_str().to_owned())
@@ -296,7 +295,8 @@ pub(crate) async fn sweep(
         .filter(Row::CREATED_AT.lt(old))
         .exec()
         .await?;
-    changed += transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
+    changed +=
+        transaction.delete::<Block>().filter(Block::CREATED_AT.lt(block_cutoff)).exec().await?;
     transaction.commit().await?;
     Ok(changed)
 }

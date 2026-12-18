@@ -652,13 +652,8 @@ impl JobHandler for Cleanup {
         let sweep = job.sweep_all_tenants(&SWEEP_RETENTION)?;
         // Thư riêng tư mà job không kịp xoá, dấu chặn quá hạn: cùng lịch dọn, chạy cả khi phần nhật ký lỗi.
         let forgotten =
-            crate::private::sweep(
-            job.sweep_all_tenants(&SWEEP_RETENTION)?,
-            now(),
-            self.0,
-            self.1,
-        )
-        .await;
+            crate::private::sweep(job.sweep_all_tenants(&SWEEP_RETENTION)?, now(), self.0, self.1)
+                .await;
         let deleted = cleanup(self.0, sweep, now()).await;
         let (forgotten, deleted) = (forgotten?, deleted?);
         tracing::info!(
