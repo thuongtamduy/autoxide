@@ -913,7 +913,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   có thể sai, mà xác minh chỉ một lần.
 - **Một luật email cho cả repo:** `autoxide_kernel::unstable::email` (cả `#[validate(email)]`). Mỗi nhãn (phần giữa
   dấu `.` trước `@`, nhãn tên miền dạng Unicode) một hệ chữ theo UTS #39 "Highly Restrictive" (`Script_Extensions` của
-  `icu_properties`; Latin + Nhật / Hàn / Trung được), lỗi ô `email_mixed_scripts`.
+  `icu_properties`; Latin + Nhật / Hàn / Trung được), lỗi ô `email_mixed_scripts`. Chọn "Highly" thay "Moderately
+  Restrictive": mức Moderately còn nhận Latin + một hệ chữ khác (Ả Rập, Thái…) trong một nhãn — vẫn giả mạo được, mà địa
+  chỉ thật hầu như không trộn như vậy. Phần trước `@` có chữ ngoài ASCII phải giữ nguyên qua NFKC (như tên miền qua
+  IDNA): chữ toán học / fullwidth / kiểu ký hiệu (`𝐚`, `ｐ`, `ℓ`) thuộc nhóm "chung mọi hệ chữ" nên phép kiểm hệ chữ
+  không bắt được.
   Giới hạn: nhãn trọn một hệ chữ mà trông như chữ Latin (`аре` toàn Cyrillic, như `ape`) vẫn hợp lệ: chặn cần bảng
   confusables (không có trong thư viện đang dùng) và sẽ chặn nhầm địa chỉ thật của người dùng hệ chữ đó.
 - **Mật khẩu:** Argon2id (`argon2`, tham số OWASP); luật NIST SP 800-63B-4 — 15–128 code point, không luật ghép ký tự,
@@ -1377,22 +1381,26 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gỡ khoá tự sinh); chỉ gỡ khoá cũ khi lệnh báo hết cần.
   Vì: module không phải viết task riêng (một cách làm; module ngoài repo khai cột là đủ), quét dấu bắt cả giá trị ngoài
   cột đã khai (payload token ngắn hạn, module quên khai).
-  Giới hạn: blind index (băm có khoá, không mang `key_id`) không đếm được; module tra bằng mọi khoá của
-  `verification_keys_for`, và người vận hành giữ khoá cũ ít nhất bằng hạn giữ của dòng cần khớp (`mail`: hạn nhật ký thư).
-- **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: cuối `autoxide secrets reseal` và `autoxide
-  keys rotate-kek` (không lệnh riêng), qua `SecretKey::retire_stored_key`. Chỉ xoá khi kiểm được không còn gì cần nó:
+  Giới hạn: thứ dẫn từ khoá gốc mà không mang `key_id` không đếm được — blind index (`privacy` chủ thể / yêu cầu,
+  `recipient_hash` của `mail`), token huỷ nhận, URL webhook nhà cung cấp, link ký: module tra / kiểm bằng mọi khoá của
+  `verification_keys[_for]`, lệnh nêu rõ những thứ này, người vận hành giữ khoá cũ ít nhất bằng hạn chúng phải khớp.
+- **Gỡ khoá gốc tự sinh khỏi database** sau khi đặt `AUTOXIDE_SECRET_KEY`: lệnh riêng `autoxide secrets
+  remove-generated-key`, qua `SecretKey::retire_stored_key`; `secrets reseal` / `keys rotate-kek` chỉ nhắc. Không tự gỡ
+  ở cuối lệnh khác: blind index, link huỷ nhận, URL webhook làm bằng khoá đó không đếm được, gỡ là chúng hết khớp —
+  người vận hành tự chọn lúc. Chỉ xoá khi kiểm được không còn gì cần nó:
   quét mọi cột chữ của mọi database (điều khiển + mọi placement có URL riêng, cả giá trị lồng JSON) tìm
   `sealed:v1:<id>:` / `kek:v1:<id>:` của khoá dẫn xuất từ khoá cũ, và mọi file trong kho khoá; còn thì
-  `kernel.stored_root_key_in_use` nêu bảng.cột / file và số lượng, lệnh vẫn thành công. Xoá thì ghi dấu
+  `kernel.stored_root_key_in_use` nêu bảng.cột / file và số lượng, khoá ở lại. Xoá thì ghi dấu
   `signing_key_retired` trước, xoá đúng giá trị vừa kiểm sau; có dấu mà thiếu biến môi trường thì không sinh khoá mới
   (`kernel.secret_key_required`). `doctor` cảnh báo khi khoá vẫn còn.
   Vì: khoá nằm trong database thì đi theo mọi backup và bản sao; kiểm theo dấu `key_id` không cần module khai gì
   (module ngoài repo cũng được tính). Quét toàn bộ chỉ chạy ở lệnh vận hành. Máy chủ chưa đặt biến môi trường mà vẫn
   chạy cùng lúc có thể mã hoá bằng khoá cũ đang giữ trong bộ nhớ — vì vậy yêu cầu đặt trên mọi máy chủ trước. Khoá
   của khách đã ghi nhận phải có file trong kho khoá của lệnh (thiếu kho / thư mục chưa gắn → từ chối); đang có lượt
-  chuyển / tách / gộp khách → `kernel.stored_root_key_busy`.
-  Giới hạn: giá trị băm có khoá không mang dấu `key_id` (định danh webhook nhà cung cấp, `recipient_hash` của `mail`)
-  không chặn việc gỡ: định danh webhook phải dán lại.
+  chuyển / tách / gộp khách (trước, hay chạy chen trong lúc quét: so số dòng và số dòng đã qua bước yêu cầu) →
+  `kernel.stored_root_key_busy`; `secrets reseal` cũng từ chối như vậy.
+  Giới hạn: giá trị băm có khoá không mang dấu `key_id` (định danh webhook nhà cung cấp, blind index của `privacy` /
+  `mail`) không chặn việc gỡ: lệnh nêu chúng, định danh webhook phải dán lại.
 - **Cây khoá dữ liệu lưu trữ** (`unstable::security`): KEK từ khoá gốc → tenant key ngoài database (`KeyProvider`,
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền

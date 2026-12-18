@@ -191,8 +191,8 @@ Rotate at once; do not wait to be sure.
 - **`AUTOXIDE_SECRET_KEY`** (stored secrets, IP hashes): new value with the old in `AUTOXIDE_SECRET_KEY_PREVIOUS` on every
   server, restart, `autoxide secrets reseal` (and `autoxide keys rotate-kek` with a key store), remove the old, restart.
   Old keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) still verify tokens and webhook
-  URLs until removed. `secrets reseal` / `keys rotate-kek` also remove a generated key left in the database once nothing
-  needs it (`autoxide doctor` warns while it stays). Older backups still open with the old key: delete them or guard them
+  URLs until removed. `autoxide secrets remove-generated-key` removes a generated key left in the database once no
+  encrypted value needs it (`autoxide doctor` warns while it stays). Older backups still open with the old key: delete them or guard them
   like the key. If the database or a backup leaked with it, treat the stored secrets as exposed: tenants rotate provider
   credentials and webhook secrets. IP-based counters restart.
 - **Key store (`AUTOXIDE_KEY_STORE`)**: with the database and the master key it opens encrypted fields. Rotate the master

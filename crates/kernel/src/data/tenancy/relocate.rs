@@ -33,6 +33,8 @@ mod run;
 mod steps;
 mod store;
 
+/// State of a split / merge only requested (nothing planned or copied yet).
+pub(crate) use store::REQUESTED as REQUESTED_STATE;
 /// States of a split / merge between planning and its end (rows may be travelling between databases).
 pub(crate) use store::UNFINISHED as UNFINISHED_STATES;
 mod stray;

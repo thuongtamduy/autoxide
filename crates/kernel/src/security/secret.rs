@@ -22,9 +22,8 @@
 //! - Old master keys (`AUTOXIDE_SECRET_KEY_PREVIOUS`, and the key the kernel generated earlier in the database
 //!   once `AUTOXIDE_SECRET_KEY` is set) keep opening what they sealed and verifying what they signed
 //!   ([`SecretKey::verification_keys`]) until the data is encrypted again.
-//! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets reseal` and `autoxide keys rotate-kek` end by removing
-//!   the generated key from the database when no stored value needs it any more
-//!   ([`SecretKey::retire_stored_key`]); without `AUTOXIDE_SECRET_KEY` every use of the key then fails
+//! - Once `AUTOXIDE_SECRET_KEY` is set, `autoxide secrets remove-generated-key` removes the generated key from the
+//!   database when no encrypted value needs it any more ([`SecretKey::retire_stored_key`]); without `AUTOXIDE_SECRET_KEY` every use of the key then fails
 //!   (`kernel.secret_key_required`) instead of generating a new key.
 //!
 //! A module gets the key at startup: `let key = context.require::<SecretKey>()?;`.
@@ -238,7 +237,7 @@ impl SecretKey {
 
     /// Whether a master key the kernel generated is still stored in the database (table `kernel_secrets`).
     /// With `AUTOXIDE_SECRET_KEY` set, it is an old key that a copy of the database still carries: remove it with
-    /// `autoxide secrets reseal` once nothing needs it.
+    /// `autoxide secrets remove-generated-key` once nothing needs it.
     pub async fn has_stored_key(&self) -> Result<bool, Error> {
         Ok(read_key(self.database.read()).await?.is_some())
     }

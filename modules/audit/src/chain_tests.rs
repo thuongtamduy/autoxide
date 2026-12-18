@@ -587,10 +587,10 @@ async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
 }
 
 /// Kẻ ghi được database dời mốc nghỉ của khoá cũ (để khoá đó ký tiếp): mốc nằm trong AAD của khoá đã bọc nên khoá không
-/// mở được nữa — bước kiểm lỗi, không coi chuỗi là nguyên vẹn. Khoá nghỉ kiểu cũ (không mốc, bọc như khoá đang hoạt
-/// động) vẫn mở được nhưng không ký được dòng `v2` nào.
+/// mở được nữa — bước kiểm lỗi, không coi chuỗi là nguyên vẹn. Cho khoá đang hoạt động nghỉ bằng tay (không bọc lại) cũng
+/// làm khoá không mở được.
 #[tokio::test]
-async fn sua_moc_nghi_cua_khoa_chuoi_bi_lo() {
+async fn sua_tay_trang_thai_nghi_cua_khoa_chuoi_thi_khoa_khong_mo() {
     TestDatabase::run(async |test| {
         let database = database(test).await;
         record(&database, 2).await;
@@ -611,17 +611,10 @@ async fn sua_moc_nghi_cua_khoa_chuoi_bi_lo() {
         edit("UPDATE kernel_data_keys SET retired_sequence = 2 WHERE retired_at IS NOT NULL").await;
         assert_eq!(verdict(&database).await, Verdict::Intact(3));
 
-        // Khoá đang hoạt động bị cho nghỉ bằng tay (như bản cũ: không bọc lại, không mốc): mở được, nhưng dòng #3 nó ký
-        // giờ là "ký sau khi nghỉ".
+        // Khoá đang hoạt động bị cho nghỉ bằng tay (không bọc lại theo trạng thái nghỉ): kernel không mở khoá đó nữa,
+        // nên không ai ký hay kiểm được bằng nó — sửa trạng thái khoá bị lộ, không thành "khoá nghỉ hợp lệ".
         edit("UPDATE kernel_data_keys SET retired_at = created_at WHERE retired_at IS NULL").await;
-        assert!(matches!(
-            verdict(&database).await,
-            Verdict::Broken {
-                sequence: 3,
-                reason: "the entry is signed with an audit chain key after it was retired",
-                ..
-            }
-        ));
+        assert!(keys_of(&tenant_keys(&database)).await.is_err());
     })
     .await
     .unwrap();

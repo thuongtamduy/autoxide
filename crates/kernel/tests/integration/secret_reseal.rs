@@ -116,6 +116,34 @@ async fn column(database: &Database, id: Uuid, name: &str) -> String {
     database.write().query_one(&select).await.unwrap().unwrap().try_get("", name).unwrap()
 }
 
+/// Purpose của cài đặt secret của khách (`kernel.tenant_setting`), dòng là tên cài đặt.
+const SETTING_PURPOSE: &str = "kernel.tenant_setting";
+
+async fn setting(database: &Database, tenant: TenantId, name: &str, value: &str, secret: bool) {
+    let insert = Query::insert()
+        .into_table(Alias::new("kernel_tenant_settings"))
+        .columns(["tenant_id", "name", "value", "secret", "updated_at"].map(Alias::new))
+        .values_panic([
+            tenant.as_uuid().into(),
+            name.into(),
+            value.into(),
+            secret.into(),
+            autoxide_kernel::time::Timestamp::now().into(),
+        ])
+        .to_owned();
+    database.write().execute(&insert).await.unwrap();
+}
+
+async fn setting_value(database: &Database, tenant: TenantId, name: &str) -> String {
+    let select = Query::select()
+        .column(Alias::new("value"))
+        .from(Alias::new("kernel_tenant_settings"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new("name")).eq(name))
+        .to_owned();
+    database.write().query_one(&select).await.unwrap().unwrap().try_get("", "value").unwrap()
+}
+
 /// Placement trỏ lại chính database thử, URL niêm phong bằng `sealer` (như `Placements::add` ghi).
 async fn placement(server: &Server, url: &str, key: &SecretKey) -> Uuid {
     let id = Uuid::now_v7();
@@ -180,6 +208,25 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
             rows.push((id, tenant, index, private));
         }
         let placement_id = placement(&old, test.url(), &old.key).await;
+        // Cài đặt secret của khách (cột của kernel, khoá dòng là tên, cùng tên ở hai khách); cài đặt thường mang chữ
+        // `sealed:` thì không đụng.
+        // `vault.a` chỉ ở một khách: 203 dòng, ranh giới lô (200) rơi giữa hai khách của cùng một tên.
+        let mut names = vec![("vault.a".to_owned(), vec![DEFAULT_TENANT])];
+        names.push(("vault.api_key".to_owned(), vec![DEFAULT_TENANT, other]));
+        names.extend(
+            (0..100).map(|index| (format!("vault.k{index:03}"), vec![DEFAULT_TENANT, other])),
+        );
+        for (name, tenants) in &names {
+            for tenant in tenants {
+                let value = sealer.seal(*tenant, SETTING_PURPOSE, name, b"key").unwrap();
+                setting(&old.database, *tenant, name, &value, true).await;
+            }
+        }
+        setting(&old.database, DEFAULT_TENANT, "vault.label", "sealed:not a secret", false).await;
+        // `SEALED:` viết hoa không phải giá trị niêm phong (SQLite `LIKE` không phân biệt hoa thường): bỏ qua, con trỏ
+        // vẫn đi tiếp.
+        let upper_id = Uuid::now_v7();
+        insert(&old.database, upper_id, DEFAULT_TENANT, "SEALED:v1:not ours", ("", false)).await;
 
         let server = start(
             test,
@@ -219,6 +266,7 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
         assert_eq!(sum("vault_items.secret"), 250, "{a:?} {b:?}");
         assert_eq!(sum("vault_items.note"), 50, "{a:?} {b:?}");
         assert_eq!(sum("kernel_placements.url_sealed"), 1, "{a:?} {b:?}");
+        assert_eq!(sum("kernel_tenant_settings.value"), 203, "{a:?} {b:?}");
         // Chạy lại: không còn gì.
         let again = server.key.reseal_stored(&server.registry, &columns).await.unwrap();
         assert_eq!(again.total(), 0, "{again:?}");
@@ -243,9 +291,36 @@ async fn xoay_khoa_goc_niem_phong_lai_moi_cot_da_khai_roi_bao_khoa_cu_het_can() 
                 assert_eq!(note, "sealed:plain text that is not a secret");
             }
         }
+        for (name, tenants) in &names {
+            for tenant in tenants {
+                let value = setting_value(&only_new.database, *tenant, name).await;
+                let opened = sealer.open(*tenant, SETTING_PURPOSE, name, &value).unwrap();
+                assert_eq!(opened.as_bytes(), b"key");
+            }
+        }
+        assert_eq!(
+            setting_value(&only_new.database, DEFAULT_TENANT, "vault.label").await,
+            "sealed:not a secret"
+        );
+        assert_eq!(column(&only_new.database, upper_id, "secret").await, "SEALED:v1:not ours");
         let registry = &only_new.registry;
         let placement = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(placement_id);
         registry.placement_database(placement).await.unwrap();
+
+        // Giá trị khoá cũ niêm phong cho dòng khác, chép sang dòng này (kẻ ghi được database): không mở được, dừng với
+        // `kernel.reseal_unreadable` nêu dòng; không bao giờ niêm phong lại thành giá trị hợp lệ của dòng này.
+        let copied_id = Uuid::now_v7();
+        let foreign =
+            old.key.sealer().await.unwrap().seal(DEFAULT_TENANT, PURPOSE, "another-row", b"x");
+        insert(&only_new.database, copied_id, DEFAULT_TENANT, &foreign.unwrap(), ("", false)).await;
+        let error = server.key.reseal_stored(&server.registry, &columns).await.unwrap_err();
+        assert_eq!(error.code(), "kernel.reseal_unreadable", "{error}");
+        assert!(error.message().contains(&copied_id.to_string()), "{error}");
+        let delete = Query::delete()
+            .from_table(Alias::new("vault_items"))
+            .and_where(Expr::col(Alias::new("id")).eq(copied_id))
+            .to_owned();
+        only_new.database.write().execute(&delete).await.unwrap();
 
         // Giá trị niêm phong bằng khoá không còn ai giữ: dừng, nêu bảng và cột; giá trị khác không đổi.
         let lost = start(test, &[("AUTOXIDE_SECRET_KEY", LOST_KEY)]).await;

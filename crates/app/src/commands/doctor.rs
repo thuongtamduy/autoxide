@@ -465,7 +465,8 @@ async fn probe_secret_key(key: Option<&SecretKey>) -> Finding {
             )
             .with_hint(
                 "Run `autoxide secrets reseal` (encrypts stored secrets again) and `autoxide keys \
-                 rotate-kek`: they then remove the old key, or name the tables that still need it.",
+                 rotate-kek`, then `autoxide secrets remove-generated-key` (refused while a table still needs \
+                 the old key).",
             ),
             Err(error) => Finding::warning(format!(
                 "cannot tell whether a root key is still stored in the database: {error}"

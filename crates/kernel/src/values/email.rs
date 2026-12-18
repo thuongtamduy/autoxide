@@ -7,7 +7,8 @@
 //! each label is 1-63 bytes of letters, digits or `-` (not at the start or end of a label). A domain with letters
 //! outside ASCII (`ví-dụ.vn`) must be in the canonical IDNA form (UTS 46: lowercase, NFC, no fullwidth or
 //! compatibility letters), and its ASCII form (`xn--…`) must fit the same limits. Outside ASCII, the part before `@`
-//! takes letters and digits only (no lone combining mark, symbol or emoji), and it has no
+//! takes letters and digits only, unchanged by NFKC (no lone combining mark, symbol, emoji, fullwidth or
+//! mathematical letter such as `ｐ`, `𝐚`, `ℓ`), and it has no
 //! whitespace, no control character, no invisible character (Unicode `Cf` and `Default_Ignorable_Code_Point`, such as
 //! U+202E, U+200D, variation selectors, Hangul fillers; private-use characters and U+FFFD too), no look-alike of `@`
 //! or `.`, and none of `<>()[]\\,;:"@`. Each label (a dot-separated part of the local part, a domain label in its
@@ -15,6 +16,10 @@
 //! word; Latin with Japanese, Korean or Chinese is fine), so an address cannot pass for another one.
 //!
 //! This is the only email rule of the kernel: `#[validate(email)]` uses it too.
+
+use std::borrow::Cow;
+
+use unicode_normalization::UnicodeNormalization as _;
 
 use crate::error::FieldError;
 
@@ -52,10 +57,10 @@ fn check(email: &str) -> Result<(), Refusal> {
     }
     let (local, domain) = email.split_once('@').ok_or(Refusal::Shape)?;
     // Tên miền xét ở dạng Unicode (nhãn `xn--` giải ra trước): dạng ASCII che mất chữ trộn hệ.
-    let domain = if domain.is_ascii() && !has_punycode(domain) {
-        domain.to_owned()
+    let domain: Cow<'_, str> = if domain.is_ascii() && !has_punycode(domain) {
+        Cow::Borrowed(domain)
     } else {
-        idna::domain_to_unicode(domain).0
+        Cow::Owned(idna::domain_to_unicode(domain).0)
     };
     if local.split('.').chain(domain.split('.')).all(script::single_script) {
         Ok(())
@@ -85,6 +90,10 @@ fn shape_ok(email: &str) -> bool {
                 if c.is_ascii() { !LOCAL_FORBIDDEN.contains(c) } else { c.is_alphanumeric() };
             shape && !c.is_whitespace() && !c.is_control() && !is_hidden(c)
         });
+    // Phần trước `@` có chữ ngoài ASCII phải giữ nguyên qua NFKC, như tên miền giữ nguyên qua IDNA: chữ toán học
+    // (`𝐚`), chữ kiểu ký hiệu (`ℓ`), chữ fullwidth (`ｐ`) là bản trông giống của chữ thường và thuộc nhóm "chung mọi hệ
+    // chữ", nên phép kiểm một hệ chữ không bắt được (`раураℓ` — Cyrillic + `ℓ` thay `l`).
+    let local_ok = local_ok && (local.is_ascii() || local.nfkc().eq(local.chars()));
     local_ok && domain_ok(local.len(), domain)
 }
 
@@ -416,6 +425,11 @@ mod tests {
             "ada@xn--pypal-4ve.com",
             "иван\u{0068}@example.com",
             "\u{03B1}lpha@example.com",
+            "P\u{0410}YPAL@example.com", // viết hoa, chưa chuẩn hoá
+            "ada@XN--PYPAL-4VE.COM",
+            "p\u{0430}ypal\u{6771}\u{4EAC}@example.jp", // ngoại lệ Latin + Hán không che được Cyrillic
+            "\u{0430}bc\u{30FC}@example.com",           // `ー` thuộc Nhật, không thuộc Cyrillic
+            "paypal\u{0661}@example.com",               // chữ số Ả Rập cạnh chữ Latin
         ] {
             assert!(!is_valid(email), "{email:?}");
             let mut problems = Vec::new();
@@ -429,8 +443,19 @@ mod tests {
             "東京タワー@example.jp",
             "tokyo東京@example.jp",
             "ada@東京.jp",
+            "abc\u{30FC}@example.jp",
+            "kim\u{AE40}@example.kr",
+            "o\u{02BB}zbek@example.uz",
         ] {
             assert!(is_valid(email), "{email:?}");
+        }
+        // Chữ "chung mọi hệ chữ" trông giống chữ thường: không qua NFKC nguyên vẹn, báo sai dạng.
+        for email in [
+            "\u{0440}\u{0430}\u{0443}\u{0440}\u{0430}\u{2113}@example.com",
+            "p\u{1D41A}ypal@example.com",
+            "\u{FF50}aypal@example.com",
+        ] {
+            assert!(!is_valid(email), "{email:?}");
         }
         // Sai dạng vẫn báo `email`.
         let mut problems = Vec::new();
