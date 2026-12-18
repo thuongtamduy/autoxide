@@ -234,7 +234,9 @@ Rows keep their primary keys; only `tenant_id` changes. Queue tables need nothin
 hash chain) implements `RelocateTable` (`TablePolicy::Custom`), as `audit` does. A rule about the whole run (a cap
 the receiving tenant would exceed) is a contributed `RelocationCheck`, as `webhooks` does: its refusals block the plan
 and the start, and stop the run before anything is copied. Override `applies` to skip the kinds the check does not
-concern (`webhooks` checks merges only), so those runs do not load the moving ids for it.
+concern (`webhooks` checks merges only), so those runs do not load the moving ids for it. A turned-off module's rows
+move too: register the same check in `Module::dormant` with `context.relocation_check`; it is asked only when the
+source database has the module's tables, and `RelocationContext::target_has_module` tells whether the target has them.
 
 ### Sandboxes
 
@@ -398,8 +400,9 @@ resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has
   each period against the law.
 - `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data` and
   `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
-  `context.retention_job` (`modules/notifications/src/lib.rs`), and delete what you keep outside the tenant's database
-  with `context.before_tenant_erased`.
+  `context.retention_job` (`modules/notifications/src/lib.rs`), delete what you keep outside the tenant's database
+  with `context.before_tenant_erased`, and keep split / merge rules with `context.relocation_check`
+  (`modules/webhooks/src/lib.rs`).
 - Fields holding personal data: without `<module>.read_personal` (`principal.sees_personal(&…)`), the service masks them
   (`privacy::mask_email`, `mask_phone`, `mask_url`, `mask_text`), and the handler wraps the answer in
   `version::Masked` so the masked body gets its own `ETag`. A record that can be shared: read the source of the access with

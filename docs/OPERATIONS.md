@@ -625,7 +625,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
   blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its plan, with how many to delete);
   checked again at the end of the freeze step — an endpoint created after the plan ends the run as `failed` before
-  anything is copied, and both tenants are served again.
+  anything is copied, and both tenants are served again. The check holds while `webhooks` is turned off too. The plan usage
+  (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's right after the
+  switch, a split's source tenant once its moved rows are cleaned.
 - Source and target must be different databases (move a tenant first if needed).
 - Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first
   (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300; those of turned-off modules are marked failed). Rows copy in one

@@ -482,6 +482,10 @@ impl Entitlements for PlanService {
         PlanService::snapshot(self, tenant).await
     }
 
+    async fn recount(&self, tenant: TenantId) -> Result<(), Error> {
+        self.reconcile_tenant(tenant).await.map(|_| ())
+    }
+
     async fn reserve(
         &self,
         tenant: TenantId,

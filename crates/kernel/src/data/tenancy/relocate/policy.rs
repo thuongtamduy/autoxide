@@ -54,7 +54,8 @@ pub(crate) struct Policies {
     tables: HashMap<&'static str, TablePolicy>,
     sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
-    /// Checks of the whole run that modules contributed in `start` ([`super::RelocationCheck`]).
+    /// Checks of the whole run ([`super::RelocationCheck`]): contributed in `start`, or registered by turned-off
+    /// modules in `dormant`.
     checks: Vec<std::sync::Arc<dyn super::RelocationCheck>>,
     /// Tables whose unit decides access ([`Relocation::access_scoped`]): never re-attached in bulk.
     access: HashSet<&'static str>,
@@ -111,8 +112,8 @@ impl Policies {
         self.switch_hooks.extend(hooks);
     }
 
-    /// Adds the run checks modules contributed in `start` (`contribute::<dyn RelocationCheck>`), in module
-    /// registration order; a dormant module does not start, so it contributes none.
+    /// Adds run checks: those modules contributed in `start` (`contribute::<dyn RelocationCheck>`), in module
+    /// registration order, then those turned-off modules registered in `dormant` (`DormantContext::relocation_check`).
     pub(crate) fn add_checks(&mut self, checks: Vec<std::sync::Arc<dyn super::RelocationCheck>>) {
         self.checks.extend(checks);
     }
@@ -199,6 +200,15 @@ impl Policies {
                 .add(Expr::col(Alias::new("kind")).is_not_in(kinds.iter().copied())),
             _ => condition.add(Expr::col(Alias::new("delivered_at")).is_null()),
         })
+    }
+
+    /// The rows of tenant `tenant` in a queue that run `note` marked failed (see [`left_behind_note`]): a run that
+    /// fails at the freeze step gives them back, so work it marked before a crash and a later refusal is not lost.
+    /// Every queue, not only those of modules turned off now: the module may have been turned on since the mark.
+    pub(crate) fn marked_by(tenant: TenantId, note: &str) -> Condition {
+        tenant_is(tenant)
+            .add(Expr::col(Alias::new("failed_at")).is_not_null())
+            .add(Expr::col(Alias::new("last_error")).eq(note))
     }
 
     /// Switch-step hooks, every module.
@@ -419,5 +429,14 @@ fn follow(
                 .cond_where(condition)
                 .to_owned(),
         ),
+    )
+}
+
+/// The reason written on work of a turned-off module that split / merge run `run` left behind; it names the run, so
+/// the run gives back exactly what it marked if it fails ([`Policies::marked_by`]).
+pub(crate) fn left_behind_note(run: uuid::Uuid) -> String {
+    format!(
+        "the tenant was split or merged (run {run}) while this module was turned off; this work was left behind \
+         and never ran"
     )
 }

@@ -400,7 +400,8 @@ impl autoxide_kernel::unstable::tenancy::RelocationCheck for Refuse {
 }
 
 /// `RelocationCheck` từ chối: kế hoạch nêu lý do, bắt đầu bị từ chối; từ chối lần cuối ở bước đóng băng thì lượt
-/// `failed` trước khi chép, khách phục vụ lại, và việc của module tắt KHÔNG bị đánh dấu thất bại (lượt không xảy ra).
+/// `failed` trước khi chép, khách phục vụ lại, và việc của module tắt KHÔNG bị đánh dấu thất bại (lượt không xảy ra) —
+/// kể cả khi lần chạy trước đã đánh dấu rồi chết.
 #[tokio::test]
 async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
     TestDatabase::run(async |test| {
@@ -430,6 +431,7 @@ async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
         let queue = autoxide_kernel::job::JobQueue::new("queued");
         let transaction = a.db().begin_write().await.unwrap();
         queue.enqueue(&transaction, &a, &Export, Default::default()).await.unwrap();
+        queue.enqueue(&transaction, &a, &Export, Default::default()).await.unwrap();
         transaction.commit().await.unwrap();
 
         let service = app.api::<TenantRelocations>().unwrap();
@@ -443,6 +445,39 @@ async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
         refuse.store(false, std::sync::atomic::Ordering::SeqCst);
         let started = service.start(Actor::system(), &split(north), None, false).await.unwrap();
         refuse.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Mô phỏng lần chạy trước chết SAU khi đã đánh dấu việc của module tắt, TRƯỚC khi lượt thành `frozen`: dấu
+        // ghi ID lượt; lần chạy lại bị từ chối thì gỡ đúng dấu đó.
+        let note = format!(
+            "the tenant was split or merged (run {}) while this module was turned off; this work was left behind \
+             and never ran",
+            started.id
+        );
+        // Job thứ hai thất bại vì lý do khác (đối chứng): gỡ dấu không được đụng tới nó.
+        let ids = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("queued_jobs"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+            .order_by(Alias::new("id"), sea_orm::Order::Asc)
+            .to_owned();
+        let ids: Vec<Uuid> = app
+            .database()
+            .write()
+            .query_all(&ids)
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.try_get("", "id").unwrap())
+            .collect();
+        assert_eq!(ids.len(), 2);
+        for (id, error) in [(ids[0], note.as_str()), (ids[1], "boom")] {
+            let mark = Query::update()
+                .table(Alias::new("queued_jobs"))
+                .value(Alias::new("failed_at"), autoxide_kernel::time::Timestamp::now())
+                .value(Alias::new("last_error"), error)
+                .and_where(Expr::col(Alias::new("id")).eq(id))
+                .to_owned();
+            app.database().write().execute(&mark).await.unwrap();
+        }
         let stopped = service.run(started.id, "test").await.unwrap();
         assert_eq!(stopped.state, "failed", "{stopped:?}");
         assert!(stopped.error.as_deref().unwrap_or_default().contains("Refused by the test check"));
@@ -458,7 +493,8 @@ async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
             .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
             .to_owned();
         let rows = app.database().write().query_all(&failed).await.unwrap();
-        assert!(rows.is_empty(), "the turned-off module's job was marked failed");
+        let failed: Vec<Uuid> = rows.iter().map(|row| row.try_get("", "id").unwrap()).collect();
+        assert_eq!(failed, [ids[1]], "only the job that failed for its own reason stays failed");
         // Còn đúng một job, chưa đánh dấu: phân biệt "không bị đánh dấu" với "bị xoá".
         let waiting = Query::select()
             .column(Alias::new("id"))
@@ -467,7 +503,91 @@ async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
             .and_where(Expr::col(Alias::new("failed_at")).is_null())
             .to_owned();
         let rows = app.database().write().query_all(&waiting).await.unwrap();
-        assert_eq!(rows.len(), 1, "the turned-off module's job is still waiting");
+        assert_eq!(rows.len(), 1, "the job this run marked waits again");
+    })
+    .await
+    .unwrap();
+}
+
+/// Module tắt `legacy` (cùng bảng, cùng migration với [`Legacy`]) đăng ký kiểm trần số ghi chú của khách nhận khi gộp
+/// trong `dormant`.
+struct CappedLegacy(i64);
+
+impl Module for CappedLegacy {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        Legacy.manifest()
+    }
+
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.relocation_check(std::sync::Arc::new(NotesCap(self.0)));
+        Legacy.dormant(context)
+    }
+}
+
+struct NotesCap(i64);
+
+#[async_trait::async_trait]
+impl autoxide_kernel::unstable::tenancy::RelocationCheck for NotesCap {
+    fn applies(&self, kind: RelocationKind) -> bool {
+        kind == RelocationKind::Merge
+    }
+
+    async fn refusals(
+        &self,
+        context: &autoxide_kernel::unstable::tenancy::RelocationContext,
+    ) -> Result<Vec<autoxide_kernel::error::Error>, autoxide_kernel::error::Error> {
+        // Kernel chỉ hỏi khi nguồn có bảng; đích có thể chưa có (khi đó không giữ ghi chú nào).
+        let incoming = count(context.source(), context.source_tenant(), None).await;
+        let kept = if context.target_has_module("legacy").await? {
+            count(context.target(), context.target_tenant(), None).await
+        } else {
+            0
+        };
+        Ok(if incoming + kept > self.0 {
+            vec![autoxide_kernel::error::Error::conflict("legacy.notes_cap", "Too many notes.")]
+        } else {
+            Vec::new()
+        })
+    }
+}
+
+/// Module tắt vẫn kiểm lượt gộp (`DormantContext::relocation_check`): nguồn chưa có bảng của nó thì kernel không hỏi
+/// (không dòng nào đi); nguồn có, đích chưa có thì kiểm vẫn chạy và từ chối khi vượt trần; xoá bớt thì gộp được.
+#[tokio::test]
+async fn module_nghi_van_kiem_luot_gop() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, CappedLegacy(1)).await;
+        let (root, north) = org_tree(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        run(&app, &service, &split(north)).await;
+        // Không database nào có bảng `legacy_notes`: kiểm mà chạy sẽ lỗi (bảng không có) — kernel không hỏi.
+        let plan = service.plan(&merge(root), Language::En).await.unwrap();
+        assert!(plan.ready, "{plan:?}");
+
+        let spare = placement(&app, "spare").await;
+        Modules::new(vec![Box::new(Legacy)]).unwrap().migrator().unwrap().up(&spare).await.unwrap();
+        let north_tenant = app.tenant("a-north").await.unwrap();
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        add_note(&north_tenant, first).await;
+        add_note(&north_tenant, second).await;
+        assert!(!has_legacy(app.database()).await, "the receiving tenant has no legacy tables");
+        let plan = service.plan(&merge(root), Language::En).await.unwrap();
+        assert!(!plan.ready, "{plan:?}");
+        assert!(plan.blocking.iter().any(|reason| reason.code == "legacy.notes_cap"), "{plan:?}");
+        let refused = service.start(Actor::system(), &merge(root), None, false).await.unwrap_err();
+        assert_eq!(refused.code(), "legacy.notes_cap");
+
+        let delete = Query::delete()
+            .from_table(Alias::new("legacy_notes"))
+            .and_where(Expr::col(Alias::new("user_id")).eq(second))
+            .to_owned();
+        spare.write().execute(&delete).await.unwrap();
+        run(&app, &service, &merge(root)).await;
+        let a = app.tenant("a").await.unwrap();
+        assert_eq!(count(app.database(), a.id(), None).await, 1);
     })
     .await
     .unwrap();
