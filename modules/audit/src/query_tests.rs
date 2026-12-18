@@ -231,6 +231,12 @@ async fn audit_read_theo_nhanh() {
 
         let page = call_tool(&app, "north", "audit.list_entries", json!({"order": "asc"})).await;
         assert_eq!(ids(&page), vec![json!(in_a), json!(in_a1)]);
+        // Tool xuất lọc theo nhánh như REST: hai dòng của nhánh, không lộ dòng ngoài nhánh; `own` chỉ dòng của mình.
+        let export = call_tool(&app, "north", "audit.export_entries", json!({})).await;
+        assert_eq!(export["data"]["entries"], 2, "{export}");
+        assert!(!export.to_string().contains(marker));
+        let export = call_tool(&app, "own", "audit.export_entries", json!({})).await;
+        assert_eq!(export["data"]["entries"], 1, "{export}");
 
         let seeded = [("id", in_b.to_string())];
         let violations = branch_leak_check(&app, "north", marker, &seeded).await.unwrap();
@@ -241,7 +247,7 @@ async fn audit_read_theo_nhanh() {
 }
 
 /// Xuất NDJSON (mặc định) và CSV: cũ nhất trước, cùng bộ lọc với danh sách, CSV chặn công thức bảng tính; người
-/// thiếu `audit.read` bị từ chối.
+/// thiếu `audit.read` bị từ chối. Tool MCP `audit.export_entries` trả đúng nội dung file REST, trần nhỏ hơn.
 #[tokio::test]
 async fn xuat_ndjson_va_csv() {
     TestDatabase::run(async |test| {
@@ -300,6 +306,34 @@ async fn xuat_ndjson_va_csv() {
         assert!(status.is_client_error(), "{problem}");
         let (status, _) = get(&app, "/api/v1/audit/export", "nobody").await;
         assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // Tool MCP: cùng nội dung với file REST, cùng quyền.
+        let answer = call_tool(&app, "auditor", "audit.export_entries", json!({})).await;
+        let data = &answer["data"];
+        assert_eq!(data["entries"], 2, "{answer}");
+        assert_eq!(data["media_type"], "application/x-ndjson");
+        assert!(data["file_name"].as_str().unwrap().ends_with(".ndjson"));
+        let file = String::from_utf8(
+            app.get("/api/v1/audit/export").token("auditor").send().await.unwrap().body().to_vec(),
+        )
+        .unwrap();
+        assert_eq!(data["content"], file.as_str());
+        let answer =
+            call_tool(&app, "auditor", "audit.export_entries", json!({"format": "csv"})).await;
+        assert_eq!(answer["data"]["content"], csv.as_str(), "{answer}");
+        // Người thiếu permission không thấy tool: gọi thì bị từ chối như tool không có.
+        let client = app.mcp("nobody").await.unwrap();
+        let denied = client.call_tool(tool("audit.export_entries", json!({}))).await.unwrap_err();
+        assert!(format!("{denied:?}").contains("Unknown tool"), "{denied:?}");
+        client.cancel().await.unwrap();
+
+        // Trần của tool nhỏ hơn file REST: quá 1 MB trước / sau thì tool báo lỗi, REST vẫn trả file.
+        let big = "x".repeat(1024 * 1024 + 1);
+        record(&app, actor, None, now, json!({"after": {"name": big}})).await;
+        let answer = call_tool(&app, "auditor", "audit.export_entries", json!({})).await;
+        assert_eq!(answer["code"], "audit.export_too_large_for_tool", "{answer}");
+        let (status, _) = get(&app, "/api/v1/audit/export", "auditor").await;
+        assert_eq!(status, StatusCode::OK);
     })
     .await
     .unwrap();
@@ -464,6 +498,9 @@ async fn key_chi_ban_ghi_da_chon_khong_doc_audit() {
         let page = call_tool(&app, "fenced", "audit.list_entries", json!({})).await;
         assert_eq!(page["data"], json!([]), "{page}");
         assert!(!page.to_string().contains(marker));
+        let export = call_tool(&app, "fenced", "audit.export_entries", json!({})).await;
+        assert_eq!(export["data"]["entries"], 0, "{export}");
+        assert!(!export.to_string().contains(marker));
         let (status, page) = get(&app, "/api/v1/audit", "fenced").await;
         assert_eq!((status, page["data"].clone()), (StatusCode::OK, json!([])), "{page}");
         let (status, _) = get(&app, &format!("/api/v1/audit/{id}"), "fenced").await;

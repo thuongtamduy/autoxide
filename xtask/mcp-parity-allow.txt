@@ -19,7 +19,6 @@ rest-only DELETE /api/v1/auth/support-grants/{id} # cấp quyền, duyệt hay m
 rest-only DELETE /api/v1/auth/users/{id}/mfa # cấp quyền, duyệt hay mạo danh: cố ý chỉ REST cho người trong phiên đăng nhập (agent không tự cấp / duyệt quyền)
 rest-only DELETE /api/v1/me/flags/{key} # cờ giao diện và tra quyền của chính người gọi: việc của giao diện, agent đã có `auth.whoami`
 rest-only DELETE /api/v1/notifications/templates/{kind}/{channel}/{locale}/published # cố ý chỉ REST: xuất bản / gỡ / quay lại mẫu thông báo là bước của người soạn mẫu, agent chỉ soạn nháp, xem thử và gửi thử
-rest-only GET /api/v1/audit/export # chưa có tool MCP; thêm khi chủ dự án giao
 rest-only GET /api/v1/auth/me/export # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
 rest-only GET /api/v1/auth/me/memberships # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây
 rest-only GET /api/v1/auth/me/mfa # tự quản tài khoản / bí mật của chính người dùng (mật khẩu, MFA, passkey, phiên): cố ý chỉ REST trong phiên đăng nhập, agent không có việc ở đây

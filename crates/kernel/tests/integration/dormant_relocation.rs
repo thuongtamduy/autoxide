@@ -459,6 +459,15 @@ async fn kiem_cua_module_tu_choi_o_buoc_dong_bang_khong_de_lai_gi() {
             .to_owned();
         let rows = app.database().write().query_all(&failed).await.unwrap();
         assert!(rows.is_empty(), "the turned-off module's job was marked failed");
+        // Còn đúng một job, chưa đánh dấu: phân biệt "không bị đánh dấu" với "bị xoá".
+        let waiting = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("queued_jobs"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+            .and_where(Expr::col(Alias::new("failed_at")).is_null())
+            .to_owned();
+        let rows = app.database().write().query_all(&waiting).await.unwrap();
+        assert_eq!(rows.len(), 1, "the turned-off module's job is still waiting");
     })
     .await
     .unwrap();

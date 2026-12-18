@@ -1,4 +1,5 @@
-//! Gộp khách không đưa khách nhận vượt trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`).
+//! Gộp khách không đưa khách nhận vượt trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) hay hạn mức
+//! `webhooks.endpoints` trong gói của khách nhận.
 //!
 //! Gộp chuyển MỌI endpoint của khách bị gộp sang khách nhận (bảng `webhooks_endpoint` là `stay`: ở lại khi tách, đi theo
 //! khi gộp). Bỏ bớt endpoint lặng lẽ thì khách mất cấu hình mà không ai biết; nên kernel hỏi module trước (kế hoạch, lúc

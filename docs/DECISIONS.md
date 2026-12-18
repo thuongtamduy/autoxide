@@ -484,7 +484,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Quyền đọc audit**: `audit.read` là permission `scoped`, lọc theo `audit_entry.org_id` (NOT NULL; nút của bản ghi lúc
   ghi event) ở danh sách, từng dòng (→ 404), bản xuất, MCP; API key chỉ bản ghi đã chọn không thấy dòng nào (dòng audit
   chứa dữ liệu mọi bản ghi). Dữ liệu `personal` xét quyền tại nút của dòng. `audit.verify` cần ở nút gốc. Xuất
-  `GET /audit/export` chỉ qua REST, CSV chặn công thức.
+  `GET /audit/export` (file tải, ≤ 20000 dòng / 32 MB) và tool MCP `audit.export_entries` (cùng service, cùng
+  `audit.read`, cùng ghi event `audit.log_exported`; nội dung nằm trong câu trả lời nên trần ≤ 2000 dòng và file đã
+  dựng ≤ 1 MiB, cỡ `files.read_file`, kiểm trước khi ghi event; lớn hơn thì `audit.export_too_large_for_tool`, thu hẹp
+  `from` / `to` hay tải REST; không cần người duyệt vì cùng dữ liệu, cùng che với
+  `audit.list_entries`). CSV chặn công thức.
 - **"Hoạt động gần đây"** (`GET /audit/activity`) lọc trong câu truy vấn theo permission đọc của event, không cần module
   công bố trait kiểm quyền. Chủ ý chặt hơn REST: `own` tính theo người làm, chia sẻ bản ghi không mở dòng activity.
   Event có câu hoạt động với permission đọc `scoped` phải khai `about_unit` (mang `org_id`). Câu điền trường từ dòng đã
@@ -1688,7 +1692,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Module từ chối cả lượt tách / gộp bằng `RelocationCheck`** (đóng góp trong `start`), cho điều không bảng nào trả lời
   một mình (trần của khách nhận). Kernel hỏi ở kế hoạch (lý do chặn, dịch theo ngôn ngữ người gọi), lúc bắt đầu (lý do
   đầu thành lỗi), và cuối bước đóng băng (khách nhận của lượt gộp còn ghi được tới đó): từ chối thì lượt `failed` trước
-  khi chép, các khách phục vụ lại. Vì: lỗi sau khi đã đóng băng mà không có đường lùi thì khách kẹt 503.
+  khi chép, các khách phục vụ lại. Vì: lỗi sau khi đã đóng băng mà không có đường lùi thì khách kẹt 503. Việc của
+  module đang tắt chỉ bị đánh dấu thất bại SAU lần kiểm này, nên lượt bị từ chối không để lại gì. Giới hạn: tiến trình
+  chết giữa lúc đánh dấu và `frozen`, rồi lần kiểm lại khi chạy tiếp từ chối, thì lượt `failed` mà việc đã đánh dấu vẫn
+  thất bại (cửa sổ giữa hai câu lệnh; đóng hẳn cần ghi cờ "đã đánh dấu" vào lượt — chưa đáng). `applies(kind)`
+  bỏ hẳn check không liên quan (webhooks chỉ xét gộp) để bước đóng băng của lượt tách không đọc thêm gì.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `merged`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách +
   file trừ `retained_tables` ở placement của khách; bản sao ở placement khác xoá hết, cả `retained_tables` (mở hết
   trước khi xoá gì); giữ bia mộ `deleted`, slug không

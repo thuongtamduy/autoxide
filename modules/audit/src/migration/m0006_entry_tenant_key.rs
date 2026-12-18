@@ -32,29 +32,41 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn up(&self, plan: &mut Plan) {
         match plan.backend() {
             DatabaseBackend::Postgres => {
-                rekey(plan, "audit_entry_tenant_key", &["tenant_id", "id"])
+                plan.sql(LOCK);
+                rekey(plan, "audit_entry_tenant_key", &["tenant_id", "id"]);
             }
             DatabaseBackend::Sqlite => rebuild(plan, schema::uuid("id"), true),
         }
     }
 
     fn down(&self, plan: &mut Plan) {
-        plan.data(NoSharedIds);
         match plan.backend() {
-            DatabaseBackend::Postgres => rekey(plan, "audit_entry_id_key", &["id"]),
-            DatabaseBackend::Sqlite => rebuild(plan, schema::pk_uuid("id"), false),
+            // Khoá trước khi kiểm: không lượt tách / gộp nào chép thêm `id` trùng giữa lần kiểm và lúc tạo index.
+            DatabaseBackend::Postgres => {
+                plan.sql(LOCK);
+                plan.data(NoSharedIds);
+                rekey(plan, "audit_entry_id_key", &["id"]);
+            }
+            // SQLite chỉ một kết nối ghi: transaction của migration đã giữ nó từ đầu.
+            DatabaseBackend::Sqlite => {
+                plan.data(NoSharedIds);
+                rebuild(plan, schema::pk_uuid("id"), false);
+            }
         }
     }
 }
 
-/// Postgres: khoá chính `audit_entry_pkey` thành `columns`. Khoá ACCESS EXCLUSIVE ngay câu đầu, tới hết transaction:
+/// Postgres: khoá cả bảng ngay câu đầu của migration, tới hết transaction (xem [`rekey`]). `LOCK` chờ mọi transaction
+/// đang chạm bảng (vd. một lần xuất audit dài) xong; trong lúc chờ, đọc / ghi mới cũng xếp hàng sau nó.
+const LOCK: &str = "LOCK TABLE audit_entry IN ACCESS EXCLUSIVE MODE";
+
+/// Postgres: khoá chính `audit_entry_pkey` thành `columns`, sau [`LOCK`]. Khoá ACCESS EXCLUSIVE ngay câu đầu:
 /// `CREATE UNIQUE INDEX` (không `CONCURRENTLY`: migration chạy trong transaction) chỉ cần SHARE, nhưng `ALTER` cần
 /// ACCESS EXCLUSIVE; nâng khoá giữa chừng thì một transaction của máy chủ đang chạy vừa đọc rồi ghi bảng (bộ ghi audit)
 /// chờ migration trong khi migration chờ nó — deadlock, Postgres huỷ migration. Lấy đủ khoá từ đầu thì mọi lần đọc / ghi
 /// bảng chỉ chờ (cỡ 0,6 s / 1 triệu dòng) rồi chạy tiếp. `ADD CONSTRAINT … USING INDEX` đổi tên index thành
 /// `audit_entry_pkey`, như bản cài mới.
 fn rekey(plan: &mut Plan, index: &str, columns: &[&str]) {
-    plan.sql("LOCK TABLE audit_entry IN ACCESS EXCLUSIVE MODE");
     plan.sql(format!("CREATE UNIQUE INDEX {index} ON audit_entry ({})", columns.join(", ")));
     plan.sql(format!(
         "ALTER TABLE audit_entry DROP CONSTRAINT audit_entry_pkey, \

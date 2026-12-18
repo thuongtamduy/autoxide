@@ -233,7 +233,8 @@ binary fails until you declare it.
 Rows keep their primary keys; only `tenant_id` changes. Queue tables need nothing. A table with its own handling (a
 hash chain) implements `RelocateTable` (`TablePolicy::Custom`), as `audit` does. A rule about the whole run (a cap
 the receiving tenant would exceed) is a contributed `RelocationCheck`, as `webhooks` does: its refusals block the plan
-and the start, and stop the run before anything is copied.
+and the start, and stop the run before anything is copied. Override `applies` to skip the kinds the check does not
+concern (`webhooks` checks merges only), so those runs do not load the moving ids for it.
 
 ### Sandboxes
 

@@ -295,6 +295,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="audit.chain_broken"></a>`audit.chain_broken` | [409](#status-409) | The tenant's audit log does not verify against its signed chain head or its last outside checkpoint, so no new checkpoint is signed (and the tenant cannot be erased: nothing was deleted). Run the audit verification (`POST /api/v1/audit/verification` as the tenant, or `autoxide doctor`) to find the first broken entry; if a rollback was left half done, run it again, then `autoxide migrate up`; if the checkpoint store was changed, restore it. A log that was tampered with is evidence: keep it and investigate before trying again. |
 | <a id="audit.entry_not_found"></a>`audit.entry_not_found` | [404](#status-404) | Audit entry `{id}` does not exist. |
 | <a id="audit.export_too_large"></a>`audit.export_too_large` | [422](#status-422) | The export is larger than {limit} entries or {megabytes} MB of data; narrow it with `from` and `to`. |
+| <a id="audit.export_too_large_for_tool"></a>`audit.export_too_large_for_tool` | [422](#status-422) | The export is larger than {limit} entries or {megabytes} MB, the most a tool returns; narrow it with `from` and `to`, or download it with `GET /api/v1/audit/export`. |
 | <a id="audit.verify_selected_records_key"></a>`audit.verify_selected_records_key` | [403](#status-403) | An API key for selected records cannot check the whole audit log; use a key without that limit. |
 
 ## Module `auth`

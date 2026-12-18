@@ -1,7 +1,7 @@
-//! Gộp khách không đưa khách nhận vượt trần `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`: kế hoạch nêu lý do (mã của module, số
-//! endpoint phải xoá, cả bản tiếng Việt), bắt đầu bị từ chối; endpoint tạo thêm sau khi lập kế hoạch thì bước đóng băng
-//! dừng lượt trước khi chép, hai khách phục vụ lại, không endpoint nào bị chép hay mất; xoá đủ thì gộp được, khách nhận
-//! có đủ endpoint của cả hai. Chạy trên SQLite và Postgres.
+//! Gộp khách không đưa khách nhận vượt trần `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` hay hạn mức gói `webhooks.endpoints`: kế
+//! hoạch nêu lý do (mã của module, số endpoint phải xoá, cả bản tiếng Việt), bắt đầu bị từ chối; endpoint tạo thêm sau
+//! khi lập kế hoạch thì bước đóng băng dừng lượt trước khi chép, hai khách phục vụ lại, không endpoint nào bị chép hay
+//! mất; xoá đủ thì gộp được, khách nhận có đủ endpoint của cả hai. Chạy trên SQLite và Postgres.
 
 use std::sync::Arc;
 
@@ -210,11 +210,11 @@ async fn gop_vuot_tran_endpoint_bi_chan_truoc_khi_chep() {
 }
 
 /// Hạn mức gói của khách nhận (`webhooks.endpoints`) cũng chặn lượt gộp, mã riêng; khách bị gộp không có endpoint thì
-/// không chặn, kể cả khi khách nhận đã ở mức.
+/// không chặn, kể cả khi khách nhận đã VƯỢT mức (gói giả cho giữ chỗ nên tạo được quá mức).
 #[tokio::test]
 async fn gop_vuot_han_muc_goi_bi_chan_khach_khong_endpoint_thi_qua() {
     TestDatabase::run(async |test| {
-        let app = app_with(test, "1000", Some(3)).await;
+        let app = app_with(test, "1000", Some(2)).await;
         let target = app.tenant(TARGET).await.unwrap();
         let merge = RelocationInput::new(
             RelocationKind::Merge,
@@ -237,9 +237,9 @@ async fn gop_vuot_han_muc_goi_bi_chan_khach_khong_endpoint_thi_qua() {
         let reasons = plan["blocking"].as_array().unwrap();
         assert_eq!(reasons.len(), 1, "{plan}");
         assert_eq!(reasons[0]["code"], "webhooks.merge_endpoint_limit", "{plan}");
-        assert!(reasons[0]["message"].as_str().unwrap().contains("Delete 2 endpoints"), "{plan}");
+        assert!(reasons[0]["message"].as_str().unwrap().contains("Delete 3 endpoints"), "{plan}");
         let plan = serde_json::to_value(service.plan(&merge, Language::Vi).await.unwrap()).unwrap();
-        assert!(plan["blocking"][0]["message"].as_str().unwrap().contains("xoá bớt 2"), "{plan}");
+        assert!(plan["blocking"][0]["message"].as_str().unwrap().contains("xoá bớt 3"), "{plan}");
         let refused = service.start(Actor::system(), &merge, None, false).await.unwrap_err();
         assert_eq!(refused.code(), "webhooks.merge_endpoint_limit");
     })

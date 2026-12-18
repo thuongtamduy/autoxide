@@ -79,7 +79,7 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
     .unwrap();
 }
 
-/// Mỗi lần xuất audit log ghi event `audit.log_exported`: ai xuất, bộ lọc, định dạng, số dòng.
+/// Mỗi lần xuất audit log (REST hay tool MCP) ghi event `audit.log_exported`: ai xuất, bộ lọc, định dạng, số dòng.
 #[tokio::test]
 async fn xuat_audit_log_de_lai_dau_vet() {
     TestDatabase::run(async |test| {
@@ -123,6 +123,41 @@ async fn xuat_audit_log_de_lai_dau_vet() {
             .await
             .unwrap();
         assert_eq!(rows.len(), 1);
+
+        // Tool MCP `audit.export_entries` ghi cùng event; vượt trần của tool (file đã dựng > 1 MiB) thì từ chối và
+        // không ghi gì.
+        let client = app.mcp("auditor").await.unwrap();
+        let arguments = json!({"actor_user_id": ada, "format": "ndjson"});
+        let answer = client.call_tool(tool("audit.export_entries", arguments)).await.unwrap();
+        assert_eq!(answer.is_error, Some(false), "{answer:?}");
+        let sql = "SELECT name, payload FROM audit_events ORDER BY id";
+        let rows: Vec<(String, String)> =
+            autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[1].0, "audit.log_exported");
+        let payload: Value = serde_json::from_str(&rows[1].1).unwrap();
+        assert_eq!(
+            (payload["entries"].clone(), payload["format"].clone()),
+            (json!(2), json!("ndjson"))
+        );
+        // Trước / sau nhỏ (dưới trần đọc sớm) nhưng nhiều dòng: file đã dựng vượt 1 MiB vì mọi cột.
+        for n in 0..1500 {
+            let subject = format!("notes.note:{n}");
+            let event =
+                happened(&app, "notes.note_updated", ada, &subject, json!({"t": "x".repeat(400)}));
+            recorder.handle(&event).await.unwrap();
+        }
+        let answer = client.call_tool(tool("audit.export_entries", json!({}))).await.unwrap();
+        let problem = answer.structured_content.unwrap_or(Value::Null);
+        assert_eq!(problem["code"], "audit.export_too_large_for_tool", "{problem}");
+        client.cancel().await.unwrap();
+        let rows: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql("SELECT name FROM audit_events")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2, "lần xuất bị từ chối không để lại event");
     })
     .await
     .unwrap();
