@@ -1,0 +1,316 @@
+//! Tests of the runtime tenant guard: keywords used as names, `CASE`, `BETWEEN`, numbers, long names, backslashes, and
+//! the valid forms it reads (`($1)`, `CAST($1 AS uuid)`, `==`, `COLLATE`, `TABLESAMPLE`, `INDEXED BY`, bracketed joins,
+//! quoted names equal to keywords). The same statements run on real databases in
+//! `tests/integration/tenant_guard_sql.rs`.
+
+use super::*;
+
+const TENANT: Uuid = Uuid::from_u128(7);
+// Tên bảng khách dài đúng 63 byte (giới hạn tên của Postgres).
+const LONG: &str = "notes_long_name_for_the_postgres_identifier_limit_xxxxxxxxxxxxx";
+
+fn registered() -> BTreeSet<String> {
+    ["notes_note", "notes_tag", LONG].into_iter().map(str::to_owned).collect()
+}
+
+fn check(backend: DbBackend, sql: &str) -> Option<String> {
+    // Mọi tham số gắn khách của handle (`$1`… / `?`): câu bị chặn là do chữ câu, không do giá trị.
+    let values: Vec<Value> = (0..8).map(|_| Value::Uuid(Some(TENANT))).collect();
+    problem(sql, &values, backend, TENANT, &registered())
+}
+
+fn blocked(backend: DbBackend, statements: &[&str]) {
+    for sql in statements {
+        assert!(check(backend, sql).is_some(), "let through ({backend:?}): {sql}");
+    }
+}
+
+fn accepted(backend: DbBackend, statements: &[&str]) {
+    for sql in statements {
+        assert_eq!(check(backend, sql), None, "refused ({backend:?}): {sql}");
+    }
+}
+
+// Cột tên trùng từ khoá mệnh đề (không trích dẫn) không mở mệnh đề giả: `OR` sau nó vẫn được thấy.
+#[test]
+fn tu_khoa_lam_ten_cot_khong_mo_menh_de_gia() {
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n, (SELECT false AS set) v WHERE n.tenant_id = $1 AND set OR true",
+            "SELECT n.title FROM notes_note n, (SELECT false AS values) v WHERE n.tenant_id = $1 AND values OR true",
+            "SELECT n.title FROM notes_note n, (SELECT false AS set) v WHERE n.tenant_id = $1 AND v.set OR true",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND update COLLATE set = 'x' OR true",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND update IS DISTINCT FROM set OR true",
+            "UPDATE notes_note SET set = 1 WHERE tenant_id = $1",
+            "SELECT n.title FROM notes_note n CROSS JOIN (SELECT true AS conflict) v LEFT JOIN notes_tag g ON conflict AND n.tenant_id = $1 AND g.tenant_id = $1",
+            "SELECT n.title FROM notes_note n LEFT JOIN notes_tag g ON conflict(n.id) AND n.tenant_id = $1 AND g.tenant_id = $1",
+        ],
+    );
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS do) v WHERE n.tenant_id = ? AND do OR 1",
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS left) v WHERE n.tenant_id = ? AND left OR 1",
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS natural) v WHERE n.tenant_id = ? AND natural OR 1",
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS window) v WHERE n.tenant_id = ? AND window OR 1",
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS cross) v WHERE n.tenant_id = ? AND cross OR 1",
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS outer) v WHERE n.tenant_id = ? AND outer OR 1",
+            "SELECT n.title FROM notes_note n CROSS JOIN (SELECT 1 AS conflict) v LEFT JOIN notes_tag g ON conflict AND n.tenant_id = ? AND g.tenant_id = ?",
+            // Tên gắn trùng từ nối: đọc đúng là tên gắn (`left`), nên lọc theo tên bảng không tính.
+            "SELECT left.title FROM notes_note left, notes_note WHERE notes_note.tenant_id = ? AND notes_note.tenant_id = ?",
+        ],
+    );
+    // Vẫn nhận: từ khoá thật, và tên trùng từ khoá viết sau `.` / `AS`.
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "UPDATE notes_note SET title = $2 WHERE tenant_id = $1",
+            "UPDATE ONLY notes_note AS n SET title = $2 WHERE n.tenant_id = $1",
+            r#"UPDATE "notes_note" "n" SET "title" = $2 WHERE "n"."tenant_id" = $1"#,
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($2, $1) ON CONFLICT (id) DO UPDATE SET title = excluded.title WHERE notes_note.tenant_id = $1",
+            "INSERT INTO notes_note (id, tenant_id) VALUES ($2, $1) ON CONFLICT ON CONSTRAINT notes_note_pkey DO NOTHING",
+            "SELECT n.title FROM notes_note n, (VALUES (1)) v (x) WHERE n.tenant_id = $1",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND n.values = 1",
+            "SELECT n.set AS values FROM notes_note n WHERE n.tenant_id = $1",
+        ],
+    );
+    accepted(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n LEFT OUTER JOIN notes_tag g ON g.tenant_id = ? WHERE n.tenant_id = ?",
+            "SELECT n.title FROM notes_note n NATURAL LEFT JOIN notes_tag g WHERE n.tenant_id = ? AND g.tenant_id = ?",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? WINDOW w AS (ORDER BY n.id)",
+            "INSERT INTO notes_note (id, tenant_id) VALUES (?, ?) ON CONFLICT (id) DO NOTHING",
+            "SELECT left(n.title, 2) FROM notes_note n WHERE n.tenant_id = ?",
+            "SELECT do.title FROM notes_note AS do WHERE do.tenant_id = ?",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.end = 1",
+            "UPDATE OR IGNORE notes_note SET title = ? WHERE tenant_id = ?",
+        ],
+    );
+}
+
+// Vế lọc trong `CASE … END` không lọc dòng; `END` thật / `end` là tên cột (SQLite) phân định đúng.
+#[test]
+fn ve_loc_trong_case_khong_tinh() {
+    for backend in [DbBackend::Postgres, DbBackend::Sqlite] {
+        let p = if backend == DbBackend::Postgres { "$1" } else { "?" };
+        blocked(
+            backend,
+            &[
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE CASE WHEN true AND n.tenant_id = {p} AND true THEN true ELSE true END"
+                ),
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE CASE WHEN true THEN true ELSE (true AND (n.tenant_id = {p})) END"
+                ),
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE CASE WHEN true THEN true ELSE CASE WHEN true THEN 1 END = 1 AND n.tenant_id = {p} AND true END"
+                ),
+            ],
+        );
+        accepted(
+            backend,
+            &[
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE n.tenant_id = {p} AND CASE WHEN n.title = 'x' THEN 1 ELSE 0 END = 0"
+                ),
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE CASE WHEN n.id = n.id THEN 1 END = 1 AND n.tenant_id = {p}"
+                ),
+                &format!(
+                    "SELECT CASE WHEN n.title = 'a' OR n.title = 'b' THEN 1 ELSE 0 END FROM notes_note n WHERE n.tenant_id = {p}"
+                ),
+            ],
+        );
+    }
+    // SQLite: `end` sau `ELSE` / `THEN` là tên cột, không đóng `CASE`.
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS end) v WHERE CASE WHEN 1 THEN 1 ELSE end AND n.tenant_id = ? AND 1 END",
+        ],
+    );
+    accepted(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.title FROM notes_note n, (SELECT 0 AS end) v WHERE CASE WHEN 1 THEN end END = 0 AND n.tenant_id = ?",
+        ],
+    );
+}
+
+// `AND` của `BETWEEN` không nối hai điều kiện.
+#[test]
+fn and_cua_between_khong_mo_ve_loc() {
+    for (backend, p) in [(DbBackend::Postgres, "$1"), (DbBackend::Sqlite, "?")] {
+        blocked(
+            backend,
+            &[
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE n.title BETWEEN 'a' AND n.tenant_id = {p}"
+                ),
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE n.title NOT BETWEEN 'a' AND (n.tenant_id = {p})"
+                ),
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE n.id BETWEEN n.id AND n.id AND n.title BETWEEN 'a' AND n.tenant_id = {p}"
+                ),
+            ],
+        );
+        accepted(
+            backend,
+            &[
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE n.title BETWEEN 'a' AND 'z' AND n.tenant_id = {p}"
+                ),
+                &format!(
+                    "SELECT n.title FROM notes_note n WHERE n.tenant_id = {p} AND n.title BETWEEN 'a' AND 'z'"
+                ),
+            ],
+        );
+    }
+}
+
+// Số, tên dài, chuỗi có `\`: tách như database.
+#[test]
+fn so_ten_dai_va_chuoi_co_dau_gach_nguoc() {
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND 0or true",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND 1.5e3or true",
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND 0x1for true",
+            "SELECT n.title FROM notes_long_name_for_the_postgres_identifier_limit_xxxxxxxxxxxxx_and_more n",
+            r#"SELECT n.title FROM "notes_long_name_for_the_postgres_identifier_limit_xxxxxxxxxxxxx_and_more" n"#,
+            r"SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND n.title = 'a\' OR true OR '1'",
+            r"SELECT 'a\'",
+        ],
+    );
+    blocked(
+        DbBackend::Sqlite,
+        &["SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND 0or 1"],
+    );
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND n.x > 1.5e-3 AND n.y = 0x1F AND n.z = 1_000",
+            r"SELECT n.title FROM notes_note n WHERE n.tenant_id = $1 AND n.title LIKE E'%\\%' ESCAPE E'\\'",
+            "SELECT n.title FROM notes_long_name_for_the_postgres_identifier_limit_xxxxxxxxxxxxx n WHERE n.tenant_id = $1",
+        ],
+    );
+    accepted(
+        DbBackend::Sqlite,
+        &[
+            r"SELECT n.title FROM notes_note n WHERE n.tenant_id = ? AND n.title LIKE '%\%' ESCAPE '\'",
+            // SQLite không cắt tên: tên dài hơn là bảng khác.
+            "SELECT n.title FROM notes_long_name_for_the_postgres_identifier_limit_xxxxxxxxxxxxx_and_more n",
+        ],
+    );
+}
+
+// Cách viết giá trị khách và cột khách mà chốt chặn đọc chắc được.
+#[test]
+fn cach_viet_ve_loc_hop_le() {
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT id FROM notes_note WHERE tenant_id = CAST($1 AS uuid)",
+            "SELECT id FROM notes_note WHERE CAST(($1) AS uuid) = tenant_id",
+            "SELECT id FROM notes_note WHERE tenant_id = ($1)",
+            "SELECT id FROM notes_note n WHERE ((($1))) = n.tenant_id",
+            "UPDATE notes_note SET title = $2 WHERE tenant_id = ($1)",
+        ],
+    );
+    accepted(
+        DbBackend::Sqlite,
+        &[
+            "SELECT id FROM notes_note WHERE tenant_id == ?",
+            "SELECT id FROM notes_note WHERE tenant_id = (?)",
+            "SELECT id FROM notes_note n WHERE n.tenant_id = ? COLLATE BINARY",
+            "SELECT id FROM notes_note n WHERE n.tenant_id COLLATE nocase = ?",
+            "SELECT id FROM notes_note n WHERE ? COLLATE rtrim = n.tenant_id",
+        ],
+    );
+    blocked(
+        DbBackend::Postgres,
+        &[
+            "SELECT id FROM notes_note WHERE tenant_id = CAST($1 AS text)",
+            "SELECT id FROM notes_note WHERE tenant_id = CAST($1 AS uuid) = true",
+            "SELECT id FROM notes_note WHERE tenant_id = ($1) IS NOT TRUE",
+            r#"SELECT id FROM notes_note WHERE tenant_id = $1 COLLATE "C""#,
+            "SELECT id FROM notes_note WHERE tenant_id == $1",
+            "UPDATE notes_note SET tenant_id = ($1) WHERE tenant_id = $1",
+        ],
+    );
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "SELECT id FROM notes_note WHERE tenant_id = CAST(? AS uuid)",
+            "SELECT id FROM notes_note WHERE tenant_id = ? COLLATE kernel_anything",
+            "SELECT id FROM notes_note WHERE tenant_id === ?",
+        ],
+    );
+}
+
+// Mệnh đề sau bảng, bảng trong ngoặc của phép nối, tên trích dẫn trùng từ khoá.
+#[test]
+fn bang_trong_ngoac_va_menh_de_sau_bang() {
+    accepted(
+        DbBackend::Postgres,
+        &[
+            "SELECT n.id FROM notes_note n TABLESAMPLE SYSTEM (50) WHERE n.tenant_id = $1",
+            "SELECT n.id FROM notes_note AS n TABLESAMPLE BERNOULLI (10) REPEATABLE (42), notes_tag g WHERE n.tenant_id = $1 AND g.tenant_id = $1",
+            "SELECT n.id FROM ONLY (notes_note) n WHERE n.tenant_id = $1",
+            "SELECT n.id FROM (notes_note n JOIN notes_tag g ON g.note_id = n.id AND g.tenant_id = $1) WHERE n.tenant_id = $1",
+            "SELECT n.id FROM ((notes_note n LEFT JOIN notes_tag g ON g.tenant_id = $1)) WHERE n.tenant_id = $1",
+            // Tên gắn sau ngoặc: vế lọc nằm trong ngoặc thì tính; ngoặc sau dấu phẩy của `FROM`.
+            "SELECT x.id FROM (notes_note n JOIN notes_tag g ON n.tenant_id = $1 AND g.tenant_id = $1) AS x",
+            "SELECT x.id FROM ((notes_note n JOIN notes_tag g ON n.tenant_id = $1 AND g.tenant_id = $1) y JOIN notes_tag h ON h.tenant_id = $1) x (a, b)",
+            "SELECT n.id FROM notes_tag z, (notes_note n JOIN notes_tag g ON g.tenant_id = $1) WHERE n.tenant_id = $1 AND z.tenant_id = $1",
+            r#"SELECT "order".id FROM notes_note "order" WHERE "order".tenant_id = $1"#,
+            r#"SELECT "where".id FROM notes_note AS "where" JOIN notes_tag "on" ON "on".tenant_id = $1 WHERE "where".tenant_id = $1"#,
+            r#"SELECT n."order" FROM notes_note n WHERE n.tenant_id = $1 AND "order" > 1 ORDER BY "order""#,
+            r#"SELECT "n".id FROM notes_note "n" GROUP BY "n".tenant_id, "n".id HAVING "n".tenant_id = $1"#,
+            r#"SELECT "select".id FROM notes_note "select" RIGHT JOIN notes_tag g ON "select".tenant_id = $1 WHERE g.tenant_id = $1"#,
+            "INSERT INTO notes_note (id, tenant_id) WITH x AS (SELECT 1) SELECT $2, $1",
+            r#"INSERT INTO notes_note (id, tenant_id) WITH RECURSIVE x (a) AS NOT MATERIALIZED (SELECT 1), "y" AS (SELECT 2) SELECT g.id, g.tenant_id FROM notes_tag g WHERE g.tenant_id = $1"#,
+        ],
+    );
+    accepted(
+        DbBackend::Sqlite,
+        &[
+            "SELECT n.id FROM notes_note n INDEXED BY notes_note_idx WHERE n.tenant_id = ?",
+            "SELECT n.id FROM notes_note AS n NOT INDEXED WHERE n.tenant_id = ?",
+            "UPDATE notes_note INDEXED BY i SET title = ? WHERE tenant_id = ?",
+            "SELECT n.id FROM (notes_note n JOIN notes_tag g ON g.tenant_id = ?) WHERE n.tenant_id = ?",
+            "SELECT n.id FROM (notes_note) WHERE notes_note.tenant_id = ?",
+            "SELECT [order].id FROM notes_note [order] WHERE [order].tenant_id = ?",
+            "INSERT INTO notes_note (id, tenant_id) WITH x AS (SELECT 1) SELECT ?, ?",
+        ],
+    );
+    blocked(
+        DbBackend::Postgres,
+        &[
+            // Tên gắn sau ngoặc che tên bên trong: `n` bên ngoài là bảng khác.
+            "SELECT x.id FROM (notes_tag g JOIN notes_note n ON g.tenant_id = $1) x, (SELECT $1::uuid AS tenant_id) n WHERE n.tenant_id = $1",
+            "SELECT x.id FROM ((notes_tag g JOIN notes_note n ON g.tenant_id = $1)) AS x, (SELECT $1::uuid AS tenant_id) n WHERE n.tenant_id = $1",
+            "SELECT x.id FROM notes_tag z, ((SELECT 1) s JOIN notes_note n ON true) x, (SELECT $1::uuid AS tenant_id) n WHERE n.tenant_id = $1 AND z.tenant_id = $1",
+            "SELECT count(notes_note) FROM notes_note WHERE notes_note.tenant_id = $1",
+            "SELECT x.id FROM ((notes_note n JOIN notes_tag g ON g.tenant_id = $1) y JOIN notes_tag h ON h.tenant_id = $1 AND n.tenant_id = $1) x",
+            "SELECT 1 FROM notes_tag z JOIN notes_tag w ON w.tenant_id = $1, (notes_note n JOIN notes_tag g ON g.tenant_id = $1) WHERE n.tenant_id = $1 AND z.tenant_id = $1",
+            "SELECT x.id FROM (notes_note n JOIN notes_tag g ON n.tenant_id = $1 AND g.tenant_id = $1) x(a, b) y",
+            "SELECT n.id FROM notes_note n TABLESAMPLE SYSTEM, notes_note WHERE notes_note.tenant_id = $1 AND notes_note.tenant_id = $1",
+            "SELECT n.id FROM notes_note n TABLESAMPLE SYSTEM (50) x WHERE x.tenant_id = $1",
+            "INSERT INTO notes_note (id, tenant_id) WITH x AS (SELECT $2 AS t) SELECT 1, x.t FROM x",
+            "INSERT INTO notes_note (id, tenant_id) WITH x AS (SELECT 1) SELECT $1, $1 UNION SELECT $1, $2",
+        ],
+    );
+    blocked(
+        DbBackend::Sqlite,
+        &[
+            "SELECT x.id FROM (notes_note n) x, (SELECT ? AS tenant_id) n WHERE n.tenant_id = ?",
+            "SELECT n.id FROM notes_note n INDEXED BY, notes_note WHERE notes_note.tenant_id = ? AND notes_note.tenant_id = ?",
+            "SELECT n.id FROM notes_note n TABLESAMPLE SYSTEM (50) WHERE n.tenant_id = ?",
+        ],
+    );
+}

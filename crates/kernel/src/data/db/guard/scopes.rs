@@ -1,7 +1,7 @@
 //! Where each token of a statement sits for the runtime tenant guard: query blocks, clauses, filters that stand alone,
 //! the table an outer join's `ON` filters, `GROUP BY` items. Split from `guard.rs` by responsibility.
 
-use super::{NOT_ALIAS, Token};
+use super::{NOT_ALIAS, Token, alias_at, identifier};
 
 /// Where each token sits: its query block (the statement, or a subquery / CTE body in brackets), whether a
 /// `tenant_id = ?` there can filter its block (it stands in that block's `WHERE` / `ON` / `HAVING`, with no `OR`
@@ -16,8 +16,34 @@ pub(super) struct Scopes {
     /// `(block, name)` for each `GROUP BY <name>.tenant_id` item.
     pub(super) grouped: Vec<(usize, String)>,
     /// The statement has joins the guard cannot read surely: nested without brackets (`a JOIN b JOIN c ON … ON …`),
-    /// or a `RIGHT JOIN` whose left side is not a single table.
+    /// a `RIGHT JOIN` whose left side is not a single table, or `ON conflict(…)` where a join waits for its `ON`.
     pub(super) right_or_full: bool,
+    /// The `AND` at this index belongs to a `BETWEEN` (`x BETWEEN a AND b`): it does not join two conditions.
+    between_and: Vec<bool>,
+    /// The innermost opening bracket around each token (for a closing bracket: the one around its group).
+    pub(super) parent: Vec<Option<usize>>,
+    /// The closing bracket of each opening bracket.
+    pub(super) close_of: std::collections::BTreeMap<usize, usize>,
+}
+
+impl Scopes {
+    /// What stands at `before` (the token right before a filter or a bracket around it) starts a condition that stands
+    /// alone: `WHERE` / `ON` / `HAVING`, an `AND` that joins two conditions (not the `AND` of a `BETWEEN`), or `(`.
+    pub(super) fn starts_filter(&self, tokens: &[Token], before: Option<usize>) -> bool {
+        starts_filter(tokens, &self.between_and, before)
+    }
+}
+
+fn starts_filter(tokens: &[Token], between_and: &[bool], before: Option<usize>) -> bool {
+    match before.map(|at| (at, &tokens[at])) {
+        Some((_, Token::Open)) => true,
+        Some((at, Token::Name(word))) => match word.as_str() {
+            "where" | "on" | "having" => true,
+            "and" => !between_and[at],
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 // Từ khoá mở một mệnh đề mới cùng tầng: ranh giới khi tìm `OR` cạnh một vế lọc, và nơi `ON` của phép nối kết thúc.
@@ -51,7 +77,8 @@ const CLAUSE: &[&str] = &[
 const AFTER_FILTER: &[&str] = &["for", "offset", "fetch"];
 
 // Từ mở một khối truy vấn ngay sau ngoặc mở: `(SELECT …`, `AS (DELETE …` của CTE.
-const BLOCK: &[&str] = &["select", "insert", "update", "delete", "with", "values", "table"];
+pub(super) const BLOCK: &[&str] =
+    &["select", "insert", "update", "delete", "with", "values", "table"];
 
 pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     let name = |index: usize| match tokens.get(index) {
@@ -71,6 +98,9 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
                         .is_some_and(|open| open.checked_sub(1).and_then(name) == Some("conflict"))
             })
     };
+    // Ngoặc của một mục trong `FROM` (`FROM (a JOIN b ON …)`, lồng nhau): không phải nhóm biểu thức — `ON` bên trong là
+    // mệnh đề của phép nối bên trong.
+    let from_item = |open: usize| from_item_paren(tokens, open);
     let mut depth = Vec::with_capacity(tokens.len());
     let mut parent: Vec<Option<usize>> = Vec::with_capacity(tokens.len());
     let mut block = Vec::with_capacity(tokens.len());
@@ -137,6 +167,60 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         }
         clause_of[index] = open_clause.last().copied().unwrap_or(0);
     }
+    // Token nằm trong một `CASE … END` ở chính tầng ngoặc của nó: vế lọc ở đó là một phần của biểu thức `CASE`, không
+    // lọc dòng (`WHERE CASE WHEN a AND tenant_id = ? AND b THEN true ELSE true END`). `end` là tên cột (SQLite) đã thành
+    // `Token::Quoted` ở `keywords::classify`. `AND` của `BETWEEN`: `AND` đầu tiên sau `BETWEEN` cùng tầng, cùng mệnh đề,
+    // cùng mức `CASE`.
+    let mut in_case = vec![false; tokens.len()];
+    let mut between_and = vec![false; tokens.len()];
+    // Ngăn xếp các ngoặc và `CASE` đang mở (`true`: một `CASE`), mỗi mục với số `BETWEEN` chờ `AND` bên trong nó.
+    // Token nằm trong `CASE` ở chính tầng ngoặc của nó khi mục trên cùng là một `CASE`.
+    let mut frames: Vec<(bool, usize)> = vec![(false, 0)];
+    for (index, token) in tokens.iter().enumerate() {
+        match token {
+            Token::Open => {
+                in_case[index] = frames.last().is_some_and(|(case, _)| *case);
+                frames.push((false, 0));
+                continue;
+            }
+            Token::Close if frames.len() > 1 => {
+                // Bỏ cả `CASE` chưa đóng bên trong ngoặc.
+                while let Some((case, _)) = frames.pop()
+                    && case
+                {}
+                if frames.is_empty() {
+                    frames.push((false, 0));
+                }
+            }
+            _ => {}
+        }
+        match name(index) {
+            Some("case") => frames.push((true, 0)),
+            Some("end") if frames.last().is_some_and(|(case, _)| *case) => {
+                in_case[index] = true;
+                frames.pop();
+                continue;
+            }
+            Some("between") => {
+                if let Some((_, waiting)) = frames.last_mut() {
+                    *waiting += 1;
+                }
+            }
+            Some("and") => {
+                if let Some((_, waiting)) = frames.last_mut().filter(|(_, waiting)| *waiting > 0) {
+                    *waiting -= 1;
+                    between_and[index] = true;
+                }
+            }
+            _ if opens_clause(index) => {
+                if let Some((_, waiting)) = frames.last_mut() {
+                    *waiting = 0;
+                }
+            }
+            _ => {}
+        }
+        in_case[index] = frames.last().is_some_and(|(case, _)| *case);
+    }
     let with_or: std::collections::BTreeSet<usize> = (0..tokens.len())
         .filter(|&index| name(index) == Some("or"))
         .map(|index| clause_of[index])
@@ -147,19 +231,13 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
     let place = |index: usize| -> Option<&str> {
         let mut at = index;
         loop {
-            if with_or.contains(&clause_of[at]) {
+            if with_or.contains(&clause_of[at]) || in_case[at] {
                 return None;
             }
             match parent[at] {
-                Some(open) if !block_open(open) => {
+                Some(open) if !block_open(open) && !from_item(open) => {
                     // Nhóm ngoặc chứa vế lọc cũng phải đứng một mình (không `NOT (…)`, `(…) IS NOT TRUE`).
-                    let before = match open.checked_sub(1).map(|i| &tokens[i]) {
-                        Some(Token::Open) => true,
-                        Some(Token::Name(word)) => {
-                            matches!(word.as_str(), "where" | "on" | "and" | "having")
-                        }
-                        _ => false,
-                    };
+                    let before = starts_filter(tokens, &between_and, open.checked_sub(1));
                     let after =
                         close_of.get(&open).is_none_or(|close| ends_filter(tokens, close + 1));
                     if !before || !after {
@@ -190,10 +268,11 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
                 || depth[at] < depth[index]
                 || (depth[at] == depth[index] && (opens_clause(at) || tokens[at] == Token::Comma));
             if ends {
-                if let [Token::Name(qualifier), Token::Dot, Token::Name(column)] = item.as_slice()
+                if let [qualifier, Token::Dot, Token::Name(column)] = item.as_slice()
                     && column == "tenant_id"
+                    && let Some(qualifier) = identifier(qualifier)
                 {
-                    grouped.push((block[index], qualifier.clone()));
+                    grouped.push((block[index], qualifier.to_owned()));
                 }
                 item.clear();
                 if at >= tokens.len() || tokens[at] != Token::Comma || depth[at] != depth[index] {
@@ -219,7 +298,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             at = close_of.get(&at)? + 1;
             None
         } else {
-            let table = name(at).filter(|word| !NOT_ALIAS.contains(word))?;
+            let table = alias_at(tokens, at)?;
             at += 1;
             Some(table)
         };
@@ -227,7 +306,7 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
             at += 1;
         }
         let alias = if at < before {
-            let alias = name(at).filter(|word| !NOT_ALIAS.contains(word))?;
+            let alias = alias_at(tokens, at)?;
             at += 1;
             Some(alias)
         } else {
@@ -274,6 +353,10 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         if (name(index) == Some("using") || (name(index) == Some("on") && opens_clause(index)))
             && pending_join.is_some_and(|join| depth[join] == depth[index])
         {
+            // `ON conflict(…)`: hàm tên `conflict` làm điều kiện nối, hay `ON CONFLICT` của upsert — không đọc chắc.
+            if name(index + 1) == Some("conflict") {
+                right_or_full = true;
+            }
             pending_join = None;
         }
         if name(index) != Some("on") || !opens_clause(index) || name(index + 1) == Some("conflict")
@@ -322,18 +405,62 @@ pub(super) fn scopes(tokens: &[Token]) -> Scopes {
         if name(alias) == Some("as") {
             alias += 1;
         }
-        let joined = match (name(alias), tokens.get(alias)) {
-            (Some(alias_name), _) if alias < index && !NOT_ALIAS.contains(&alias_name) => {
-                Some(alias_name)
-            }
-            // Tên gắn không đọc chắc (tên trích dẫn trùng từ khoá, chuỗi, `*`, danh sách cột): không bảng nào.
-            (_, Some(Token::Other | Token::Text(_) | Token::Open)) if alias < index => None,
+        let joined = match (alias_at(tokens, alias), tokens.get(alias)) {
+            (Some(alias_name), _) if alias < index => Some(alias_name),
+            // Tên gắn không đọc chắc (chuỗi, `*`, danh sách cột…): không bảng nào.
+            (_, Some(token)) if alias < index && !matches!(token, Token::Name(_)) => None,
             _ => table,
         };
         // Không xác định được bảng nối: không vế lọc nào trong ON này được tính (tên rỗng không trùng tên gắn nào).
         mark_on(&mut outer_on, index, joined.unwrap_or("").to_owned());
     }
-    Scopes { block, filters, having, outer_on, grouped, right_or_full }
+    Scopes {
+        block,
+        filters,
+        having,
+        outer_on,
+        grouped,
+        right_or_full,
+        between_and,
+        parent,
+        close_of,
+    }
+}
+
+/// The bracket at `open` holds an item of a `FROM` list: it follows `FROM` / `JOIN` (directly, or through other such
+/// brackets) and does not open a subquery.
+pub(super) fn from_item_paren(tokens: &[Token], open: usize) -> bool {
+    let name = |at: usize| match tokens.get(at) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    if name(open + 1).is_some_and(|word| BLOCK.contains(&word)) {
+        return false;
+    }
+    let mut at = open;
+    while at > 0 && tokens[at - 1] == Token::Open {
+        at -= 1;
+    }
+    match at.checked_sub(1).map(|before| (before, &tokens[before])) {
+        Some((_, Token::Name(word))) => matches!(word.as_str(), "from" | "join"),
+        // `FROM a, (b JOIN c ON …)`: dấu phẩy của danh sách `FROM` — mệnh đề cùng tầng gần nhất về trước là `FROM`.
+        Some((comma, Token::Comma)) => {
+            let mut depth = 0_usize;
+            for back in (0..comma).rev() {
+                match &tokens[back] {
+                    Token::Close => depth += 1,
+                    Token::Open if depth == 0 => return false,
+                    Token::Open => depth -= 1,
+                    Token::Name(word) if depth == 0 && opens_clause(tokens, back) => {
+                        return word == "from";
+                    }
+                    _ => {}
+                }
+            }
+            false
+        }
+        _ => false,
+    }
 }
 
 /// The word at `index` opens a clause of `CLAUSE` (not `IS DISTINCT FROM`, not the functions `left(…)` / `right(…)`,

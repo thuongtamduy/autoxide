@@ -7,6 +7,10 @@ use sea_orm::DbBackend;
 pub(super) enum Token {
     // Tên (bảng, cột, từ khoá), chữ thường; tên trong ngoặc kép giữ nguyên chữ.
     Name(String),
+    // Tên chắc chắn không phải từ khoá dù viết trùng một từ khoá chốt chặn đọc: tên trong ngoặc (`"order"`), hay từ khoá
+    // không ngoặc mà `keywords::classify` thấy đứng ở chỗ tên (SQLite `AND do OR 1`). Đọc được làm tên gắn / tiền tố cột,
+    // không bao giờ khớp từ khoá.
+    Quoted(String),
     Dot,
     Equals,
     // Chỉ số (từ 0) của giá trị được gắn.
@@ -18,6 +22,12 @@ pub(super) enum Token {
     Text(String),
     // Thứ chốt chặn không đọc chắc được (tham số có tên của SQLite, tên Unicode `U&"…"` của Postgres): câu bị từ chối.
     Unsafe,
+    // Từ khoá không ngoặc mà database cũng nhận làm tên, đứng ở chỗ chốt chặn không phân định chắc từ khoá hay tên
+    // (Postgres `set` ngoài `UPDATE … SET`): câu chạm bảng khách bị từ chối — trích tên trong ngoặc kép.
+    Ambiguous,
+    // Một số (`12`, `1.5e3`, `0x1f`): kết thúc một toán hạng.
+    Number,
+    // Dấu phép toán và thứ khác (`<>`, `+`, ép kiểu `::text`).
     Other,
 }
 
@@ -110,6 +120,12 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     index += 1;
                 }
                 index += 1;
+                // Postgres với `standard_conforming_strings = off` (máy chủ / database / role đặt được) đọc `\'` trong
+                // chuỗi thường là dấu nháy thoát, nên chuỗi kết thúc chỗ khác với chỗ chốt chặn đọc (`on`): chuỗi có
+                // `\` thì từ chối. Bộ dựng câu viết chuỗi có `\` thành `E'…'`, đọc như nhau ở cả hai chế độ.
+                if backend == DbBackend::Postgres && text.contains('\\') {
+                    tokens.push(Token::Unsafe);
+                }
                 tokens.push(Token::Text(text.to_lowercase()));
             }
             '-' if next == Some('-') => {
@@ -167,8 +183,9 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     if backend == DbBackend::Postgres { name } else { name.to_ascii_lowercase() };
                 // Tên trong ngoặc kép không bao giờ là từ khoá (`"from"` là một cột, hay một chuỗi khi SQLite bật DQS):
                 // không để nó cắt vùng `SET` hay giả làm `INTO` / `DO UPDATE`.
+                let name = if backend == DbBackend::Postgres { truncated(name) } else { name };
                 if quoted_keyword(&name.to_lowercase()) {
-                    tokens.push(Token::Other);
+                    tokens.push(Token::Quoted(name));
                 } else {
                     tokens.push(Token::Name(name));
                 }
@@ -196,6 +213,11 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             '=' => {
                 tokens.push(Token::Equals);
                 index += 1;
+                // SQLite đọc `==` là một phép bằng (Postgres: một toán tử khác, không có sẵn — hai `=` không bao giờ thành
+                // vế lọc).
+                if backend == DbBackend::Sqlite && characters.get(index) == Some(&'=') {
+                    index += 1;
+                }
             }
             '?' if backend != DbBackend::Postgres => {
                 index += 1;
@@ -248,7 +270,7 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                 }
                 let name = name.to_ascii_lowercase();
                 if quoted_keyword(&name) {
-                    tokens.push(Token::Other);
+                    tokens.push(Token::Quoted(name));
                 } else {
                     tokens.push(Token::Name(name));
                 }
@@ -328,6 +350,7 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                     tokens.push(Token::Text(text.to_lowercase()));
                     continue;
                 }
+                let name = if backend == DbBackend::Postgres { truncated(name) } else { name };
                 tokens.push(Token::Name(name));
             }
             // Khoảng trắng của database: chỉ ASCII (`\v` chỉ SQLite); ký tự khác ngoài ASCII là ký tự của tên.
@@ -350,16 +373,14 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                 tokens.push(Token::Comma);
                 index += 1;
             }
+            c if c.is_ascii_digit() => {
+                index = number_end(&characters, index);
+                tokens.push(Token::Number);
+            }
             _ => {
-                // Số và dấu khác: một token (`<>`, `>=`… không phải `=` đứng riêng, nên `a >= b` không thành lọc).
-                let starts_number = character.is_ascii_digit();
+                // Dấu khác: một token (`<>`, `>=`… không phải `=` đứng riêng, nên `a >= b` không thành lọc).
                 index += 1;
-                if starts_number {
-                    while characters.get(index).is_some_and(char::is_ascii_alphanumeric) {
-                        index += 1;
-                    }
-                }
-                if !matches!(tokens.last(), Some(Token::Other)) || starts_number {
+                if !matches!(tokens.last(), Some(Token::Other)) {
                     tokens.push(Token::Other);
                 }
             }
@@ -368,7 +389,59 @@ pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
     if ended.is_some_and(|at| tokens.len() > at) {
         tokens.push(Token::Unsafe);
     }
+    super::keywords::classify(&mut tokens, backend);
     tokens
+}
+
+// Postgres cắt tên dài hơn 63 byte (NAMEDATALEN - 1) còn 63 byte, không cắt giữa một ký tự: `notes_note…` dài hơn mà
+// 63 byte đầu là tên bảng khách thì chính là bảng đó.
+fn truncated(mut name: String) -> String {
+    const LIMIT: usize = 63;
+    if name.len() > LIMIT {
+        let mut end = LIMIT;
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        name.truncate(end);
+    }
+    name
+}
+
+// Hết một số bắt đầu ở `start` như database đọc: `0x…` (cả hai), Postgres 16 thêm `0o…` / `0b…`; chữ số (có `_` ngăn
+// cách), phần thập phân, số mũ `e[+-]…`. Chữ dính sau số (`0or`) không thuộc số: Postgres ≤ 14 đọc `0 or`, Postgres 15+
+// và SQLite báo lỗi — tách ra để `or` vẫn được thấy.
+fn number_end(characters: &[char], start: usize) -> usize {
+    let at = |index: usize| characters.get(index).copied();
+    let digits = |mut index: usize, radix: u32| {
+        while at(index).is_some_and(|c| c.is_digit(radix) || c == '_') {
+            index += 1;
+        }
+        index
+    };
+    if at(start) == Some('0') {
+        let radix = match at(start + 1) {
+            Some('x' | 'X') => Some(16),
+            Some('o' | 'O') => Some(8),
+            Some('b' | 'B') => Some(2),
+            _ => None,
+        };
+        if let Some(radix) = radix
+            && at(start + 2).is_some_and(|c| c.is_digit(radix))
+        {
+            return digits(start + 2, radix);
+        }
+    }
+    let mut index = digits(start, 10);
+    if at(index) == Some('.') && at(index + 1) != Some('.') {
+        index = digits(index + 1, 10);
+    }
+    if matches!(at(index), Some('e' | 'E')) {
+        let sign = usize::from(matches!(at(index + 1), Some('+' | '-')));
+        if at(index + 1 + sign).is_some_and(|c| c.is_ascii_digit()) {
+            index = digits(index + 1 + sign, 10);
+        }
+    }
+    index
 }
 
 // Dấu mở dollar-quote ở `start` (`$$` hay `$tag$`, tag là chữ / số / `_`, không bắt đầu bằng số): các ký tự của

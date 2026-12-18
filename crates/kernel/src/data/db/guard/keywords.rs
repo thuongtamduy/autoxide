@@ -1,0 +1,238 @@
+//! Unquoted keywords that the databases also accept as names, for the runtime tenant guard: each one is read as the
+//! keyword only where the keyword can stand, as a name ([`Token::Quoted`]) where only a name can stand, and refused
+//! ([`Token::Ambiguous`]) where the guard cannot tell. Split from `tokens.rs` by responsibility.
+//!
+//! Without this, a column named like a clause keyword opens a clause that is not there: on Postgres
+//! `… WHERE n.tenant_id = $1 AND set OR true` hid the `OR` from the filter (`set`, `values` are column names there); on
+//! SQLite the same with `do`, `left`, `natural`, `window`, and `end` closed a `CASE` early.
+
+use sea_orm::DbBackend;
+
+use super::Token;
+
+// Từ nối phép nối của SQLite (cũng là tên được): là từ khoá khi đứng trong chuỗi `… JOIN`.
+const JOIN_WORDS: &[&str] = &["left", "right", "full", "inner", "cross", "natural", "outer"];
+
+// Từ đứng ngay trước một toán hạng (SQLite): `end` sau chúng là tên cột, không phải `END` đóng `CASE`. Gồm cả từ vừa là
+// từ khoá vừa là tên được (`like`, `match`, `over`, `filter`): đọc thành tên thì `CASE` kéo dài hơn thật — chỉ chặt hơn.
+const BEFORE_OPERAND: &[&str] = &[
+    "and",
+    "or",
+    "not",
+    "is",
+    "in",
+    "like",
+    "glob",
+    "regexp",
+    "match",
+    "escape",
+    "between",
+    "case",
+    "when",
+    "then",
+    "else",
+    "collate",
+    "from",
+    "over",
+    "filter",
+    "as",
+    "by",
+    "distinct",
+    "exists",
+    "select",
+    "where",
+    "on",
+    "having",
+    "set",
+    "values",
+    "into",
+    "returning",
+    "limit",
+    "offset",
+    "using",
+];
+
+/// Reclassifies, in place, the unquoted keywords of `tokens` that `backend` also accepts as names.
+pub(super) fn classify(tokens: &mut [Token], backend: DbBackend) {
+    // Chỉ quét `UPDATE … SET` khi câu Postgres có `set` (đa số câu không có).
+    let has_set = backend == DbBackend::Postgres
+        && tokens.iter().any(|token| matches!(token, Token::Name(name) if name == "set"));
+    let update_sets = if has_set { update_sets(tokens, backend) } else { Vec::new() };
+    // Số `CASE` đang mở ở mỗi tầng ngoặc (SQLite: để biết `end` nào đóng `CASE`).
+    let mut open_cases: Vec<usize> = vec![0];
+    for index in 0..tokens.len() {
+        match tokens[index] {
+            Token::Open => open_cases.push(0),
+            Token::Close if open_cases.len() > 1 => {
+                open_cases.pop();
+            }
+            _ => {}
+        }
+        let Token::Name(word) = &tokens[index] else { continue };
+        let word = word.as_str();
+        let before = index.checked_sub(1).map(|at| &tokens[at]);
+        let next = tokens.get(index + 1);
+        let next_word = |offset: usize| match tokens.get(index + offset) {
+            Some(Token::Name(name)) => Some(name.as_str()),
+            _ => None,
+        };
+        // `x.set`, `AS set`: chỗ của một tên.
+        let named = matches!(before, Some(Token::Dot))
+            || matches!(before, Some(Token::Name(name)) if name == "as");
+        let class = match (backend, word) {
+            (_, "case") => {
+                if let Some(open) = open_cases.last_mut() {
+                    *open += 1;
+                }
+                continue;
+            }
+            // `ON CONFLICT (…)`, `ON CONFLICT DO`, `ON CONFLICT ON CONSTRAINT`; chỗ khác là cột (`ON conflict AND …` của
+            // một phép nối). `ON conflict(…)` (hàm) mà phép nối đang chờ `ON` thì `scopes` từ chối.
+            (_, "conflict") => {
+                let keyword = !named
+                    && matches!(before, Some(Token::Name(name)) if name == "on")
+                    && (next == Some(&Token::Open) || matches!(next_word(1), Some("do" | "on")));
+                keyword_or_name(keyword)
+            }
+            // Postgres: `set` chỉ là từ khoá ở đầu câu (lệnh `SET`) hay ngay sau đích của `UPDATE` / `DO UPDATE`.
+            (DbBackend::Postgres, "set") => {
+                if index == 0 || update_sets.contains(&index) {
+                    continue;
+                }
+                if named { Class::Name } else { Class::Ambiguous }
+            }
+            // Postgres: `values` không là tên hàm được, nên `values (` luôn là từ khoá; `DEFAULT VALUES` cũng vậy.
+            (DbBackend::Postgres, "values") => keyword_or_name(
+                !named
+                    && (next == Some(&Token::Open)
+                        || matches!(before, Some(Token::Name(name)) if name == "default")),
+            ),
+            (DbBackend::Sqlite, "do") => {
+                keyword_or_name(!named && matches!(next_word(1), Some("update" | "nothing")))
+            }
+            (DbBackend::Sqlite, "window") => keyword_or_name(
+                !named
+                    && matches!(next, Some(Token::Name(_) | Token::Quoted(_)))
+                    && next_word(2) == Some("as"),
+            ),
+            (DbBackend::Sqlite, word) if JOIN_WORDS.contains(&word) => {
+                // `left(…)` / `right(…)`: hàm — giữ nguyên, `opens_clause` không coi là mệnh đề.
+                if !named && matches!(word, "left" | "right") && next == Some(&Token::Open) {
+                    continue;
+                }
+                keyword_or_name(
+                    !named
+                        && next_word(1)
+                            .is_some_and(|after| after == "join" || JOIN_WORDS.contains(&after)),
+                )
+            }
+            // SQLite: `END` đóng `CASE` đang mở ở cùng tầng, ngay sau một toán hạng; sau một phép toán (`THEN end`) hay
+            // khi không có `CASE` nào mở, `end` là tên cột.
+            (DbBackend::Sqlite, "end") => {
+                let open = open_cases.last().copied().unwrap_or(0);
+                let after_operand = match before {
+                    Some(
+                        Token::Close
+                        | Token::Placeholder(_)
+                        | Token::Text(_)
+                        | Token::Number
+                        | Token::Quoted(_),
+                    ) => true,
+                    Some(Token::Name(name)) => !BEFORE_OPERAND.contains(&name.as_str()),
+                    _ => false,
+                };
+                if open > 0 && after_operand {
+                    if let Some(open) = open_cases.last_mut() {
+                        *open -= 1;
+                    }
+                    continue;
+                }
+                Class::Name
+            }
+            _ => continue,
+        };
+        let replacement = match class {
+            Class::Keyword => continue,
+            Class::Name => Token::Quoted(word.to_owned()),
+            Class::Ambiguous => Token::Ambiguous,
+        };
+        tokens[index] = replacement;
+    }
+}
+
+enum Class {
+    Keyword,
+    Name,
+    Ambiguous,
+}
+
+fn keyword_or_name(keyword: bool) -> Class {
+    if keyword { Class::Keyword } else { Class::Name }
+}
+
+// Vị trí của `set` ngay sau đích của một `UPDATE`: `UPDATE [ONLY] bảng [. bảng] [[AS] tên] SET`, SQLite thêm `UPDATE
+// OR <cách> …` và `INDEXED BY i` / `NOT INDEXED`; `DO UPDATE SET`. `update` phải đứng ở chỗ một lệnh bắt đầu được (đầu
+// câu, sau ngoặc, `DO`, `THEN`), không ở chỗ toán hạng (Postgres nhận `update` làm tên cột).
+fn update_sets(tokens: &[Token], backend: DbBackend) -> Vec<usize> {
+    let word = |index: usize| match tokens.get(index) {
+        Some(Token::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    // Tên bảng / tên gắn: tên thường không phải từ khoá mà chốt chặn đọc (và không phải `COLLATE`, nhận một tên sau nó).
+    let ident = |index: usize| match tokens.get(index) {
+        Some(Token::Quoted(_)) => true,
+        Some(Token::Name(name)) => !super::NOT_ALIAS.contains(&name.as_str()) && name != "collate",
+        _ => false,
+    };
+    let mut sets = Vec::new();
+    for update in 0..tokens.len() {
+        if word(update) != Some("update") {
+            continue;
+        }
+        let starts = match update.checked_sub(1).map(|at| &tokens[at]) {
+            None | Some(Token::Open | Token::Close) => true,
+            Some(Token::Name(name)) => matches!(name.as_str(), "do" | "then"),
+            _ => false,
+        };
+        if !starts {
+            continue;
+        }
+        let mut at = update + 1;
+        if word(at) == Some("set") {
+            sets.push(at);
+            continue;
+        }
+        if word(at) == Some("only") {
+            at += 1;
+        }
+        if backend == DbBackend::Sqlite && word(at) == Some("or") {
+            at += 2;
+        }
+        if !ident(at) {
+            continue;
+        }
+        at += 1;
+        while tokens.get(at) == Some(&Token::Dot) && ident(at + 1) {
+            at += 2;
+        }
+        if word(at) == Some("as") {
+            if !ident(at + 1) {
+                continue;
+            }
+            at += 2;
+        } else if ident(at) && word(at) != Some("set") {
+            at += 1;
+        }
+        if backend == DbBackend::Sqlite {
+            if word(at) == Some("indexed") && word(at + 1) == Some("by") && ident(at + 2) {
+                at += 3;
+            } else if word(at) == Some("not") && word(at + 1) == Some("indexed") {
+                at += 2;
+            }
+        }
+        if word(at) == Some("set") {
+            sets.push(at);
+        }
+    }
+    sets
+}

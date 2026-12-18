@@ -138,6 +138,7 @@ mod tenant_erasure_race;
 mod tenant_exports;
 mod tenant_exports_files;
 mod tenant_exports_jobs;
+mod tenant_guard_sql;
 mod tenant_lifecycle;
 mod tenant_links;
 mod tenant_logs;
