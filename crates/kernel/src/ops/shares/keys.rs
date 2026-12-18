@@ -120,7 +120,7 @@ impl Shares {
         };
         let granting = super::Granting { expires_at, by: granted_by.user_id(), temporary_until };
         for (kind, id, relation, target) in &shares.0 {
-            let (share, _) = upsert(
+            let super::Upserted { share, changed: wrote, .. } = upsert(
                 transaction,
                 tenant,
                 kind,
@@ -130,6 +130,9 @@ impl Shares {
                 granting,
             )
             .await?;
+            if !wrote {
+                continue;
+            }
             self.outbox
                 .record(
                     transaction,

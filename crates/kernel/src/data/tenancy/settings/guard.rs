@@ -21,7 +21,9 @@ use crate::tenancy::TenantContext;
 ///   first. Nothing is stored then.
 /// - Keep it short: no network call, no password hashing (it holds the tenant's write transaction).
 /// - It does not see changes made another way (a module's own tables changing later): the module also checks there,
-///   e.g. refuses to remove the last account the setting needs.
+///   e.g. refuses to remove the last account the setting needs. That opposite check takes the same lock first —
+///   [`SettingSystem::lock`](super::SettingSystem::lock) in its own write transaction, then reads the setting there
+///   — so a save of the setting and the opposite change cannot both pass at the same moment.
 /// - Copying a tenant's settings into a new sandbox does not run it: the values passed it in the source tenant. A
 ///   module whose check depends on data it does not copy into the sandbox fixes the copied value in its own sandbox
 ///   copy step ([`SandboxCopy`](crate::data::tenancy::sandbox::SandboxCopy)).

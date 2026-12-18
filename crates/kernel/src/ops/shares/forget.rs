@@ -272,7 +272,9 @@ mod tests {
                     .await
                     .unwrap();
                 match shared {
-                    Ok((_, created)) => assert!(created && live == 1, "reused row lost: {live}"),
+                    Ok(upserted) => {
+                        assert!(upserted.created && live == 1, "reused row lost: {live}")
+                    }
                     Err(error) => {
                         assert_eq!(error.code(), "kernel.share_busy", "{error:?}");
                         assert_eq!(live, 0);

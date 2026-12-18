@@ -371,7 +371,7 @@ impl Shares {
             )]));
         }
         let transaction = tenant.db().begin_write().await?;
-        let (share, created) = upsert(
+        let Upserted { share, created, changed: wrote } = upsert(
             &transaction,
             tenant,
             &kind,
@@ -381,6 +381,10 @@ impl Shares {
             Granting { expires_at, by: principal.user_id(), temporary_until },
         )
         .await?;
+        // Không đổi gì (chia sẻ lâu dài còn hiệu lực giữ nguyên): không event, không dòng thay đổi.
+        if !wrote {
+            return Ok((share, false));
+        }
         self.outbox
             .record(
                 &transaction,
@@ -515,6 +519,14 @@ struct Granting {
     temporary_until: Option<Timestamp>,
 }
 
+/// What `upsert` did: the share as it stands, whether it is new to the subject (a new row, or one that had ended or
+/// expired), and whether anything was written.
+struct Upserted {
+    share: Share,
+    created: bool,
+    changed: bool,
+}
+
 // Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn, người chia và dấu quyền tạm. Đọc rồi ghi trong
 // CÙNG transaction ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc thì bên sau gặp khoá duy nhất và nhận 409, gửi
 // lại là xong).
@@ -526,7 +538,7 @@ async fn upsert(
     subject: ShareSubject,
     relation: &str,
     granting: Granting,
-) -> Result<(Share, bool), Error> {
+) -> Result<Upserted, Error> {
     let Granting { expires_at, by: granted_by, temporary_until } = granting;
     let existing = transaction
         .find::<ShareRow>()
@@ -540,11 +552,13 @@ async fn upsert(
     if let Some(mut row) = existing {
         // Chia sẻ lâu dài (người chia không dùng quyền tạm) đã có: lượt chia bằng quyền tạm không đè, không thì quyền tạm
         // kết thúc sớm (`withdraw_temporary`) hay hết hạn sẽ lấy mất chia sẻ người khác đã cho.
-        let ended = row.ended_at.is_some();
+        // Đã kết thúc (thu hồi, chờ dọn) hay đã hết hạn: không còn cho quyền gì — chia lại là chia sẻ mới.
+        let ended =
+            row.ended_at.is_some() || row.expires_at.is_some_and(|at| at <= Timestamp::now());
         if !ended && row.temporary_until.is_none() && temporary_until.is_some() {
-            return Ok((Share::from(row), false));
+            return Ok(Upserted { share: Share::from(row), created: false, changed: false });
         }
-        // Dòng đã kết thúc (thu hồi, chờ dọn) thì dùng lại như chia sẻ mới: id và lúc tạo mới.
+        // Dòng đã kết thúc / hết hạn thì dùng lại như chia sẻ mới: id và lúc tạo mới.
         let (id, created_at) =
             if ended { (Uuid::now_v7(), Timestamp::now()) } else { (row.id, row.created_at) };
         let touched = transaction
@@ -568,7 +582,7 @@ async fn upsert(
         row.granted_by = granted_by;
         row.temporary_until = temporary_until;
         row.ended_at = None;
-        return Ok((Share::from(row), ended));
+        return Ok(Upserted { share: Share::from(row), created: ended, changed: true });
     }
     let row = ShareRow {
         id: Uuid::now_v7(),
@@ -587,7 +601,7 @@ async fn upsert(
     // Hai lượt chia cùng lúc (Postgres; SQLite ghi tuần tự): lượt sau chạm unique index — trả `kernel.share_busy`
     // (409, gửi lại là xong) thay vì lỗi nội bộ.
     match transaction.insert(row.clone()).exec().await {
-        Ok(_) => Ok((Share::from(row), true)),
+        Ok(_) => Ok(Upserted { share: Share::from(row), created: true, changed: true }),
         Err(error) if crate::db::is_unique_violation(&error) => {
             Err(share_busy().with_source(error))
         }

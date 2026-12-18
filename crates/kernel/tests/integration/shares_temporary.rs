@@ -87,6 +87,15 @@ async fn share_with(
     (status, if status.is_success() { body["data"].clone() } else { body })
 }
 
+/// Số event `kernel.share_granted` đã ghi.
+async fn granted(app: &TestApp) -> usize {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    let sql = "SELECT id FROM kernel_events WHERE name = 'kernel.share_granted'";
+    let rows: Vec<(Uuid,)> =
+        all_tenants(app.database()).read_latest().sql(sql).all().await.unwrap();
+    rows.len()
+}
+
 fn at(value: &serde_json::Value) -> Timestamp {
     Timestamp::parse_rfc3339(value["expires_at"].as_str().unwrap()).unwrap()
 }
@@ -123,12 +132,26 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
         assert!(lasting["expires_at"].is_null());
         // Chia lại cùng người, cùng quan hệ bằng quyền tạm: không đè chia sẻ lâu dài của người khác (không thì rút quyền
         // tạm lấy mất nó).
+        let granted_before = granted(&app).await;
         let (status, kept) = share_with(&app, "temp", subject, None).await;
-        assert!(status.is_success(), "{kept}");
+        assert_eq!(status, StatusCode::OK, "{kept}");
         assert!(kept["expires_at"].is_null(), "{kept}");
         assert_eq!(kept["granted_by"], json!(Uuid::from_u128(LASTING)));
+        // Không đổi gì: không ghi event `kernel.share_granted`.
+        assert_eq!(granted(&app).await, granted_before);
+        // Chia sẻ lâu dài ĐÃ HẾT HẠN không còn cho quyền gì: chia lại bằng quyền tạm là chia sẻ mới (201, hạn quyền tạm),
+        // không trả lại bản ghi hết hạn.
+        let lapsed = Uuid::now_v7();
+        let soon = Timestamp::now() + Duration::from_secs(1);
+        let (status, short) = share_with(&app, "lasting", lapsed, Some(soon)).await;
+        assert_eq!(status, StatusCode::CREATED, "{short}");
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        let (status, renewed) = share_with(&app, "temp", lapsed, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{renewed}");
+        assert_eq!(renewed["granted_by"], json!(Uuid::from_u128(TEMP)));
+        assert_eq!(at(&renewed), until);
 
-        // Quyền tạm kết thúc sớm: rút đúng ba chia sẻ của người đó, ghi event thu hồi.
+        // Quyền tạm kết thúc sớm: rút đúng bốn chia sẻ của người đó, ghi event thu hồi.
         let tenant = app.default_tenant();
         let shares = shares.get().unwrap();
         let transaction = tenant.db().begin_write().await.unwrap();
@@ -138,7 +161,7 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        assert_eq!(withdrawn, 3);
+        assert_eq!(withdrawn, 4);
         let listed = app
             .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
             .token("lasting")

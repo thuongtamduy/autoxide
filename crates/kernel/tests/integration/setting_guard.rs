@@ -62,6 +62,7 @@ async fn bo_kiem_cai_dat_nhan_khach_va_gia_tri() {
             .module(Guardz(calls.clone()))
             .tenant("acme")
             .user_in("acme", "admin", 1, &["kernel.settings.manage"])
+            .user("staff", 2, &["kernel.tenants.manage"])
             .build()
             .await
             .unwrap();
@@ -107,8 +108,27 @@ async fn bo_kiem_cai_dat_nhan_khach_va_gia_tri() {
         let answer = app.request(Method::DELETE, uri).token("admin").send().await.unwrap();
         assert_eq!(answer.status_code(), StatusCode::NO_CONTENT);
 
+        // Nhân sự nền tảng đặt / gỡ cho khách: cùng bộ kiểm, nhận khách trong đường dẫn.
+        let staff_uri = "/api/v1/kernel/tenants/acme/settings/guardz.strict";
+        let staff_put = async |value: &str| {
+            app.request(Method::PUT, staff_uri)
+                .token("staff")
+                .json(json!({"value": value}))
+                .unchecked()
+                .send()
+                .await
+                .unwrap()
+        };
+        let answer = staff_put("on").await;
+        assert_eq!(answer.status_code(), StatusCode::CONFLICT, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "guardz.not_ready");
+        let answer = staff_put("off").await;
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        let answer = app.request(Method::DELETE, staff_uri).token("staff").send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NO_CONTENT, "{}", answer.text());
+
         let seen = calls.lock().unwrap().clone();
-        let expected = [Some("on"), Some("off"), Some("on"), None]
+        let expected = [Some("on"), Some("off"), Some("on"), None, Some("on"), Some("off"), None]
             .map(|value| (acme, value.map(str::to_owned)));
         assert_eq!(seen, expected);
     })
